@@ -347,6 +347,13 @@ func handle_joy(event: InputEventJoypadButton) -> bool:
 	return true
 
 
+func handle_nav(direction: Vector2i) -> bool:
+	if not visible:
+		return false
+	_move(direction)
+	return true
+
+
 func _move(direction: Vector2i) -> void:
 	var focus := get_viewport().gui_get_focus_owner() if get_viewport() != null \
 		else null

@@ -117,6 +117,19 @@ func _run() -> void:
 	moved = _move_and_measure("gamepad", -1, slot, JOY_AXIS_LEFT_Y)
 	_check(moved > 0.5, "gamepad input moves the controlled player (%.2f)" % moved)
 
+	# A phase break must not unbind or freeze the gamepad (local 2P halftime).
+	runtime.debug_force_phase_break(2)
+	runtime.step_fixed(10)
+	_check(bool(runtime.get_snapshot().get("phase_break_pending", false)),
+		"the gamepad match reached a phase break")
+	_check(bool(runtime.begin_phase_break()), "the break pauses the match")
+	runtime.continue_after_phase_break()
+	runtime.step_fixed(10)
+	_check(not bool(runtime.get_snapshot().get("paused", true)),
+		"the break resume unpauses the match")
+	moved = _move_and_measure("gamepad", -1, slot, JOY_AXIS_LEFT_Y)
+	_check(moved > 0.5, "gamepad input still moves after the break (%.2f)" % moved)
+
 
 # Puts the match into open play, pins the human selection, drives one movement
 # axis for a second and returns how far the player advanced along raw +Y.

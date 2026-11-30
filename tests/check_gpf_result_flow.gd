@@ -50,14 +50,53 @@ func _run() -> void:
 	_check(bool(runtime.get_snapshot().get("paused", false)),
 		"the draw choice pauses the match")
 
-	# PENALTIES (Down from CLASSIC) starts the series from the stopped break.
+	# PENALTIES (Down from CLASSIC) opens the pre-series order screen; READY
+	# then starts the series with the reordered queue.
 	scene.call("_input", _key(KEY_DOWN))
 	scene.call("_input", _key(KEY_ENTER))
 	await _frames(10)
-	snap = runtime.get_snapshot()
-	_check(bool(snap.get("shootout_active", false)),
-		"penalties start the shootout from the break")
-	_check(not over.is_open(), "the choice screen closes when the series starts")
+	var order = scene.get("shootout_order")
+	_check(order != null and order.is_open(), "penalties open the shootout order screen")
+	_check(bool(runtime.get_snapshot().get("shootout_order_pending", false)),
+		"the host flags the client waiting panel")
+	if order != null and order.is_open():
+		await create_timer(0.3).timeout
+		_check(not over.is_open(),
+			"the draw choice closes under the order screen")
+		# PENALTIES is irreversible: Esc does not leave the order screen.
+		order.handle_key(_key(KEY_ESCAPE))
+		await _frames(4)
+		_check(order.is_open() and not over.is_choice(),
+			"Esc does not return from the order screen to the choice")
+		_check(bool(runtime.get_snapshot().get("shootout_order_pending", false)),
+			"the client waiting flag stays set")
+		var order_list: Dictionary = order.panel.lists[0]
+		var cursor_before := int(order_list.get("cursor", 0))
+		scene.call("_input", _key(KEY_DOWN))
+		await process_frame
+		_check(int(order_list.get("cursor", 0)) == cursor_before + 1
+			and not over.is_choice(),
+			"order input stays on the overlay and the choice stays closed")
+		var ordered_ids: Array = []
+		for entry in order_list["entries"]:
+			ordered_ids.append(int(entry.get("id", -1)))
+		order_list["held"] = 0
+		order_list["cursor"] = 1
+		order.handle_key(_key(KEY_ENTER))
+		order_list["cursor"] = (order_list["entries"] as Array).size()
+		order.handle_key(_key(KEY_ENTER))
+		await create_timer(0.8).timeout
+		await _frames(10)
+		snap = runtime.get_snapshot()
+		_check(bool(snap.get("shootout_active", false)),
+			"penalties start the shootout from the break")
+		_check(not bool(snap.get("shootout_order_pending", true)),
+			"the series clears the client waiting flag")
+		var started_order: Array = runtime.get_shootout_order(0)
+		_check(not started_order.is_empty()
+			and int(started_order[0].get("id", -1)) == ordered_ids[1],
+			"the series starts with the reordered first taker")
+		_check(not over.is_open(), "the choice screen closes when the series starts")
 
 	# Restart, then CLASSIC resumes the match after the break.
 	scene.call("_start_fresh_match")
@@ -103,6 +142,33 @@ func _run() -> void:
 	_check(not over.is_open(), "restart closes the result screen")
 	_check((pause.get("_plan_lineups") as Dictionary).is_empty(),
 		"restart clears the previous plan XI")
+
+	# 120' draw: the referee parks the series (shootout_order_pending) instead
+	# of starting it. The host orders, cannot back out, and READY starts it.
+	runtime.debug_park_shootout_order()
+	await _frames(10)
+	snap = runtime.get_snapshot()
+	_check(bool(snap.get("shootout_order_pending", false)),
+		"the 120' park is carried by the snapshot")
+	_check(order.is_open(),
+		"the parked series opens the order screen")
+	var parked_list: Dictionary = order.panel.lists[0]
+	var parked_count := (parked_list["entries"] as Array).size()
+	order.handle_key(_key(KEY_ESCAPE))
+	_check(order.is_open() and bool(snap.get("shootout_order_pending", false)),
+		"Esc cannot cancel the 120' order screen")
+	parked_list["cursor"] = parked_count
+	order.handle_key(_key(KEY_ENTER))
+	await create_timer(0.8).timeout
+	await _frames(10)
+	snap = runtime.get_snapshot()
+	_check(bool(snap.get("shootout_active", false))
+		and not bool(snap.get("shootout_order_pending", true)),
+		"READY starts the parked series")
+	await create_timer(0.3).timeout
+	_check(not order.is_open(), "the order screen closes when the series starts")
+	scene.call("_start_fresh_match")
+	await _frames(10)
 
 	# ADVANCE closes the result screen and leaves for the main menu (the close is
 	# animated in the app; headless swaps instantly).

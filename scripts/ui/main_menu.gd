@@ -3,8 +3,8 @@ extends UiScreen
 # Main menu: shared stage + 1920x1080 design surface with the prototype's bento
 # menu, driven by the shared UiNav router (keyboard, gamepad, mouse).
 
-const CONTROLLER_SCENE := "res://scenes/controller_select.tscn"
-const NETWORK_SCENE := "res://scenes/network_menu.tscn"
+const CONTROLLER_SCENE := preload("res://scenes/controller_select.tscn")
+const NETWORK_SCENE := preload("res://scenes/network_menu.tscn")
 
 const PLAY_TAB := 0
 const SETTINGS_TAB := 1
@@ -45,7 +45,7 @@ func _ready() -> void:
 	add_to_group(&"ui_shell")
 	panel_wrap.add_to_group(&"ui_transition_target")
 	theme = UiTheme.load_or_build()
-	SettingsStore.apply_graphics()
+	SettingsStore.apply_graphics_once()
 	SettingsStore.apply_audio()
 
 	_setup_grids()
@@ -391,6 +391,6 @@ func _gamepad_hints() -> Array:
 	]
 
 
-func _open_scene(path: String) -> void:
-	UiTransition.change_scene(path)
+func _open_scene(scene: PackedScene) -> void:
+	UiTransition.change_scene_packed(scene)
 

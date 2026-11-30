@@ -14,7 +14,7 @@ const SCREENS := [
 	{"path": "res://scenes/team_select.tscn", "name": "team_select"},
 	{"path": "res://scenes/prematch.tscn", "name": "prematch"},
 	{"path": "res://scenes/prematch.tscn", "name": "prematch_gameplan", "game_plan": true},
-	{"path": "res://scenes/ui_lab.tscn", "name": "ui_lab", "states": 20},
+	{"path": "res://scenes/ui_lab.tscn", "name": "ui_lab", "states": 23},
 ]
 
 var saved := 0

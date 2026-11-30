@@ -28,12 +28,17 @@ var participants: Array = []
 
 var _player_ids: Array = []
 var _last_device := -1
+var _device_locked := false
 var _guest_assigned := false
 var _leaving := false
 var _entering_match := false
 var _saw_side_select := false
 var _committed := false
 var _cancel_requested := false
+# A peer dropped while this in-match page is open. Leaving here used to close
+# the page onto a dead pause, so the exit is blocked until the peer returns or
+# the host confirms the current roster (READY commits it).
+var _missing_peer := false
 var _closing := false
 var _status_text := ""
 var _status_until_ms := 0
@@ -210,12 +215,18 @@ func _refresh_players(info: Dictionary, lobby: Dictionary) -> void:
 func _note_roster_change(previous_ids: Array, ids: Array) -> void:
 	for id in previous_ids:
 		if not ids.has(id):
+			_missing_peer = true
 			_set_status("Player disconnected", RESUME_STATUS_SECONDS)
 			return
 	for id in ids:
 		if not previous_ids.has(id):
+			_missing_peer = false
 			_set_status("Player joined", RESUME_STATUS_SECONDS)
 			return
+
+
+func set_missing_peer(missing: bool) -> void:
+	_missing_peer = missing
 
 
 func _all_ready() -> bool:
@@ -254,6 +265,12 @@ func _cancel_resume() -> void:
 	# paused; a client asks the host and waits for the mirrored flag to clear
 	# (the page stays up until then, like the original).
 	if _closing or _cancel_requested:
+		return
+	if _missing_peer:
+		# The freed side is AI-only until the peer returns; leaving here closed
+		# the page onto a paused match that did not respond. Wait for the rejoin
+		# or READY up to confirm the current roster and continue.
+		_set_status("rival disconnected  -  wait or READY to continue", RESUME_STATUS_SECONDS)
 		return
 	_cancel_requested = true
 	_set_status("leaving side selection...", 0.0)
@@ -323,6 +340,8 @@ func _assign_guest_side(info: Dictionary) -> void:
 func _on_row_move(_row_id: String, delta: int, input: Dictionary) -> void:
 	if _leaving or _entering_match or _closing:
 		return
+	# The side control picks the device for the match; READY only confirms it.
+	_device_locked = true
 	_note_input(input)
 	var local := _local_participant()
 	if local.is_empty():
@@ -339,14 +358,15 @@ func _on_row_move(_row_id: String, delta: int, input: Dictionary) -> void:
 func _on_row_confirm(_row_id: String, input: Dictionary) -> void:
 	if _leaving or _entering_match or _closing:
 		return
-	_note_input(input)
+	# A different device may press READY; only a side move may rebind the match.
+	if not _device_locked:
+		_note_input(input)
 	_toggle_ready()
 
 
-func _on_row_cancel(_row_id: String, input: Dictionary) -> void:
+func _on_row_cancel(_row_id: String, _input: Dictionary) -> void:
 	if _leaving or _entering_match or _closing:
 		return
-	_note_input(input)
 	if resume_mode:
 		_cancel_resume()
 		return
@@ -369,6 +389,11 @@ func _note_input(input: Dictionary) -> void:
 	var kind := str(input.get("kind", "keyboard"))
 	_send_device(0 if kind == "keyboard" else 1)
 	NET_SHELL.note_local_device(get_tree(), kind, int(input.get("device", 0)))
+	if resume_mode:
+		# Mid-match side selection: rebuild the match scene's device -> slot map.
+		var scene := get_tree().current_scene
+		if scene != null and scene.has_method("sync_input_slots"):
+			scene.call("sync_input_slots")
 
 
 func _toggle_ready() -> void:

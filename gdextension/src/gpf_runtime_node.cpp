@@ -141,6 +141,9 @@ bool read_package_player(const Dictionary &source, PlayerDataRaw &player, String
     player.height = (height >= 1.4 && height <= 2.3) ? (float)height : 1.8f;
     player.strongFoot = (int)value_or(source, "strong_foot", 0);
     player.tmId = (int)value_or(source, "tm_id", 0);
+    // The package carries the database base stat; the overall shown in the
+    // squad/order screens reads it back through GetRaw().baseStat.
+    player.baseStat = (float)(double)value_or(source, "base_stat", 0.0);
 
     const Variant stats_value = value_or(source, "stats");
     if (stats_value.get_type() != Variant::DICTIONARY) {
@@ -338,8 +341,15 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("debug_spam_message", "text", "time_ms"), &GpfRuntimeNode::debug_spam_message);
     ClassDB::bind_method(D_METHOD("debug_force_set_piece", "set_piece_type", "team_id"), &GpfRuntimeNode::debug_force_set_piece);
     ClassDB::bind_method(D_METHOD("debug_force_shootout"), &GpfRuntimeNode::debug_force_shootout);
+    ClassDB::bind_method(D_METHOD("get_shootout_order", "team_id"), &GpfRuntimeNode::get_shootout_order);
+    ClassDB::bind_method(D_METHOD("set_shootout_order", "team_id", "player_ids"), &GpfRuntimeNode::set_shootout_order);
+    ClassDB::bind_method(D_METHOD("send_shootout_order", "team_id", "player_ids", "ready"), &GpfRuntimeNode::send_shootout_order);
+    ClassDB::bind_method(D_METHOD("is_shootout_order_prepared", "team_id"), &GpfRuntimeNode::is_shootout_order_prepared);
+    ClassDB::bind_method(D_METHOD("set_shootout_order_prepared", "team_id", "prepared"), &GpfRuntimeNode::set_shootout_order_prepared);
+    ClassDB::bind_method(D_METHOD("set_shootout_order_pending", "pending"), &GpfRuntimeNode::set_shootout_order_pending);
     ClassDB::bind_method(D_METHOD("start_shootout"), &GpfRuntimeNode::start_shootout);
     ClassDB::bind_method(D_METHOD("debug_force_phase_break", "next_phase"), &GpfRuntimeNode::debug_force_phase_break);
+    ClassDB::bind_method(D_METHOD("debug_park_shootout_order"), &GpfRuntimeNode::debug_park_shootout_order);
     ClassDB::bind_method(D_METHOD("debug_force_game_over"), &GpfRuntimeNode::debug_force_game_over);
     ClassDB::bind_method(D_METHOD("debug_skip_to_period_end"), &GpfRuntimeNode::debug_skip_to_period_end);
     ClassDB::bind_method(D_METHOD("debug_get_iterations"), &GpfRuntimeNode::debug_get_iterations);
@@ -1313,23 +1323,23 @@ void GpfRuntimeNode::apply_controller_setup() {
     if (!runtime_ready || !menuTask) {
         return;
     }
-    // A network match binds controllers from the lobby (NetMatchSession); the
-    // shell's local device mapping would overwrite the host's DelayedHIDDevice
-    // and NetHIDDevice bindings on every tick.
-    if (is_net_active()) {
-        return;
-    }
+    // A thin client has no local gamers, but it still samples its own pad for
+    // input frames. Publish its SideSelection too so both peers bind the
+    // shell-fed virtual pad (the one gated by window focus).
     std::vector<SideSelection> sides;
     if (human_control) {
         if (shell_controllers.empty()) {
             // No shell selection (headless default): the keyboard plays home.
-            SideSelection keyboard;
-            keyboard.controllerID = 0;
-            keyboard.joystickID = 0;
-            keyboard.controllerImage = 0;
-            keyboard.side = -1;
-            keyboard.confirmed = true;
-            sides.push_back(keyboard);
+            // A network peer's device comes from its lobby entry instead.
+            if (!is_net_active()) {
+                SideSelection keyboard;
+                keyboard.controllerID = 0;
+                keyboard.joystickID = 0;
+                keyboard.controllerImage = 0;
+                keyboard.side = -1;
+                keyboard.confirmed = true;
+                sides.push_back(keyboard);
+            }
         } else {
             for (size_t i = 0; i < shell_controllers.size(); ++i) {
                 const ShellController &entry = shell_controllers[i];
@@ -1609,9 +1619,17 @@ bool GpfRuntimeNode::is_set_piece_taker_menu_available() const {
         return false;
     }
     SetPiecePresentation *presentation = match->GetSetPiecePresentation();
-    return presentation && presentation->IsLocalTaker() &&
-           presentation->GetType() != e_SetPiece_KickOff &&
-           !match->IsSetPieceTakerMenuInputBlocked();
+    if (!presentation || !presentation->IsLocalTaker()) {
+        return false;
+    }
+    // Kickoff and throw-in takers are fixed by the referee; the page only
+    // applies to footed dead-ball pieces.
+    const e_SetPiece type = presentation->GetType();
+    if (type != e_SetPiece_GoalKick && type != e_SetPiece_FreeKick &&
+        type != e_SetPiece_Corner && type != e_SetPiece_Penalty) {
+        return false;
+    }
+    return !match->IsSetPieceTakerMenuInputBlocked();
 }
 
 bool GpfRuntimeNode::is_set_piece_taker_menu_open() const {
@@ -1928,27 +1946,53 @@ Dictionary GpfRuntimeNode::get_snapshot() const {
     // charging player's feet. Set pieces carry their own charge above.
     float charge_ratio = 0.0f;
     int charge_player_id = -1;
-    for (int team_id = 0; team_id < 2; ++team_id) {
-        Team *team = match->GetTeam(team_id);
-        if (!team) {
-            continue;
+    if (match->IsRemotePresentation()) {
+        // The thin client never ticks HumanController; use the host's relayed
+        // charge for this peer's own team.
+        int local_team = -1;
+        if (net_client) {
+            const NetLobbyState lobby = net_client->GetLobbyState();
+            const uint32_t local_id = net_client->GetPlayerId();
+            for (unsigned int i = 0; i < lobby.players.size(); ++i) {
+                if (lobby.players.at(i).id != local_id) continue;
+                if (lobby.players.at(i).side == e_NetSide_Home) local_team = 0;
+                else if (lobby.players.at(i).side == e_NetSide_Away) local_team = 1;
+                break;
+            }
         }
-        std::vector<Player *> team_players;
-        match->GetActiveTeamPlayers(team_id, team_players);
-        for (size_t i = 0; i < team_players.size(); ++i) {
-            Player *player = team_players[i];
-            if (!is_local_human_player(player)) {
-                continue;
-            }
-            HumanGamer *gamer = team->GetHumanGamerControllingPlayer(player);
-            HumanController *controller = gamer ? gamer->GetHumanController() : nullptr;
-            if (!controller) {
-                continue;
-            }
-            const float ratio = controller->GetChargeRatio();
-            if (ratio > charge_ratio) {
+        Team *team = local_team >= 0 ? match->GetTeam(local_team) : nullptr;
+        const int slot = match->GetRemoteChargeSlot(local_team);
+        const float ratio = match->GetRemoteChargeRatio(local_team);
+        if (team && slot >= 0 && slot < (int)team->GetAllPlayers().size()) {
+            Player *player = team->GetAllPlayers().at(slot);
+            if (player && ratio > 0.0f) {
                 charge_ratio = ratio;
                 charge_player_id = player->GetID();
+            }
+        }
+    } else {
+        for (int team_id = 0; team_id < 2; ++team_id) {
+            Team *team = match->GetTeam(team_id);
+            if (!team) {
+                continue;
+            }
+            std::vector<Player *> team_players;
+            match->GetActiveTeamPlayers(team_id, team_players);
+            for (size_t i = 0; i < team_players.size(); ++i) {
+                Player *player = team_players[i];
+                if (!is_local_human_player(player)) {
+                    continue;
+                }
+                HumanGamer *gamer = team->GetHumanGamerControllingPlayer(player);
+                HumanController *controller = gamer ? gamer->GetHumanController() : nullptr;
+                if (!controller) {
+                    continue;
+                }
+                const float ratio = controller->GetChargeRatio();
+                if (ratio > charge_ratio) {
+                    charge_ratio = ratio;
+                    charge_player_id = player->GetID();
+                }
             }
         }
     }
@@ -2136,6 +2180,7 @@ Dictionary GpfRuntimeNode::get_snapshot() const {
     result["shootout_celebrating"] = match->IsShootoutCelebrating();
     result["shootout_taker_team"] = match->GetShootoutTakerTeam();
     result["shootout_goal_x"] = match->GetShootoutGoalX();
+    result["shootout_order_pending"] = match->IsShootoutOrderPending();
 
     boost::intrusive_ptr<blunted::Geometry> ball_geom = match->GetBall()->GetBallGeom();
     result["ball_pos"] = to_godot(ball_geom->GetDerivedPosition());
@@ -2750,6 +2795,76 @@ void GpfRuntimeNode::debug_force_shootout() {
     match->StartShootout(false);
 }
 
+Array GpfRuntimeNode::get_shootout_order(int team_id) {
+    Array result;
+    if (!runtime_ready || !match || team_id < 0 || team_id > 1) {
+        return result;
+    }
+    match->PrepareShootoutOrder(team_id);
+    const std::vector<Player *> &order = match->GetShootoutOrder(team_id);
+    Team *team = match->GetTeam(team_id);
+    for (unsigned int i = 0; i < order.size(); ++i) {
+        Player *player = order[i];
+        if (!player) continue;
+        PlayerData *data = player->GetPlayerData();
+        const float penalty_skill = match->GetShootoutPenaltySkill(player);
+        Dictionary entry;
+        entry["id"] = player->GetID();
+        entry["name"] = String::utf8(data->GetLastName().c_str());
+        entry["rating"] = (int)(data->GetRaw().baseStat * 100.0f + 0.5f);
+        entry["penalty"] = (int)(penalty_skill * 100.0f + 0.5f);
+        entry["calmness"] = (int)(data->GetStat("mental_calmness") * 100.0f + 0.5f);
+        entry["goalkeeper"] = team && player == team->GetGoalie();
+        result.append(entry);
+    }
+    return result;
+}
+
+bool GpfRuntimeNode::set_shootout_order(int team_id, Array player_ids) {
+    if (!runtime_ready || !match || team_id < 0 || team_id > 1) {
+        return false;
+    }
+    std::vector<int> ids;
+    for (int i = 0; i < player_ids.size(); ++i) {
+        ids.push_back((int)player_ids[i]);
+    }
+    return match->SetShootoutOrder(team_id, ids);
+}
+
+void GpfRuntimeNode::set_shootout_order_pending(bool pending) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    match->SetShootoutOrderPending(pending);
+}
+
+void GpfRuntimeNode::send_shootout_order(int team_id, Array player_ids, bool ready) {
+    if (!net_client || team_id < 0 || team_id > 1) {
+        return;
+    }
+    NetShootoutOrder order;
+    order.team = team_id;
+    order.ready = ready;
+    for (int i = 0; i < player_ids.size(); ++i) {
+        order.ids.push_back((int)player_ids[i]);
+    }
+    if (ready && order.ids.empty()) {
+        return;
+    }
+    net_client->SendShootoutOrder(order);
+}
+
+bool GpfRuntimeNode::is_shootout_order_prepared(int team_id) const {
+    return match && match->IsShootoutOrderPrepared(team_id);
+}
+
+void GpfRuntimeNode::set_shootout_order_prepared(int team_id, bool prepared) {
+    if (!match) {
+        return;
+    }
+    match->SetShootoutOrderPrepared(team_id, prepared);
+}
+
 bool GpfRuntimeNode::start_shootout() {
     if (!runtime_ready || !match || game_over_seen) {
         return false;
@@ -2771,6 +2886,14 @@ void GpfRuntimeNode::debug_force_phase_break(int next_phase) {
     }
     phase_break_pending = true;
     phase_break_next_phase = next_phase;
+}
+
+void GpfRuntimeNode::debug_park_shootout_order() {
+    if (!runtime_ready || !match || game_over_seen) {
+        return;
+    }
+    match->SetShootoutOrderPending(true);
+    match->Pause(true);
 }
 
 void GpfRuntimeNode::debug_force_game_over() {

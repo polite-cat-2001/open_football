@@ -254,9 +254,24 @@ public:
     void debug_force_set_piece(int set_piece_type, int team_id);
     // F3: start the penalty shootout series from a clean play state.
     void debug_force_shootout();
+    // Host/P1 penalty order (our extension): the UI reads the current queue,
+    // reorders it and starts the series.
+    Array get_shootout_order(int team_id);
+    bool set_shootout_order(int team_id, Array player_ids);
+    // Net client: send its confirmed order for its own team to the host.
+    void send_shootout_order(int team_id, Array player_ids, bool ready);
+    // Host: the client's order arrived and is applied to its team.
+    bool is_shootout_order_prepared(int team_id) const;
+    // Host/local: clear the confirmed flag when a side un-readies.
+    void set_shootout_order_prepared(int team_id, bool prepared);
+    // The host's order screen in the 90' flow: the client follows this flag to
+    // its waiting panel (the 120' park sets it in C++ itself).
+    void set_shootout_order_pending(bool pending);
     // Shell: start the series from the end-of-90 break screen (stopped play).
     bool start_shootout();
     void debug_force_phase_break(int next_phase);
+    // Park the series like the 120' draw does, for the order-screen tests.
+    void debug_park_shootout_order();
     void debug_force_game_over();
     // Processed-tick counter: a finished network match must keep ticking so the
     // peers receive the result (see _process/step_one_tick).

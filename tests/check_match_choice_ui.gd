@@ -52,6 +52,11 @@ func _run() -> void:
 	screen.handle_key(_key(KEY_ENTER))
 	_check(chosen[0] == "classic", "Enter on CLASSIC reports the choice")
 
+	screen.handle_nav(Vector2i.DOWN)
+	_check(tiles[2].has_focus(), "stick navigation moves to PENALTIES")
+	screen.handle_nav(Vector2i.UP)
+	_check(tiles[0].has_focus(), "stick navigation returns to CLASSIC")
+
 	# Network: the host decides, so every choice is dead locally; the hint sits on
 	# the tiles instead of the status line.
 	chosen[0] = ""
@@ -65,6 +70,10 @@ func _run() -> void:
 		"the host-choosing text does not use the status line")
 	screen.handle_key(_key(KEY_ENTER))
 	_check(chosen[0] == "", "a network client never reports a choice")
+	var focus_before := screen.get_viewport().gui_get_focus_owner()
+	screen.handle_nav(Vector2i.DOWN)
+	_check(screen.get_viewport().gui_get_focus_owner() == focus_before,
+		"stick navigation is read-only for the network client")
 
 	_finish()
 

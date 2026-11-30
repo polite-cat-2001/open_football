@@ -3,9 +3,14 @@ extends Control
 # without starting the C++ runtime. Number keys choose a state, Left/Right cycle.
 
 const STATE_KEYS := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0]
+const DEMO_NAMES := ["KRAMER", "VELASCO", "BRANDT", "DUARTE", "OKAFOR",
+	"SORENSEN", "ALMEIDA", "MARCHETTI", "IWU", "KOVAL", "RIVERA"]
+const DEMO_NAMES_AWAY := ["HASSAN", "RAHIMI", "AMIRI", "NOORI", "SAFI",
+	"KARIMI", "JAFARI", "AZIZI", "MOHAMMADI", "REZAEI", "SADAT"]
 
 var hud: GpfHud
 var shootout: GpfShootoutView
+var shootout_order: GpfShootoutOrder
 var pause_menu: GpfPauseMenu
 var game_plan: GpfGamePlan
 var match_result: MatchResultScreen
@@ -43,6 +48,9 @@ func _ready() -> void:
 	add_child(shootout)
 	shootout.setup()
 	shootout.set_scoreboard(hud.scoreboard)
+	shootout_order = GpfShootoutOrder.new()
+	add_child(shootout_order)
+	shootout_order.setup()
 	pause_menu = GpfPauseMenu.new()
 	add_child(pause_menu)
 	pause_menu.setup()
@@ -240,6 +248,14 @@ func _build_states() -> Array:
 		"phase_break_next_phase": 3,
 	}))
 
+	# Order screen: one list, two lists, one team already READY.
+	for state_id in ["SHOOTOUT ORDER", "SHOOTOUT ORDER 2P", "SHOOTOUT ORDER READY"]:
+		states.append(_with(_base_state(state_id), {
+			"score0": 1, "score1": 1, "match_time_ms": 5400000, "match_phase": 2,
+			"phase_break_pending": true, "phase_break": true,
+			"phase_break_next_phase": 3,
+		}))
+
 	var taker := _base_state("SET-PIECE TAKER")
 	states.append(_with(taker, {
 		"score0": 2, "score1": 1, "match_time_ms": 2730000,
@@ -252,11 +268,24 @@ func _build_states() -> Array:
 	return states
 
 
+func _demo_order_entries(first_id := 100, names: Array = []) -> Array:
+	if names.is_empty():
+		names = DEMO_NAMES
+	var entries: Array = []
+	for i in names.size():
+		entries.append({
+			"id": first_id + i,
+			"name": names[i],
+			"rating": 62 + (i * 7) % 28,
+			"penalty": 58 + (i * 9) % 34,
+			"calmness": 55 + (i * 5) % 38,
+			"goalkeeper": i == 0,
+		})
+	return entries
+
+
 func _demo_taker_candidates() -> Array:
-	var captions := [
-		"KRAMER", "VELASCO", "BRANDT", "DUARTE", "OKAFOR", "SORENSEN",
-		"ALMEIDA", "MARCHETTI", "IWU", "KOVAL", "RIVERA",
-	]
+	var captions: Array = DEMO_NAMES
 	var entries: Array = []
 	for index in captions.size():
 		entries.append({
@@ -341,6 +370,8 @@ func set_state(index: int) -> void:
 	match_choice.hide_now()
 	hud.reset()
 	shootout.reset()
+	if shootout_order != null:
+		shootout_order.close_now()
 	var snap: Dictionary = _current["snap"]
 	var state_name := String(_current.get("name", ""))
 	# The HUD treats the first snapshot after reset as a baseline (rejoin/F4),
@@ -354,7 +385,19 @@ func set_state(index: int) -> void:
 	hud.apply_snapshot(snap, int(snap.get("display_player", -1)), 0, false,
 		"Afternoon")
 	shootout.update(snap, 0.0)
-	if state_name == "PAUSE":
+	if state_name.begins_with("SHOOTOUT ORDER"):
+		shootout_order.open_lists([
+			{"team": 0, "name": "TIGRES",
+				"crest": UiAssets.package_crest({"database_id": 1}),
+				"entries": _demo_order_entries(), "device_kind": "keyboard",
+				"device_id": 0, "ready": state_name == "SHOOTOUT ORDER READY"},
+			{"team": 1, "name": "AFGHANISTAN",
+				"crest": UiAssets.package_crest({"database_id": 10}),
+				"entries": _demo_order_entries(200, DEMO_NAMES_AWAY),
+				"device_kind": "" if state_name == "SHOOTOUT ORDER" else "gamepad",
+				"device_id": 0, "ready": state_name == "SHOOTOUT ORDER"},
+		])
+	elif state_name == "PAUSE":
 		pause_menu.open()
 	elif state_name == "RESULT":
 		match_result.set_match_data(_demo_over_data())

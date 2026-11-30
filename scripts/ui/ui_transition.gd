@@ -108,10 +108,7 @@ func _run_change(path: String, packed: PackedScene) -> void:
 	if target != null:
 		await _animate_out(target)
 
-	await _swap_overlap(path, packed)
-	await get_tree().process_frame
-
-	var next := _current_target()
+	var next := await _swap_overlap(path, packed)
 	if next != null:
 		await _animate_in(next)
 	_busy = false
@@ -130,13 +127,13 @@ func _swap(path: String, packed: PackedScene) -> void:
 # Windowed scene change: add the next scene above the old one, let it render one
 # frame, then free the old scene. Without the overlap the viewport shows one
 # clear-colour frame between freeing the old scene and drawing the new one.
-func _swap_overlap(path: String, packed: PackedScene) -> void:
+func _swap_overlap(path: String, packed: PackedScene) -> Control:
 	var scene := packed
 	if scene == null:
 		scene = load(path) as PackedScene
 	if scene == null:
 		push_error("UiTransition: cannot load scene: " + path)
-		return
+		return null
 	var old := get_tree().current_scene
 	var next := scene.instantiate()
 	var target := _find_target(next)
@@ -145,7 +142,7 @@ func _swap_overlap(path: String, packed: PackedScene) -> void:
 		# (it now happens on the stage-coloured clear frame, not grey).
 		next.free()
 		_swap("", scene)
-		return
+		return null
 	get_tree().root.add_child(next)
 	get_tree().current_scene = next
 	target.modulate.a = 0.0
@@ -156,6 +153,7 @@ func _swap_overlap(path: String, packed: PackedScene) -> void:
 	await get_tree().process_frame
 	if old != null:
 		old.queue_free()
+	return target
 
 
 func _find_target(scene: Node) -> Control:

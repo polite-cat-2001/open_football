@@ -381,13 +381,19 @@ func _controller_side(controller: Dictionary) -> String:
 
 
 func _sync_taker_ui(snap: Dictionary, display_player_id: int) -> void:
+	# 2 = goal kick, 3 = free kick, 4 = corner, 6 = penalty; kickoff (1) and
+	# throw-in (5) takers are fixed, so the menu never applies there.
+	var piece := int(snap.get("referee_set_piece", 0))
+	if piece == 0:
+		piece = int(snap.get("set_piece_type", 0))
 	if taker_menu != null and taker_menu.is_open():
 		# Auto-close on the strike / end of the set piece / losing the human
 		# taker, exactly like SetPieceTakerPage::Process(). If the bridge still
 		# reports the overlay open, close it there too.
 		var still_taker := bool(snap.get("set_piece_taker_menu_open", false)) \
 			and bool(snap.get("in_set_piece", false)) \
-			and bool(snap.get("set_piece_local_taker", false))
+			and bool(snap.get("set_piece_local_taker", false)) \
+			and piece in [2, 3, 4, 6]
 		if not still_taker:
 			taker_menu.close(false, bool(snap.get("set_piece_taker_menu_open", false)))
 	if set_piece_hints == null:
@@ -397,11 +403,9 @@ func _sync_taker_ui(snap: Dictionary, display_player_id: int) -> void:
 		or bool(snap.get("phase_break_pending", false)) \
 		or bool(snap.get("phase_break", false))
 	if bool(snap.get("in_set_piece", false)) \
+			and piece in [2, 3, 4, 6] \
 			and not bool(snap.get("shootout_active", false)) \
 			and not paused and not _replay_mode:
-		var piece := int(snap.get("referee_set_piece", 0))
-		if piece == 0:
-			piece = int(snap.get("set_piece_type", 0))
 		var role := int(snap.get("set_piece_role", 0))
 		if bool(snap.get("set_piece_local_taker", false)) \
 				and (taker_menu == null or not taker_menu.is_open()):

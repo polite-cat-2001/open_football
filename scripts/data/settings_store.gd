@@ -87,6 +87,7 @@ static var _camera: Dictionary = {}
 static var _audio := AUDIO_DEFAULT
 static var _graphics: Dictionary = {}
 static var _graphics_saved := false
+static var _graphics_applied_once := false
 static var _keys: Array = []
 static var _gp_buttons: Array = []
 static var _gp_functions: Array = []
@@ -265,6 +266,15 @@ static func apply_graphics() -> void:
 	if not bool(_graphics["fullscreen"]):
 		DisplayServer.window_set_size(Vector2i(int(_graphics["width"]),
 			int(_graphics["height"])))
+
+
+# The player may resize the window by hand: apply the saved resolution only on
+# the first main-menu entry, not every time they return from a match.
+static func apply_graphics_once() -> void:
+	if _graphics_applied_once:
+		return
+	_graphics_applied_once = true
+	apply_graphics()
 
 
 # Keyboard ---------------------------------------------------------------

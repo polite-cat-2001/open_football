@@ -109,6 +109,7 @@ func _run() -> void:
 	var last_score1 := int(snap.get("score1", 0))
 	var guard := 0
 	var game_over := false
+	var parked_seen := false
 	var next_log := log_every
 	var last_draw_force_ms := -100000
 
@@ -117,6 +118,14 @@ func _run() -> void:
 		guard += 100
 		snap = runtime.get_snapshot()
 		game_over = bool(snap.get("game_over", false))
+
+		# The 120' draw parks the series for the order screen; this AI-vs-AI
+		# regression has no UI, so start with the default order.
+		if bool(snap.get("shootout_order_pending", false)):
+			parked_seen = true
+			runtime.start_shootout()
+			snap = runtime.get_snapshot()
+			game_over = bool(snap.get("game_over", false))
 
 		# The package changes the player data, so AI-vs-AI no longer reliably ends
 		# level. Equalise late in the second half (before the final whistle, with a
@@ -200,6 +209,7 @@ func _run() -> void:
 	if phase_first.has(PHASE_PENALTIES):
 		_check(int(phase_first[PHASE_PENALTIES]) >= SECOND_EXTRA_MS, "penalties phase starts at 120:00")
 		_check(int(phase_first[PHASE_PENALTIES]) < SECOND_EXTRA_MS + 500000, "penalties phase starts soon after 120:00")
+		_check(parked_seen, "the 120' draw parks the series for the order screen")
 
 	_check(game_over, "match reaches game over")
 	_check(bool(snap.get("paused", false)), "match is paused at the final whistle")

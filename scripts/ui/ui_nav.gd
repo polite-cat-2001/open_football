@@ -77,6 +77,13 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	# The pad reaches every instance on the PC. An unfocused window must neither
+	# navigate nor let Godot's built-in ui_* focus react to it.
+	if not InputSetup.window_focused(self):
+		if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+			if get_tree() != null and get_tree().get_first_node_in_group(&"ui_shell") != null:
+				get_viewport().set_input_as_handled()
+		return
 	if not _is_active():
 		return
 
@@ -179,6 +186,9 @@ func last_input_gamepad() -> bool:
 
 func _is_active() -> bool:
 	if get_tree() == null:
+		return false
+	# Polling below reads the pad directly, so focus gates it too.
+	if not InputSetup.window_focused(self):
 		return false
 	if get_tree().get_first_node_in_group(&"ui_shell") == null:
 		return false

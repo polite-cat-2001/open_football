@@ -29,6 +29,9 @@ var runtime: Node
 @onready var match_over: GpfMatchOver = $MatchOver
 var game_plan: GpfGamePlan
 var _game_plan_layer: CanvasLayer
+var shootout_order: GpfShootoutOrder
+var _pending_order_active := false
+var _net_order_pending := false
 var _roster_ids: Array = []
 var _roster_names: Dictionary = {}
 var _roster_teams: Dictionary = {}
@@ -57,7 +60,6 @@ var shot_taken := false
 var demo := OS.get_environment("GPF_DEMO") != ""
 # Godot joypad id -> extension-owned virtual joystick id, for the shell setup.
 var input_slots: Dictionary = {}
-var _pause_stick_ms := 0
 var _net_break_seen := false
 var _resume_fade_at_ms := 0
 var _resume_sequence := false
@@ -78,6 +80,9 @@ func _ready() -> void:
 	if not bool(runtime.is_runtime_ready()):
 		runtime.start_runtime_now()
 	_configure_input()
+	var window := get_window()
+	if window != null:
+		window.focus_exited.connect(_on_window_focus_lost)
 	SettingsStore.apply_to_runtime(runtime)
 	actors.setup(runtime)
 	actors.set_match_kits(ShellState.match_package)
@@ -96,6 +101,11 @@ func _ready() -> void:
 	pause_menu.set_team(_pause_team(-1))
 	match_over.setup()
 	match_over.set_match(runtime, ShellState.match_package)
+	shootout_order = GpfShootoutOrder.new()
+	add_child(shootout_order)
+	shootout_order.setup()
+	shootout_order.confirmed.connect(_on_shootout_order_confirmed)
+	shootout_order.unreadied.connect(_on_shootout_order_unreadied)
 	_build_game_plan()
 
 	match_over.advance_requested.connect(_return_to_main_menu)
@@ -163,6 +173,12 @@ func _configure_input() -> void:
 	# and its HumanGamers.
 	var applied := InputSetup.apply_to_runtime(runtime, ShellState.controllers)
 	input_slots = applied.get("slots", {})
+
+
+# The in-match side selection can change this peer's device; rebuild the slot map
+# so pad events reach the newly chosen virtual pad.
+func sync_input_slots() -> void:
+	_configure_input()
 
 
 func _build_game_plan() -> void:
@@ -412,6 +428,9 @@ func _process(delta: float) -> void:
 	shootout.update(snap, delta)
 	_sync_phase_break(snap)
 	_sync_match_over(snap)
+	_sync_shootout_order_pending(snap)
+	_sync_net_order_start()
+	_sync_order_plate()
 	# A substitution applied at the C++ restart changes the active roster: add
 	# the new bodies and drop the players who left the pitch. The thin client
 	# derives its own banner from the delta (the original client applies the
@@ -442,6 +461,15 @@ func _process(delta: float) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not started:
+		return
+	# The pad reaches every instance on the PC: only the focused window may feed
+	# the match, or both peers act on the same pad.
+	if (event is InputEventJoypadButton or event is InputEventJoypadMotion) \
+			and not InputSetup.window_focused(self):
+		# Consume it too: an unhandled pad event drives Godot's built-in ui_*
+		# focus navigation in this window's pause/result menus.
+		if get_viewport() != null:
+			get_viewport().set_input_as_handled()
 		return
 	if _host_lost:
 		# The host is gone: the only move left is back to the main menu.
@@ -495,6 +523,7 @@ func _input(event: InputEvent) -> void:
 
 func _other_menu_open() -> bool:
 	return replay.is_active() or match_over.is_open() \
+		or (shootout_order != null and shootout_order.is_open()) \
 		or hud.is_taker_menu_open() \
 		or side_select_overlay != null \
 		or (game_plan != null and game_plan.is_open())
@@ -565,6 +594,12 @@ func _show_break_overlay(snap: Dictionary) -> void:
 # End of match and the 90:00 draw: one overlay, two screens. The result screen
 # also owns the finished shootout (the C++ GameOver follows its celebration).
 func _sync_match_over(snap: Dictionary) -> void:
+	# PENALTIES hands the frozen match to the order screen: the draw choice is
+	# closed and reopens only if the order is cancelled.
+	if shootout_order != null and shootout_order.is_open():
+		if match_over.is_choice():
+			match_over.dismiss()
+		return
 	if bool(snap.get("game_over", false)):
 		var caption := ""
 		if bool(snap.get("shootout_active", false)):
@@ -579,12 +614,32 @@ func _sync_match_over(snap: Dictionary) -> void:
 		if not match_over.is_choice():
 			if not bool(runtime.is_net_client()):
 				runtime.begin_phase_break()
+			match_over.set_choice_device(_over_device())
 			match_over.open_choice()
 			_release_sticks()
 			_release_buttons()
 		return
 	if match_over.is_open():
 		match_over.dismiss()
+
+
+# The 120' draw parks the series in C++ (shootout_order_pending). Both peers open
+# the order screen; each edits its own half and the host starts the series.
+func _sync_shootout_order_pending(snap: Dictionary) -> void:
+	var pending := bool(snap.get("shootout_order_pending", false))
+	if not pending:
+		if _pending_order_active:
+			shootout_order.close_now()
+			_pending_order_active = false
+		return
+	if shootout_order == null or shootout_order.is_open() \
+			or side_select_overlay != null:
+		return
+	# Same as the pause screen: a direction held through the 120' whistle must
+	# not stay held when this overlay takes the input.
+	_release_sticks()
+	_release_buttons()
+	_open_shootout_order(true)
 
 
 # A level score at the end of regulation: the C++ referee latched the extra-time
@@ -610,9 +665,162 @@ func _on_end_choice(id: String) -> void:
 		"classic":
 			runtime.continue_after_phase_break()
 		"penalties":
-			runtime.start_shootout()
+			# Irreversible: the choice menu goes away, its order screen takes over.
+			match_over.dismiss()
+			_release_sticks()
+			_release_buttons()
+			# Both peers open the order screen from this snapshot flag.
+			runtime.set_shootout_order_pending(true)
+			_open_shootout_order()
 		"draw":
 			runtime.debug_force_game_over()
+
+
+# Order screen between the 90:00 PENALTIES choice and StartShootout. Local 2P
+# shows both squads side by side; in a network match each peer configures its
+# own half in parallel (the client sends its order to the host).
+func _open_shootout_order(pending := false) -> void:
+	if shootout_order == null or shootout_order.is_open():
+		return
+	var teams := _human_teams()
+	var lists: Array = []
+	for raw_team in teams:
+		var team := int(raw_team)
+		var entries: Array = runtime.get_shootout_order(team)
+		if entries.is_empty():
+			continue
+		var device := _order_device(team)
+		var side := "home" if team == 0 else "away"
+		lists.append({
+			"team": team,
+			"name": _order_team_name(team),
+			"crest": UiAssets.package_crest(ShellState.match_package.get(side, {})),
+			"entries": entries,
+			"device_kind": str(device.get("kind", "keyboard")),
+			"device_id": int(device.get("device", 0)),
+			"local": true,
+		})
+	if lists.is_empty():
+		# Without a local order there is nothing to configure; only an offline
+		# match may fall back to the default series, a peer must wait for start.
+		if not bool(runtime.is_net_active()):
+			runtime.start_shootout()
+		return
+	# The screen always keeps two halves. A team that is not ordered here (the
+	# AI in 1P, the opponent on a net host) shows a READY plate.
+	if lists.size() == 1:
+		var other := 1 - int(lists[0]["team"])
+		var other_entries: Array = runtime.get_shootout_order(other)
+		if not other_entries.is_empty():
+			var other_side := "home" if other == 0 else "away"
+			lists.append({
+				"team": other,
+				"name": _order_team_name(other),
+				"crest": UiAssets.package_crest(
+					ShellState.match_package.get(other_side, {})),
+				"entries": other_entries,
+				"device_kind": "",
+				"device_id": -1,
+				# Offline the AI half is fixed; in a net match the plate waits
+				# until that peer's order actually arrives.
+				"ready": not bool(runtime.is_net_active()) \
+					or bool(runtime.is_shootout_order_prepared(other)),
+				"local": false,
+			})
+	lists.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["team"]) < int(b["team"]))
+	_pending_order_active = pending
+	shootout_order.open_lists(lists)
+
+
+func _order_device(team: int) -> Dictionary:
+	for controller in ShellState.controllers:
+		if not (controller is Dictionary):
+			continue
+		var side := "away" if str(controller.get("side", "home")) == "away" else "home"
+		var side_team := 1 if side == "away" else 0
+		if side_team == team:
+			return {
+				"kind": str(controller.get("kind", "keyboard")),
+				"device": int(controller.get("device", 0)),
+			}
+	return {}
+
+
+func _order_team_name(team: int) -> String:
+	var side := "home" if team == 0 else "away"
+	var name := str(ShellState.match_package.get(side, {}).get("short_name", "")).strip_edges()
+	if name.is_empty():
+		name = str(ShellState.match_package.get(side, {}).get("name", "")).strip_edges()
+	if name.is_empty():
+		name = "TEAM %d" % (team + 1)
+	return name
+
+
+func _on_shootout_order_confirmed(orders: Array) -> void:
+	if bool(runtime.is_net_client()):
+		# Each peer orders its own team; send it and wait for the host to start.
+		for order in orders:
+			runtime.send_shootout_order(int(order.get("team", -1)), order.get("ids", []), true)
+		return
+	for order in orders:
+		var team := int(order.get("team", -1))
+		if team < 0 or not bool(runtime.set_shootout_order(team, order.get("ids", []))):
+			shootout_order.set_note("Could not apply the order")
+			return
+	if bool(runtime.is_net_active()):
+		# The peer's half is configured in parallel; start once its order is in.
+		_net_order_pending = true
+		_sync_net_order_start()
+		return
+	if not bool(runtime.start_shootout()):
+		shootout_order.set_note("Could not start the shootout")
+		return
+	_pending_order_active = false
+	shootout_order.close_order()
+
+
+# Net host: the series starts when both halves have their confirmed order.
+func _sync_net_order_start() -> void:
+	if not _net_order_pending or side_select_overlay != null \
+			or not bool(runtime.is_net_active()) \
+			or bool(runtime.is_net_client()):
+		return
+	if not bool(runtime.is_shootout_order_prepared(1 - _net_local_team())):
+		return
+	_net_order_pending = false
+	runtime.start_shootout()
+	shootout_order.close_order()
+
+
+# The opponent plate shows READY only after that peer confirmed its order.
+func _sync_order_plate() -> void:
+	if shootout_order == null or not shootout_order.is_open() \
+			or not bool(runtime.is_net_active()):
+		return
+	var own := shootout_order.local_team()
+	if own < 0:
+		return
+	shootout_order.set_plate_ready(1 - own,
+		bool(runtime.is_shootout_order_prepared(1 - own)))
+
+
+# A side took its READY back: un-arm the host's start gate and clear the
+# prepared flag (locally on the host, over the wire from a net client).
+func _on_shootout_order_unreadied(team: int) -> void:
+	_net_order_pending = false
+	if bool(runtime.is_net_client()):
+		runtime.send_shootout_order(team, [], false)
+	else:
+		runtime.set_shootout_order_prepared(team, false)
+
+
+# The other window now owns the pad: zero it, or the runtime keeps the last
+# stick/button state and the player keeps running with the match unfocused.
+func _on_window_focus_lost() -> void:
+	if started:
+		_release_sticks()
+		_release_buttons()
 
 
 # Function states are edge-tracked too: a direction held when the pause opens
@@ -691,6 +899,17 @@ func _over_owner_ok(device: int) -> bool:
 	return device < 0
 
 
+# The device that owns the local choice (P1): a gamepad id, or -1 for keyboard.
+func _over_device() -> int:
+	for controller in ShellState.controllers:
+		if not (controller is Dictionary):
+			continue
+		if str(controller.get("kind", "keyboard")) == "keyboard":
+			return -1
+		return int(controller.get("device", -1))
+	return -1
+
+
 func _on_pause_resume() -> void:
 	# LAN pause is peer-equal: the host only unpauses once every peer has voted
 	# (NetMatchSession::ProcessHost consumes the all-resume-ready event).
@@ -717,13 +936,47 @@ func _on_ready_cancelled() -> void:
 
 func _update_network_pause(snap: Dictionary) -> void:
 	var paused := bool(snap.get("paused", false))
-	var blocked := bool(snap.get("game_over", false)) \
+	var game_over := bool(snap.get("game_over", false))
+	var blocked := game_over \
 		or bool(snap.get("shootout_active", false)) \
+		or bool(snap.get("shootout_order_pending", false)) \
 		or bool(snap.get("phase_break", false)) \
 		or bool(snap.get("phase_break_pending", false))
 	var info: Dictionary = runtime.net_lobby()
 	var lobby: Dictionary = info.get("lobby", {})
 	var side_select := bool(lobby.get("side_select", false))
+	# The roster change that opens side selection is only visible as a delta:
+	# remember the live list until the flag flips.
+	var roster_status := ""
+	var missing_peer := false
+	if side_select:
+		roster_status = _roster_change_status(lobby)
+		# Leaving the page is blocked while a whole side is unmanned (the peer
+		# left): the freed side plays as AI but the exit used to land on a dead
+		# pause, so the host waits for the rejoin or confirms with READY.
+		var filled := [false, false]
+		for player in lobby.get("players", []):
+			var side := int(player.get("side", 2))
+			if side == 0 or side == 1:
+				filled[side] = true
+		missing_peer = not filled[0] or not filled[1]
+	else:
+		_net_last_player_ids = _lobby_player_ids(lobby)
+
+	# A disconnect/join owns the screen even over the 90:00 choice, the penalty
+	# order, a running shootout or the period break: the host pauses, the freed
+	# side goes to AI, and every peer returns to the side page. The series order
+	# lives in C++ and survives, so a rejoin can take the same team back and
+	# continue it.
+	if side_select and not game_over:
+		_net_order_pending = false
+		if shootout_order != null and shootout_order.is_open():
+			shootout_order.close_now()
+		if pause_menu.is_open():
+			pause_menu.dismiss()
+		_ensure_side_select_overlay(roster_status, missing_peer)
+		return
+
 	# The phase break is a resume vote on every peer too: keep its overlay and
 	# only refresh the vote counts.
 	if pause_menu.is_break():
@@ -736,13 +989,6 @@ func _update_network_pause(snap: Dictionary) -> void:
 			return
 		_show_resume_votes(lobby)
 		return
-	# The roster change that opens side selection is only visible as a delta:
-	# remember the live list until the flag flips.
-	var roster_status := ""
-	if side_select:
-		roster_status = _roster_change_status(lobby)
-	else:
-		_net_last_player_ids = _lobby_player_ids(lobby)
 
 	if not paused:
 		_resume_sequence = false
@@ -763,13 +1009,6 @@ func _update_network_pause(snap: Dictionary) -> void:
 			hud.set_visible(true)
 		if pause_menu.is_open():
 			pause_menu.dismiss()
-		return
-	if side_select:
-		# Mirrored in-match side selection (pause menu item or a C++ roster
-		# change): the overlay replaces the pause menu on every peer.
-		if pause_menu.is_open() and (game_plan == null or not game_plan.is_open()):
-			pause_menu.dismiss()
-		_ensure_side_select_overlay(roster_status)
 		return
 	if not _menu_open():
 		pause_menu.set_team(_pause_team(-1))
@@ -824,7 +1063,8 @@ func _open_side_select() -> void:
 	_ensure_side_select_overlay()
 
 
-func _ensure_side_select_overlay(status: String = "") -> void:
+func _ensure_side_select_overlay(status: String = "",
+		missing_peer := false) -> void:
 	if side_select_overlay != null or _host_lost:
 		return
 	_side_select_layer = CanvasLayer.new()
@@ -838,6 +1078,7 @@ func _ensure_side_select_overlay(status: String = "") -> void:
 	overlay.connect("closed", _on_side_select_closed)
 	_side_select_layer.add_child(overlay)
 	side_select_overlay = overlay
+	overlay.call("set_missing_peer", missing_peer)
 	if not status.is_empty():
 		overlay.call("set_status", status)
 	# Fade only the side-select content: the stage/scrim must cover the pitch from
@@ -872,9 +1113,11 @@ func _close_side_select_overlay(reopen_pause: bool) -> void:
 	if not reopen_pause or _host_lost:
 		return
 	# A commit resumed the match (nothing to show); a cancel stayed paused, so
-	# the settings screen that opened side select comes back.
+	# the settings screen that opened side select comes back. At the 90:00 draw
+	# the choice screen already owns the pause, so do not stack Settings on it.
 	var snap: Dictionary = runtime.get_snapshot()
-	if bool(snap.get("paused", false)):
+	if bool(snap.get("paused", false)) \
+			and not (match_over != null and match_over.is_choice()):
 		pause_menu.open_settings_page()
 
 
@@ -967,6 +1210,9 @@ func _handle_gamepad_button(event: InputEventJoypadButton) -> void:
 	var device := int(event.device)
 	var button := int(event.button_index)
 	var pressed := bool(event.pressed)
+	if shootout_order != null and shootout_order.is_open():
+		shootout_order.handle_joy(event)
+		return
 	if match_over.is_open():
 		if pressed and (not match_over.is_choice() or _over_owner_ok(device)):
 			match_over.handle_joy(event)
@@ -1038,19 +1284,16 @@ func _handle_gamepad_button(event: InputEventJoypadButton) -> void:
 
 func _handle_gamepad_motion(event: InputEventJoypadMotion) -> void:
 	var device := int(event.device)
+	if shootout_order != null and shootout_order.is_open():
+		shootout_order.handle_joy_motion(event)
+		return
 	if match_over.is_open():
 		return
 	if game_plan != null and game_plan.is_open():
 		game_plan.handle_joy_motion(event)
 		return
 	if pause_menu.is_open():
-		if int(event.axis) != JOY_AXIS_LEFT_Y or absf(event.axis_value) <= 0.5:
-			return
-		var now := Time.get_ticks_msec()
-		if now - _pause_stick_ms < 220:
-			return
-		_pause_stick_ms = now
-		_handle_key(_synthetic_key(KEY_DOWN if event.axis_value > 0.0 else KEY_UP))
+		# PauseScreen polls the stick itself (GamepadRepeat).
 		return
 	if hud.is_taker_menu_open():
 		if hud.accepts_taker_menu_joy(device):
@@ -1096,6 +1339,9 @@ func _forward_overlay_input(event: InputEvent) -> void:
 
 
 func _handle_key(key_event: InputEventKey) -> void:
+	if shootout_order != null and shootout_order.is_open():
+		shootout_order.handle_key(key_event)
+		return
 	if key_event.keycode == KEY_F4:
 		if key_event.pressed:
 			_start_fresh_match()
@@ -1218,6 +1464,8 @@ func _start_fresh_match() -> void:
 	replay.reset()
 	hud.reset()
 	shootout.reset()
+	if shootout_order != null:
+		shootout_order.close_now()
 	match_over.hide_now()
 	# The previous match's committed plan must not leak into the new one.
 	if pause_menu != null:

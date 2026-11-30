@@ -18,6 +18,7 @@ signal ready_cancelled
 
 const SIDE_SELECT_SCENE := preload("res://scenes/ui/settings_side_select.tscn")
 const HINTS_SCENE := preload("res://scenes/ui/ui_hints_bar.tscn")
+const StickRepeat := preload("res://scripts/ui/gamepad_repeat.gd")
 const HEADER_H := 156.0
 const PAUSE_W := 1700.0
 const LINEUP_W := 840.0
@@ -139,6 +140,7 @@ var _package: Dictionary = {}
 var _team_id := 0
 var _page := Page.MENU
 var _quit_page := 0
+var _stick := StickRepeat.new()
 var _nav: Node = null
 var _menu_tiles: Array[BentoTile] = []
 # Phase break reuses this screen: the scoreboard shows the period caption and
@@ -549,12 +551,16 @@ func handle_key(event: InputEventKey) -> bool:
 func _input(event: InputEvent) -> void:
 	if not visible or has_local_side_select():
 		return
+	# The same pad is visible to both windows: an unfocused one must not switch
+	# pages either.
+	if not InputSetup.window_focused(self):
+		return
 	if not (event is InputEventJoypadMotion):
 		return
 	var motion := event as InputEventJoypadMotion
 	if _page == Page.SETTINGS:
-		settings_screen.handle_motion(motion)
-		get_viewport().set_input_as_handled()
+		if settings_screen.is_capturing() and settings_screen.handle_motion(motion):
+			get_viewport().set_input_as_handled()
 		return
 	if _page != Page.MENU:
 		return
@@ -573,6 +579,20 @@ func _set_gamepad(value: bool) -> void:
 		return
 	_gamepad = value
 	_apply_hints()
+
+
+func _poll_stick() -> void:
+	if _showing_ready or has_local_side_select() or not InputSetup.window_focused(self):
+		return
+	if _page == Page.SETTINGS and settings_screen.is_capturing():
+		return
+	var direction: Vector2i = _stick.poll()
+	if direction == Vector2i.ZERO:
+		return
+	if _page == Page.SETTINGS:
+		settings_screen.handle_nav(direction)
+	else:
+		_on_moved(direction)
 
 
 func handle_joy(event: InputEventJoypadButton) -> bool:
@@ -695,10 +715,14 @@ func _settings_context() -> Dictionary:
 
 
 func _process(_delta: float) -> void:
+	if not visible:
+		_stick.reset()
+		return
+	_poll_stick()
 	# The pause owns a frozen match, but a network peer's plan commit/substitute
 	# lands a tick or two later. Poll the live squad so the card follows it
 	# without rebuilding every frame.
-	if not visible or _runtime == null or not is_instance_valid(_runtime):
+	if _runtime == null or not is_instance_valid(_runtime):
 		return
 	var now := Time.get_ticks_msec()
 	if now - _lineup_poll_ms < 200:

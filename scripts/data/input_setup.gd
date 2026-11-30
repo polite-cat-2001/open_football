@@ -12,6 +12,14 @@ const KEYBOARD_DEVICE := 0
 const KEYBOARD_NAME := "Keyboard"
 
 
+# A gamepad is visible to every process on the PC (SDL reads it process-wide),
+# so two instances on one machine would both act on it. Only the focused window
+# may use it; headless has no focus and must keep working.
+static func window_focused(node: Node) -> bool:
+	var window := node.get_window()
+	return window == null or DisplayServer.get_name() == "headless" or window.has_focus()
+
+
 static func default_entry() -> Dictionary:
 	return {"side": "home", "kind": "keyboard", "device": KEYBOARD_DEVICE, "name": KEYBOARD_NAME}
 
