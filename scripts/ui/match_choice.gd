@@ -1,7 +1,7 @@
 class_name MatchChoiceScreen
 extends MatchOverScreen
 # 90:00 draw: what happens next. The host (or P1 locally) picks classic extra
-# time + penalties, the series straight away, or accepts the draw.
+# time + penalties, the series (through the taker-order screen), or accepts the draw.
 
 signal option_chosen(id: String)
 
@@ -27,6 +27,12 @@ func _on_tile_pressed(id: String) -> void:
 	if _online:
 		return
 	option_chosen.emit(id)
+
+
+func handle_nav(direction: Vector2i) -> bool:
+	if _online:
+		return true
+	return super.handle_nav(direction)
 
 
 # Thin client: the host decides, so every tile is dimmed and dead locally and

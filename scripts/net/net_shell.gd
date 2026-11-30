@@ -70,8 +70,20 @@ static func note_local_device(tree: SceneTree, kind: String, device_id: int) -> 
 	var node := runtime(tree)
 	if node == null:
 		return
+	var slot := -1
 	if kind == "gamepad" and device_id >= 0:
-		node.register_gamepad(device_id)
+		slot = int(node.register_gamepad(device_id))
+	if kind == "gamepad" and slot < 0:
+		# The runtime refused the device: keep the match playable on the keyboard.
+		kind = "keyboard"
+		device_id = 0
+	# Publish now: the network host creates its match in the hub, before the
+	# match scene's _configure_input runs. The device is chosen here (side select).
+	node.set_controller_setup([{
+		"side": 1 if side == "away" else -1,
+		"kind": kind,
+		"slot": slot,
+	}])
 	ShellState.set_controllers([{
 		"side": side,
 		"kind": kind,

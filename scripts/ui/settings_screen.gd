@@ -1139,24 +1139,14 @@ func handle_joy(event: InputEventJoypadButton) -> bool:
 
 
 func handle_motion(event: InputEventJoypadMotion) -> bool:
-	if not visible:
+	if not visible or _capture.is_empty():
 		return false
-	if not _capture.is_empty():
-		if _capture["kind"] != "button" or absf(event.axis_value) <= 0.7:
-			return false
-		SettingsStore.set_gamepad_buttons_at(int(_capture["index"]),
-			SettingsStore.encode_axis(int(event.axis), event.axis_value > 0.0))
-		_finish_gamepad_capture()
-		return true
-	if absf(event.axis_value) <= 0.6:
+	if _capture["kind"] != "button" or absf(event.axis_value) <= 0.7:
 		return false
-	if int(event.axis) in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y]:
-		if int(event.axis) == JOY_AXIS_LEFT_X:
-			_move(0, 1 if event.axis_value > 0.0 else -1)
-		else:
-			_move(1 if event.axis_value > 0.0 else -1, 0)
-		return true
-	return false
+	SettingsStore.set_gamepad_buttons_at(int(_capture["index"]),
+		SettingsStore.encode_axis(int(event.axis), event.axis_value > 0.0))
+	_finish_gamepad_capture()
+	return true
 
 
 func _finish_gamepad_capture() -> void:

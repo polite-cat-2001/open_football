@@ -243,12 +243,11 @@ func _build_state() -> Dictionary:
 
 
 func _note_input(input: Dictionary) -> void:
+	# Side select owns the match device; kits only route their own cursor.
 	_input_device = {
 		"kind": str(input.get("kind", "keyboard")),
 		"device": int(input.get("device", 0)),
 	}
-	NET_SHELL.note_local_device(get_tree(), str(_input_device["kind"]),
-		int(_input_device["device"]))
 
 
 func _on_side_move(side: int, delta: int, input: Dictionary) -> void:

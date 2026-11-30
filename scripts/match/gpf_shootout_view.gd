@@ -113,7 +113,8 @@ func _build_ui() -> void:
 	shootout_layer.visible = false
 	add_child(shootout_layer)
 
-	# Fade first: circles and banners stay above it.
+	# Black reposition fade. It is raised above the circles/banner at the end of
+	# _build_ui so the black frame hides the whole shootout chrome too.
 	shootout_fade = ColorRect.new()
 	shootout_fade.color = Color(0, 0, 0, 0)
 	shootout_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -134,3 +135,5 @@ func _build_ui() -> void:
 	shootout_banner.add_theme_constant_override("outline_size", 8)
 	shootout_banner.visible = false
 	shootout_layer.add_child(shootout_banner)
+	# The black reposition fade covers the circles and banner as well.
+	shootout_layer.move_child(shootout_fade, shootout_layer.get_child_count() - 1)

@@ -312,7 +312,8 @@ func _run() -> void:
 				"the pause menu shows the resume vote tally")
 			slice.call("_on_pause_resume")
 			# Headless frames can be far shorter than a 10 ms sim tick; drive the
-			# network session explicitly so the resume vote is consumed.
+			# network session explicitly and wait out the 1200 ms resume delay.
+			await create_timer(1.4).timeout
 			runtime.step_fixed(5)
 			await _frames(12)
 			snap = runtime.get_snapshot()
@@ -385,6 +386,7 @@ func _run() -> void:
 				_check(bool(snap.get("paused", false)), "cancel keeps the match paused")
 				_check(pause_menu.is_open(), "cancel returns to the pause menu")
 				slice.call("_on_pause_resume")
+				await create_timer(1.4).timeout
 				runtime.step_fixed(5)
 				await _frames(10)
 				_check(not bool(runtime.get_snapshot().get("paused", true)),
@@ -404,6 +406,7 @@ func _run() -> void:
 			_check(break_menu.screen.continue_tile.title == "BEGIN SECOND HALF",
 				"the break continue tile begins the second half")
 			slice.call("_on_pause_resume")
+			await create_timer(1.4).timeout
 			runtime.step_fixed(5)
 			await _frames(12)
 			snap = runtime.get_snapshot()
@@ -423,6 +426,19 @@ func _run() -> void:
 		current_scene.call("_return_to_main_menu")
 		await _frames(8)
 	_check(not NET_SHELL.is_active(self), "returning to the menu leaves the LAN session")
+
+	# A peer disconnect blocks leaving the in-match side page (that exit left a
+	# dead pause) until the peer returns or the host confirms the roster.
+	var sides_page: Control = load("res://scripts/ui/network_sides.gd").new()
+	sides_page.set("resume_mode", true)
+	sides_page.call("set_missing_peer", true)
+	sides_page.call("_cancel_resume")
+	_check(bool(sides_page.get("_missing_peer"))
+		and not bool(sides_page.get("_cancel_requested")),
+		"a missing side blocks leaving the side page")
+	sides_page.call("_note_roster_change", [1], [1, 2])
+	_check(not bool(sides_page.get("_missing_peer")), "a rejoin clears the block")
+	sides_page.free()
 
 	NetworkSettings.reset()
 	NetworkSettings.config_path = NetworkSettings.CONFIG_PATH

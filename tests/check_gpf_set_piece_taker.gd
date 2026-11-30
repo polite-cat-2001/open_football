@@ -91,12 +91,12 @@ func _candidate(id: int, team: int, name: String, role: String = "player",
 
 
 func _snapshot(hud_player: int, taker: int, team: int, menu_open: bool = false,
-		in_set_piece: bool = true, local: bool = true) -> Dictionary:
+		in_set_piece: bool = true, local: bool = true, piece := 3) -> Dictionary:
 	return {
 		"score0": 1, "score1": 0, "match_time_ms": 600000, "match_phase": 1,
 		"team0_name": "HOME", "team1_name": "AWAY", "human_team": team,
 		"in_play": false, "in_set_piece": in_set_piece,
-		"set_piece_type": 3, "referee_set_piece": 3, "referee_team": team,
+		"set_piece_type": piece, "referee_set_piece": piece, "referee_team": team,
 		"referee_taker": taker, "set_piece_taker": taker,
 		"set_piece_hud_player": hud_player, "set_piece_human_taker": local,
 		"set_piece_local_taker": local,
@@ -311,6 +311,18 @@ func _check_auto_close() -> void:
 	hud.update(_snapshot(10, 11, 0, true, true, false), 10, 0, false, "Afternoon")
 	_check(not hud.is_taker_menu_open(), "losing the human taker closes the menu")
 	_check(not fake.menu_open, "the bridge menu is closed on auto-close")
+
+	# Kickoff (1) and throw-in (5) takers are fixed: the menu closes there.
+	fake.snapshot = _snapshot(10, 10, 0)
+	hud.update(fake.snapshot, 10, 0, false, "Afternoon")
+	_check(hud.toggle_taker_menu("keyboard", 0), "menu opens before the kickoff check")
+	hud.update(_snapshot(10, 10, 0, true, true, true, 1), 10, 0, false, "Afternoon")
+	_check(not hud.is_taker_menu_open(), "a kickoff closes the menu")
+	fake.snapshot = _snapshot(10, 10, 0)
+	hud.update(fake.snapshot, 10, 0, false, "Afternoon")
+	_check(hud.toggle_taker_menu("keyboard", 0), "menu opens before the throw-in check")
+	hud.update(_snapshot(10, 10, 0, true, true, true, 5), 10, 0, false, "Afternoon")
+	_check(not hud.is_taker_menu_open(), "a throw-in closes the menu")
 	_drop(hud)
 	await _wait()
 

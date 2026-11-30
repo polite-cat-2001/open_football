@@ -28,7 +28,6 @@ var _chooser_sides: Array = []
 var _default_sent := [false, false]
 var _applying := false
 var _last_revision := -1
-var _last_device := -1
 var _input_device := {"kind": "keyboard", "device": 0}
 var _catalog_error := false
 var _status := ""
@@ -493,18 +492,12 @@ func _build_state() -> Dictionary:
 
 
 func _note_input(input: Dictionary) -> void:
-	var kind := str(input.get("kind", "keyboard"))
-	var device_id := int(input.get("device", 0))
-	_input_device = {"kind": kind, "device": device_id}
-	_send_device(0 if kind == "keyboard" else 1)
-	NET_SHELL.note_local_device(get_tree(), kind, device_id)
-
-
-func _send_device(device: int) -> void:
-	if device == _last_device:
-		return
-	_last_device = device
-	NET_SHELL.action(get_tree(), "set_device", 0, device, 0)
+	# The match device is chosen on the side-select screen. Later screens drive
+	# their own menus from whatever device is used, but must not rebind the pad.
+	_input_device = {
+		"kind": str(input.get("kind", "keyboard")),
+		"device": int(input.get("device", 0)),
+	}
 
 
 func _on_side_move(side: int, field: String, delta: int, input: Dictionary) -> void:
