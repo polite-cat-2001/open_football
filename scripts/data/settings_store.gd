@@ -29,12 +29,21 @@ const GAMEPAD_BUTTON_LABELS := [
 # (-(2*axis+1) = negative half, -(2*axis+2) = positive half).
 const GAMEPAD_BUTTON_DEFAULTS := [-3, -2, -4, -1, 3, 1, 0, 2, 9, -10, 10, -12, 4, 6]
 
+# Indexed by the C++ e_ButtonFunction (Up, Right, Down, Left first).
 const GAMEPAD_FUNCTION_LABELS := [
+	"up", "right", "down", "left",
 	"through pass", "high pass", "normal pass", "shoot",
 	"keeper to ball", "sliding", "pressure", "team pressure",
 	"switch", "special", "sprint", "dribble", "select", "start",
 ]
-const GAMEPAD_FUNCTION_DEFAULTS := [4, 5, 6, 7, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+# e_ControllerButton ids: Up, Right, Down, Left, Y, B, A, X, L1, L2, R1, R2,
+# Select, Start. The movement half must stay in front: C++ maps index -> function.
+const GAMEPAD_FUNCTION_DEFAULTS := [
+	0, 1, 2, 3,
+	4, 5, 6, 7,
+	4, 5, 6, 7,
+	8, 9, 10, 11, 12, 13,
+]
 
 const GAMEPLAY_DEFAULTS := {
 	"shortpass_direction": 0.4,
@@ -128,9 +137,15 @@ static func ensure_loaded() -> void:
 			GAMEPAD_BUTTON_DEFAULTS[i]))
 
 	_gp_functions = GAMEPAD_FUNCTION_DEFAULTS.duplicate()
+	# Configs written before the movement half existed stored only the 14 action
+	# functions; they now live at index 4 and the fixed movement half goes first.
+	var legacy_functions := _config.has_section_key("gamepad", "function0") \
+			and not _config.has_section_key("gamepad", "function17")
+	var function_offset := 4 if legacy_functions else 0
 	for i in _gp_functions.size():
-		_gp_functions[i] = int(_config.get_value("gamepad", "function%d" % i,
-			GAMEPAD_FUNCTION_DEFAULTS[i]))
+		if i >= function_offset:
+			_gp_functions[i] = int(_config.get_value("gamepad",
+				"function%d" % (i - function_offset), GAMEPAD_FUNCTION_DEFAULTS[i]))
 	_rebuild_function_keys()
 
 
