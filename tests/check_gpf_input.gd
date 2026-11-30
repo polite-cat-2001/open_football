@@ -24,6 +24,10 @@ var runtime: Node
 
 
 func _init() -> void:
+	SettingsStore.reset_for_tests()
+	SettingsStore.config_path = "user://check_gpf_input.cfg"
+	if FileAccess.file_exists(SettingsStore.config_path):
+		DirAccess.remove_absolute(SettingsStore.config_path)
 	var package := MatchPackageFixture.build(DATA_ROOT, HOME_ID, AWAY_ID, {"duration": 0.0})
 	if package.is_empty():
 		print("CHECK FAIL: match package could not be built")
@@ -83,6 +87,9 @@ func _setup_gamepad_away() -> int:
 	_check(slot >= 0, "the shell can register a gamepad device")
 	if slot < 0:
 		return -1
+	# The shell's own order: register the pad, hand over its settings, then start
+	# the match (gpf_slice._ready). Movement must stay on the left stick.
+	SettingsStore.apply_to_runtime(runtime)
 	runtime.set_controller_setup([
 		{"side": 1, "kind": "gamepad", "slot": slot},
 	])

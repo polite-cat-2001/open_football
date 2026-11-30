@@ -96,6 +96,18 @@ func _run() -> void:
 	_check(is_equal_approx(float(runtime_values["gameplay_shot_curlaimout"]),
 		0.3333 * SettingsStore.CURL_AIM_MAX), "curl aim reaches C++ in radians")
 
+	# A config written before the movement half existed keeps its actions and
+	# gains the fixed movement entries in front.
+	SettingsStore.reset_for_tests()
+	var legacy := ConfigFile.new()
+	legacy.set_value("gamepad", "function0", 4)
+	legacy.save(TEST_CONFIG)
+	SettingsStore.config_path = TEST_CONFIG
+	var migrated := SettingsStore.gamepad_functions()
+	_check(migrated.size() == 18, "legacy function config grows to 18 entries")
+	_check(int(migrated[0]) == 0 and int(migrated[1]) == 1 and int(migrated[4]) == 4,
+		"legacy actions shift to index 4, movement defaults stay in front")
+
 	DirAccess.remove_absolute(TEST_CONFIG)
 	SettingsStore.reset_for_tests()
 
