@@ -16,7 +16,7 @@ const UI_ASSETS := preload("res://scripts/data/ui_assets.gd")
 @onready var view: KitSelectView = $KitSelectView
 
 var catalog := KitCatalog.new()
-var team_catalog := TeamCatalog.new()
+var team_catalog := TeamCatalog.shared()
 var sides: Array = []
 var sides_ready := false
 var active_side := 0

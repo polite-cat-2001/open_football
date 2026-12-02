@@ -12,6 +12,11 @@ const STADIUM_TEXTURE := "res://assets/ui/menu/stadium.jpg"
 
 var overlay_mode := false
 
+# The stage is re-built for every shell screen; a plain load() drops the decoded
+# 2560x1750 JPEG with the old scene and the next screen pays ~60 ms to decode it
+# again. Keep one copy for the process.
+static var _texture: Texture2D = null
+
 var _texture_ready := false
 
 
@@ -40,7 +45,9 @@ func set_overlay_mode(enabled: bool) -> void:
 func _setup_photo() -> void:
 	if photo == null:
 		return
-	photo.texture = load(STADIUM_TEXTURE)
+	if _texture == null:
+		_texture = load(STADIUM_TEXTURE)
+	photo.texture = _texture
 	photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_texture_ready = true

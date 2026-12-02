@@ -5,6 +5,11 @@ extends Control
 # SubViewport so the menu's 2D canvas stays flat.
 
 const VIEWPORT_SIZE := Vector2i(640, 480)
+# The screen appears behind UiTransition's 240 ms fade-in, and a SubViewport that
+# is not being drawn in that window does not consume UPDATE_ONCE: the preview then
+# stays blank (white render target) until the next kit change. Render for real
+# until the fade is over, then freeze the (static) diorama.
+const WARM_MS := 700
 
 var home_kit: Dictionary = {}
 var away_kit: Dictionary = {}
@@ -22,6 +27,18 @@ var _away_name: Label
 var _sub_viewport: SubViewport
 var _preview_3d: KitPreview3D
 var _built := false
+var _warm_until_ms := 0
+
+
+func _process(_delta: float) -> void:
+	if _warm_until_ms == 0 or Time.get_ticks_msec() < _warm_until_ms:
+		return
+	_warm_until_ms = 0
+	if _sub_viewport != null:
+		_sub_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	# The placeholder only covers the gap before the preview is built.
+	if _pitch_bg != null:
+		_pitch_bg.visible = false
 
 
 func _ready() -> void:
@@ -41,6 +58,7 @@ func setup(state: Dictionary) -> void:
 	away_kit = away.get("kit", {})
 	if _preview_3d != null:
 		_preview_3d.set_kits(home_kit, away_kit)
+		_refresh_preview()
 	_layout()
 
 
@@ -90,12 +108,6 @@ func _ensure_built() -> void:
 	_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(_sub)
 
-	_pitch_bg = ColorRect.new()
-	_pitch_bg.name = "PitchPlaceholder"
-	_pitch_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pitch_bg.color = UiTokens.KIT_PREVIEW_PITCH
-	add_child(_pitch_bg)
-
 	_pitch = TextureRect.new()
 	_pitch.name = "Pitch"
 	_pitch.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -105,11 +117,21 @@ func _ensure_built() -> void:
 	_pitch.visible = false
 	add_child(_pitch)
 
+	# On top of the render target: it covers the unrendered (blank) first frames
+	# and is hidden as soon as the viewport has drawn once.
+	_pitch_bg = ColorRect.new()
+	_pitch_bg.name = "PitchPlaceholder"
+	_pitch_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pitch_bg.color = UiTokens.KIT_PREVIEW_PITCH
+	add_child(_pitch_bg)
+
 	_sub_viewport = SubViewport.new()
 	_sub_viewport.name = "PreviewViewport"
 	_sub_viewport.size = VIEWPORT_SIZE
 	_sub_viewport.own_world_3d = true
-	_sub_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	# Started disabled: a request made before the 3D nodes exist (and before the
+	# screen is actually drawn) is wasted. `_refresh_preview` warms it up.
+	_sub_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_sub_viewport.disable_3d = false
 	add_child(_sub_viewport)
 	# Instantiating 22 skinned bodies is the expensive part of this screen. Do it
@@ -147,8 +169,21 @@ func _build_preview() -> void:
 	_preview_3d.set_kits(home_kit, away_kit)
 	_pitch.texture = _sub_viewport.get_texture()
 	_pitch.visible = true
+	# The diorama may still be blank for a frame; the screen is mid fade-in, so
+	# the placeholder only covers the deferred-build gap.
 	_pitch_bg.visible = false
+	_refresh_preview()
 	_layout()
+
+
+# Render the (static) diorama for a short window after every change: the screen
+# may still be fading in, and a SubViewport inside a transition that is not drawn
+# never gets its UPDATE_ONCE. Afterwards the last frame is kept as the texture.
+func _refresh_preview() -> void:
+	if _sub_viewport == null:
+		return
+	_warm_until_ms = Time.get_ticks_msec() + WARM_MS
+	_sub_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
 
 func _label(node_name: String, variation: StringName, text: String) -> Label:

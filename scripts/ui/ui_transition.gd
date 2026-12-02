@@ -130,7 +130,13 @@ func _swap(path: String, packed: PackedScene) -> void:
 func _swap_overlap(path: String, packed: PackedScene) -> Control:
 	var scene := packed
 	if scene == null:
-		scene = load(path) as PackedScene
+		# A hub may already be loading the scene in the background
+		# (ResourceLoader.load_threaded_request); take that result instead of
+		# loading it again on this thread. load_threaded_get blocks until done.
+		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			scene = ResourceLoader.load_threaded_get(path) as PackedScene
+		else:
+			scene = load(path) as PackedScene
 	if scene == null:
 		push_error("UiTransition: cannot load scene: " + path)
 		return null

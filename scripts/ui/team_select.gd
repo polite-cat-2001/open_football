@@ -16,7 +16,7 @@ const FIELD_TEAM := "team"
 
 @onready var view: TeamSelectView = $TeamSelectView
 
-var catalog := TeamCatalog.new()
+var catalog := TeamCatalog.shared()
 var national_league_id := -1
 var country_entries: Array = []
 var sides: Array = []
