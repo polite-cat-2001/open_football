@@ -16,7 +16,7 @@ const NETWORK_MATCH := preload("res://scripts/net/network_match.gd")
 
 @onready var view: MatchHubView = $MatchHubView
 
-var catalog := TeamCatalog.new()
+var catalog := TeamCatalog.shared()
 var kit_catalog := KitCatalog.new()
 
 var home_lineup: MatchLineup
@@ -46,6 +46,9 @@ func _ready() -> void:
 	view.exit_requested.connect(_on_exit_requested)
 	_setup_back_vote()
 	_load_data()
+	# START MATCH is a few seconds away at best: load the heavy match scene in the
+	# background now, so the curtain does not freeze on it.
+	ResourceLoader.load_threaded_request(MATCH_SCENE)
 	_poll_lobby()
 	set_process(true)
 

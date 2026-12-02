@@ -47,6 +47,9 @@ var _status_until_ms := 0
 func _ready() -> void:
 	add_to_group(&"ui_shell")
 	theme = UiTheme.load_or_build()
+	# The match scene is loaded from here in a moment; keep the heavy load off the
+	# frame that raises the loader curtain.
+	ResourceLoader.load_threaded_request(MATCH_SCENE)
 	view.set_overlay_mode(resume_mode)
 	view.setup([], {
 		"input_mode": "local_player",

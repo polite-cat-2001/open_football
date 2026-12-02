@@ -157,6 +157,16 @@ var _pitch_grass: Image
 var _pitch_overlay: Image
 
 static var _pitch_detail_cache := {}
+# The three macro maps cost ~0.6 s of single-threaded pixel work; they are made
+# once per process (the pattern is clock-seeded, so a rematch keeps it) and stay
+# in memory (~100 MB of textures) until exit.
+static var _pitch_map_cache := {}
+static var _pitch_mesh_cache: ArrayMesh = null
+# Source tiles: same every match, ~70 ms of image decode + format conversion each.
+static var _pitch_sources := {}
+# Worker that generates the maps for the first match (joined before the curtain).
+static var _pitch_thread: Thread = null
+static var _pitch_generated: Dictionary = {}
 
 
 func setup(runtime: Node, sun: DirectionalLight3D, fill: DirectionalLight3D) -> void:
@@ -493,20 +503,38 @@ func _apply_pitch_texture(root: Node3D) -> void:
 		return
 	_pitch_grass = grass
 	_pitch_overlay = overlay
-	var maps: Dictionary = _runtime.generate_pitch_maps(
-		PITCH_TEXTURE_WIDTH, PITCH_TEXTURE_HEIGHT, grass, overlay)
-	var albedo := maps.get("albedo") as Image
-	var normal := maps.get("normal") as Image
-	var roughness := maps.get("roughness") as Image
-	if albedo == null or albedo.is_empty() or normal == null or roughness == null:
-		push_warning("GpfRuntime returned no pitch maps")
-		return
+	# Empty while the generator runs on its worker; finish_pitch_maps() fills the
+	# material in before the loader curtain is dropped.
+	var maps := _pitch_map_textures(grass, overlay)
+	var combined := _pitch_combined_mesh(root)
+	var material := ShaderMaterial.new()
+	material.shader = load(PITCH_SHADER)
+	_assign_pitch_maps(material, maps)
+	_assign_pitch_detail(material, _pitch_detail_cache)
+	pitch_materials.append(material)
+	var surface := MeshInstance3D.new()
+	surface.name = "PitchSurface"
+	surface.mesh = combined
+	surface.material_override = material
+	surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(surface)
+	set_pitch_theme(pitch_theme)
 
+
+# One merged pitch mesh for the whole process: the four gpf_pitch.glb chunks and
+# their transforms never change, and the GDScript vertex merge is the expensive
+# half of building the surface.
+func _pitch_combined_mesh(root: Node3D) -> ArrayMesh:
+	var chunks := root.find_children("*", "MeshInstance3D", true, false)
+	for node in chunks:
+		(node as MeshInstance3D).visible = false
+	if _pitch_mesh_cache != null:
+		return _pitch_mesh_cache
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
-	for node in root.find_children("*", "MeshInstance3D", true, false):
+	for node in chunks:
 		var mesh_instance := node as MeshInstance3D
 		if mesh_instance.mesh == null:
 			continue
@@ -534,8 +562,6 @@ func _apply_pitch_texture(root: Node3D) -> void:
 			else:
 				for index in src_indices:
 					indices.append(base + index)
-		mesh_instance.visible = false
-
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -548,31 +574,94 @@ func _apply_pitch_texture(root: Node3D) -> void:
 	var tangent_tool := SurfaceTool.new()
 	tangent_tool.create_from(combined, 0)
 	tangent_tool.generate_tangents()
-	combined = tangent_tool.commit()
+	_pitch_mesh_cache = tangent_tool.commit()
+	return _pitch_mesh_cache
 
-	for image in [albedo, normal, roughness]:
+
+
+# Macro maps (albedo/normal/roughness) for the pitch shader. The C++ generator
+# seeds its Perlin from the wall clock, so the pattern is fixed once per process
+# (a rematch keeps the same grass); F7 is the way to re-roll it. Generating costs
+# ~0.6 s of single-threaded pixel work and runs on a worker; the shell awaits
+# is_pitch_pending() and calls finish_pitch_maps() (textures are created here,
+# on the main thread) before dropping the loader curtain.
+func _pitch_map_textures(grass: Image, overlay: Image) -> Dictionary:
+	if not _pitch_map_cache.is_empty():
+		return _pitch_map_cache
+	if _pitch_thread == null:
+		_pitch_generated = {}
+		_pitch_thread = Thread.new()
+		_pitch_thread.start(_generate_pitch_maps.bind(_runtime, grass, overlay))
+	return {}
+
+
+func is_pitch_pending() -> bool:
+	return _pitch_thread != null and _pitch_thread.is_alive()
+
+
+# Main thread: join the generator and put its maps on every pitch material.
+func finish_pitch_maps() -> void:
+	if _pitch_thread == null:
+		return
+	_pitch_thread.wait_to_finish()
+	_pitch_thread = null
+	var generated: Dictionary = _pitch_generated
+	_pitch_generated = {}
+	var textures := _pitch_textures_from_images(generated.get("maps", {}))
+	if textures.is_empty():
+		push_warning("GpfRuntime returned no pitch maps")
+		return
+	_pitch_map_cache = textures
+	var detail: Dictionary = generated.get("detail", {})
+	for material in pitch_materials:
+		_assign_pitch_maps(material, textures)
+		_assign_pitch_detail(material, detail)
+
+
+func _generate_pitch_maps(runtime: Node, grass: Image, overlay: Image) -> void:
+	_pitch_generated = {
+		"maps": runtime.generate_pitch_maps(
+			PITCH_TEXTURE_WIDTH, PITCH_TEXTURE_HEIGHT, grass, overlay),
+		# The micro-detail maps are GDScript pixel work too (~0.3 s): same worker.
+		"detail": pitch_detail_maps(grass),
+	}
+
+
+func _pitch_textures_from_images(generated: Dictionary) -> Dictionary:
+	var albedo := generated.get("albedo") as Image
+	var normal := generated.get("normal") as Image
+	var roughness := generated.get("roughness") as Image
+	if albedo == null or albedo.is_empty() or normal == null or roughness == null:
+		return {}
+	var textures := {}
+	for pair in [["albedo", albedo], ["normal", normal], ["roughness", roughness]]:
+		var image: Image = pair[1]
 		image.generate_mipmaps()
-	var detail: Dictionary = pitch_detail_maps(grass)
-	var material := ShaderMaterial.new()
-	material.shader = load(PITCH_SHADER)
-	material.set_shader_parameter("albedo_map", ImageTexture.create_from_image(albedo))
-	material.set_shader_parameter("normal_map", ImageTexture.create_from_image(normal))
-	material.set_shader_parameter("roughness_map", ImageTexture.create_from_image(roughness))
+		textures[pair[0]] = ImageTexture.create_from_image(image)
+	return textures
+
+
+func _assign_pitch_maps(material: ShaderMaterial, maps: Dictionary) -> void:
+	if maps.is_empty():
+		return
+	material.set_shader_parameter("albedo_map", maps["albedo"])
+	material.set_shader_parameter("normal_map", maps["normal"])
+	material.set_shader_parameter("roughness_map", maps["roughness"])
+
+
+func _assign_pitch_detail(material: ShaderMaterial, detail: Dictionary) -> void:
+	if detail.is_empty():
+		return
 	material.set_shader_parameter("detail_albedo", ImageTexture.create_from_image(detail["albedo"]))
 	material.set_shader_parameter("detail_normal", ImageTexture.create_from_image(detail["normal"]))
 	material.set_shader_parameter("detail_meters", PITCH_DETAIL_METERS)
 	material.set_shader_parameter("detail_strength", PITCH_DETAIL_STRENGTH)
-	pitch_materials.append(material)
-	var surface := MeshInstance3D.new()
-	surface.name = "PitchSurface"
-	surface.mesh = combined
-	surface.material_override = material
-	surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(surface)
-	set_pitch_theme(pitch_theme)
+
 
 
 func _pitch_source_image(path: String) -> Image:
+	if _pitch_sources.has(path):
+		return _pitch_sources[path]
 	var texture := load(path) as Texture2D
 	if texture == null:
 		return null
@@ -580,6 +669,7 @@ func _pitch_source_image(path: String) -> Image:
 	if image == null:
 		return null
 	image.convert(Image.FORMAT_RGBA8)
+	_pitch_sources[path] = image
 	return image
 
 
@@ -633,20 +723,22 @@ func regenerate_pitch() -> void:
 	if _pitch_grass == null or _pitch_overlay == null or pitch_materials.is_empty():
 		return
 	var started := Time.get_ticks_msec()
-	var maps: Dictionary = _runtime.generate_pitch_maps(
-		PITCH_TEXTURE_WIDTH, PITCH_TEXTURE_HEIGHT, _pitch_grass, _pitch_overlay)
-	var albedo := maps.get("albedo") as Image
-	var normal := maps.get("normal") as Image
-	var roughness := maps.get("roughness") as Image
-	if albedo == null or normal == null or roughness == null:
+	_pitch_map_cache.clear()
+	var textures := _pitch_textures_from_images(_runtime.generate_pitch_maps(
+		PITCH_TEXTURE_WIDTH, PITCH_TEXTURE_HEIGHT, _pitch_grass, _pitch_overlay))
+	if textures.is_empty():
 		return
-	for image in [albedo, normal, roughness]:
-		image.generate_mipmaps()
+	_pitch_map_cache = textures
 	for material in pitch_materials:
-		material.set_shader_parameter("albedo_map", ImageTexture.create_from_image(albedo))
-		material.set_shader_parameter("normal_map", ImageTexture.create_from_image(normal))
-		material.set_shader_parameter("roughness_map", ImageTexture.create_from_image(roughness))
+		_assign_pitch_maps(material, textures)
 	print("pitch regenerated in ", Time.get_ticks_msec() - started, " ms")
+
+
+func _exit_tree() -> void:
+	# Never leave the generator thread dangling when the scene goes away.
+	if _pitch_thread != null:
+		_pitch_thread.wait_to_finish()
+		_pitch_thread = null
 
 
 func _refresh_pitch_tint() -> void:

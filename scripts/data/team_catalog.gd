@@ -29,8 +29,14 @@ const TEAM_COLUMNS := [
 
 var error := ""
 
+# One catalog for the whole shell: the screen adapters (team select, hub, squad,
+# network) all read the same read-only database, and every open re-opened it and
+# re-scanned countries/leagues/teams. The instance caches those per query below.
+static var _shared: TeamCatalog = null
+
 var _reader: SqliteReader
 var _loaded := false
+var _loaded_root := ""
 var _countries: Array = []
 var _countries_loaded := false
 var _country_rows := {}
@@ -41,6 +47,7 @@ var _team_rows := {}
 var _national_league_id := -1
 var _national_league_loaded := false
 var _ratings := {}
+var _squads := {}
 var _fieldable := {}
 var _player_counts := {}
 var _eligibility := {}
@@ -48,9 +55,11 @@ var _eligibility_loaded := false
 
 
 func load_data_root(root: String = "") -> bool:
+	var data_root := resolve_data_root(root)
+	if _loaded and data_root == _loaded_root:
+		return true
 	close()
 	_reset()
-	var data_root := resolve_data_root(root)
 	var database_path := data_root.path_join(DATABASE_RELATIVE_PATH)
 	if not FileAccess.file_exists(database_path):
 		error = ("Team database not found at %s. " \
@@ -80,8 +89,15 @@ func load_data_root(root: String = "") -> bool:
 
 	_reader = reader
 	_loaded = true
+	_loaded_root = data_root
 	_load_eligibility(data_root)
 	return true
+
+
+static func shared() -> TeamCatalog:
+	if _shared == null:
+		_shared = TeamCatalog.new()
+	return _shared
 
 
 func is_loaded() -> bool:
@@ -286,6 +302,9 @@ func read_manifest_coverage(root: String = "") -> Dictionary:
 
 func load_squad(team_id: int) -> Dictionary:
 	error = ""
+	if _squads.has(team_id):
+		# Callers (lineup models) mutate the rows they get, so hand out a copy.
+		return (_squads[team_id] as Dictionary).duplicate(true)
 	var team := team_by_id(team_id)
 	if team.is_empty():
 		if error.is_empty():
@@ -337,7 +356,7 @@ func load_squad(team_id: int) -> Dictionary:
 	for row in player_rows:
 		players.append(_player_from_row(row, order_column))
 
-	return {
+	var squad := {
 		"team": team_row,
 		"league": league,
 		"national": national,
@@ -345,6 +364,8 @@ func load_squad(team_id: int) -> Dictionary:
 		"players": players,
 		"lineup": players.slice(0, Formation.SLOT_COUNT),
 	}
+	_squads[team_id] = squad.duplicate(true)
+	return squad
 
 
 func load_team_rating(team_id: int) -> Dictionary:
@@ -535,7 +556,9 @@ func _reset() -> void:
 	_team_rows.clear()
 	_national_league_id = -1
 	_national_league_loaded = false
+	_loaded_root = ""
 	_ratings.clear()
+	_squads.clear()
 	_fieldable.clear()
 	_player_counts.clear()
 	_eligibility.clear()

@@ -8,7 +8,7 @@ const TEAM_SELECT_SCENE := "res://scenes/team_select.tscn"
 
 @export var team_id := 0
 
-var catalog := TeamCatalog.new()
+var catalog := TeamCatalog.shared()
 var squad := {}
 
 var team_label: Label

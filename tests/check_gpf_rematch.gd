@@ -164,3 +164,42 @@ func _run() -> void:
 		"third match scene object count still matches")
 	_check(dirty_players == baseline_players and dirty_objects == baseline_objects,
 		"first match did not leave permanent scene growth")
+
+	# The shell builds a match on the runtime's worker so its loader can animate.
+	# Headless has no frame loop here, so poll the flag and join by hand.
+	_check(runtime.restart_match_async(), "async restart starts")
+	_check(runtime.is_match_building(), "async restart reports a build in flight")
+	var async_guard := 0
+	while runtime.is_match_building() and async_guard < 120000:
+		OS.delay_msec(5)
+		async_guard += 5
+	_check(not runtime.is_match_building(), "async build finishes")
+	_check(runtime.finish_match_build(), "async build joins into a match")
+	snap = runtime.get_snapshot()
+	_check(int(snap.get("tick", -1)) == 0 and int(snap.get("score0", -1)) == 0,
+		"async match starts clean")
+	_check(int(runtime.debug_get_scene_object_count()) == baseline_objects,
+		"async match leaves no leftovers")
+	_check(runtime.start_match() == false, "a live async match is not started twice")
+	runtime.stop_match()
+	_check(runtime.get_snapshot().is_empty(), "the async match stops")
+
+	# A build is owned by its thread: while it is in flight (finished on the
+	# worker but not joined, so GameTask already holds a Match) no second start is
+	# allowed, and the build can still be joined afterwards.
+	_check(runtime.start_match_async(), "a fresh async build starts")
+	_check(runtime.start_match() == false,
+		"a build in flight is not started over")
+	_check(runtime.start_match_async() == false,
+		"a build in flight is not rebuilt")
+	var second_guard := 0
+	while runtime.is_match_building() and second_guard < 120000:
+		OS.delay_msec(5)
+		second_guard += 5
+	_check(runtime.start_match() == false,
+		"a finished but unjoined build is not started over")
+	_check(runtime.start_match_async() == false,
+		"a finished but unjoined build is not rebuilt")
+	_check(runtime.finish_match_build(), "the unjoined build still joins")
+	runtime.stop_match()
+	_check(runtime.get_snapshot().is_empty(), "the second async match stops")

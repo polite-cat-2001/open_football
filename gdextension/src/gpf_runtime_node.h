@@ -11,7 +11,9 @@
 
 #include <boost/shared_ptr.hpp>
 
+#include <atomic>
 #include <map>
+#include <thread>
 #include <vector>
 
 #include "data/teamdata.hpp"
@@ -76,6 +78,14 @@ private:
     std::map<int, int> gamepad_virtual_ids; // Godot device id -> SDL virtual joystick id
 
     Match *match = nullptr;
+    // The original Match constructor (animations, stadium, 22 players) takes
+    // ~2 s on the calling thread. The shell starts it on this worker so its
+    // loading curtain keeps animating, then polls is_match_building() and calls
+    // finish_match_build() (join + finish the bridge side).
+    std::thread match_build_thread;
+    std::atomic<bool> match_build_finished{false};
+    std::atomic<bool> match_build_prepared{false};
+    bool match_build_running = false;
     // Pre-match MatchData built from the package so the hub / network game plan
     // can edit lineups, schemes and roles before start_match(). Ownership moves
     // to Match when the match starts; otherwise this node deletes it.
@@ -96,6 +106,9 @@ private:
     bool goal_nets_ready = false;
 
     bool start_runtime();
+    bool start_match_prepare();
+    bool start_match_finalize();
+    void join_match_build();
     void step_one_tick();
     void put_frame(unsigned long put_time_ms);
     void update_goal_nets(unsigned long put_time_ms);
@@ -135,6 +148,14 @@ public:
     bool start_match();
     void stop_match();
     bool restart_match();
+    // Non-blocking match start: prepare the bridge and build the match on a
+    // worker. The shell awaits is_match_building() across frames, then calls
+    // finish_match_build() (join + bridge). Never call it while a build is in
+    // flight: finish_match_build() or stop_match() first.
+    bool start_match_async();
+    bool restart_match_async();
+    bool is_match_building() const;
+    bool finish_match_build();
     bool set_match_package(const Dictionary &package);
     bool has_match_package() const;
 

@@ -64,6 +64,9 @@ var _net_break_seen := false
 var _resume_fade_at_ms := 0
 var _resume_sequence := false
 var _leaving := false
+var _restarting := false
+var _building := false
+var _sync_build := false
 
 
 func _ready() -> void:
@@ -86,9 +89,30 @@ func _ready() -> void:
 	SettingsStore.apply_to_runtime(runtime)
 	actors.setup(runtime)
 	actors.set_match_kits(ShellState.match_package)
+
+	# Every local scene load is a new match: stop and restart so the previous
+	# match's clock, score and objects cannot leak into this one. A LAN host has
+	# already started its authoritative match in net_start(); attach the
+	# presentation to that live match instead of restarting it under the client.
+	var live_snapshot: Dictionary = runtime.get_snapshot()
+	var live_net_match: bool = bool(runtime.is_net_active()) and not live_snapshot.is_empty()
+	# A local build takes ~2 s. Windowed, it runs on the runtime's worker so the
+	# loader curtain keeps animating and this frame is not frozen; headless checks
+	# mount this scene and count frames, so they build in place (same convention
+	# as UiTransition.instant).
+	_sync_build = DisplayServer.get_name() == "headless"
+	if not live_net_match:
+		var started_build: bool = runtime.restart_match() if _sync_build \
+			else runtime.restart_match_async()
+		if not started_build:
+			push_error("GpfRuntime failed: " + str(runtime.get_last_error()))
+			_drop_loader_after_draw()
+			return
+		_building = not _sync_build
+	# The pitch and the presentation nodes never read match data, so they fill the
+	# wait while the worker builds (first match: ~0.6 s of pitch maps) and every
+	# component is set up before the first frame that could drive it.
 	environment_view.setup(runtime, $Sun, $FillLight)
-	goal_nets.setup(runtime, environment_view)
-	goal_nets.set_frame_night(environment_view.lighting_name() == "Night")
 	camera_rig.setup(camera, actors)
 	hud.setup(runtime)
 	hud.set_net_client(bool(runtime.is_net_client()))
@@ -106,7 +130,6 @@ func _ready() -> void:
 	shootout_order.setup()
 	shootout_order.confirmed.connect(_on_shootout_order_confirmed)
 	shootout_order.unreadied.connect(_on_shootout_order_unreadied)
-	_build_game_plan()
 
 	match_over.advance_requested.connect(_return_to_main_menu)
 	match_over.restart_requested.connect(_start_fresh_match)
@@ -118,26 +141,44 @@ func _ready() -> void:
 	pause_menu.side_select_requested.connect(_open_side_select)
 	pause_menu.ready_cancelled.connect(_on_ready_cancelled)
 
-	# Every local scene load is a new match: stop and restart so the previous
-	# match's clock, score and objects cannot leak into this one. A LAN host has
-	# already started its authoritative match in net_start(); attach the
-	# presentation to that live match instead of restarting it under the client.
-	var live_snapshot: Dictionary = runtime.get_snapshot()
-	var live_net_match: bool = bool(runtime.is_net_active()) and not live_snapshot.is_empty()
-	if not live_net_match:
-		if not runtime.restart_match():
+	if _building:
+		if not await _await_match_build():
 			push_error("GpfRuntime failed: " + str(runtime.get_last_error()))
 			_drop_loader_after_draw()
 			return
+	# The pitch maps are generated on their own worker (first match only): fill the
+	# material before the curtain drops, or the pitch is untextured for a frame.
+	# Headless checks mount this scene and count frames, so they join in place,
+	# like the build above.
+	if _sync_build:
+		environment_view.finish_pitch_maps()
+	else:
+		while environment_view.is_pitch_pending():
+			await get_tree().process_frame
+		environment_view.finish_pitch_maps()
+	# Goal nets and the game plan read the live match: they come after the join.
+	goal_nets.setup(runtime, environment_view)
+	goal_nets.set_frame_night(environment_view.lighting_name() == "Night")
+	_build_game_plan()
+
 	goal_nets.build_dynamic()
 	_build_presentation()
 	# The loader curtain (join / match start) is dropped over a built match.
 	await _drop_loader_after_draw()
 
 
-# Every match build (runtime start + match) blocks the main thread for seconds,
-# so the shell raises the loader curtain before it. Drop it one drawn frame late:
-# its fade-out then plays over a live picture instead of the shader warm-up.
+# The runtime builds the match on its own worker thread; wait for it across
+# frames (the loader keeps drawing) and then finish the bridge side.
+func _await_match_build() -> bool:
+	while runtime.is_match_building():
+		await get_tree().process_frame
+	_building = false
+	return bool(runtime.finish_match_build())
+
+
+# The shell raises the loader curtain before the match is built. Drop it one
+# drawn frame late: its fade-out then plays over a live picture instead of the
+# shader warm-up.
 func _drop_loader_after_draw() -> void:
 	var connecting := get_node_or_null("/root/UiConnecting")
 	if connecting == null or not bool(connecting.is_open()):
@@ -162,6 +203,9 @@ func _acquire_runtime(package: Dictionary) -> Node:
 	var node: Node = RUNTIME_SCENE.instantiate()
 	if not node.set_match_package(package):
 		push_error("GpfRuntime rejected the match package: " + str(node.get_last_error()))
+	# The shell builds exactly one match per scene load: initialising the runtime
+	# must not also start one behind our back (it would be rebuilt right after).
+	node.set("auto_start_match", false)
 	node.add_to_group(RUNTIME_GROUP)
 	get_tree().root.add_child(node)
 	return node
@@ -818,9 +862,10 @@ func _on_shootout_order_unreadied(team: int) -> void:
 # The other window now owns the pad: zero it, or the runtime keeps the last
 # stick/button state and the player keeps running with the match unfocused.
 func _on_window_focus_lost() -> void:
-	if started:
-		_release_sticks()
-		_release_buttons()
+	# Releases are harmless without a live match, and they must happen even while
+	# a match is rebuilding: the runtime keeps the last button/stick state.
+	_release_sticks()
+	_release_buttons()
 
 
 # Function states are edge-tracked too: a direction held when the pause opens
@@ -1452,13 +1497,24 @@ func _start_fresh_match() -> void:
 	if bool(runtime.is_net_active()):
 		push_warning("GpfSlice: a LAN rematch must be started from the network lobby")
 		return
+	# The build is async now, so a second request (F4 held, a second menu press)
+	# could start a second match on top of the one being built.
+	if _restarting:
+		return
+	_restarting = true
 	# Tear down the presentation, ask C++ for a fresh match and rebuild the actors
 	# from the new match's player list (F4 debug key and the end-of-match menu).
-	# The rebuild blocks the thread for ~2 s: cover it, and raise the curtain
-	# without a fade-in (there is no frame to animate it in).
+	# The build runs on the runtime's worker: the curtain stays up and animates
+	# instead of freezing the frame.
 	var connecting := get_node_or_null("/root/UiConnecting")
 	if connecting != null:
 		connecting.call("open", Callable(), "LOADING MATCH", true)
+	# Nothing may tick or read the runtime while the worker builds the match.
+	started = false
+	# Input is dropped while `started` is false, so a button released during the
+	# build would stay pressed in the runtime and leak into the new match.
+	_release_sticks()
+	_release_buttons()
 	if replay.is_active():
 		replay.finish()
 	replay.reset()
@@ -1479,12 +1535,22 @@ func _start_fresh_match() -> void:
 		game_plan.clear_local_orders()
 	_configure_input()
 	SettingsStore.apply_to_runtime(runtime)
-	if not runtime.restart_match():
+	var started_build: bool = runtime.restart_match() if _sync_build \
+		else runtime.restart_match_async()
+	if not started_build:
 		push_error("GpfRuntime restart failed: " + str(runtime.get_last_error()))
+		_restarting = false
+		_drop_loader_after_draw()
+		return
+	_building = not _sync_build
+	if _building and not await _await_match_build():
+		push_error("GpfRuntime restart failed: " + str(runtime.get_last_error()))
+		_restarting = false
 		_drop_loader_after_draw()
 		return
 	goal_nets.update()
 	_build_presentation()
+	_restarting = false
 	_drop_loader_after_draw()
 	print("new match: ids=", runtime.get_player_ids().size(),
 		" tick=", runtime.get_tick())

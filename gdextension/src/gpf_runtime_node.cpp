@@ -233,6 +233,9 @@ GpfRuntimeNode::GpfRuntimeNode() {
 }
 
 GpfRuntimeNode::~GpfRuntimeNode() {
+    // A background match build must finish before the bridge (and the thread
+    // object it lives in) goes away.
+    join_match_build();
     // The original runtime is intentionally one-shot: do not call Exit/Shutdown.
     if (prematch_plan_data) {
         delete prematch_plan_data;
@@ -259,6 +262,10 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("start_match"), &GpfRuntimeNode::start_match);
     ClassDB::bind_method(D_METHOD("stop_match"), &GpfRuntimeNode::stop_match);
     ClassDB::bind_method(D_METHOD("restart_match"), &GpfRuntimeNode::restart_match);
+    ClassDB::bind_method(D_METHOD("start_match_async"), &GpfRuntimeNode::start_match_async);
+    ClassDB::bind_method(D_METHOD("restart_match_async"), &GpfRuntimeNode::restart_match_async);
+    ClassDB::bind_method(D_METHOD("is_match_building"), &GpfRuntimeNode::is_match_building);
+    ClassDB::bind_method(D_METHOD("finish_match_build"), &GpfRuntimeNode::finish_match_build);
     ClassDB::bind_method(D_METHOD("set_match_package", "package"), &GpfRuntimeNode::set_match_package);
     ClassDB::bind_method(D_METHOD("has_match_package"), &GpfRuntimeNode::has_match_package);
     ClassDB::bind_method(D_METHOD("set_gameplay_settings", "values"), &GpfRuntimeNode::set_gameplay_settings);
@@ -642,9 +649,9 @@ bool GpfRuntimeNode::net_join(const String &address, int port, const String &nam
 
 bool GpfRuntimeNode::net_leave() {
     const bool was_active = is_net_active();
-    if (match) {
-        stop_match();
-    }
+    // stop_match() also joins a build that finished on its worker but was never
+    // joined; a plain `if (match)` would leave that Match alive inside GameTask.
+    stop_match();
     if (net_server) {
         net_server->Stop();
         net_server.reset();
@@ -1156,12 +1163,33 @@ bool GpfRuntimeNode::start_runtime() {
 }
 
 bool GpfRuntimeNode::start_match() {
+    // A build belongs to the thread that started it: join it with
+    // finish_match_build() (or tear it down with stop_match()) first. Joining an
+    // unfinished build here would leave its Match alive inside GameTask with no
+    // way to finish the bridge side.
+    if (match_build_running) {
+        last_error = "a match build is in flight: finish_match_build() or stop_match() first";
+        UtilityFunctions::printerr(last_error);
+        return false;
+    }
+    if (!start_match_prepare()) {
+        return false;
+    }
+    gameTask->Action(e_GameTaskMessage_StartMatch);
+    return start_match_finalize();
+}
+
+bool GpfRuntimeNode::start_match_prepare() {
     if (!runtime_ready || !gameTask || !menuTask) {
         return false;
     }
     // Starting a second match on top of a live one would trip GameTask's
-    // assert(!match). The caller must stop_match() first.
-    if (match) {
+    // assert(!match). The caller must stop_match() first. A build that finished
+    // on the worker but was not joined yet already owns a live Match inside
+    // GameTask, while this node's `match` is still null.
+    if (match || gameTask->GetMatch()) {
+        last_error = "a match is already running: call stop_match() first";
+        UtilityFunctions::printerr(last_error);
         return false;
     }
 
@@ -1230,7 +1258,77 @@ bool GpfRuntimeNode::start_match() {
     apply_controller_setup();
 
     blunted::randomize(seed);
-    gameTask->Action(e_GameTaskMessage_StartMatch);
+    return true;
+}
+
+bool GpfRuntimeNode::start_match_async() {
+    if (match_build_running) {
+        last_error = "a match build is in flight: finish_match_build() or stop_match() first";
+        UtilityFunctions::printerr(last_error);
+        return false;
+    }
+    // A finished build nobody joined already owns a live Match inside GameTask
+    // (this node's `match` is only set by finish_match_build()).
+    if (match || (gameTask && gameTask->GetMatch())) {
+        last_error = "a match is already running: call stop_match() first";
+        UtilityFunctions::printerr(last_error);
+        return false;
+    }
+    match_build_finished = false;
+    match_build_prepared = false;
+    match_build_running = true;
+    match_build_thread = std::thread([this]() {
+        // Prepare (MatchData, loading page, controller setup) and build on the
+        // same worker: the original engine already serialises match construction
+        // against its Put/Process phases (getPhaseMutex/matchLifetimeMutex inside
+        // GameTask), so the match can be born off the main thread.
+        if (!start_match_prepare()) {
+            match_build_finished = true;
+            return;
+        }
+        match_build_prepared = true;
+        if (gameTask) {
+            gameTask->Action(e_GameTaskMessage_StartMatch);
+        }
+        match_build_finished = true;
+    });
+    return true;
+}
+
+bool GpfRuntimeNode::is_match_building() const {
+    return match_build_running && !match_build_finished.load();
+}
+
+void GpfRuntimeNode::join_match_build() {
+    if (match_build_thread.joinable()) {
+        match_build_thread.join();
+    }
+    match_build_running = false;
+}
+
+bool GpfRuntimeNode::finish_match_build() {
+    if (!match_build_running) {
+        return match != nullptr;
+    }
+    join_match_build();
+    if (!match_build_prepared) {
+        // start_match_prepare() failed on the worker and already set last_error.
+        return false;
+    }
+    return start_match_finalize();
+}
+
+bool GpfRuntimeNode::restart_match_async() {
+    if (!runtime_ready) {
+        if (!start_runtime()) {
+            return false;
+        }
+    }
+    stop_match();
+    return start_match_async();
+}
+
+bool GpfRuntimeNode::start_match_finalize() {
     match = gameTask->GetMatch();
     if (!match) {
         last_error = "Match was not created";
@@ -1293,6 +1391,8 @@ void GpfRuntimeNode::stop_match() {
     if (!runtime_ready || !gameTask) {
         return;
     }
+    // A build in flight owns the match pointer until it is joined.
+    join_match_build();
     // Safe to call repeatedly: GameTask only tears down when a match exists.
     gameTask->Action(e_GameTaskMessage_StopMatch);
     match = nullptr;

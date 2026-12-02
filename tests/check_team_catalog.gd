@@ -71,6 +71,18 @@ func _run() -> void:
 	var squad := catalog.load_squad(KNOWN_TEAM)
 	_check(not squad.is_empty() and (squad.get("players", []) as Array).size() >= 11,
 		"a squad is loaded only for the selected team")
+	# The catalog keeps squads between screens: a caller that edits the rows it
+	# got must not poison the cache.
+	var edited: Dictionary = (squad.get("players", []) as Array)[0]
+	edited["lastname"] = "poisoned"
+	var again := catalog.load_squad(KNOWN_TEAM)
+	_check(str(((again.get("players", []) as Array)[0] as Dictionary).get("lastname", ""))
+		!= "poisoned", "load_squad hands out a copy, not the cached rows")
+	# Mutating a row of a cache hit must not poison the next caller either.
+	((again.get("players", []) as Array)[0] as Dictionary)["lastname"] = "poisoned"
+	var third := catalog.load_squad(KNOWN_TEAM)
+	_check(str(((third.get("players", []) as Array)[0] as Dictionary).get("lastname", ""))
+		!= "poisoned", "a cache hit is a copy too, not the stored rows")
 	_check(catalog.can_field_eleven(KNOWN_TEAM), "the known team can field eleven")
 	_check(not catalog.can_field_eleven(387),
 		"a team with fewer than eleven players is rejected on ready")

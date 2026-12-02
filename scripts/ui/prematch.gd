@@ -12,7 +12,7 @@ const MATCH_SCENE := "res://scenes/gpf_slice.tscn"
 
 @onready var view: MatchHubView = $MatchHubView
 
-var catalog := TeamCatalog.new()
+var catalog := TeamCatalog.shared()
 var package_builder := MatchPackage.new()
 var kit_catalog := KitCatalog.new()
 
@@ -33,6 +33,9 @@ func _ready() -> void:
 	if not catalog.load_data_root(data_root):
 		_leave_to(TEAM_SELECT_SCENE)
 		return
+	# The match scene (stadium, goals, fullbody, scripts) takes ~0.4 s to load; do
+	# it here, while the hub is up, instead of under the loader curtain.
+	ResourceLoader.load_threaded_request(MATCH_SCENE)
 	kit_catalog.load_data_root(data_root)
 	_load_lineups()
 	_refresh_state()
