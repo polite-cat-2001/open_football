@@ -770,13 +770,6 @@ func _tie_card(tie: Dictionary, x: float, y: float, w: float,
 	var winner := str(tie.get("winner", ""))
 	_tie_side(panel, home, 3.0, w, parts[0], str(home.get("id", "")) == winner)
 	_tie_side(panel, away, 21.0, w, parts[1], str(away.get("id", "")) == winner)
-	var legs := _legs_line(tie)
-	if not legs.is_empty():
-		var line := _label(10, UiTheme.inter(500), UiTokens.INK_2)
-		line.text = legs
-		line.position = Vector2(22.0, 39.0)
-		line.size = Vector2(w - 28.0, 12.0)
-		panel.add_child(line)
 	return panel
 
 
