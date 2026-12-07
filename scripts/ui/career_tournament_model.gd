@@ -867,7 +867,7 @@ static func _uefa_table(section: Dictionary, career: Career,
 	section["view"] = "table"
 	section["rows"] = rows
 	section["markers"] = markers
-	section["note"] = "Top 8 go to the round of 16; 9–24 to the play-off."
+	section["note"] = "Top 8 go to the round of 16; 9–24 to the play-off. The play-off losers are eliminated."
 	section["meta"] = "MATCHDAY %d / %d" % [played, total] if played > 0 \
 		else "NOT STARTED"
 	section["started"] = played > 0
