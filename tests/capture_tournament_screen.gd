@@ -42,6 +42,7 @@ func _run() -> void:
 		push_error("capture_tournament_screen: " + CareerFactory.last_error)
 		quit(1)
 		return
+	_play_cup(career, catalog, 2)
 	await _capture_career(catalog, career,
 		["league", "continental", "cup", "super_cup"])
 	var conf_career := CareerFactory.create(catalog, 333, "Screen Conf", 189, 32)
@@ -50,6 +51,28 @@ func _run() -> void:
 	CareerSaveStore.root_override = ""
 	CareerSession.clear()
 	quit(0)
+
+
+func _play_cup(career: Career, catalog: TeamCatalog, rounds: int) -> void:
+	# Two played rounds give the screenshot a mix of results and future ties.
+	if not (career.data.get("results") is Dictionary):
+		career.data["results"] = {}
+	var strengths := {}
+	for value in catalog.all_teams_for_league("ES1"):
+		var id := str((value as Dictionary).get("id", ""))
+		strengths[id] = float(
+			catalog.load_team_rating(int(id)).get("average", 55.0))
+	for step in range(rounds):
+		for value in career.schedule:
+			var fixture: Dictionary = value
+			if str(fixture.get("competition", "")) != "CDR":
+				continue
+			var fixture_id := str(fixture.get("id", ""))
+			if career.data["results"].has(fixture_id):
+				continue
+			career.data["results"][fixture_id] = CareerSeason.simulate(
+				career.seed, fixture, strengths)
+		CareerCompetitions.ensure(career)
 
 
 func _capture_career(catalog: TeamCatalog, career: Career,
