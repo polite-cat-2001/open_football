@@ -1017,7 +1017,9 @@ func _update_pinned() -> void:
 			continue
 		var stack_y := float(next_y.get(round_index, 2.0))
 		node.position = Vector2(float(card.get("x", 0.0)), stack_y)
-		next_y[round_index] = stack_y + height + PIN_GAP
+		# A fixed step, not the stored card height: a tie and a bye can mix in
+		# one column and must never share the same strip.
+		next_y[round_index] = stack_y + TIE_H + PIN_GAP
 
 
 func _scroll_to_own() -> void:
