@@ -462,10 +462,10 @@ func _zone_rows(markers: Dictionary, count: int) -> Array:
 		var after := _int(value.get("after", 0), 0)
 		if after <= 0 or after >= count:
 			continue
-		if after * 2 <= count:
-			top.append(value)
-		else:
+		if str(value.get("label", "")).to_upper().contains("RELEGATION"):
 			bottom.append(value)
+		else:
+			top.append(value)
 	top.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return _int(a.get("after", 0), 0) < _int(b.get("after", 0), 0))
 	bottom.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -514,10 +514,10 @@ func _zone_tint(marker: Dictionary) -> Color:
 		return Color(0.0, 0.0, 0.0, 0.0)
 	var tone := str(marker.get("tone", ""))
 	var label := str(marker.get("label", "")).to_upper()
-	var alpha := 0.12
+	var alpha := 0.16
 	if tone.ends_with("_qual") or tone.ends_with("_playoff") \
 			or label.contains("PLAY-OFF"):
-		alpha = 0.07
+		alpha = 0.11
 	return Color(_zone_color(marker), alpha)
 
 
