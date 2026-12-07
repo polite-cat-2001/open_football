@@ -23,6 +23,7 @@ const TIE_H := 52.0
 const BYE_H := 20.0
 const TIE_GAP := 6.0
 const PIN_ROUNDS := 3
+const PIN_GAP := 10.0
 const BRACKET_GAP := 14.0
 const MATCH_W := 720.0
 const MATCH_H := 220.0
@@ -663,8 +664,8 @@ func _render_bracket(section: Dictionary) -> void:
 			else:
 				_tie_card(tie, x, y, col_w)
 			if round_index >= count - PIN_ROUNDS:
-				var duplicate: Control = _bye_card(tie, x, 0.0, col_w, _pinned, true) \
-					if bye else _tie_card(tie, x, 0.0, col_w, _pinned, true)
+				var duplicate: Control = _bye_card(tie, x, 0.0, col_w, _pinned) \
+					if bye else _tie_card(tie, x, 0.0, col_w, _pinned)
 				if duplicate != null:
 					duplicate.visible = false
 					_pin_cards.append({"node": duplicate, "x": x, "y": y,
@@ -697,7 +698,7 @@ func _render_bracket(section: Dictionary) -> void:
 
 
 func _bye_card(tie: Dictionary, x: float, y: float, w: float,
-		parent: Control = null, stuck := false) -> Control:
+		parent: Control = null) -> Control:
 	var club: Dictionary = _as_dict(tie.get("home", {}))
 	if club.is_empty():
 		return null
@@ -708,10 +709,6 @@ func _bye_card(tie: Dictionary, x: float, y: float, w: float,
 	panel.size = Vector2(w, BYE_H)
 	var box := StyleBoxFlat.new()
 	box.bg_color = UiTokens.TABLE_ROW_OWN if own else Color(UiTokens.INK, 0.02)
-	if stuck:
-		box.shadow_color = Color(UiTokens.INK, 0.18)
-		box.shadow_size = 8
-		box.shadow_offset = Vector2(0.0, 3.0)
 	panel.add_theme_stylebox_override(&"panel", box)
 	var host := _body if parent == null else parent
 	host.add_child(panel)
@@ -749,7 +746,7 @@ func _bye_card(tie: Dictionary, x: float, y: float, w: float,
 
 
 func _tie_card(tie: Dictionary, x: float, y: float, w: float,
-		parent: Control = null, stuck := false) -> Control:
+		parent: Control = null) -> Control:
 	var panel := Panel.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.position = Vector2(x, y)
@@ -759,10 +756,6 @@ func _tie_card(tie: Dictionary, x: float, y: float, w: float,
 	box.bg_color = UiTokens.TABLE_ROW_OWN if own else Color(UiTokens.INK, 0.035)
 	box.border_width_bottom = 1
 	box.border_color = UiTokens.TABLE_DIVIDER
-	if stuck:
-		box.shadow_color = Color(UiTokens.INK, 0.18)
-		box.shadow_size = 8
-		box.shadow_offset = Vector2(0.0, 3.0)
 	panel.add_theme_stylebox_override(&"panel", box)
 	var host := _body if parent == null else parent
 	host.add_child(panel)
@@ -1014,7 +1007,7 @@ func _update_pinned() -> void:
 			continue
 		var stack_y := float(next_y.get(round_index, 2.0))
 		node.position = Vector2(float(card.get("x", 0.0)), stack_y)
-		next_y[round_index] = stack_y + height + TIE_GAP
+		next_y[round_index] = stack_y + height + PIN_GAP
 
 
 func _scroll_to_own() -> void:
