@@ -122,6 +122,36 @@ func _run() -> void:
 	_check((played_league.get("rows", []) as Array).size() == 20,
 		"the league table stays complete after matches")
 
+	# Play two cup rounds. The later rounds must read their scores from the
+	# scheduled fixtures instead of showing placeholders.
+	if not (career.data.get("results") is Dictionary):
+		career.data["results"] = {}
+	for step in range(2):
+		for value in career.schedule:
+			var fixture: Dictionary = value
+			if str(fixture.get("competition", "")) != cup_id:
+				continue
+			var fixture_id := str(fixture.get("id", ""))
+			if career.data["results"].has(fixture_id):
+				continue
+			career.data["results"][fixture_id] = CareerSeason.simulate(
+				career.seed, fixture, strengths)
+		CareerCompetitions.ensure(career)
+	var cup_score_snapshot := CareerFactory.snapshot(catalog, career)
+	var cup_score_model := CareerTournamentModel.screen(cup_score_snapshot, career,
+		catalog)
+	var cup_score_rounds: Array = cup_score_model["sections"][cup_id].get("rounds", [])
+	var scored_ties := 0
+	for value in (cup_score_rounds[1] as Dictionary).get("ties", []):
+		var tie: Dictionary = value
+		if bool(tie.get("bye", false)):
+			continue
+		_check(not str(tie.get("score", "")).is_empty(),
+			"a played second-round tie shows its score")
+		scored_ties += 1
+		if scored_ties >= 2:
+			break
+
 	# A synthetic super cup: one final, then the score.
 	var opponent := "418"
 	(career.data["competitions"] as Array).append({

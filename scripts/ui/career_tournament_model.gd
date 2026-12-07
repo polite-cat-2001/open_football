@@ -596,17 +596,19 @@ static func _bracket(career: Career, rounds_spec: Array, entrants: Array,
 				str(row.get("second", "")))] = row
 		var order := _bracket_order(maxi(1, pairs.size()))
 		var ties: Array = []
+		# The next round's entrants keep the tie order, not the display order:
+		# the fixtures are keyed by tie index, so a reorder loses their scores.
 		var next_entrants: Array = []
+		next_entrants.resize(pairs.size())
+		next_entrants.fill("")
 		var round_unplayed := false
 		for display in range(order.size()):
 			var tie_index: int = int(order[display])
 			if tie_index >= pairs.size():
-				next_entrants.append("")
 				continue
 			var first = pairs[tie_index][0]
 			var second = pairs[tie_index][1]
 			if first == null and second == null:
-				next_entrants.append("")
 				continue
 			var bye := first != null and second == null
 			var row = row_by_key.get(_pair_key(str(first), str(second)))
@@ -619,14 +621,14 @@ static func _bracket(career: Career, rounds_spec: Array, entrants: Array,
 					winner = _tie_winner(row)
 			if bye:
 				byes += 1
-				next_entrants.append(str(first))
+				next_entrants[tie_index] = str(first)
 			elif winner.is_empty():
 				var placeholder := "@%d:%d" % [round_index, tie_index]
 				placeholders[placeholder] = "Winner %s %d" % [
 					_round_short(name), tie_index + 1]
-				next_entrants.append(placeholder)
+				next_entrants[tie_index] = placeholder
 			else:
-				next_entrants.append(winner)
+				next_entrants[tie_index] = winner
 			if played:
 				started = true
 			elif not bye:
