@@ -22,6 +22,7 @@ const BRACKET_HEAD_H := 26.0
 const TIE_H := 52.0
 const BYE_H := 20.0
 const TIE_GAP := 6.0
+const PIN_ROUNDS := 3
 const BRACKET_GAP := 14.0
 const MATCH_W := 720.0
 const MATCH_H := 220.0
@@ -57,6 +58,8 @@ var _divider: ColorRect
 var _chips: Array = []
 var _scroll: ScrollContainer
 var _bracket_head: Control
+var _pinned: Control
+var _pin_cards: Array = []
 var _body: Control
 var _lines: Control
 var _bracket_lines: Array = []
@@ -103,8 +106,13 @@ func _ready() -> void:
 	_bracket_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_body = Control.new()
 	_scroll.add_child(_body)
-	for node in [_eyebrow, _title, _meta, _divider, _bracket_head, _scroll]:
+	_pinned = Control.new()
+	_pinned.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pinned.clip_contents = true
+	for node in [_eyebrow, _title, _meta, _divider, _bracket_head, _scroll,
+			_pinned]:
 		_card.add_child(node)
+	_scroll.get_v_scroll_bar().value_changed.connect(_on_scroll_changed)
 
 
 func setup(model: Dictionary) -> void:
@@ -201,6 +209,9 @@ func render() -> void:
 		child.queue_free()
 	for child in _bracket_head.get_children():
 		child.queue_free()
+	for child in _pinned.get_children():
+		child.queue_free()
+	_pin_cards.clear()
 	_layout_scroll(str(current_section().get("view", "")) == "bracket")
 	_lines = null
 	_bracket_lines.clear()
@@ -645,10 +656,19 @@ func _render_bracket(section: Dictionary) -> void:
 			var node: Dictionary = nodes[display]
 			var tie: Dictionary = node["tie"]
 			var y := float(node["y"])
-			if bool(tie.get("bye", false)):
+			var height := float(node.get("h", TIE_H))
+			var bye := bool(tie.get("bye", false))
+			if bye:
 				_bye_card(tie, x, y, col_w)
 			else:
 				_tie_card(tie, x, y, col_w)
+			if round_index >= count - PIN_ROUNDS:
+				var duplicate: Control = _bye_card(tie, x, 0.0, col_w, _pinned, true) \
+					if bye else _tie_card(tie, x, 0.0, col_w, _pinned, true)
+				if duplicate != null:
+					duplicate.visible = false
+					_pin_cards.append({"node": duplicate, "x": x, "y": y,
+						"h": height, "round": round_index})
 			if bool(tie.get("own", false)) and _own_y < 0.0:
 				_own_y = y
 	for round_index in range(count - 1):
@@ -673,12 +693,14 @@ func _render_bracket(section: Dictionary) -> void:
 	note_y = _render_note(section, note_y, width)
 	_body.custom_minimum_size = Vector2(width, note_y + 4.0)
 	_row_h = 220.0
+	_update_pinned()
 
 
-func _bye_card(tie: Dictionary, x: float, y: float, w: float) -> void:
+func _bye_card(tie: Dictionary, x: float, y: float, w: float,
+		parent: Control = null, stuck := false) -> Control:
 	var club: Dictionary = _as_dict(tie.get("home", {}))
 	if club.is_empty():
-		return
+		return null
 	var own := bool(tie.get("own", false))
 	var panel := Panel.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -686,8 +708,13 @@ func _bye_card(tie: Dictionary, x: float, y: float, w: float) -> void:
 	panel.size = Vector2(w, BYE_H)
 	var box := StyleBoxFlat.new()
 	box.bg_color = UiTokens.TABLE_ROW_OWN if own else Color(UiTokens.INK, 0.02)
+	if stuck:
+		box.shadow_color = Color(UiTokens.INK, 0.18)
+		box.shadow_size = 8
+		box.shadow_offset = Vector2(0.0, 3.0)
 	panel.add_theme_stylebox_override(&"panel", box)
-	_body.add_child(panel)
+	var host := _body if parent == null else parent
+	host.add_child(panel)
 	if own:
 		var rail := ColorRect.new()
 		rail.color = UiTokens.RAIL
@@ -718,9 +745,11 @@ func _bye_card(tie: Dictionary, x: float, y: float, w: float) -> void:
 	tag.position = Vector2(w - 40.0, 0.0)
 	tag.size = Vector2(34.0, BYE_H)
 	panel.add_child(tag)
+	return panel
 
 
-func _tie_card(tie: Dictionary, x: float, y: float, w: float) -> void:
+func _tie_card(tie: Dictionary, x: float, y: float, w: float,
+		parent: Control = null, stuck := false) -> Control:
 	var panel := Panel.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.position = Vector2(x, y)
@@ -730,8 +759,13 @@ func _tie_card(tie: Dictionary, x: float, y: float, w: float) -> void:
 	box.bg_color = UiTokens.TABLE_ROW_OWN if own else Color(UiTokens.INK, 0.035)
 	box.border_width_bottom = 1
 	box.border_color = UiTokens.TABLE_DIVIDER
+	if stuck:
+		box.shadow_color = Color(UiTokens.INK, 0.18)
+		box.shadow_size = 8
+		box.shadow_offset = Vector2(0.0, 3.0)
 	panel.add_theme_stylebox_override(&"panel", box)
-	_body.add_child(panel)
+	var host := _body if parent == null else parent
+	host.add_child(panel)
 	if own:
 		var rail := ColorRect.new()
 		rail.color = UiTokens.RAIL
@@ -752,6 +786,7 @@ func _tie_card(tie: Dictionary, x: float, y: float, w: float) -> void:
 		line.position = Vector2(22.0, 39.0)
 		line.size = Vector2(w - 28.0, 12.0)
 		panel.add_child(line)
+	return panel
 
 
 func _tie_side(panel: Panel, club: Dictionary, y: float, w: float,
@@ -950,6 +985,36 @@ func _layout_scroll(bracket: bool) -> void:
 	_scroll.position = Vector2(PAD, HEADER_H + height)
 	_scroll.size = Vector2(maxf(40.0, _card_rect.size.x - PAD * 2.0),
 		maxf(40.0, _card_rect.size.y - _scroll.position.y - 16.0))
+	_pinned.visible = bracket
+	_pinned.position = _scroll.position
+	_pinned.size = _scroll.size
+
+
+func _on_scroll_changed(_value: float) -> void:
+	_update_pinned()
+
+
+func _update_pinned() -> void:
+	# A final-stage tie that scrolls past the top sticks in its own column and
+	# the next one stacks under it, so the end of the bracket never scrolls away.
+	if _pinned == null:
+		return
+	var top := float(_scroll.scroll_vertical)
+	var next_y := {}
+	for value in _pin_cards:
+		var card: Dictionary = value
+		var round_index := _int(card.get("round", -1), -1)
+		var height := float(card.get("h", TIE_H))
+		var node: Control = card.get("node")
+		if node == null:
+			continue
+		var stuck := float(card.get("y", 0.0)) < top
+		node.visible = stuck
+		if not stuck:
+			continue
+		var stack_y := float(next_y.get(round_index, 2.0))
+		node.position = Vector2(float(card.get("x", 0.0)), stack_y)
+		next_y[round_index] = stack_y + height + TIE_GAP
 
 
 func _scroll_to_own() -> void:
