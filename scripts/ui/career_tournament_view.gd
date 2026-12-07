@@ -71,6 +71,7 @@ var _lines: Control
 var _bracket_lines: Array = []
 var _model: Dictionary = {}
 var _index := 0
+var _zone_competition := ""
 var _open := false
 var _card_rect := Rect2()
 var _own_y := -1.0
@@ -310,6 +311,7 @@ func _chips_style() -> void:
 
 func _render_table(section: Dictionary) -> void:
 	var width := _body_width()
+	_zone_competition = str(section.get("id", ""))
 	var rows: Array = _as_array(section.get("rows", []))
 	var markers := _markers_by_after(_as_array(section.get("markers", [])))
 	var zones := _zone_rows(markers, rows.size())
@@ -492,6 +494,12 @@ func _zone_color(marker: Dictionary) -> Color:
 		return ZONE_UEL
 	if label.begins_with("UECL"):
 		return ZONE_UECL
+	if label.begins_with("ROUND OF 16") or label.begins_with("PLAY-OFF"):
+		if _zone_competition == "EL":
+			return ZONE_UEL
+		if _zone_competition == "UCOL":
+			return ZONE_UECL
+		return ZONE_UCL
 	if label.begins_with("PROMOTION"):
 		return ZONE_UP
 	if label.begins_with("RELEGATION"):
