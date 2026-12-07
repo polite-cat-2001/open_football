@@ -659,17 +659,15 @@ func _render_bracket(section: Dictionary) -> void:
 			var y := float(node["y"])
 			var height := float(node.get("h", TIE_H))
 			var bye := bool(tie.get("bye", false))
-			if bye:
-				_bye_card(tie, x, y, col_w)
-			else:
-				_tie_card(tie, x, y, col_w)
+			var original: Control = _bye_card(tie, x, y, col_w) if bye \
+				else _tie_card(tie, x, y, col_w)
 			if round_index >= count - PIN_ROUNDS:
-				var duplicate: Control = _bye_card(tie, x, 0.0, col_w, _pinned) \
-					if bye else _tie_card(tie, x, 0.0, col_w, _pinned)
+				var duplicate: Control = _bye_card(tie, x, 0.0, col_w, _pinned, true) \
+					if bye else _tie_card(tie, x, 0.0, col_w, _pinned, true)
 				if duplicate != null:
 					duplicate.visible = false
-					_pin_cards.append({"node": duplicate, "x": x, "y": y,
-						"h": height, "round": round_index})
+					_pin_cards.append({"node": duplicate, "original": original,
+						"x": x, "y": y, "h": height, "round": round_index})
 			if bool(tie.get("own", false)) and _own_y < 0.0:
 				_own_y = y
 	for round_index in range(count - 1):
@@ -698,7 +696,7 @@ func _render_bracket(section: Dictionary) -> void:
 
 
 func _bye_card(tie: Dictionary, x: float, y: float, w: float,
-		parent: Control = null) -> Control:
+		parent: Control = null, pinned := false) -> Control:
 	var club: Dictionary = _as_dict(tie.get("home", {}))
 	if club.is_empty():
 		return null
@@ -708,7 +706,7 @@ func _bye_card(tie: Dictionary, x: float, y: float, w: float,
 	panel.position = Vector2(x, y)
 	panel.size = Vector2(w, BYE_H)
 	var box := StyleBoxFlat.new()
-	box.bg_color = UiTokens.TABLE_ROW_OWN if own else Color(UiTokens.INK, 0.02)
+	box.bg_color = UiTokens.TABLE_ROW_OWN if own else _card_fill(pinned, 0.02)
 	panel.add_theme_stylebox_override(&"panel", box)
 	var host := _body if parent == null else parent
 	host.add_child(panel)
@@ -746,14 +744,14 @@ func _bye_card(tie: Dictionary, x: float, y: float, w: float,
 
 
 func _tie_card(tie: Dictionary, x: float, y: float, w: float,
-		parent: Control = null) -> Control:
+		parent: Control = null, pinned := false) -> Control:
 	var panel := Panel.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.position = Vector2(x, y)
 	panel.size = Vector2(w, TIE_H)
 	var own := bool(tie.get("own", false))
 	var box := StyleBoxFlat.new()
-	box.bg_color = UiTokens.TABLE_ROW_OWN if own else Color(UiTokens.INK, 0.035)
+	box.bg_color = UiTokens.TABLE_ROW_OWN if own else _card_fill(pinned, 0.035)
 	box.border_width_bottom = 1
 	box.border_color = UiTokens.TABLE_DIVIDER
 	panel.add_theme_stylebox_override(&"panel", box)
@@ -780,6 +778,15 @@ func _tie_card(tie: Dictionary, x: float, y: float, w: float,
 		line.size = Vector2(w - 28.0, 12.0)
 		panel.add_child(line)
 	return panel
+
+
+func _card_fill(pinned: bool, tint: float) -> Color:
+	# A pinned card covers the tie scrolling behind it, so it needs the same
+	# tint as a normal card but opaque; the normal cards are translucent.
+	var color := Color(UiTokens.INK, tint)
+	if not pinned:
+		return color
+	return Color(UiTokens.TILE, 1.0).lerp(Color(UiTokens.INK, 1.0), tint)
 
 
 func _tie_side(panel: Panel, club: Dictionary, y: float, w: float,
@@ -1003,6 +1010,9 @@ func _update_pinned() -> void:
 			continue
 		var stuck := float(card.get("y", 0.0)) < top
 		node.visible = stuck
+		var original: Control = card.get("original")
+		if original != null:
+			original.visible = not stuck
 		if not stuck:
 			continue
 		var stack_y := float(next_y.get(round_index, 2.0))
