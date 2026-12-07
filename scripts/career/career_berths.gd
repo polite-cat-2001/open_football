@@ -321,3 +321,113 @@ static func _cup_slot(data: Dictionary, country: String) -> Dictionary:
 		if str((row as Dictionary).get("association", "")) == country:
 			return row
 	return {}
+
+
+static func zone_map(country: String, rank_override := -1,
+		eps_override = null) -> Dictionary:
+	# The league table's qualification lines without assigning clubs: the same
+	# access lists that award the berths, position slots only. Cup-winner slots
+	# are returned separately so the screen can put them in the legend instead
+	# of drawing a line at a league position.
+	var data := access()
+	if data.is_empty():
+		return {"slots": [], "cups": []}
+	var uefa = data.get("uefa", {})
+	if uefa is Dictionary and (rank_override > 0 or _rank_of(uefa, country) > 0):
+		return _uefa_zone_map(uefa, country, rank_override, eps_override)
+	return _confederation_zone_map(data, country)
+
+
+static func _uefa_zone_map(data: Dictionary, country: String,
+		rank_override := -1, eps_override = null) -> Dictionary:
+	var rank := rank_override if rank_override > 0 else _rank_of(data, country)
+	var band := _band_for(data, rank)
+	if band.is_empty():
+		return {"slots": [], "cups": []}
+	var eps := bool(eps_override) if eps_override != null \
+		else (data.get("eps", []) as Array).has(country)
+	var slots: Array = []
+	var cups: Array = []
+	var seen := {}
+	for competition in ["CL", "EL", "UCOL"]:
+		var shift := 1 if competition != "CL" and eps else 0
+		for slot in band.get(competition, []):
+			var key := str(slot.get("slot", ""))
+			var entry := str(slot.get("entry", "league_phase"))
+			if key == "cup_winner" or key == "cup_runner_up":
+				cups.append({"competition": competition, "entry": entry,
+					"confederation": "UEFA"})
+				continue
+			var index := _slot_index(key)
+			if index <= 0:
+				continue
+			var position := index + shift
+			var id := "%s|%s|%d" % [competition, entry, position]
+			if seen.has(id):
+				continue
+			seen[id] = true
+			slots.append({"competition": competition, "entry": entry,
+				"confederation": "UEFA", "position": position})
+	if eps:
+		var extra := 0
+		for slot in band.get("CL", []):
+			extra = maxi(extra, _slot_index(str(slot.get("slot", ""))))
+		var position := extra + 1
+		var id := "CL|league_phase|%d" % position
+		if not seen.has(id):
+			seen[id] = true
+			slots.append({"competition": "CL", "entry": "league_phase",
+				"confederation": "UEFA", "position": position})
+	return {"slots": slots, "cups": cups}
+
+
+static func _confederation_zone_map(data: Dictionary,
+		country: String) -> Dictionary:
+	var slots: Array = []
+	var cups: Array = []
+	for conf in ["conmebol", "afc", "caf", "concacaf", "ofc"]:
+		var block = data.get(conf, {})
+		if not (block is Dictionary):
+			continue
+		var row: Dictionary = {}
+		for item in block.get("slots", []):
+			if str((item as Dictionary).get("country", "")) == country:
+				row = item
+				break
+		if row.is_empty():
+			continue
+		for competition in row:
+			if str(competition) == "country":
+				continue
+			var list = row[competition]
+			if not (list is Array):
+				continue
+			for slot in list:
+				var key := str((slot as Dictionary).get("slot", ""))
+				var entry := str((slot as Dictionary).get("entry", "group_stage"))
+				if key == "cup_winner" or key == "cup_runner_up":
+					cups.append({"competition": str(competition), "entry": entry,
+						"confederation": conf.to_upper()})
+					continue
+				if key.contains("not_qualified"):
+					continue
+				var index := _confederation_slot_index(key)
+				if index <= 0:
+					continue
+				slots.append({"competition": str(competition), "entry": entry,
+					"confederation": conf.to_upper(), "position": index})
+	return {"slots": slots, "cups": cups}
+
+
+static func _confederation_slot_index(slot: String) -> int:
+	if slot == "national_league_champion" or slot == "champion":
+		return 1
+	if slot.begins_with("apertura_"):
+		return 1
+	if slot.begins_with("clausura_"):
+		return 2
+	if slot.begins_with("liga_mx_"):
+		return _mx_index(slot)
+	if slot.begins_with("league_") or slot.begins_with("aggregate_"):
+		return _slot_index(slot)
+	return 0

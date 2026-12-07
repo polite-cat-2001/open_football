@@ -1,0 +1,936 @@
+class_name CareerTournamentView
+extends Control
+# The competition screen: the club's league table with its zones, a full cup
+# bracket, continental tables/groups/brackets, and a super-cup match. The hub
+# owns input, hints and the fade/scale transition; this node draws and scrolls.
+
+const PAD := 24.0
+const LOGO := Vector2(56.0, 73.0)
+const HEADER_H := 152.0
+const CHIP_H := 28.0
+const CHIP_GAP := 8.0
+const TABLE_ROW_H := 28.0
+const TABLE_HEAD_H := 24.0
+const MARK_H := 20.0
+const NOTE_H := 56.0
+const GROUP_GAP := 18.0
+const GROUP_TITLE_H := 24.0
+const GROUP_HEAD_H := 22.0
+const GROUP_ROW_H := 24.0
+const GROUP_MARK_H := 18.0
+const BRACKET_HEAD_H := 26.0
+const TIE_H := 52.0
+const TIE_GAP := 6.0
+const BRACKET_GAP := 14.0
+const MATCH_W := 720.0
+const MATCH_H := 220.0
+const TABLE_COLUMNS := [
+	{"key": "position", "width": 40.0, "label": "#", "align": "left"},
+	{"key": "crest", "width": 26.0, "label": "", "align": "left"},
+	{"key": "club_name", "width": 0.0, "label": "CLUB", "align": "left"},
+	{"key": "played", "width": 50.0, "label": "P", "align": "right"},
+	{"key": "won", "width": 50.0, "label": "W", "align": "right"},
+	{"key": "drawn", "width": 50.0, "label": "D", "align": "right"},
+	{"key": "lost", "width": 50.0, "label": "L", "align": "right"},
+	{"key": "goals_for", "width": 60.0, "label": "GF", "align": "right"},
+	{"key": "goals_against", "width": 60.0, "label": "GA", "align": "right"},
+	{"key": "goal_difference", "width": 70.0, "label": "GD", "align": "right"},
+	{"key": "points", "width": 60.0, "label": "PTS", "align": "right"},
+]
+const GROUP_COLUMNS := [
+	{"key": "position", "width": 24.0, "label": "#", "align": "left"},
+	{"key": "crest", "width": 16.0, "label": "", "align": "left"},
+	{"key": "club_name", "width": 0.0, "label": "CLUB", "align": "left"},
+	{"key": "played", "width": 30.0, "label": "P", "align": "right"},
+	{"key": "goal_difference", "width": 36.0, "label": "GD", "align": "right"},
+	{"key": "points", "width": 32.0, "label": "PTS", "align": "right"},
+]
+
+var _card: Panel
+var _logo: TextureRect
+var _monogram: Label
+var _eyebrow: Label
+var _title: Label
+var _meta: Label
+var _divider: ColorRect
+var _chips: Array = []
+var _scroll: ScrollContainer
+var _body: Control
+var _lines: Control
+var _bracket_lines: Array = []
+var _model: Dictionary = {}
+var _index := 0
+var _open := false
+var _card_rect := Rect2()
+var _own_y := -1.0
+var _row_h := TABLE_ROW_H
+
+
+func _ready() -> void:
+	visible = false
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card = Panel.new()
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(UiTokens.TILE, 1.0)
+	box.shadow_color = UiTokens.SHADOW
+	box.shadow_size = 16
+	box.shadow_offset = Vector2(0.0, 12.0)
+	_card.add_theme_stylebox_override(&"panel", box)
+	add_child(_card)
+
+	_logo = TextureRect.new()
+	_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card.add_child(_logo)
+	_monogram = _label(24, UiTheme.inter(700), UiTokens.INK)
+	_monogram.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_monogram.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_card.add_child(_monogram)
+	_eyebrow = _label(14, UiTheme.inter(600), UiTokens.INK_2)
+	_title = _label(30, UiTheme.inter(700), UiTokens.INK)
+	_meta = _label(14, UiTheme.inter(600), UiTokens.INK_2)
+	_meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_divider = ColorRect.new()
+	_divider.color = Color(UiTokens.INK, 0.15)
+	_divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_body = Control.new()
+	_scroll.add_child(_body)
+	for node in [_eyebrow, _title, _meta, _divider, _scroll]:
+		_card.add_child(node)
+
+
+func setup(model: Dictionary) -> void:
+	_model = model
+	_index = 0
+	_build_chips(_as_array(model.get("competitions", [])))
+	render()
+	_scroll.scroll_vertical = 0
+	_scroll_to_own()
+
+
+func open() -> void:
+	_open = true
+	visible = true
+	move_to_front()
+	_scroll.scroll_vertical = 0
+	_scroll_to_own()
+
+
+func close() -> void:
+	_open = false
+
+
+func hide_card() -> void:
+	visible = false
+
+
+func card() -> Control:
+	return _card
+
+
+func is_open() -> bool:
+	return _open
+
+
+func current_id() -> String:
+	var competitions: Array = _as_array(_model.get("competitions", []))
+	if _index < 0 or _index >= competitions.size():
+		return ""
+	return str((competitions[_index] as Dictionary).get("id", ""))
+
+
+func current_section() -> Dictionary:
+	return _as_dict(_as_dict(_model.get("sections", {})).get(current_id(), {}))
+
+
+func switch_competition(delta: int) -> void:
+	var competitions: Array = _as_array(_model.get("competitions", []))
+	if competitions.size() < 2 or delta == 0:
+		return
+	_index = posmod(_index + delta, competitions.size())
+	render()
+	_scroll.scroll_vertical = 0
+	_scroll_to_own()
+
+
+func scroll_step(direction: int) -> void:
+	if not _open or direction == 0:
+		return
+	_scroll.scroll_vertical = maxi(0, _scroll.scroll_vertical
+		+ int(signf(direction)) * int(_row_h))
+
+
+func layout_overlay(card_rect: Rect2) -> void:
+	if _card == null:
+		return
+	_card_rect = card_rect
+	_card.position = card_rect.position
+	_card.size = card_rect.size
+	_card.pivot_offset = _card.size * 0.5
+	var width := card_rect.size.x
+	_logo.position = Vector2(PAD, 18.0)
+	_logo.size = LOGO
+	_monogram.position = Vector2(PAD, 18.0)
+	_monogram.size = LOGO
+	var text_x := PAD + LOGO.x + 20.0
+	var text_w := maxf(120.0, width - text_x - 260.0 - PAD)
+	_eyebrow.position = Vector2(text_x, 26.0)
+	_eyebrow.size = Vector2(text_w, 18.0)
+	_title.position = Vector2(text_x, 44.0)
+	_title.size = Vector2(text_w, 38.0)
+	_meta.position = Vector2(width - PAD - 250.0, 26.0)
+	_meta.size = Vector2(250.0, 20.0)
+	_layout_chips()
+	_divider.position = Vector2(PAD, HEADER_H - 8.0)
+	_divider.size = Vector2(width - PAD * 2.0, 2.0)
+	_scroll.position = Vector2(PAD, HEADER_H)
+	_scroll.size = Vector2(width - PAD * 2.0, maxf(40.0, card_rect.size.y - HEADER_H - 16.0))
+	if not _body.get_children().is_empty() and not _model.is_empty():
+		render()
+
+
+func render() -> void:
+	for child in _body.get_children():
+		child.queue_free()
+	_lines = null
+	_bracket_lines.clear()
+	_own_y = -1.0
+	_chips_style()
+	_update_header()
+	var section := current_section()
+	if section.is_empty():
+		var width := _body_width()
+		var y := _render_empty(section, width)
+		_body.custom_minimum_size = Vector2(width, y)
+		return
+	match str(section.get("view", "")):
+		"table":
+			_render_table(section)
+		"groups":
+			_render_groups(section)
+		"bracket":
+			_render_bracket(section)
+		"match":
+			_render_match(section)
+		_:
+			var width := _body_width()
+			var y := _render_empty(section, width)
+			_body.custom_minimum_size = Vector2(width, y)
+
+
+# --- header ----------------------------------------------------------------
+
+func _update_header() -> void:
+	var section := current_section()
+	if section.is_empty():
+		return
+	_title.text = str(section.get("label", ""))
+	_eyebrow.text = str(section.get("eyebrow", ""))
+	_meta.text = str(section.get("meta", ""))
+	var texture := _logo_texture(section)
+	_logo.texture = texture
+	_logo.visible = texture != null
+	_monogram.visible = texture == null
+	_monogram.text = str(section.get("id", "")).to_upper()
+
+
+func _build_chips(competitions: Array) -> void:
+	for chip in _chips:
+		(chip["panel"] as Control).queue_free()
+	_chips.clear()
+	for value in competitions:
+		var competition: Dictionary = value
+		var panel := Panel.new()
+		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var label := _label(13, UiTheme.inter(600), UiTokens.INK_2)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.text = str(competition.get("label", "")).to_upper()
+		panel.add_child(label)
+		_card.add_child(panel)
+		_chips.append({"panel": panel, "label": label})
+	if _card_rect.size != Vector2.ZERO:
+		_layout_chips()
+
+
+func _layout_chips() -> void:
+	var x := PAD
+	var y := 106.0
+	for chip in _chips:
+		var label: Label = chip["label"]
+		var panel: Panel = chip["panel"]
+		var chip_w := label.get_combined_minimum_size().x + 24.0
+		panel.position = Vector2(x, y)
+		panel.size = Vector2(chip_w, CHIP_H)
+		label.position = Vector2.ZERO
+		label.size = Vector2(chip_w, CHIP_H)
+		x += chip_w + CHIP_GAP
+
+
+func _chips_style() -> void:
+	for index in range(_chips.size()):
+		var chip: Dictionary = _chips[index]
+		var active := index == _index
+		var panel: Panel = chip["panel"]
+		var box := StyleBoxFlat.new()
+		box.bg_color = UiTokens.FOCUS_FILL if active else UiTokens.CHIP_FILL
+		panel.add_theme_stylebox_override(&"panel", box)
+		(chip["label"] as Label).add_theme_color_override(&"font_color",
+			UiTokens.FOCUS_MARK if active else UiTokens.INK_2)
+
+
+# --- table -----------------------------------------------------------------
+
+func _render_table(section: Dictionary) -> void:
+	var width := _body_width()
+	var rows: Array = _as_array(section.get("rows", []))
+	var markers := _markers_by_after(_as_array(section.get("markers", [])))
+	var y := 0.0
+	var head := _make_row(TABLE_COLUMNS, true)
+	_fill_row(head, {}, true)
+	_place_row(head, y, TABLE_HEAD_H, width)
+	_body.add_child(head["root"])
+	y += TABLE_HEAD_H
+	var own := str(_model.get("club_id", ""))
+	for index in range(rows.size()):
+		var row: Dictionary = rows[index]
+		var item := _make_row(TABLE_COLUMNS, false)
+		_fill_row(item, row, false)
+		item["own"] = bool(row.get("own", false)) \
+			or str(row.get("club_id", "")) == own
+		_place_row(item, y, TABLE_ROW_H, width)
+		_body.add_child(item["root"])
+		if item["own"]:
+			_own_y = y
+		y += TABLE_ROW_H
+		if markers.has(index + 1):
+			_marker_band(markers[index + 1], y, width)
+			y += MARK_H
+	y += _render_legend(_as_array(section.get("markers", [])), y, width)
+	y = _render_note(section, y, width)
+	_body.custom_minimum_size = Vector2(width, y + 4.0)
+	_row_h = TABLE_ROW_H
+
+
+func _make_row(columns: Array, head: bool) -> Dictionary:
+	var root := Control.new()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg := Panel.new()
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var rail := ColorRect.new()
+	rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bg)
+	root.add_child(rail)
+	var cells := {}
+	for value in columns:
+		var column: Dictionary = value
+		if str(column.get("key", "")) == "crest":
+			var crest := TextureRect.new()
+			crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			crest.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			root.add_child(crest)
+			cells["crest"] = crest
+			continue
+		var label := _label(14 if head else 15,
+			UiTheme.inter(600) if head else UiTheme.inter(500), UiTokens.INK_2)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT \
+			if str(column.get("align", "")) == "right" else HORIZONTAL_ALIGNMENT_LEFT
+		root.add_child(label)
+		cells[str(column.get("key", ""))] = label
+	return {"root": root, "bg": bg, "rail": rail, "cells": cells,
+		"own": false, "head": head, "columns": columns}
+
+
+func _fill_row(row: Dictionary, item: Dictionary, head: bool) -> void:
+	var cells: Dictionary = row["cells"]
+	for value in _as_array(row["columns"]):
+		var column: Dictionary = value
+		var key := str(column.get("key", ""))
+		if key == "crest":
+			var crest: TextureRect = cells["crest"]
+			var logo := str(item.get("club_logo", ""))
+			crest.texture = _club_logo(logo)
+			crest.visible = crest.texture != null
+			continue
+		var label: Label = cells[key]
+		label.text = str(column.get("label", "")) if head \
+			else str(item.get(key, ""))
+
+
+func _place_row(row: Dictionary, y: float, height: float, width: float) -> void:
+	var root: Control = row["root"]
+	root.position = Vector2(0.0, y)
+	root.size = Vector2(width, height)
+	var bg: Panel = row["bg"]
+	bg.position = Vector2.ZERO
+	bg.size = root.size
+	var own := bool(row.get("own", false)) and not bool(row.get("head", false))
+	var box := StyleBoxFlat.new()
+	box.bg_color = UiTokens.TABLE_ROW_OWN if own else Color(0.0, 0.0, 0.0, 0.0)
+	box.border_width_bottom = 1
+	box.border_color = UiTokens.TABLE_DIVIDER
+	bg.add_theme_stylebox_override(&"panel", box)
+	var rail: ColorRect = row["rail"]
+	rail.position = Vector2.ZERO
+	rail.size = Vector2(2.0, root.size.y)
+	rail.color = UiTokens.RAIL
+	rail.visible = own
+	var columns: Array = _as_array(row["columns"])
+	var fixed := 0.0
+	for value in columns:
+		fixed += float((value as Dictionary).get("width", 0.0))
+	var x := 6.0
+	for value in columns:
+		var column: Dictionary = value
+		var key := str(column.get("key", ""))
+		var cell_w := float(column.get("width", 0.0))
+		if cell_w <= 0.0:
+			cell_w = maxf(120.0, root.size.x - fixed - 12.0)
+		if key == "crest":
+			var crest: TextureRect = row["cells"]["crest"]
+			crest.position = Vector2(x, (root.size.y - 18.0) * 0.5)
+			crest.size = Vector2(18.0, 18.0)
+		else:
+			var label: Label = row["cells"][key]
+			label.position = Vector2(x, 0.0)
+			label.size = Vector2(cell_w, root.size.y)
+		x += cell_w
+
+
+func _markers_by_after(values: Array) -> Dictionary:
+	var result := {}
+	for value in values:
+		if not (value is Dictionary):
+			continue
+		var marker: Dictionary = value
+		var after := _int(marker.get("after", 0), 0)
+		if result.has(after):
+			var current: Dictionary = result[after]
+			current["label"] = "%s / %s" % [str(current.get("label", "")),
+				str(marker.get("label", ""))]
+			result[after] = current
+		else:
+			result[after] = marker.duplicate(true)
+	return result
+
+
+func _marker_band(marker: Dictionary, y: float, width: float) -> void:
+	var line := ColorRect.new()
+	line.color = _tone_color(str(marker.get("tone", "")))
+	line.position = Vector2(0.0, y)
+	line.size = Vector2(width, 2.0)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_body.add_child(line)
+	var label := _label(10, UiTheme.inter(700), UiTokens.INK_2)
+	label.text = str(marker.get("label", "")).to_upper()
+	label.position = Vector2(6.0, y + 1.0)
+	label.size = Vector2(width - 12.0, 16.0)
+	_body.add_child(label)
+
+
+func _render_legend(values: Array, y: float, width: float) -> float:
+	var seen := {}
+	var items: Array = []
+	for value in values:
+		if not (value is Dictionary):
+			continue
+		var marker: Dictionary = value
+		var key := "%s|%s" % [str(marker.get("tone", "")),
+			str(marker.get("label", ""))]
+		if seen.has(key):
+			continue
+		seen[key] = true
+		items.append(marker)
+	if items.is_empty():
+		return 0.0
+	var x := 4.0
+	var line_y := y + 4.0
+	for value in items:
+		var marker: Dictionary = value
+		var label := _label(11, UiTheme.inter(600), UiTokens.INK_2)
+		label.text = str(marker.get("label", "")).to_upper()
+		var item_w := 14.0 + label.get_combined_minimum_size().x + 18.0
+		if x + item_w > width and x > 4.0:
+			x = 4.0
+			line_y += 20.0
+		var chip := ColorRect.new()
+		chip.color = _tone_color(str(marker.get("tone", "")))
+		chip.position = Vector2(x, line_y + 5.0)
+		chip.size = Vector2(10.0, 10.0)
+		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_body.add_child(chip)
+		label.position = Vector2(x + 14.0, line_y)
+		label.size = Vector2(label.get_combined_minimum_size().x + 4.0, 18.0)
+		_body.add_child(label)
+		x += item_w
+	return line_y - y + 22.0
+
+
+# --- groups ----------------------------------------------------------------
+
+func _render_groups(section: Dictionary) -> void:
+	var width := _body_width()
+	var groups: Array = _as_array(section.get("groups", []))
+	if groups.is_empty():
+		var empty_y := _render_empty(section, width)
+		_body.custom_minimum_size = Vector2(width, empty_y)
+		return
+	var max_rows := 0
+	var max_marks := 0
+	for value in groups:
+		var group: Dictionary = value
+		max_rows = maxi(max_rows, _as_array(group.get("rows", [])).size())
+		max_marks = maxi(max_marks, _as_array(group.get("markers", [])).size())
+	var group_h := GROUP_TITLE_H + GROUP_HEAD_H + max_rows * GROUP_ROW_H \
+		+ max_marks * GROUP_MARK_H
+	var col_w := (width - GROUP_GAP) * 0.5
+	for index in range(groups.size()):
+		var column := index % 2
+		var row := index / 2
+		var x := column * (col_w + GROUP_GAP)
+		var y := row * (group_h + GROUP_GAP)
+		_group_panel(groups[index], x, y, col_w, group_h)
+	var rows_count := int(ceil(float(groups.size()) / 2.0))
+	var y := rows_count * group_h + maxi(0, rows_count - 1) * GROUP_GAP
+	y = _render_note(section, y + 6.0, width)
+	_body.custom_minimum_size = Vector2(width, y + 4.0)
+	_row_h = 60.0
+
+
+func _group_panel(group: Dictionary, x: float, y: float, w: float,
+		h: float) -> void:
+	var panel := Panel.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.position = Vector2(x, y)
+	panel.size = Vector2(w, h)
+	var own := bool(group.get("own", false))
+	var box := StyleBoxFlat.new()
+	box.bg_color = UiTokens.TABLE_ROW_OWN if own else Color(UiTokens.INK, 0.03)
+	box.border_width_bottom = 1
+	box.border_color = UiTokens.TABLE_DIVIDER
+	panel.add_theme_stylebox_override(&"panel", box)
+	_body.add_child(panel)
+	if own:
+		var rail := ColorRect.new()
+		rail.color = UiTokens.RAIL
+		rail.position = Vector2.ZERO
+		rail.size = Vector2(2.0, h)
+		rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(rail)
+		if _own_y < 0.0:
+			_own_y = y
+	var title := _label(13, UiTheme.inter(700),
+		UiTokens.RAIL if own else UiTokens.INK)
+	title.text = str(group.get("name", ""))
+	title.position = Vector2(8.0, 2.0)
+	title.size = Vector2(w - 16.0, 20.0)
+	panel.add_child(title)
+	var head := _make_row(GROUP_COLUMNS, true)
+	_fill_row(head, {}, true)
+	_place_row(head, GROUP_TITLE_H, GROUP_HEAD_H, w)
+	panel.add_child(head["root"])
+	var rows: Array = _as_array(group.get("rows", []))
+	for index in range(rows.size()):
+		var row: Dictionary = rows[index]
+		var item := _make_row(GROUP_COLUMNS, false)
+		_fill_row(item, row, false)
+		item["own"] = bool(row.get("own", false))
+		var row_y := GROUP_TITLE_H + GROUP_HEAD_H + index * GROUP_ROW_H
+		_place_row(item, row_y, GROUP_ROW_H, w)
+		panel.add_child(item["root"])
+	var markers: Array = _as_array(group.get("markers", []))
+	var marker_y := GROUP_TITLE_H + GROUP_HEAD_H + rows.size() * GROUP_ROW_H
+	for value in markers:
+		var marker: Dictionary = value
+		var line := ColorRect.new()
+		line.color = _tone_color(str(marker.get("tone", "")))
+		line.position = Vector2(0.0, marker_y)
+		line.size = Vector2(w, 2.0)
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(line)
+		var label := _label(10, UiTheme.inter(700), UiTokens.INK_2)
+		label.text = str(marker.get("label", "")).to_upper()
+		label.position = Vector2(8.0, marker_y + 1.0)
+		label.size = Vector2(w - 16.0, 14.0)
+		panel.add_child(label)
+		marker_y += GROUP_MARK_H
+
+
+# --- bracket ---------------------------------------------------------------
+
+func _render_bracket(section: Dictionary) -> void:
+	var width := _body_width()
+	var rounds: Array = _as_array(section.get("rounds", []))
+	if rounds.is_empty():
+		var empty_y := _render_empty(section, width)
+		_body.custom_minimum_size = Vector2(width, empty_y)
+		return
+	var count := rounds.size()
+	var col_w := minf(260.0,
+		(width - (count - 1) * BRACKET_GAP) / float(count))
+	col_w = maxf(140.0, col_w)
+	var bracket_w := count * col_w + (count - 1) * BRACKET_GAP
+	var x0 := maxf(0.0, (width - bracket_w) * 0.5)
+	var max_ties := 0
+	for value in rounds:
+		max_ties = maxi(max_ties, _real_ties(value as Dictionary).size())
+	var content_h := BRACKET_HEAD_H + max_ties * (TIE_H + TIE_GAP)
+	var positions := {}
+	_lines = Control.new()
+	_lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_lines.position = Vector2.ZERO
+	_lines.size = Vector2(width, content_h)
+	_lines.draw.connect(_draw_lines)
+	_body.add_child(_lines)
+	_bracket_lines.clear()
+	for round_index in range(rounds.size()):
+		var round: Dictionary = rounds[round_index]
+		var x := x0 + round_index * (col_w + BRACKET_GAP)
+		var header := _label(11, UiTheme.inter(700), UiTokens.INK_2)
+		header.text = str(round.get("label", "")).to_upper()
+		header.position = Vector2(x, 0.0)
+		header.size = Vector2(col_w, 20.0)
+		if round_index == _int(section.get("current", -1), -1):
+			header.add_theme_color_override(&"font_color", UiTokens.RAIL)
+		_body.add_child(header)
+		var real := _real_ties(round)
+		for tie_index in range(real.size()):
+			var tie: Dictionary = real[tie_index]
+			var tie_y := BRACKET_HEAD_H + tie_index * (TIE_H + TIE_GAP)
+			_tie_card(tie, x, tie_y, col_w)
+			positions["%d|%d" % [round_index,
+				_int(tie.get("display", -1), -1)]] = tie_y
+			if bool(tie.get("own", false)) and _own_y < 0.0:
+				_own_y = tie_y
+	for round_index in range(rounds.size() - 1):
+		var round: Dictionary = rounds[round_index]
+		var x := x0 + round_index * (col_w + BRACKET_GAP)
+		var next_x := x0 + (round_index + 1) * (col_w + BRACKET_GAP)
+		for value in _real_ties(round):
+			var tie: Dictionary = value
+			var key := "%d|%d" % [round_index + 1,
+				_int(tie.get("next", -1), -1)]
+			if not positions.has(key):
+				continue
+			var from_y := float(positions["%d|%d" % [round_index,
+				_int(tie.get("display", -1), -1)]]) + TIE_H * 0.5
+			var to_y := float(positions[key]) + TIE_H * 0.5
+			_bracket_lines.append({
+				"from": Vector2(x + col_w, from_y),
+				"to": Vector2(next_x, to_y),
+			})
+	if _lines != null:
+		_lines.queue_redraw()
+	var y := content_h + 6.0
+	y = _render_note(section, y, width)
+	_body.custom_minimum_size = Vector2(width, y + 4.0)
+	_row_h = TIE_H + TIE_GAP
+
+
+func _real_ties(round: Dictionary) -> Array:
+	var result: Array = []
+	for value in _as_array(round.get("ties", [])):
+		if value is Dictionary and not bool((value as Dictionary).get("bye", false)):
+			result.append(value)
+	return result
+
+
+func _tie_card(tie: Dictionary, x: float, y: float, w: float) -> void:
+	var panel := Panel.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.position = Vector2(x, y)
+	panel.size = Vector2(w, TIE_H)
+	var own := bool(tie.get("own", false))
+	var box := StyleBoxFlat.new()
+	box.bg_color = UiTokens.TABLE_ROW_OWN if own else Color(UiTokens.INK, 0.035)
+	box.border_width_bottom = 1
+	box.border_color = UiTokens.TABLE_DIVIDER
+	panel.add_theme_stylebox_override(&"panel", box)
+	_body.add_child(panel)
+	if own:
+		var rail := ColorRect.new()
+		rail.color = UiTokens.RAIL
+		rail.position = Vector2.ZERO
+		rail.size = Vector2(2.0, TIE_H)
+		rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(rail)
+	var parts := _score_parts(str(tie.get("score", "")))
+	var home: Dictionary = _as_dict(tie.get("home", {}))
+	var away: Dictionary = _as_dict(tie.get("away", {}))
+	var winner := str(tie.get("winner", ""))
+	_tie_side(panel, home, 3.0, w, parts[0], str(home.get("id", "")) == winner)
+	_tie_side(panel, away, 21.0, w, parts[1], str(away.get("id", "")) == winner)
+	var legs := _legs_line(tie)
+	if not legs.is_empty():
+		var line := _label(10, UiTheme.inter(500), UiTokens.INK_2)
+		line.text = legs
+		line.position = Vector2(22.0, 39.0)
+		line.size = Vector2(w - 28.0, 12.0)
+		panel.add_child(line)
+
+
+func _tie_side(panel: Panel, club: Dictionary, y: float, w: float,
+		score: String, winner: bool) -> void:
+	if club.is_empty():
+		return
+	var crest := TextureRect.new()
+	crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	crest.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	crest.texture = _club_logo(str(club.get("logo", "")))
+	crest.visible = crest.texture != null
+	crest.position = Vector2(4.0, y + 2.0)
+	crest.size = Vector2(14.0, 14.0)
+	panel.add_child(crest)
+	var name := _label(12,
+		UiTheme.inter(700) if winner else UiTheme.inter(500),
+		UiTokens.INK if winner else UiTokens.INK_2)
+	name.text = str(club.get("name", ""))
+	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name.position = Vector2(22.0, y)
+	name.size = Vector2(w - 50.0, 18.0)
+	panel.add_child(name)
+	var score_label := _label(12,
+		UiTheme.inter(700) if winner else UiTheme.inter(500), UiTokens.INK)
+	score_label.text = score
+	score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	score_label.position = Vector2(w - 28.0, y)
+	score_label.size = Vector2(22.0, 18.0)
+	panel.add_child(score_label)
+
+
+func _score_parts(score: String) -> Array:
+	var main := score.split(" (")[0]
+	var parts := main.split("–")
+	if parts.size() == 2:
+		return [str(parts[0]), str(parts[1])]
+	return [main, ""]
+
+
+func _legs_line(tie: Dictionary) -> String:
+	var legs: Array = _as_array(tie.get("legs", []))
+	if legs.size() < 2:
+		return ""
+	var parts: Array = []
+	for value in legs:
+		var score := str((value as Dictionary).get("score", ""))
+		if not score.is_empty():
+			parts.append(score)
+	return " / ".join(parts)
+
+
+func _draw_lines() -> void:
+	if _lines == null:
+		return
+	var color := Color(UiTokens.INK, 0.22)
+	for value in _bracket_lines:
+		var line: Dictionary = value
+		var from: Vector2 = line.get("from", Vector2.ZERO)
+		var to: Vector2 = line.get("to", Vector2.ZERO)
+		var mid := Vector2((from.x + to.x) * 0.5, from.y)
+		_lines.draw_line(from, mid, color, 1.5)
+		_lines.draw_line(mid, Vector2(mid.x, to.y), color, 1.5)
+		_lines.draw_line(Vector2(mid.x, to.y), to, color, 1.5)
+
+
+# --- match -----------------------------------------------------------------
+
+func _render_match(section: Dictionary) -> void:
+	var width := _body_width()
+	var tie: Dictionary = _as_dict(section.get("match", {}))
+	var card_w := minf(MATCH_W, width)
+	var x := (width - card_w) * 0.5
+	var panel := Panel.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.position = Vector2(x, 20.0)
+	panel.size = Vector2(card_w, MATCH_H)
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(UiTokens.INK, 0.035)
+	box.border_width_bottom = 1
+	box.border_color = UiTokens.TABLE_DIVIDER
+	panel.add_theme_stylebox_override(&"panel", box)
+	_body.add_child(panel)
+	var home: Dictionary = _as_dict(tie.get("home", {}))
+	var away: Dictionary = _as_dict(tie.get("away", {}))
+	var own := str(_model.get("club_id", ""))
+	var home_own := str(home.get("id", "")) == own
+	var away_own := str(away.get("id", "")) == own
+	_match_club(panel, home, 24.0, 46.0, 250.0, home_own)
+	_match_club(panel, away, card_w - 274.0, 46.0, 250.0, away_own)
+	var parts := _score_parts(str(tie.get("score", "")))
+	var score := _label(40, UiTheme.inter(700), UiTokens.INK)
+	score.text = "%s – %s" % [parts[0], parts[1]] \
+		if not str(tie.get("score", "")).is_empty() else "—"
+	score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	score.position = Vector2(card_w * 0.5 - 80.0, 66.0)
+	score.size = Vector2(160.0, 48.0)
+	panel.add_child(score)
+	var meta := _label(14, UiTheme.inter(600), UiTokens.INK_2)
+	meta.text = str(section.get("meta", ""))
+	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	meta.position = Vector2(0.0, 16.0)
+	meta.size = Vector2(card_w, 20.0)
+	panel.add_child(meta)
+	var legs := _legs_line(tie)
+	if not legs.is_empty():
+		var line := _label(12, UiTheme.inter(500), UiTokens.INK_2)
+		line.text = legs
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		line.position = Vector2(0.0, 150.0)
+		line.size = Vector2(card_w, 18.0)
+		panel.add_child(line)
+	var date := _label(12, UiTheme.inter(500), UiTokens.INK_2)
+	date.text = str(tie.get("date", ""))
+	date.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	date.position = Vector2(0.0, 172.0)
+	date.size = Vector2(card_w, 18.0)
+	panel.add_child(date)
+	var y := 20.0 + MATCH_H + 8.0
+	y = _render_note(section, y, width)
+	_body.custom_minimum_size = Vector2(width, y + 4.0)
+	_own_y = 20.0 if home_own or away_own else -1.0
+	_row_h = 60.0
+
+
+func _match_club(panel: Panel, club: Dictionary, x: float, y: float, w: float,
+		own: bool) -> void:
+	if club.is_empty():
+		return
+	if own:
+		var plate := Panel.new()
+		plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		plate.position = Vector2(x - 8.0, y - 8.0)
+		plate.size = Vector2(w + 16.0, 116.0)
+		var box := StyleBoxFlat.new()
+		box.bg_color = UiTokens.TABLE_ROW_OWN
+		plate.add_theme_stylebox_override(&"panel", box)
+		panel.add_child(plate)
+	var crest := TextureRect.new()
+	crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	crest.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	crest.texture = _club_logo(str(club.get("logo", "")))
+	crest.visible = crest.texture != null
+	crest.position = Vector2(x + (w - 56.0) * 0.5, y)
+	crest.size = Vector2(56.0, 56.0)
+	panel.add_child(crest)
+	var name := _label(20, UiTheme.inter(700),
+		UiTokens.INK if own else UiTokens.INK)
+	name.text = str(club.get("name", ""))
+	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name.position = Vector2(x, y + 62.0)
+	name.size = Vector2(w, 26.0)
+	panel.add_child(name)
+
+
+# --- shared ----------------------------------------------------------------
+
+func _render_empty(section: Dictionary, width: float) -> float:
+	var label := _label(16, UiTheme.inter(500), UiTokens.INK_2)
+	label.text = "Nothing to show for this competition yet."
+	label.position = Vector2(4.0, 0.0)
+	label.size = Vector2(width - 8.0, 24.0)
+	_body.add_child(label)
+	return _render_note(section, 30.0, width)
+
+
+func _render_note(section: Dictionary, y: float, width: float) -> float:
+	var note := str(section.get("note", ""))
+	if note.is_empty():
+		return y
+	var label := _label(13, UiTheme.inter(500), UiTokens.INK_2)
+	label.text = note
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.position = Vector2(4.0, y)
+	label.size = Vector2(width - 8.0, NOTE_H)
+	label.custom_minimum_size = Vector2(width - 8.0, 0.0)
+	_body.add_child(label)
+	return y + NOTE_H
+
+
+func _scroll_to_own() -> void:
+	if _own_y < 0.0:
+		return
+	var view := _scroll.size.y
+	if view <= 0.0:
+		return
+	if _own_y + _row_h <= view:
+		return
+	_scroll.scroll_vertical = maxi(0, int(_own_y - view * 0.35))
+
+
+func _body_width() -> float:
+	return maxf(240.0, _scroll.size.x - 16.0)
+
+
+func _tone_color(tone: String) -> Color:
+	match tone:
+		"up":
+			return UiTokens.MARK_WIN
+		"up_playoff":
+			return Color(UiTokens.MARK_WIN, 0.55)
+		"continental":
+			return UiTokens.RAIL
+		"continental_qual":
+			return Color(UiTokens.RAIL, 0.55)
+		"down_playoff":
+			return UiTokens.MARK_WARN
+		"down":
+			return UiTokens.MARK_LOSS
+	return UiTokens.INK_2
+
+
+func _logo_texture(section: Dictionary) -> Texture2D:
+	if str(section.get("logo_type", "")) == "league":
+		return UiAssets.usable_texture(UiAssets.league_logo(
+			_as_dict(section.get("league", {}))))
+	return UiAssets.usable_texture(
+		UiAssets.tournament_logo(str(section.get("id", ""))))
+
+
+func _club_logo(path: String) -> Texture2D:
+	if path.is_empty():
+		return null
+	return UiAssets.usable_texture(
+		UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+
+
+func _label(size: int, font: Font, color: Color) -> Label:
+	var label := Label.new()
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_override(&"font", font)
+	label.add_theme_font_size_override(&"font_size", size)
+	label.add_theme_color_override(&"font_color", color)
+	return label
+
+
+func _int(value, fallback: int) -> int:
+	if value == null:
+		return fallback
+	if value is int or value is float or value is bool:
+		return int(value)
+	if value is String and (value as String).is_valid_int():
+		return int(value)
+	return fallback
+
+
+func _as_array(value) -> Array:
+	if value is Array:
+		return value
+	return []
+
+
+func _as_dict(value) -> Dictionary:
+	if value is Dictionary:
+		return value
+	return {}
