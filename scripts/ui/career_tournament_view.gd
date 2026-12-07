@@ -22,7 +22,7 @@ const BRACKET_HEAD_H := 26.0
 const TIE_H := 52.0
 const BYE_H := 20.0
 const TIE_GAP := 6.0
-const PIN_ROUNDS := 3
+const PIN_ROUNDS := 4
 const PIN_GAP := 10.0
 const BRACKET_GAP := 14.0
 const MATCH_W := 720.0
@@ -988,9 +988,9 @@ func _on_scroll_changed(_value: float) -> void:
 
 
 func _update_pinned() -> void:
-	# A final-stage tie sticks as soon as it touches the stack above it, not when
-	# it reaches the very top: otherwise the next tie slides under the pinned
-	# one and its text peeks out between them.
+	# The last four rounds stick: a tie pins as soon as it touches the stack above
+	# it, not when it reaches the very top, so the next one never slides under the
+	# pinned card and peeks out between them.
 	if _pinned == null:
 		return
 	var top := float(_scroll.scroll_vertical)
