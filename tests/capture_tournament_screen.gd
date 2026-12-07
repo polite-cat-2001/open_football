@@ -150,6 +150,12 @@ func _capture_career(catalog: TeamCatalog, career: Career,
 				await _frames(4)
 				await _capture(viewport, "tournament_%s_%s_final" % [career.club_id,
 					overlay.current_id()])
+			var bottom_scroll = overlay.get("_scroll")
+			if bottom_scroll != null:
+				bottom_scroll.scroll_vertical = 100000
+				await _frames(4)
+				await _capture(viewport, "tournament_%s_%s_bottom" % [career.club_id,
+					overlay.current_id()])
 	viewport.queue_free()
 	CareerSession.clear()
 
