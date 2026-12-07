@@ -42,7 +42,11 @@ func _run() -> void:
 		push_error("capture_tournament_screen: " + CareerFactory.last_error)
 		quit(1)
 		return
-	_play_cup(career, catalog, 2)
+	var cup_rounds := 2
+	for arg in OS.get_cmdline_user_args():
+		if str(arg).begins_with("cup:"):
+			cup_rounds = int(str(arg).substr(4))
+	_play_cup(career, catalog, cup_rounds)
 	await _capture_career(catalog, career,
 		["league", "continental", "cup", "super_cup"])
 	var conf_career := CareerFactory.create(catalog, 333, "Screen Conf", 189, 32)
@@ -51,6 +55,23 @@ func _run() -> void:
 	CareerSaveStore.root_override = ""
 	CareerSession.clear()
 	quit(0)
+
+
+func _final_y(overlay) -> float:
+	# The last column holds exactly one card: the final.
+	var body = overlay.get("_body")
+	var best_x := -1.0
+	var best_y := -1.0
+	for child in body.get_children():
+		if not (child is Panel):
+			continue
+		var panel: Panel = child
+		if panel.size.x < 100.0:
+			continue
+		if panel.position.x > best_x:
+			best_x = panel.position.x
+			best_y = panel.position.y
+	return best_y
 
 
 func _play_cup(career: Career, catalog: TeamCatalog, rounds: int) -> void:
@@ -120,6 +141,14 @@ func _capture_career(catalog: TeamCatalog, career: Career,
 				top_scroll.scroll_vertical = 0
 				await _frames(4)
 				await _capture(viewport, "tournament_%s_%s_top" % [career.club_id,
+					overlay.current_id()])
+			var final_scroll = overlay.get("_scroll")
+			var final_y := _final_y(overlay)
+			if final_scroll != null and final_y >= 0.0:
+				final_scroll.scroll_vertical = maxi(0,
+					int(final_y - final_scroll.size.y * 0.5))
+				await _frames(4)
+				await _capture(viewport, "tournament_%s_%s_final" % [career.club_id,
 					overlay.current_id()])
 	viewport.queue_free()
 	CareerSession.clear()
