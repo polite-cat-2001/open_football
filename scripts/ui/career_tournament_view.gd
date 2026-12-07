@@ -10,8 +10,13 @@ const HEADER_H := 152.0
 const CHIP_H := 28.0
 const CHIP_GAP := 8.0
 const TABLE_ROW_H := 28.0
+const ZONE_UCL := Color(0.231, 0.357, 0.859)
+const ZONE_UEL := Color(0.910, 0.349, 0.047)
+const ZONE_UECL := Color(0.059, 0.478, 0.302)
+const ZONE_UP := Color(0.184, 0.490, 0.310)
+const ZONE_DOWN := Color(0.698, 0.227, 0.282)
+const ZONE_WARN := Color(0.690, 0.478, 0.071)
 const TABLE_HEAD_H := 24.0
-const MARK_H := 20.0
 const NOTE_H := 56.0
 const GROUP_GAP := 18.0
 const GROUP_TITLE_H := 24.0
@@ -307,12 +312,14 @@ func _render_table(section: Dictionary) -> void:
 	var width := _body_width()
 	var rows: Array = _as_array(section.get("rows", []))
 	var markers := _markers_by_after(_as_array(section.get("markers", [])))
+	var zones := _zone_rows(markers, rows.size())
 	var y := 0.0
 	var head := _make_row(TABLE_COLUMNS, true)
 	_fill_row(head, {}, true)
 	_place_row(head, y, TABLE_HEAD_H, width)
 	_body.add_child(head["root"])
 	y += TABLE_HEAD_H
+	y += _render_legend(_as_array(section.get("markers", [])), y, width)
 	var own := str(_model.get("club_id", ""))
 	for index in range(rows.size()):
 		var row: Dictionary = rows[index]
@@ -320,15 +327,12 @@ func _render_table(section: Dictionary) -> void:
 		_fill_row(item, row, false)
 		item["own"] = bool(row.get("own", false)) \
 			or str(row.get("club_id", "")) == own
-		_place_row(item, y, TABLE_ROW_H, width)
+		var zone: Dictionary = zones[index] if zones[index] is Dictionary else {}
+		_place_row(item, y, TABLE_ROW_H, width, _zone_tint(zone))
 		_body.add_child(item["root"])
 		if item["own"]:
 			_own_y = y
 		y += TABLE_ROW_H
-		if markers.has(index + 1):
-			_marker_band(markers[index + 1], y, width)
-			y += MARK_H
-	y += _render_legend(_as_array(section.get("markers", [])), y, width)
 	y = _render_note(section, y, width)
 	_body.custom_minimum_size = Vector2(width, y + 4.0)
 	_row_h = TABLE_ROW_H
@@ -381,7 +385,8 @@ func _fill_row(row: Dictionary, item: Dictionary, head: bool) -> void:
 			else str(item.get(key, ""))
 
 
-func _place_row(row: Dictionary, y: float, height: float, width: float) -> void:
+func _place_row(row: Dictionary, y: float, height: float, width: float,
+		tint := Color(0.0, 0.0, 0.0, 0.0)) -> void:
 	var root: Control = row["root"]
 	root.position = Vector2(0.0, y)
 	root.size = Vector2(width, height)
@@ -390,7 +395,12 @@ func _place_row(row: Dictionary, y: float, height: float, width: float) -> void:
 	bg.size = root.size
 	var own := bool(row.get("own", false)) and not bool(row.get("head", false))
 	var box := StyleBoxFlat.new()
-	box.bg_color = UiTokens.TABLE_ROW_OWN if own else Color(0.0, 0.0, 0.0, 0.0)
+	if tint.a > 0.0:
+		box.bg_color = tint
+	elif own:
+		box.bg_color = UiTokens.TABLE_ROW_OWN
+	else:
+		box.bg_color = Color(0.0, 0.0, 0.0, 0.0)
 	box.border_width_bottom = 1
 	box.border_color = UiTokens.TABLE_DIVIDER
 	bg.add_theme_stylebox_override(&"panel", box)
@@ -438,18 +448,69 @@ func _markers_by_after(values: Array) -> Dictionary:
 	return result
 
 
-func _marker_band(marker: Dictionary, y: float, width: float) -> void:
-	var line := ColorRect.new()
-	line.color = _tone_color(str(marker.get("tone", "")))
-	line.position = Vector2(0.0, y)
-	line.size = Vector2(width, 2.0)
-	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_body.add_child(line)
-	var label := _label(10, UiTheme.inter(700), UiTokens.INK_2)
-	label.text = str(marker.get("label", "")).to_upper()
-	label.position = Vector2(6.0, y + 1.0)
-	label.size = Vector2(width - 12.0, 16.0)
-	_body.add_child(label)
+func _zone_rows(markers: Dictionary, count: int) -> Array:
+	# The markers are "after N" boundaries. Top markers end at N; bottom ones
+	# start at N, so a row belongs to the zone between the boundaries around it.
+	var rows: Array = []
+	rows.resize(count)
+	rows.fill(null)
+	var top: Array = []
+	var bottom: Array = []
+	for value in markers.values():
+		var after := _int(value.get("after", 0), 0)
+		if after <= 0 or after >= count:
+			continue
+		if after * 2 <= count:
+			top.append(value)
+		else:
+			bottom.append(value)
+	top.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return _int(a.get("after", 0), 0) < _int(b.get("after", 0), 0))
+	bottom.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return _int(a.get("after", 0), 0) < _int(b.get("after", 0), 0))
+	var start := 0
+	for value in top:
+		var after := mini(_int(value.get("after", 0), 0), count)
+		for index in range(start, after):
+			rows[index] = value
+		start = after
+	for slot in range(bottom.size()):
+		var from := mini(_int(bottom[slot].get("after", 0), 0), count)
+		var to := count
+		if slot + 1 < bottom.size():
+			to = mini(_int(bottom[slot + 1].get("after", 0), 0), count)
+		for index in range(from, to):
+			rows[index] = bottom[slot]
+	return rows
+
+
+func _zone_color(marker: Dictionary) -> Color:
+	var label := str(marker.get("label", "")).to_upper()
+	if label.begins_with("UCL"):
+		return ZONE_UCL
+	if label.begins_with("UEL"):
+		return ZONE_UEL
+	if label.begins_with("UECL"):
+		return ZONE_UECL
+	if label.begins_with("PROMOTION"):
+		return ZONE_UP
+	if label.begins_with("RELEGATION"):
+		return ZONE_DOWN
+	if label.begins_with("ADVANCE"):
+		return UiTokens.RAIL
+	return UiTokens.INK_2
+
+
+func _zone_tint(marker: Dictionary) -> Color:
+	if marker.is_empty():
+		return Color(0.0, 0.0, 0.0, 0.0)
+	var tone := str(marker.get("tone", ""))
+	var label := str(marker.get("label", "")).to_upper()
+	var alpha := 0.12
+	if tone.ends_with("_qual") or tone.ends_with("_playoff") \
+			or label.contains("PLAY-OFF"):
+		alpha = 0.07
+	return Color(_zone_color(marker), alpha)
 
 
 func _render_legend(values: Array, y: float, width: float) -> float:
@@ -478,7 +539,7 @@ func _render_legend(values: Array, y: float, width: float) -> float:
 			x = 4.0
 			line_y += 20.0
 		var chip := ColorRect.new()
-		chip.color = _tone_color(str(marker.get("tone", "")))
+		chip.color = _zone_color(marker)
 		chip.position = Vector2(x, line_y + 5.0)
 		chip.size = Vector2(10.0, 10.0)
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE

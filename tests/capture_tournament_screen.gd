@@ -135,6 +135,13 @@ func _capture_career(catalog: TeamCatalog, career: Career,
 		await _frames(8)
 		await _capture(viewport, "tournament_%s_%s" % [career.club_id,
 			overlay.current_id()])
+		if kind == "league":
+			var table_scroll = overlay.get("_scroll")
+			if table_scroll != null:
+				table_scroll.scroll_vertical = 100000
+				await _frames(4)
+				await _capture(viewport, "tournament_%s_%s_bottom" % [career.club_id,
+					overlay.current_id()])
 		if str(overlay.current_section().get("view", "")) == "bracket":
 			var top_scroll = overlay.get("_scroll")
 			if top_scroll != null:
