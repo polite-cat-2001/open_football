@@ -1,0 +1,1175 @@
+class_name CareerTournamentModel
+extends RefCounted
+# The competition screen's data. Every competition the club plays this season is
+# one section: a league table with its zones, a cup/continental bracket, a group
+# grid, or a single super-cup match. Pure data: the view and the headless tests
+# read the same model, and nothing here mutates the career.
+
+const KIND_LABELS := {
+	"league": "LEAGUE", "cup": "CUP", "super_cup": "SUPER CUP",
+	"continental": "CONTINENTAL",
+}
+const ZONE_LABELS := {
+	"CL": "UCL", "EL": "UEL", "UCOL": "UECL",
+	"CLI": "LIBERTADORES", "CS": "SUDAMERICANA",
+	"libertadores": "LIBERTADORES", "sudamericana": "SUDAMERICANA",
+	"acl_elite": "AFC CL", "acl_two": "AFC CL2",
+	"afc_challenge_league": "AFC CHALLENGE",
+	"champions_cup": "CONCACAF CL",
+}
+const MAIN_ENTRIES := ["league_phase", "group_stage", "league_stage"]
+const PLAYOFF_ENTRIES := ["playoff", "playoff_round", "knockout_playoff"]
+
+
+static func screen(snapshot: Dictionary, career: Career,
+		catalog: TeamCatalog) -> Dictionary:
+	if career == null or snapshot.is_empty():
+		return {"competitions": [], "sections": {}, "club_id": ""}
+	var competitions := _competitions(snapshot, career, catalog)
+	var sections := {}
+	for competition in competitions:
+		var id := str((competition as Dictionary).get("id", ""))
+		sections[id] = _section(competition as Dictionary, snapshot, career, catalog)
+	return {
+		"competitions": competitions, "sections": sections,
+		"club_id": str(career.club_id),
+	}
+
+
+# --- competitions ----------------------------------------------------------
+
+static func _competitions(snapshot: Dictionary, career: Career,
+		catalog: TeamCatalog) -> Array:
+	var result: Array = []
+	var club: Dictionary = snapshot.get("club", {})
+	var league_id := str(career.league_id)
+	var league_label := str(club.get("league_name", ""))
+	if league_label.is_empty() and catalog != null:
+		league_label = str(catalog.league_by_id(league_id).get("name", ""))
+	if league_label.is_empty():
+		league_label = league_id
+	result.append({
+		"id": league_id, "kind": "league", "label": league_label,
+		"country": str(club.get("country_name", "")),
+		"logo_type": "league",
+		"league": catalog.league_by_id(league_id) if catalog != null else {},
+	})
+	result.append_array(_continental_competitions(career, catalog))
+	var cups: Array = []
+	var supers: Array = []
+	for entry in _as_array(career.data.get("competitions", [])):
+		if not (entry is Dictionary):
+			continue
+		var kind := str((entry as Dictionary).get("kind", ""))
+		if kind != "cup" and kind != "super_cup":
+			continue
+		if not _as_array((entry as Dictionary).get("entrants", [])).has(career.club_id):
+			continue
+		var header := {
+			"id": str((entry as Dictionary).get("id", "")), "kind": kind,
+			"label": str((entry as Dictionary).get("label", "")),
+			"country": str((entry as Dictionary).get("country", "")),
+			"logo_type": "tournament",
+		}
+		if kind == "cup":
+			cups.append(header)
+		else:
+			supers.append(header)
+	cups.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return _first_date(career, str(a.get("id", ""))) \
+			< _first_date(career, str(b.get("id", ""))))
+	supers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return _first_date(career, str(a.get("id", ""))) \
+			< _first_date(career, str(b.get("id", ""))))
+	result.append_array(cups)
+	result.append_array(supers)
+	return result
+
+
+static func _continental_competitions(career: Career,
+		catalog: TeamCatalog) -> Array:
+	var result: Array = []
+	var block := _season_continental(career)
+	if block.is_empty():
+		return result
+	var competitions: Dictionary = _as_dict(block.get("competitions", {}))
+	for competition in competitions:
+		var entry: Dictionary = _as_dict(competitions[competition])
+		if not _in_uefa(entry, career.club_id):
+			continue
+		var facts := CareerIntro.facts(career, str(competition), catalog)
+		result.append({
+			"id": str(competition), "kind": "continental",
+			"label": str(facts.get("label", competition)),
+			"country": "UEFA", "logo_type": "tournament",
+		})
+	var confederations: Dictionary = _as_dict(block.get("confederations", {}))
+	for confederation in confederations:
+		var conf_block: Dictionary = _as_dict(confederations[confederation])
+		var conf_competitions: Dictionary = _as_dict(conf_block.get("competitions", {}))
+		for competition in conf_competitions:
+			var entry: Dictionary = _as_dict(conf_competitions[competition])
+			if not _in_confederation(entry, career.club_id):
+				continue
+			var facts := CareerIntro.facts(career, str(competition), catalog)
+			result.append({
+				"id": str(competition), "kind": "continental",
+				"label": str(facts.get("label", competition)),
+				"country": str(confederation).to_upper(),
+				"logo_type": "tournament",
+			})
+	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return _first_date(career, str(a.get("id", ""))) \
+			< _first_date(career, str(b.get("id", ""))))
+	return result
+
+
+static func _in_uefa(competition: Dictionary, club_id: String) -> bool:
+	if _as_array(competition.get("league_phase", [])).has(club_id):
+		return true
+	var entrants: Dictionary = _as_dict(competition.get("knockout_entrants", {}))
+	for key in entrants:
+		if _as_array(entrants[key]).has(club_id):
+			return true
+	return false
+
+
+static func _in_confederation(competition: Dictionary, club_id: String) -> bool:
+	var entries: Dictionary = _as_dict(competition.get("entries", {}))
+	if entries.has(club_id):
+		return true
+	var entrants: Dictionary = _as_dict(competition.get("entrants", {}))
+	for key in entrants:
+		if _as_array(entrants[key]).has(club_id):
+			return true
+	return false
+
+
+static func _section(competition: Dictionary, snapshot: Dictionary,
+		career: Career, catalog: TeamCatalog) -> Dictionary:
+	var section := competition.duplicate(true)
+	var country := str(competition.get("country", ""))
+	var kind := str(competition.get("kind", ""))
+	var parts: Array = []
+	if not country.is_empty():
+		parts.append(country.to_upper())
+	parts.append(str(KIND_LABELS.get(kind, kind.to_upper())))
+	section["eyebrow"] = " · ".join(parts)
+	section["logo"] = str(competition.get("id", ""))
+	if kind == "league":
+		return _league_section(section, snapshot, career, catalog)
+	if kind == "continental":
+		return _continental_section(section, career, catalog)
+	if kind == "super_cup":
+		return _super_section(section, career, catalog)
+	return _cup_section(section, career, catalog)
+
+
+# --- league ----------------------------------------------------------------
+
+static func _league_section(section: Dictionary, snapshot: Dictionary,
+		career: Career, catalog: TeamCatalog) -> Dictionary:
+	var season: Dictionary = _as_dict(snapshot.get("season", {}))
+	var rows: Array = []
+	var own := str(career.club_id)
+	for row in _as_array(season.get("standings", [])):
+		if not (row is Dictionary):
+			continue
+		var item: Dictionary = (row as Dictionary).duplicate(true)
+		item["own"] = str(item.get("club_id", "")) == own
+		rows.append(item)
+	var record := LeagueRegulations.record(str(career.league_id))
+	var table := _league_table_stage(career, record, rows, catalog)
+	var zones := _league_zones(career, record, table, rows, snapshot)
+	var notes: Array = _as_array(zones.get("notes", []))
+	var played := _int(season.get("played_round"), 0)
+	var start_date := str(season.get("season_start", ""))
+	if played <= 0 and not start_date.is_empty():
+		notes.append("Season starts %s." % start_date)
+	section["view"] = "table"
+	section["rows"] = rows
+	section["markers"] = _as_array(zones.get("markers", []))
+	section["note"] = " ".join(notes)
+	section["round"] = played
+	section["started"] = played > 0
+	section["start_date"] = start_date
+	section["stage"] = str(table.get("label", "League"))
+	var meta := "MATCHDAY %d" % played if played > 0 else "NOT STARTED"
+	var stage_label := str(table.get("label", ""))
+	if not stage_label.is_empty() and stage_label != "League":
+		meta = stage_label.to_upper() + " · " + meta
+	section["meta"] = meta
+	return section
+
+
+static func _league_table_stage(career: Career, record: Dictionary,
+		rows: Array, catalog: TeamCatalog) -> Dictionary:
+	var format_value = record.get("format")
+	if not (format_value is Dictionary):
+		return {"id": "", "label": "League", "kind": "league"}
+	var format: Dictionary = format_value
+	var clubs := _clubs_from_rows(rows)
+	var champion := str(format.get("champion", ""))
+	if champion.begins_with("stage:"):
+		var stage_id := champion.substr(6)
+		if str(CareerFactory._stage_kind(format, stage_id)) != "knockout":
+			var table := CareerFactory.stage_table(career, clubs, stage_id)
+			if not table.is_empty():
+				return {
+					"id": stage_id, "label": _stage_label(format, stage_id),
+					"kind": "stage",
+				}
+	if _as_array(format.get("aggregate", [])).size() > 0:
+		var aggregate := CareerFactory._aggregate_table(career, clubs, format)
+		if not aggregate.is_empty():
+			return {"id": "aggregate", "label": "Aggregate", "kind": "aggregate"}
+	for stage_value in CareerStages.stages(format):
+		var stage: Dictionary = _as_dict(stage_value)
+		if str(stage.get("kind", "")) != "league":
+			continue
+		var stage_id := str(stage.get("id", ""))
+		var table := CareerFactory.stage_table(career, clubs, stage_id)
+		if not table.is_empty():
+			return {
+				"id": stage_id, "label": str(stage.get("label", "League")),
+				"kind": "league",
+			}
+	return {"id": "", "label": "League", "kind": "combined"}
+
+
+static func _stage_label(format: Dictionary, stage_id: String) -> String:
+	for stage_value in CareerStages.stages(format):
+		var stage: Dictionary = _as_dict(stage_value)
+		if str(stage.get("id", "")) == stage_id:
+			return str(stage.get("label", stage_id))
+	return stage_id
+
+
+static func _league_zones(career: Career, record: Dictionary, table: Dictionary,
+		rows: Array, snapshot: Dictionary) -> Dictionary:
+	var zones: Dictionary = {}
+	var format_value = record.get("format")
+	if format_value is Dictionary:
+		zones = _format_zones(format_value, table, rows.size())
+	else:
+		zones = _pyramid_zones(str(career.league_id), rows.size())
+	var continental := _continental_zones(career, rows, snapshot)
+	var markers: Array = _as_array(zones.get("markers", []))
+	markers.append_array(_as_array(continental.get("markers", [])))
+	markers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a.get("after", 0)) < int(b.get("after", 0)))
+	var notes: Array = _as_array(zones.get("notes", []))
+	notes.append_array(_as_array(continental.get("notes", [])))
+	return {"markers": _visible_markers(markers, rows.size()), "notes": notes}
+
+
+static func _visible_markers(markers: Array, count: int) -> Array:
+	var result: Array = []
+	for value in markers:
+		if not (value is Dictionary):
+			continue
+		var marker: Dictionary = value
+		var after := int(marker.get("after", 0))
+		if after <= 0 or after >= count:
+			continue
+		result.append(marker)
+	return result
+
+
+static func _format_zones(format: Dictionary, table: Dictionary,
+		count: int) -> Dictionary:
+	var markers: Array = []
+	var notes: Array = []
+	for value in _as_array(format.get("relegation", [])):
+		var rule: Dictionary = _as_dict(value)
+		var kind := str(rule.get("rule", ""))
+		if kind == "none":
+			continue
+		if kind == "bottom":
+			var slots := _int(rule.get("slots"), 0)
+			var from := str(rule.get("from", ""))
+			if slots <= 0:
+				notes.append("The number of relegation places is not stated.")
+				continue
+			if bool(rule.get("per_group", false)):
+				notes.append("Relegation is decided inside each zone; see the format.")
+				continue
+			if not _stage_matches(table, from):
+				notes.append("Relegation is decided by %s; see the format."
+					% _source_label(from))
+				continue
+			markers.append({"after": count - slots, "label": "Relegation",
+				"tone": "down"})
+			continue
+		if kind == "average":
+			notes.append("One relegation place is decided by the multi-season average.")
+			continue
+		if kind == "unknown":
+			notes.append("The relegation rule is not modelled.")
+			continue
+		notes.append("The relegation rule is not shown.")
+	for value in _as_array(format.get("promotion", [])):
+		var rule: Dictionary = _as_dict(value)
+		var kind := str(rule.get("rule", ""))
+		if kind == "none":
+			continue
+		if kind == "top":
+			var slots := _int(rule.get("slots"), 0)
+			var from := str(rule.get("from", ""))
+			if slots <= 0:
+				notes.append("The number of promotion places is not stated.")
+				continue
+			if not _stage_matches(table, from):
+				notes.append("Promotion is decided by %s; see the format."
+					% _source_label(from))
+				continue
+			markers.append({"after": slots, "label": "Promotion", "tone": "up"})
+			continue
+		if kind == "winner" or kind == "losers":
+			notes.append("Promotion is decided by a play-off; see the format.")
+			continue
+		notes.append("The promotion rule is not shown.")
+	return {"markers": markers, "notes": notes}
+
+
+static func _pyramid_zones(league_id: String, count: int) -> Dictionary:
+	var markers: Array = []
+	var notes: Array = []
+	var up := CareerPyramids.promotion_places(league_id)
+	var down := CareerPyramids.relegation_places(league_id)
+	var up_playoff := CareerPyramids.playoff_places(league_id, true)
+	var down_playoff := CareerPyramids.playoff_places(league_id, false)
+	if up > 0:
+		var label := "Promotion" if up_playoff == 0 else "Promotion / play-off"
+		markers.append({"after": up, "label": label, "tone": "up"})
+	if down > 0:
+		var label := "Relegation" if down_playoff == 0 else "Relegation / play-off"
+		markers.append({"after": count - down, "label": label, "tone": "down"})
+	return {"markers": markers, "notes": notes}
+
+
+static func _continental_zones(career: Career, rows: Array,
+		snapshot: Dictionary) -> Dictionary:
+	var markers: Array = []
+	var notes: Array = []
+	var record := CareerPyramids.record(str(career.league_id))
+	if _int(record.get("level"), 0) != 1:
+		return {"markers": markers, "notes": notes}
+	var country := str(record.get("country", ""))
+	if country.is_empty():
+		country = str(_as_dict(snapshot.get("club", {})).get("country_name", ""))
+	if country.is_empty():
+		return {"markers": markers, "notes": notes}
+	var map := CareerBerths.zone_map(country)
+	var groups := {}
+	for value in _as_array(map.get("slots", [])):
+		var slot: Dictionary = _as_dict(value)
+		var key := "%s|%s|%s" % [str(slot.get("confederation", "")),
+			str(slot.get("competition", "")), str(slot.get("entry", ""))]
+		var group: Dictionary = _as_dict(groups.get(key, {
+			"slot": slot, "max": 0,
+		}))
+		group["max"] = maxi(_int(group.get("max"), 0), _int(slot.get("position"), 0))
+		groups[key] = group
+	for key in groups:
+		var group: Dictionary = _as_dict(groups[key])
+		var slot: Dictionary = _as_dict(group.get("slot", {}))
+		var entry := str(slot.get("entry", ""))
+		var tone := "continental" if MAIN_ENTRIES.has(entry) \
+			else "continental_qual"
+		markers.append({
+			"after": _int(group.get("max"), 0), "label": _zone_label(slot),
+			"tone": tone,
+		})
+	var seen := {}
+	for value in _as_array(map.get("cups", [])):
+		var slot: Dictionary = _as_dict(value)
+		var label := _zone_label(slot)
+		if seen.has(label):
+			continue
+		seen[label] = true
+		notes.append("Cup winner → %s." % label)
+	return {"markers": markers, "notes": notes}
+
+
+static func _zone_label(slot: Dictionary) -> String:
+	var competition := str(slot.get("competition", ""))
+	var confederation := str(slot.get("confederation", ""))
+	var base := str(ZONE_LABELS.get(competition, competition.to_upper()))
+	if confederation == "CAF":
+		base = "CAF CL" if competition == "champions_league" else "CAF CONF"
+	elif confederation == "OFC":
+		base = "OFC CL"
+	elif confederation == "CONCACAF":
+		base = "CONCACAF CL"
+	var entry := str(slot.get("entry", ""))
+	if MAIN_ENTRIES.has(entry):
+		return base
+	if PLAYOFF_ENTRIES.has(entry):
+		return base + " PO"
+	return base + " Q"
+
+
+static func _stage_matches(table: Dictionary, from: String) -> bool:
+	if from.is_empty():
+		return true
+	if from == str(table.get("id", "")):
+		return true
+	if from == "aggregate" and str(table.get("kind", "")) == "aggregate":
+		return true
+	return false
+
+
+static func _source_label(from: String) -> String:
+	return from.replace("_", " ") if not from.is_empty() else "another stage"
+
+
+# --- cup / super cup -------------------------------------------------------
+
+static func _cup_section(section: Dictionary, career: Career,
+		catalog: TeamCatalog) -> Dictionary:
+	var id := str(section.get("id", ""))
+	var entry := _entry(career, id)
+	var clubs := {}
+	var bracket := _bracket(career, _as_array(entry.get("rounds", [])),
+		_as_array(entry.get("entrants", [])), _cup_fixtures(career, id),
+		_as_dict(entry.get("tiebreak", {})), catalog, clubs)
+	section["view"] = "bracket"
+	section["rounds"] = _as_array(bracket.get("rounds", []))
+	section["byes"] = _int(bracket.get("byes"), 0)
+	section["current"] = _int(bracket.get("current"), -1)
+	section["started"] = bool(bracket.get("started", false))
+	section["start_date"] = _first_date(career, id)
+	section["round"] = _int(bracket.get("current"), -1) + 1
+	section["meta"] = _bracket_meta(bracket, entry)
+	var champion := _champion_name(entry, catalog, clubs)
+	section["note"] = _bracket_note(bracket, champion,
+		bool(bracket.get("started", false)), str(section.get("start_date", "")))
+	return section
+
+
+static func _super_section(section: Dictionary, career: Career,
+		catalog: TeamCatalog) -> Dictionary:
+	var id := str(section.get("id", ""))
+	var entry := _entry(career, id)
+	var clubs := {}
+	var bracket := _bracket(career, _as_array(entry.get("rounds", [])),
+		_as_array(entry.get("entrants", [])), _cup_fixtures(career, id),
+		_as_dict(entry.get("tiebreak", {})), catalog, clubs)
+	var rounds: Array = _as_array(bracket.get("rounds", []))
+	if rounds.size() == 1:
+		var real: Array = []
+		for value in _as_array((rounds[0] as Dictionary).get("ties", [])):
+			if value is Dictionary and not bool((value as Dictionary).get("bye", false)):
+				real.append(value)
+		if real.size() == 1:
+			var tie: Dictionary = real[0]
+			section["view"] = "match"
+			section["match"] = tie
+			section["started"] = bool(tie.get("played", false))
+			section["start_date"] = str(tie.get("date", ""))
+			section["round"] = 1
+			section["meta"] = _match_meta(tie)
+			var champion := _champion_name(entry, catalog, clubs)
+			section["note"] = _bracket_note(bracket, champion,
+				bool(tie.get("played", false)), str(tie.get("date", "")))
+			return section
+	section["view"] = "bracket"
+	section["rounds"] = rounds
+	section["byes"] = _int(bracket.get("byes"), 0)
+	section["current"] = _int(bracket.get("current"), -1)
+	section["started"] = bool(bracket.get("started", false))
+	section["start_date"] = _first_date(career, id)
+	section["round"] = _int(bracket.get("current"), -1) + 1
+	section["meta"] = _bracket_meta(bracket, entry)
+	var champion := _champion_name(entry, catalog, clubs)
+	section["note"] = _bracket_note(bracket, champion,
+		bool(bracket.get("started", false)), str(section.get("start_date", "")))
+	return section
+
+
+static func _champion_name(entry: Dictionary, catalog: TeamCatalog,
+		clubs: Dictionary) -> String:
+	var winner := _text(entry.get("winner", ""))
+	if winner.is_empty():
+		return ""
+	return str(_club(catalog, clubs, winner).get("name", winner))
+
+
+static func _cup_fixtures(career: Career, competition_id: String) -> Dictionary:
+	return _fixtures_by_stage(career, competition_id)
+
+
+static func _euro_fixtures(career: Career, competition_id: String) -> Dictionary:
+	return _fixtures_by_stage(career, "euro:" + competition_id)
+
+
+static func _fixtures_by_stage(career: Career, stage: String) -> Dictionary:
+	var map := {}
+	for fixture in career.schedule:
+		var fixture_stage := str((fixture as Dictionary).get("stage", ""))
+		if fixture_stage != stage:
+			continue
+		var round_index := _int((fixture as Dictionary).get("stage_round", 0), 0) - 1
+		if round_index < 0:
+			continue
+		var list: Array = _as_array(map.get(round_index, []))
+		list.append(fixture)
+		map[round_index] = list
+	return map
+
+
+static func _bracket_meta(bracket: Dictionary, entry: Dictionary) -> String:
+	var rounds: Array = _as_array(bracket.get("rounds", []))
+	if not bool(bracket.get("started", false)):
+		return "NOT STARTED"
+	if not _text(entry.get("winner", "")).is_empty():
+		return "COMPLETE"
+	var current := _int(bracket.get("current"), -1)
+	if current >= 0 and current < rounds.size():
+		return "ROUND %d / %d" % [current + 1, rounds.size()]
+	if not rounds.is_empty():
+		return "FINAL"
+	return "NOT STARTED"
+
+
+static func _bracket_note(bracket: Dictionary, champion := "", started := true,
+		start_date := "") -> String:
+	var notes: Array = []
+	var byes := _int(bracket.get("byes"), 0)
+	if byes > 0:
+		notes.append("%d clubs received a bye to the next round." % byes)
+	var legs := false
+	for value in _as_array(bracket.get("rounds", [])):
+		if _int((value as Dictionary).get("legs", 1), 1) > 1:
+			legs = true
+			break
+	if legs:
+		notes.append("Two-legged ties are decided on aggregate.")
+	if not champion.is_empty():
+		notes.append("Champion: %s." % champion)
+	if not started and not start_date.is_empty():
+		notes.append("Starts %s." % start_date)
+	return " ".join(notes)
+
+
+static func _match_meta(tie: Dictionary) -> String:
+	if bool(tie.get("played", false)):
+		return "FINAL · %s" % str(tie.get("score", ""))
+	var date := str(tie.get("date", ""))
+	return "FINAL · %s" % date if not date.is_empty() else "NOT STARTED"
+
+
+static func _bracket(career: Career, rounds_spec: Array, entrants: Array,
+		fixtures_by_round: Dictionary, tiebreak: Dictionary,
+		catalog: TeamCatalog, clubs: Dictionary,
+		entrants_by_round: Dictionary = {}, size_mode := "cup") -> Dictionary:
+	var rounds: Array = []
+	var results: Dictionary = career.results.duplicate(true)
+	var placeholders := {}
+	var byes := 0
+	var started := false
+	var current := -1
+	var current_entrants: Array = entrants.duplicate()
+	for round_index in range(rounds_spec.size()):
+		var spec: Dictionary = _as_dict(rounds_spec[round_index])
+		var name := str(spec.get("name", "r%d" % (round_index + 1)))
+		var legs := maxi(1, _int(spec.get("legs", 1), 1))
+		var round_label := _round_label(name)
+		var round_entrants: Array = current_entrants
+		var stored: Array = _as_array(entrants_by_round.get(round_index, []))
+		if not stored.is_empty():
+			round_entrants = stored.duplicate()
+		var size := _bracket_size(round_entrants, size_mode)
+		var pairs := CareerBrackets.pairs(round_entrants, size)
+		var fixtures: Array = _as_array(fixtures_by_round.get(round_index, []))
+		var resolved: Dictionary = CareerBrackets.settle_ties(round_entrants,
+			fixtures, results, career.seed, tiebreak, size)
+		var rows: Array = CareerBrackets.tie_results(round_entrants, fixtures,
+			resolved, size)
+		var row_by_key := {}
+		for value in rows:
+			if not (value is Dictionary):
+				continue
+			var row: Dictionary = value
+			row_by_key[_pair_key(str(row.get("first", "")),
+				str(row.get("second", "")))] = row
+		var order := _bracket_order(maxi(1, pairs.size()))
+		var ties: Array = []
+		var next_entrants: Array = []
+		var round_unplayed := false
+		for display in range(order.size()):
+			var tie_index: int = int(order[display])
+			if tie_index >= pairs.size():
+				next_entrants.append("")
+				continue
+			var first = pairs[tie_index][0]
+			var second = pairs[tie_index][1]
+			if first == null and second == null:
+				next_entrants.append("")
+				continue
+			var bye := first != null and second == null
+			var row = row_by_key.get(_pair_key(str(first), str(second)))
+			var played := row is Dictionary and _int((row as Dictionary).get("played", 0), 0) > 0
+			var winner := ""
+			if row is Dictionary:
+				if bye:
+					winner = str(first)
+				elif played:
+					winner = _tie_winner(row)
+			if bye:
+				byes += 1
+				next_entrants.append(str(first))
+			elif winner.is_empty():
+				var placeholder := "@%d:%d" % [round_index, tie_index]
+				placeholders[placeholder] = "Winner %s %d" % [
+					_round_short(name), tie_index + 1]
+				next_entrants.append(placeholder)
+			else:
+				next_entrants.append(winner)
+			if played:
+				started = true
+			elif not bye:
+				round_unplayed = true
+			var tie_legs := _tie_legs(fixtures, name, tie_index, resolved,
+				catalog, clubs, placeholders)
+			var score := ""
+			if row is Dictionary and played:
+				score = "%d–%d" % [_int((row as Dictionary).get("first_goals", 0), 0),
+					_int((row as Dictionary).get("second_goals", 0), 0)]
+			var date := ""
+			if not tie_legs.is_empty():
+				date = str((tie_legs[0] as Dictionary).get("date", ""))
+			ties.append({
+				"index": tie_index, "display": display, "next": display / 2,
+				"home": _club(catalog, clubs, first, placeholders),
+				"away": _club(catalog, clubs, second, placeholders),
+				"bye": bye, "played": played, "winner": winner, "score": score,
+				"legs": tie_legs, "date": date,
+				"own": str(first) == career.club_id or str(second) == career.club_id,
+			})
+		if round_unplayed and current < 0:
+			current = round_index
+		rounds.append({"name": name, "label": round_label, "legs": legs,
+			"ties": ties})
+		current_entrants = next_entrants
+	return {"rounds": rounds, "byes": byes, "current": current,
+		"started": started}
+
+
+static func _tie_legs(fixtures: Array, round_name: String, tie_index: int,
+		results: Dictionary, catalog: TeamCatalog, clubs: Dictionary,
+		placeholders: Dictionary) -> Array:
+	var legs: Array = []
+	var key := "%s:%02d" % [round_name, tie_index]
+	for value in fixtures:
+		if not (value is Dictionary):
+			continue
+		var fixture: Dictionary = value
+		if str(fixture.get("tie", "")) != key:
+			continue
+		var result = results.get(str(fixture.get("id", "")))
+		var score := ""
+		if result is Dictionary:
+			score = "%d–%d" % [_int((result as Dictionary).get("home", 0), 0),
+				_int((result as Dictionary).get("away", 0), 0)]
+			var pens = (result as Dictionary).get("pens")
+			if pens is Dictionary:
+				score += " (%d–%d p)" % [_int((pens as Dictionary).get("home", 0), 0),
+					_int((pens as Dictionary).get("away", 0), 0)]
+		legs.append({
+			"home": _club(catalog, clubs, str(fixture.get("home", "")),
+				placeholders),
+			"away": _club(catalog, clubs, str(fixture.get("away", "")),
+				placeholders),
+			"score": score, "date": str(fixture.get("date", "")),
+			"leg": _int(fixture.get("leg", 0), 0),
+		})
+	return legs
+
+
+static func _tie_winner(row: Dictionary) -> String:
+	if bool(row.get("bye", false)):
+		return str(row.get("first", ""))
+	var first_goals := _int(row.get("first_goals", 0), 0)
+	var second_goals := _int(row.get("second_goals", 0), 0)
+	if second_goals > first_goals:
+		return str(row.get("second", ""))
+	if second_goals < first_goals:
+		return str(row.get("first", ""))
+	var last: Dictionary = _as_dict(row.get("last_result", {}))
+	if str(last.get("decided_by", "")) == "away_goals":
+		return str(row.get("first", "")) \
+			if _int(row.get("first_away", 0), 0) > _int(row.get("second_away", 0), 0) \
+			else str(row.get("second", ""))
+	var pens = last.get("pens")
+	if pens is Dictionary:
+		return str(row.get("last_home", "")) \
+			if _int((pens as Dictionary).get("home", 0), 0) \
+				> _int((pens as Dictionary).get("away", 0), 0) \
+			else str(row.get("last_away", ""))
+	return str(row.get("first", ""))
+
+
+static func _bracket_size(entrants: Array, mode: String) -> int:
+	if mode == "conf":
+		return CareerBrackets.round_size(entrants.size())
+	return CareerBrackets.bracket_size(entrants.size())
+
+
+static func _pair_key(first: String, second: String) -> String:
+	return "%s|%s" % [first, second]
+
+
+static func _bracket_order(count: int) -> Array:
+	var order: Array = [0]
+	var size := 1
+	while size < count:
+		var next: Array = []
+		for value in order:
+			next.append(int(value))
+			next.append(size * 2 - 1 - int(value))
+		order = next
+		size *= 2
+	return order
+
+
+static func _round_short(name: String) -> String:
+	var text := name.replace("_", " ").strip_edges().to_lower()
+	match text:
+		"r256": return "R256"
+		"r128": return "R128"
+		"r64": return "R64"
+		"r32": return "R32"
+		"r16", "round of 16", "round_of_16": return "R16"
+		"qf", "quarter-final", "quarter-finals", "quarter final": return "QF"
+		"semi", "semi-final", "semi-finals", "sf", "semi final": return "SF"
+		"final": return "F"
+		"playoff", "play-off", "play off": return "PO"
+	return text.to_upper()
+
+
+static func _round_label(name: String) -> String:
+	var text := name.replace("_", " ").strip_edges().to_lower()
+	match text:
+		"r256": return "Round of 256"
+		"r128": return "Round of 128"
+		"r64": return "Round of 64"
+		"r32": return "Round of 32"
+		"r16", "round of 16", "round_of_16": return "Round of 16"
+		"qf", "quarter-final", "quarter-finals", "quarter final": return "Quarter-finals"
+		"semi", "semi-final", "semi-finals", "sf", "semi final": return "Semi-finals"
+		"final": return "Final"
+		"playoff", "play-off", "play off": return "Play-off"
+		"group stage", "group_stage": return "Group stage"
+		"first stage", "first_stage": return "First stage"
+		"second stage", "second_stage": return "Second stage"
+		"third stage", "third_stage": return "Third stage"
+	return text.capitalize()
+
+
+# --- continental -----------------------------------------------------------
+
+static func _continental_section(section: Dictionary, career: Career,
+		catalog: TeamCatalog) -> Dictionary:
+	var id := str(section.get("id", ""))
+	var block := _continental_block(career, id)
+	if block.is_empty():
+		section["view"] = "table"
+		section["rows"] = []
+		section["markers"] = []
+		section["note"] = "No fixtures yet."
+		section["meta"] = "NOT STARTED"
+		section["started"] = false
+		section["start_date"] = _first_date(career, id)
+		return section
+	if _confederation_of(id).is_empty():
+		return _uefa_section(section, career, catalog, block)
+	return _confederation_section(section, career, catalog, block)
+
+
+static func _uefa_section(section: Dictionary, career: Career,
+		catalog: TeamCatalog, competition: Dictionary) -> Dictionary:
+	var id := str(section.get("id", ""))
+	var knockout := _uefa_knockout(career, id, competition, catalog)
+	if not knockout.is_empty():
+		section["view"] = "bracket"
+		section["rounds"] = _as_array(knockout.get("rounds", []))
+		section["byes"] = _int(knockout.get("byes"), 0)
+		section["current"] = _int(knockout.get("current"), -1)
+		section["started"] = bool(knockout.get("started", false))
+		section["start_date"] = _first_date(career, id)
+		section["round"] = _int(knockout.get("current"), -1) + 1
+		section["meta"] = _bracket_meta(knockout,
+			{"winner": competition.get("champion", "")})
+		var champion := _text(competition.get("champion", ""))
+		var champion_name := ""
+		if not champion.is_empty():
+			champion_name = str(_club(catalog, {}, champion).get("name", champion))
+		section["note"] = _bracket_note(knockout, champion_name,
+			bool(knockout.get("started", false)), str(section.get("start_date", "")))
+		return section
+	return _uefa_table(section, career, catalog, competition)
+
+
+static func _uefa_knockout(career: Career, competition_id: String,
+		competition: Dictionary, catalog: TeamCatalog) -> Dictionary:
+	var entrants: Array = _as_array(
+		_as_dict(competition.get("knockout_entrants", {})).get("0", []))
+	if entrants.is_empty():
+		return {}
+	var fixtures := _euro_fixtures(career, competition_id)
+	if fixtures.is_empty():
+		return {}
+	var entrants_by_round := {}
+	var stored: Dictionary = _as_dict(competition.get("knockout_entrants", {}))
+	for key in stored:
+		entrants_by_round[_int(key, -1)] = _as_array(stored[key])
+	if not entrants_by_round.has(0):
+		entrants_by_round[0] = entrants.duplicate()
+	var clubs := {}
+	return _bracket(career, CareerKnockout.ROUNDS, entrants, fixtures,
+		{"method": "extra_time_pens", "away_goals": false}, catalog, clubs,
+		entrants_by_round, "cup")
+
+
+static func _uefa_table(section: Dictionary, career: Career,
+		catalog: TeamCatalog, competition: Dictionary) -> Dictionary:
+	var id := str(section.get("id", ""))
+	var ids: Array = _as_array(competition.get("league_phase", []))
+	var rows: Array = CareerContinental.table(career, id)
+	if rows.is_empty():
+		rows = CareerStages.table([], career.results, ids)
+	var clubs := {}
+	for club_id in ids:
+		_club(catalog, clubs, str(club_id))
+	CareerFactory._enrich_rows(rows, clubs)
+	for value in rows:
+		if value is Dictionary:
+			(value as Dictionary)["own"] = \
+				str((value as Dictionary).get("club_id", "")) == str(career.club_id)
+	var markers: Array = []
+	var direct := int(CareerIntro.LEAGUE_PHASE_DIRECT)
+	var playoff := direct + int(CareerIntro.LEAGUE_PHASE_PLAYOFF)
+	if rows.size() > direct:
+		markers.append({"after": direct, "label": "Round of 16",
+			"tone": "continental"})
+	if rows.size() > playoff:
+		markers.append({"after": playoff, "label": "Play-off",
+			"tone": "continental_qual"})
+	var played := 0
+	for value in rows:
+		if value is Dictionary:
+			played = maxi(played, _int((value as Dictionary).get("played", 0), 0))
+	var total := int(CareerEurope.ROUNDS.get(id, 8))
+	section["view"] = "table"
+	section["rows"] = rows
+	section["markers"] = markers
+	section["note"] = "Top 8 go to the round of 16; 9–24 to the play-off."
+	section["meta"] = "MATCHDAY %d / %d" % [played, total] if played > 0 \
+		else "NOT STARTED"
+	section["started"] = played > 0
+	section["start_date"] = _first_date(career, id)
+	return section
+
+
+static func _confederation_section(section: Dictionary, career: Career,
+		catalog: TeamCatalog, state: Dictionary) -> Dictionary:
+	var id := str(section.get("id", ""))
+	var rounds: Array = _as_array(state.get("rounds", []))
+	if rounds.is_empty():
+		section["view"] = "groups"
+		section["groups"] = []
+		section["note"] = "No fixtures yet."
+		section["meta"] = "NOT STARTED"
+		section["started"] = false
+		section["start_date"] = _first_date(career, id)
+		return section
+	var current := clampi(_int(state.get("round_index", 0), 0), 0, rounds.size() - 1)
+	var round: Dictionary = _as_dict(rounds[current])
+	if round.has("groups"):
+		return _confederation_groups(section, career, catalog, state, rounds, current)
+	var first_knockout := _first_knockout_round(rounds)
+	if first_knockout < 0:
+		section["view"] = "groups"
+		section["groups"] = []
+		section["note"] = "No fixtures yet."
+		section["meta"] = "NOT STARTED"
+		section["started"] = false
+		section["start_date"] = _first_date(career, id)
+		return section
+	var fixtures: Dictionary = _as_dict(state.get("fixtures", {}))
+	var first_fixtures: Array = _as_array(fixtures.get(str(first_knockout), []))
+	if first_fixtures.is_empty():
+		var group_index := _last_group_round(rounds)
+		if group_index >= 0:
+			var group_section := _confederation_groups(section, career, catalog,
+				state, rounds, group_index)
+			group_section["note"] = _join(group_section.get("note", ""),
+				"Knockout draw pending.")
+			return group_section
+		section["view"] = "groups"
+		section["groups"] = []
+		section["note"] = "No fixtures yet."
+		section["meta"] = "NOT STARTED"
+		section["started"] = false
+		section["start_date"] = _first_date(career, id)
+		return section
+	var knockout_rounds: Array = rounds.slice(first_knockout)
+	var entrants: Array = _as_array(
+		_as_dict(state.get("entrants", {})).get(str(first_knockout), []))
+	var entrants_by_round := {}
+	var fixtures_by_round := {}
+	for offset in range(knockout_rounds.size()):
+		var absolute := first_knockout + offset
+		var round_entrants: Array = _as_array(
+			_as_dict(state.get("entrants", {})).get(str(absolute), []))
+		if not round_entrants.is_empty():
+			entrants_by_round[offset] = round_entrants
+		var round_fixtures: Array = _as_array(
+			_as_dict(state.get("fixtures", {})).get(str(absolute), []))
+		if not round_fixtures.is_empty():
+			fixtures_by_round[offset] = round_fixtures
+	var clubs := {}
+	var bracket := _bracket(career, knockout_rounds, entrants,
+		fixtures_by_round, {"method": "extra_time_pens", "away_goals": false},
+		catalog, clubs, entrants_by_round, "conf")
+	section["view"] = "bracket"
+	section["rounds"] = _as_array(bracket.get("rounds", []))
+	section["byes"] = _int(bracket.get("byes"), 0)
+	section["current"] = _int(bracket.get("current"), -1)
+	section["started"] = bool(bracket.get("started", false))
+	section["start_date"] = _first_date(career, id)
+	section["round"] = _int(bracket.get("current"), -1) + 1
+	var champion := _text(state.get("champion", ""))
+	var champion_name := ""
+	if not champion.is_empty():
+		champion_name = str(_club(catalog, clubs, champion).get("name", champion))
+	var entry := {"winner": champion}
+	section["meta"] = _bracket_meta(bracket, entry)
+	section["note"] = _bracket_note(bracket, champion_name,
+		bool(bracket.get("started", false)), str(section.get("start_date", "")))
+	return section
+
+
+static func _confederation_groups(section: Dictionary, career: Career,
+		catalog: TeamCatalog, state: Dictionary, rounds: Array,
+		index: int) -> Dictionary:
+	var id := str(section.get("id", ""))
+	var round: Dictionary = _as_dict(rounds[index])
+	var name := str(round.get("name", ""))
+	var entrants: Array = _as_array(
+		_as_dict(state.get("entrants", {})).get(str(index), []))
+	var spec: Dictionary = _as_dict(round.get("groups", {}))
+	var size := maxi(2, _int(spec.get("size", 4), 4))
+	var count := maxi(1, _int(spec.get("count", 1), 1))
+	var advance := maxi(1, _int(spec.get("advance", 2), 2))
+	var sizes: Array = []
+	if not entrants.is_empty():
+		sizes = CareerConfederation._group_layout(entrants.size(), size, count)
+	var fixtures: Array = _as_array(
+		_as_dict(state.get("fixtures", {})).get(str(index), []))
+	var stored: Dictionary = _as_dict(state.get("tables", {}))
+	var clubs := {}
+	var groups: Array = []
+	var start := 0
+	for group_index in range(sizes.size()):
+		var group_size := int(sizes[group_index])
+		var ids: Array = []
+		for item in range(start, mini(entrants.size(), start + group_size)):
+			ids.append(str(entrants[item]))
+		start += group_size
+		var rows: Array = []
+		if stored.has(str(group_index)):
+			rows = _as_array(stored[str(group_index)]).duplicate(true)
+		else:
+			var group_fixtures: Array = []
+			for value in fixtures:
+				if value is Dictionary \
+						and _int((value as Dictionary).get("group", -1), -1) == group_index:
+					group_fixtures.append(value)
+			rows = CareerStages.table(group_fixtures, career.results, ids)
+		for club_id in ids:
+			_club(catalog, clubs, club_id)
+		CareerFactory._enrich_rows(rows, clubs)
+		for value in rows:
+			if value is Dictionary:
+				(value as Dictionary)["own"] = \
+					str((value as Dictionary).get("club_id", "")) == str(career.club_id)
+		var markers: Array = []
+		if advance > 0 and rows.size() > advance:
+			markers.append({"after": advance, "label": "Advance",
+				"tone": "continental"})
+		groups.append({"name": "GROUP " + _letter(group_index), "rows": rows,
+			"markers": markers})
+	var any_played := not stored.is_empty()
+	if not any_played:
+		for value in fixtures:
+			if value is Dictionary and career.results.has(
+					str((value as Dictionary).get("id", ""))):
+				any_played = true
+				break
+	var start_date := _first_date(career, id)
+	section["view"] = "groups"
+	section["groups"] = groups
+	section["started"] = any_played
+	section["start_date"] = start_date
+	section["round"] = index + 1
+	section["meta"] = _round_label(name).to_upper() if any_played \
+		else "NOT STARTED"
+	var note := "Top %d advance." % advance if advance > 0 else ""
+	section["note"] = note
+	if not any_played and not start_date.is_empty():
+		section["note"] = _join(note, "Starts %s." % start_date)
+	return section
+
+
+static func _first_knockout_round(rounds: Array) -> int:
+	for index in range(rounds.size()):
+		if not _as_dict(rounds[index]).has("groups"):
+			return index
+	return -1
+
+
+static func _last_group_round(rounds: Array) -> int:
+	for index in range(rounds.size() - 1, -1, -1):
+		if _as_dict(rounds[index]).has("groups"):
+			return index
+	return -1
+
+
+static func _letter(index: int) -> String:
+	return String.chr(65 + clampi(index, 0, 25))
+
+
+# --- clubs and shared helpers ---------------------------------------------
+
+static func _club(catalog: TeamCatalog, clubs: Dictionary, club_id,
+		placeholders: Dictionary = {}) -> Dictionary:
+	var id := str(club_id) if club_id != null else ""
+	if id.is_empty():
+		return {}
+	if placeholders.has(id):
+		return {"id": id, "name": str(placeholders[id]), "logo": "",
+			"placeholder": true}
+	if clubs.has(id):
+		return _as_dict(clubs[id])
+	var club: Dictionary = {}
+	if catalog != null and id.is_valid_int():
+		club = catalog.career_club(int(id))
+	var result := {
+		"id": id, "name": str(club.get("name", id)),
+		"logo": str(club.get("career_logo", club.get("logo", ""))),
+		"placeholder": false,
+	}
+	clubs[id] = result
+	return result
+
+
+static func _clubs_from_rows(rows: Array) -> Dictionary:
+	var clubs := {}
+	for value in rows:
+		if not (value is Dictionary):
+			continue
+		var row: Dictionary = value
+		var id := str(row.get("club_id", ""))
+		if id.is_empty():
+			continue
+		clubs[id] = {"id": id, "name": str(row.get("club_name", id)),
+			"logo": str(row.get("club_logo", ""))}
+	return clubs
+
+
+static func _entry(career: Career, competition_id: String) -> Dictionary:
+	for value in _as_array(career.data.get("competitions", [])):
+		if value is Dictionary \
+				and str((value as Dictionary).get("id", "")) == competition_id:
+			return value
+	return {}
+
+
+static func _season_continental(career: Career) -> Dictionary:
+	return _as_dict(_as_dict(career.data.get("continental", {})).get(
+		str(career.season_start), {}))
+
+
+static func _continental_block(career: Career,
+		competition_id: String) -> Dictionary:
+	var block := _season_continental(career)
+	if block.is_empty():
+		return {}
+	var direct = _as_dict(block.get("competitions", {})).get(competition_id)
+	if direct is Dictionary:
+		return direct
+	var confederations: Dictionary = _as_dict(block.get("confederations", {}))
+	for confederation in confederations:
+		var conf_block: Dictionary = _as_dict(confederations[confederation])
+		var found = _as_dict(conf_block.get("competitions", {})).get(competition_id)
+		if found is Dictionary:
+			return found
+	return {}
+
+
+static func _confederation_of(competition_id: String) -> String:
+	for key in CareerConfederation.FORMATS:
+		if str(key).ends_with(":" + competition_id):
+			return str(key).get_slice(":", 0)
+	return ""
+
+
+static func _first_date(career: Career, competition_id: String) -> String:
+	var first := ""
+	for value in career.schedule:
+		if not (value is Dictionary):
+			continue
+		var fixture: Dictionary = value
+		if str(fixture.get("competition", career.league_id)) != competition_id:
+			continue
+		var date := str(fixture.get("date", ""))
+		if date.is_empty():
+			continue
+		if first.is_empty() or date < first:
+			first = date
+	if not first.is_empty():
+		return first
+	var entry := _entry(career, competition_id)
+	var dates: Array = _as_array(entry.get("dates", []))
+	if not dates.is_empty():
+		return str(dates[0])
+	return ""
+
+
+static func _join(first: String, second: String) -> String:
+	if first.is_empty():
+		return second
+	if second.is_empty():
+		return first
+	return first + " " + second
+
+
+static func _int(value, fallback: int) -> int:
+	if value == null:
+		return fallback
+	if value is int or value is float or value is bool:
+		return int(value)
+	if value is String and (value as String).is_valid_int():
+		return int(value)
+	return fallback
+
+
+static func _text(value) -> String:
+	if value == null:
+		return ""
+	return str(value)
+
+
+static func _as_array(value) -> Array:
+	if value is Array:
+		return value
+	return []
+
+
+static func _as_dict(value) -> Dictionary:
+	if value is Dictionary:
+		return value
+	return {}

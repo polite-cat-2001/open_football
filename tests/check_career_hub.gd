@@ -125,9 +125,36 @@ func _run() -> void:
 	_check(table_tile.has_focus(), "Right moves focus to the overview tile")
 	nav.confirmed.emit()
 	await _frames(4)
-	_check(overlay.is_open(), "confirm opens the tournament overlay")
-	_check((overlay.get("_rows") as Array).size() == 21,
-		"the overlay lists a header and all twenty clubs")
+	_check(overlay.is_open(), "confirm opens the tournament screen")
+	_check(overlay.current_id() == career.league_id, "the league opens first")
+	var section: Dictionary = overlay.current_section()
+	_check(str(section.get("view", "")) == "table" \
+		and (section.get("rows", []) as Array).size() == 20,
+		"the screen lists the full league table")
+	nav.tab_next.emit()
+	await _frames(3)
+	_check(overlay.current_id() == "CDR", "the next competition opens")
+	var cup: Dictionary = overlay.current_section()
+	_check(str(cup.get("view", "")) == "bracket", "the cup opens as a bracket")
+	_check((cup.get("rounds", []) as Array).size() == 8,
+		"the cup bracket has all eight rounds")
+	nav.tab_previous.emit()
+	await _frames(3)
+	_check(overlay.current_id() == career.league_id, "the league comes back")
+	var rules_key := InputEventKey.new()
+	rules_key.physical_keycode = KEY_R
+	rules_key.pressed = true
+	Input.parse_input_event(rules_key)
+	await _frames(3)
+	var intro = hub.get_node("Design/TournamentIntro")
+	_check(intro.is_open(), "R opens the tournament rules")
+	var escape_key := InputEventKey.new()
+	escape_key.physical_keycode = KEY_ESCAPE
+	escape_key.pressed = true
+	Input.parse_input_event(escape_key)
+	await _frames(3)
+	_check(not intro.is_open(), "Escape closes the rules")
+	_check(overlay.is_open(), "the tournament screen stays behind the rules")
 	nav.cancelled.emit()
 	await _frames(4)
 	_check(not overlay.is_open(), "Back closes the overlay")
