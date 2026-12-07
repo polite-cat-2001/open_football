@@ -42,19 +42,6 @@ func _run() -> void:
 		push_error("capture_tournament_screen: " + CareerFactory.last_error)
 		quit(1)
 		return
-	var opponent := "418"
-	(career.data["competitions"] as Array).append({
-		"id": "TESTSUPER", "kind": "super_cup", "label": "Test Super Cup",
-		"country": "Spain", "entrants": [career.club_id, opponent],
-		"rounds": [{"name": "final", "legs": 1}], "winner": null,
-		"runner_up": null, "tiebreak": {}, "dates": ["2026-08-10"],
-	})
-	(career.schedule as Array).append({
-		"id": "TESTSUPER:final:00:0", "round": 99, "date": "2026-08-10",
-		"home": career.club_id, "away": opponent, "tie": "final:00", "leg": 0,
-		"group": -1, "stage": "TESTSUPER", "stage_round": 1,
-		"competition": "TESTSUPER",
-	})
 	await _capture_career(catalog, career,
 		["league", "continental", "cup", "super_cup"])
 	var conf_career := CareerFactory.create(catalog, 333, "Screen Conf", 189, 32)
@@ -104,6 +91,13 @@ func _capture_career(catalog: TeamCatalog, career: Career,
 		await _frames(8)
 		await _capture(viewport, "tournament_%s_%s" % [career.club_id,
 			overlay.current_id()])
+		if str(overlay.current_section().get("view", "")) == "bracket":
+			var top_scroll = overlay.get("_scroll")
+			if top_scroll != null:
+				top_scroll.scroll_vertical = 0
+				await _frames(4)
+				await _capture(viewport, "tournament_%s_%s_top" % [career.club_id,
+					overlay.current_id()])
 	viewport.queue_free()
 	CareerSession.clear()
 
