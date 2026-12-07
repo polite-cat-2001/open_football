@@ -988,31 +988,38 @@ func _on_scroll_changed(_value: float) -> void:
 
 
 func _update_pinned() -> void:
-	# A final-stage tie that scrolls past the top sticks in its own column and
-	# the next one stacks under it, so the end of the bracket never scrolls away.
+	# A final-stage tie sticks as soon as it touches the stack above it, not when
+	# it reaches the very top: otherwise the next tie slides under the pinned
+	# one and its text peeks out between them.
 	if _pinned == null:
 		return
 	var top := float(_scroll.scroll_vertical)
-	var next_y := {}
+	var by_round := {}
 	for value in _pin_cards:
 		var card: Dictionary = value
 		var round_index := _int(card.get("round", -1), -1)
-		var height := float(card.get("h", TIE_H))
-		var node: Control = card.get("node")
-		if node == null:
-			continue
-		var stuck := float(card.get("y", 0.0)) < top
-		node.visible = stuck
-		var original: Control = card.get("original")
-		if original != null:
-			original.visible = not stuck
-		if not stuck:
-			continue
-		var stack_y := float(next_y.get(round_index, 2.0))
-		node.position = Vector2(float(card.get("x", 0.0)), stack_y)
-		# A fixed step, not the stored card height: a tie and a bye can mix in
-		# one column and must never share the same strip.
-		next_y[round_index] = stack_y + TIE_H + PIN_GAP
+		var list: Array = by_round.get(round_index, [])
+		list.append(card)
+		by_round[round_index] = list
+	for round_index in by_round:
+		var cards: Array = by_round[round_index]
+		cards.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return float(a.get("y", 0.0)) < float(b.get("y", 0.0)))
+		var stack_y := 2.0
+		for value in cards:
+			var card: Dictionary = value
+			var node: Control = card.get("node")
+			if node == null:
+				continue
+			var stuck := float(card.get("y", 0.0)) < top + stack_y
+			node.visible = stuck
+			var original: Control = card.get("original")
+			if original != null:
+				original.visible = not stuck
+			if not stuck:
+				continue
+			node.position = Vector2(float(card.get("x", 0.0)), stack_y)
+			stack_y += TIE_H + PIN_GAP
 
 
 func _scroll_to_own() -> void:
