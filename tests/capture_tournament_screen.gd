@@ -97,6 +97,9 @@ func _capture_career(catalog: TeamCatalog, career: Career,
 			continue
 		overlay.set("_index", index)
 		overlay.call("render")
+		var scroll = overlay.get("_scroll")
+		if scroll != null:
+			scroll.scroll_vertical = 0
 		overlay.call("_scroll_to_own")
 		await _frames(8)
 		await _capture(viewport, "tournament_%s_%s" % [career.club_id,

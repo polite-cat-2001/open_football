@@ -571,17 +571,75 @@ func _render_bracket(section: Dictionary) -> void:
 		var empty_y := _render_empty(section, width)
 		_body.custom_minimum_size = Vector2(width, empty_y)
 		return
-	var count := rounds.size()
+	var main_count := mini(4, rounds.size())
+	var main_start := rounds.size() - main_count
+	var main_rounds: Array = rounds.slice(main_start)
+	var current := _int(section.get("current", -1), -1)
+	var y := 0.0
+	if current >= 0 and current < main_start:
+		var play_round: Dictionary = rounds[current]
+		var play_ties := _real_ties(play_round)
+		var title := _label(11, UiTheme.inter(700), UiTokens.RAIL)
+		title.text = "PLAY-IN · " + str(play_round.get("label", "")).to_upper()
+		title.position = Vector2(0.0, y)
+		title.size = Vector2(width, 20.0)
+		_body.add_child(title)
+		y += 24.0
+		var play_w := (width - BRACKET_GAP) * 0.5
+		for index in range(play_ties.size()):
+			var column := index % 2
+			var row := index / 2
+			var tie: Dictionary = play_ties[index]
+			var tie_y := y + row * (TIE_H + TIE_GAP)
+			_tie_card(tie, column * (play_w + BRACKET_GAP), tie_y, play_w)
+			if bool(tie.get("own", false)) and _own_y < 0.0:
+				_own_y = tie_y
+		var rows := int(ceil(float(play_ties.size()) / 2.0))
+		y += rows * (TIE_H + TIE_GAP) + 8.0
+		if int(section.get("byes", 0)) > 0:
+			var bye_note := _label(12, UiTheme.inter(500), UiTokens.INK_2)
+			bye_note.text = "%d clubs received a bye to the next round." \
+				% int(section.get("byes", 0))
+			bye_note.position = Vector2(0.0, y)
+			bye_note.size = Vector2(width, 18.0)
+			_body.add_child(bye_note)
+			y += 24.0
+	var count := main_rounds.size()
 	var col_w := minf(260.0,
 		(width - (count - 1) * BRACKET_GAP) / float(count))
-	col_w = maxf(140.0, col_w)
+	col_w = maxf(160.0, col_w)
 	var bracket_w := count * col_w + (count - 1) * BRACKET_GAP
 	var x0 := maxf(0.0, (width - bracket_w) * 0.5)
-	var max_ties := 0
-	for value in rounds:
-		max_ties = maxi(max_ties, _real_ties(value as Dictionary).size())
-	var content_h := BRACKET_HEAD_H + max_ties * (TIE_H + TIE_GAP)
+	var main_y := y
+	var real_by_round: Array = []
+	for value in main_rounds:
+		real_by_round.append(_real_ties(value as Dictionary))
+	# The tree: each next-round tie sits between its two feeder ties.
 	var positions := {}
+	var bottom := main_y + BRACKET_HEAD_H
+	for round_index in range(real_by_round.size()):
+		var ties: Array = real_by_round[round_index]
+		for value in ties:
+			var tie: Dictionary = value
+			var display := _int(tie.get("display", -1), -1)
+			var tie_y := -1.0
+			if round_index == 0:
+				tie_y = bottom
+				bottom += TIE_H + TIE_GAP
+			else:
+				var ya = positions.get("%d|%d" % [round_index - 1, display * 2])
+				var yb = positions.get("%d|%d" % [round_index - 1, display * 2 + 1])
+				if ya != null and yb != null:
+					tie_y = (float(ya) + float(yb)) * 0.5
+				elif ya != null:
+					tie_y = float(ya)
+				elif yb != null:
+					tie_y = float(yb)
+				if tie_y < 0.0:
+					tie_y = bottom
+					bottom += TIE_H + TIE_GAP
+			positions["%d|%d" % [round_index, display]] = tie_y
+	var content_h := maxf(main_y + BRACKET_HEAD_H + TIE_H, bottom)
 	_lines = Control.new()
 	_lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_lines.position = Vector2.ZERO
@@ -589,37 +647,34 @@ func _render_bracket(section: Dictionary) -> void:
 	_lines.draw.connect(_draw_lines)
 	_body.add_child(_lines)
 	_bracket_lines.clear()
-	for round_index in range(rounds.size()):
-		var round: Dictionary = rounds[round_index]
+	for round_index in range(main_rounds.size()):
+		var round: Dictionary = main_rounds[round_index]
 		var x := x0 + round_index * (col_w + BRACKET_GAP)
 		var header := _label(11, UiTheme.inter(700), UiTokens.INK_2)
 		header.text = str(round.get("label", "")).to_upper()
-		header.position = Vector2(x, 0.0)
+		header.position = Vector2(x, main_y)
 		header.size = Vector2(col_w, 20.0)
-		if round_index == _int(section.get("current", -1), -1):
+		if main_start + round_index == current:
 			header.add_theme_color_override(&"font_color", UiTokens.RAIL)
 		_body.add_child(header)
-		var real := _real_ties(round)
-		for tie_index in range(real.size()):
-			var tie: Dictionary = real[tie_index]
-			var tie_y := BRACKET_HEAD_H + tie_index * (TIE_H + TIE_GAP)
+		for value in real_by_round[round_index]:
+			var tie: Dictionary = value
+			var display := _int(tie.get("display", -1), -1)
+			var tie_y := float(positions.get("%d|%d" % [round_index, display], 0.0))
 			_tie_card(tie, x, tie_y, col_w)
-			positions["%d|%d" % [round_index,
-				_int(tie.get("display", -1), -1)]] = tie_y
 			if bool(tie.get("own", false)) and _own_y < 0.0:
 				_own_y = tie_y
-	for round_index in range(rounds.size() - 1):
-		var round: Dictionary = rounds[round_index]
+	for round_index in range(main_rounds.size() - 1):
 		var x := x0 + round_index * (col_w + BRACKET_GAP)
 		var next_x := x0 + (round_index + 1) * (col_w + BRACKET_GAP)
-		for value in _real_ties(round):
+		for value in real_by_round[round_index]:
 			var tie: Dictionary = value
-			var key := "%d|%d" % [round_index + 1,
-				_int(tie.get("next", -1), -1)]
+			var display := _int(tie.get("display", -1), -1)
+			var next_display := _int(tie.get("next", -1), -1)
+			var key := "%d|%d" % [round_index + 1, next_display]
 			if not positions.has(key):
 				continue
-			var from_y := float(positions["%d|%d" % [round_index,
-				_int(tie.get("display", -1), -1)]]) + TIE_H * 0.5
+			var from_y := float(positions["%d|%d" % [round_index, display]]) + TIE_H * 0.5
 			var to_y := float(positions[key]) + TIE_H * 0.5
 			_bracket_lines.append({
 				"from": Vector2(x + col_w, from_y),
@@ -627,9 +682,9 @@ func _render_bracket(section: Dictionary) -> void:
 			})
 	if _lines != null:
 		_lines.queue_redraw()
-	var y := content_h + 6.0
-	y = _render_note(section, y, width)
-	_body.custom_minimum_size = Vector2(width, y + 4.0)
+	var note_y := content_h + 6.0
+	note_y = _render_note(section, note_y, width)
+	_body.custom_minimum_size = Vector2(width, note_y + 4.0)
 	_row_h = TIE_H + TIE_GAP
 
 
