@@ -892,7 +892,12 @@ static func _confederation_section(section: Dictionary, career: Career,
 	if round.has("groups"):
 		return _confederation_groups(section, career, catalog, state, rounds, current)
 	var first_knockout := _first_knockout_round(rounds)
-	if first_knockout < 0:
+	var last_group := _last_group_round(rounds)
+	if last_group >= 0:
+		# The bracket starts after the last group stage; the preliminary rounds
+		# before it are history and would otherwise sit in the same tree.
+		first_knockout = last_group + 1
+	if first_knockout < 0 or first_knockout >= rounds.size():
 		section["view"] = "groups"
 		section["groups"] = []
 		section["note"] = "No fixtures yet."
@@ -972,24 +977,55 @@ static func _confederation_groups(section: Dictionary, career: Career,
 	var fixtures: Array = _as_array(
 		_as_dict(state.get("fixtures", {})).get(str(index), []))
 	var stored: Dictionary = _as_dict(state.get("tables", {}))
+	# The group draw reorders the entrants into pots; the fixtures know the real
+	# groups, so take the members from them. Without fixtures (before the draw)
+	# fall back to the entrant order.
+	var groups_data := {}
+	for value in fixtures:
+		if not (value is Dictionary):
+			continue
+		var group_index := _int((value as Dictionary).get("group", -1), -1)
+		if group_index < 0:
+			continue
+		var entry: Dictionary = _as_dict(groups_data.get(group_index, {
+			"fixtures": [], "clubs": {},
+		}))
+		(entry["fixtures"] as Array).append(value)
+		var group_clubs: Dictionary = _as_dict(entry.get("clubs", {}))
+		group_clubs[str((value as Dictionary).get("home", ""))] = true
+		group_clubs[str((value as Dictionary).get("away", ""))] = true
+		entry["clubs"] = group_clubs
+		groups_data[group_index] = entry
 	var clubs := {}
 	var groups: Array = []
 	var start := 0
-	for group_index in range(sizes.size()):
-		var group_size := int(sizes[group_index])
+	var next_label := ""
+	if index + 1 < rounds.size():
+		next_label = _round_label(
+			str(_as_dict(rounds[index + 1]).get("name", "")))
+	var group_count := groups_data.size() if not groups_data.is_empty() else sizes.size()
+	for group_index in range(group_count):
 		var ids: Array = []
-		for item in range(start, mini(entrants.size(), start + group_size)):
-			ids.append(str(entrants[item]))
-		start += group_size
+		var group_fixtures: Array = []
+		if not groups_data.is_empty():
+			var entry: Dictionary = _as_dict(groups_data.get(group_index, {}))
+			group_fixtures = _as_array(entry.get("fixtures", []))
+			var group_clubs: Dictionary = _as_dict(entry.get("clubs", {}))
+			for club_id in entrants:
+				if group_clubs.has(str(club_id)):
+					ids.append(str(club_id))
+			for club_id in group_clubs:
+				if not ids.has(str(club_id)):
+					ids.append(str(club_id))
+		else:
+			var group_size := int(sizes[group_index])
+			for item in range(start, mini(entrants.size(), start + group_size)):
+				ids.append(str(entrants[item]))
+			start += group_size
 		var rows: Array = []
 		if stored.has(str(group_index)):
 			rows = _as_array(stored[str(group_index)]).duplicate(true)
 		else:
-			var group_fixtures: Array = []
-			for value in fixtures:
-				if value is Dictionary \
-						and _int((value as Dictionary).get("group", -1), -1) == group_index:
-					group_fixtures.append(value)
 			rows = CareerStages.table(group_fixtures, career.results, ids)
 		for club_id in ids:
 			_club(catalog, clubs, club_id)
@@ -998,12 +1034,8 @@ static func _confederation_groups(section: Dictionary, career: Career,
 			if value is Dictionary:
 				(value as Dictionary)["own"] = \
 					str((value as Dictionary).get("club_id", "")) == str(career.club_id)
-		var markers: Array = []
-		if advance > 0 and rows.size() > advance:
-			markers.append({"after": advance, "label": "Advance",
-				"tone": "continental"})
 		groups.append({"name": "GROUP " + _letter(group_index), "rows": rows,
-			"markers": markers})
+			"advance": advance, "next_label": next_label})
 	var any_played := not stored.is_empty()
 	if not any_played:
 		for value in fixtures:
@@ -1019,7 +1051,12 @@ static func _confederation_groups(section: Dictionary, career: Career,
 	section["round"] = index + 1
 	section["meta"] = _round_label(name).to_upper() if any_played \
 		else "NOT STARTED"
-	var note := "Top %d advance." % advance if advance > 0 else ""
+	var note := ""
+	if advance > 0:
+		note = "Top %d advance." % advance
+		if not next_label.is_empty():
+			note = "Top %d advance to the %s." % [advance,
+				next_label.to_lower()]
 	section["note"] = note
 	if not any_played and not start_date.is_empty():
 		section["note"] = _join(note, "Starts %s." % start_date)

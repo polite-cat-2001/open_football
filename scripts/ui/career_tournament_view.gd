@@ -22,7 +22,6 @@ const GROUP_GAP := 18.0
 const GROUP_TITLE_H := 24.0
 const GROUP_HEAD_H := 22.0
 const GROUP_ROW_H := 24.0
-const GROUP_MARK_H := 18.0
 const BRACKET_HEAD_H := 26.0
 const TIE_H := 52.0
 const BYE_H := 20.0
@@ -569,13 +568,10 @@ func _render_groups(section: Dictionary) -> void:
 		_body.custom_minimum_size = Vector2(width, empty_y)
 		return
 	var max_rows := 0
-	var max_marks := 0
 	for value in groups:
 		var group: Dictionary = value
 		max_rows = maxi(max_rows, _as_array(group.get("rows", [])).size())
-		max_marks = maxi(max_marks, _as_array(group.get("markers", [])).size())
-	var group_h := GROUP_TITLE_H + GROUP_HEAD_H + max_rows * GROUP_ROW_H \
-		+ max_marks * GROUP_MARK_H
+	var group_h := GROUP_TITLE_H + GROUP_HEAD_H + max_rows * GROUP_ROW_H
 	var col_w := (width - GROUP_GAP) * 0.5
 	for index in range(groups.size()):
 		var column := index % 2
@@ -618,6 +614,17 @@ func _group_panel(group: Dictionary, x: float, y: float, w: float,
 	title.position = Vector2(8.0, 2.0)
 	title.size = Vector2(w - 16.0, 20.0)
 	panel.add_child(title)
+	var advance := _int(group.get("advance", 0), 0)
+	var next_label := str(group.get("next_label", ""))
+	if advance > 0:
+		var hint := _label(9, UiTheme.inter(700), ZONE_UP)
+		hint.text = "TOP %d ADVANCE" % advance
+		if not next_label.is_empty():
+			hint.text = "TOP %d → %s" % [advance, next_label.to_upper()]
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		hint.position = Vector2(w - 190.0, 2.0)
+		hint.size = Vector2(182.0, 20.0)
+		panel.add_child(hint)
 	var head := _make_row(GROUP_COLUMNS, true)
 	_fill_row(head, {}, true)
 	_place_row(head, GROUP_TITLE_H, GROUP_HEAD_H, w)
@@ -629,24 +636,10 @@ func _group_panel(group: Dictionary, x: float, y: float, w: float,
 		_fill_row(item, row, false)
 		item["own"] = bool(row.get("own", false))
 		var row_y := GROUP_TITLE_H + GROUP_HEAD_H + index * GROUP_ROW_H
-		_place_row(item, row_y, GROUP_ROW_H, w)
+		var tint := Color(ZONE_UP, 0.10) if index < advance \
+			else Color(0.0, 0.0, 0.0, 0.0)
+		_place_row(item, row_y, GROUP_ROW_H, w, tint)
 		panel.add_child(item["root"])
-	var markers: Array = _as_array(group.get("markers", []))
-	var marker_y := GROUP_TITLE_H + GROUP_HEAD_H + rows.size() * GROUP_ROW_H
-	for value in markers:
-		var marker: Dictionary = value
-		var line := ColorRect.new()
-		line.color = _tone_color(str(marker.get("tone", "")))
-		line.position = Vector2(0.0, marker_y)
-		line.size = Vector2(w, 2.0)
-		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		panel.add_child(line)
-		var label := _label(10, UiTheme.inter(700), UiTokens.INK_2)
-		label.text = str(marker.get("label", "")).to_upper()
-		label.position = Vector2(8.0, marker_y + 1.0)
-		label.size = Vector2(w - 16.0, 14.0)
-		panel.add_child(label)
-		marker_y += GROUP_MARK_H
 
 
 # --- bracket ---------------------------------------------------------------
@@ -1104,23 +1097,6 @@ func _scroll_to_own() -> void:
 
 func _body_width() -> float:
 	return maxf(240.0, _scroll.size.x - 16.0)
-
-
-func _tone_color(tone: String) -> Color:
-	match tone:
-		"up":
-			return UiTokens.MARK_WIN
-		"up_playoff":
-			return Color(UiTokens.MARK_WIN, 0.55)
-		"continental":
-			return UiTokens.RAIL
-		"continental_qual":
-			return Color(UiTokens.RAIL, 0.55)
-		"down_playoff":
-			return UiTokens.MARK_WARN
-		"down":
-			return UiTokens.MARK_LOSS
-	return UiTokens.INK_2
 
 
 func _logo_texture(section: Dictionary) -> Texture2D:
