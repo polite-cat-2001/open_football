@@ -1,5 +1,5 @@
 class_name UiOnScreenKeyboard
-extends Control
+extends UiModalShell
 # Reusable on-screen keyboard in the career OSK style: a light modal panel with
 # QWERTY rows, a digit/symbol row, space/delete/clear/apply actions and a live
 # display. It owns navigation while open (UiNav modal), accepts physical typing,
@@ -21,7 +21,6 @@ var _text := ""
 var _max_length := 0
 var _allowed := ""
 var _rows: Array = []
-var _tween: Tween
 var apply_on_confirm := false
 var _zone := Zone.KEYS
 var _focus_row := 0
@@ -66,22 +65,13 @@ func open(title: String, text: String, max_length: int, allowed := "",
 	_eyebrow.text = title.to_upper()
 	_refresh_display()
 	_update_key_hints()
-	if _tween != null:
-		_tween.kill()
 	visible = true
 	_open = true
 	var ui_nav := _ui_nav()
 	if ui_nav != null:
 		ui_nav.push_modal(self)
 	_layout()
-	_panel.modulate.a = 0.0
-	_panel.scale = Vector2(0.96, 0.96)
-	_scrim.modulate.a = 0.0
-	_tween = create_tween().set_parallel(true)
-	_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_tween.tween_property(_panel, "modulate:a", 1.0, 0.24)
-	_tween.tween_property(_panel, "scale", Vector2.ONE, 0.24)
-	_tween.tween_property(_scrim, "modulate:a", 1.0, 0.15)
+	present(_panel, _scrim)
 	_focus_first_allowed()
 	_focus_current()
 
@@ -97,15 +87,7 @@ func close(apply := false) -> void:
 		applied.emit(_text)
 	else:
 		closed.emit()
-	if _tween != null:
-		_tween.kill()
-	_panel.pivot_offset = _panel.size * 0.5
-	_tween = create_tween().set_parallel(true)
-	_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_tween.tween_property(_panel, "modulate:a", 0.0, 0.15)
-	_tween.tween_property(_panel, "scale", Vector2(0.96, 0.96), 0.15)
-	_tween.tween_property(_scrim, "modulate:a", 0.0, 0.15)
-	_tween.chain().tween_callback(func() -> void: visible = false)
+	dismiss_modal(_panel, _scrim, func() -> void: visible = false)
 
 
 func is_open() -> bool:
@@ -561,10 +543,6 @@ func _connect_nav() -> void:
 func _is_modal_owner() -> bool:
 	var ui_nav := _ui_nav()
 	return _open and ui_nav != null and ui_nav.modal_owner() == self
-
-
-func _ui_nav() -> Node:
-	return get_node_or_null("/root/UiNav")
 
 
 func _exit_tree() -> void:

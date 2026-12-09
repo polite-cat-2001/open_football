@@ -1,5 +1,5 @@
 class_name CareerScoutPicker
-extends Control
+extends UiModalShell
 # Prototype career/transfers/ScoutPicker.svelte: the "who should watch him?"
 # modal of the transfer search. A list of free scouts — flag, name, experience /
 # judgement line and the five judgement stars — or "BUSY: WATCHING <name>" for a
@@ -19,8 +19,6 @@ const FLAG_W := 34.0
 const FLAG_H := 24.0
 const LIST_MAX_H := 420.0
 const PAD := 16.0
-const SCALE_FROM := 0.96
-const SCRIM := Color(0.024, 0.047, 0.102, 0.68)
 
 
 # One scout row: flag, name + experience/judgement (or the busy report), stars.
@@ -166,7 +164,6 @@ var _card: PanelContainer
 var _text: Label
 var _list: ScrollContainer
 var _rows_box: VBoxContainer
-var _tween: Tween
 
 
 static func flag_texture(scout: Dictionary) -> Texture2D:
@@ -225,7 +222,7 @@ func open() -> void:
 		return
 	# Before `_open`: reparenting leaves and re-enters the tree, and _exit_tree
 	# would pop an open modal off the stack.
-	CareerScoutingModal.host_overlay(self)
+	UiModalShell.host_overlay(self)
 	_open = true
 	_armed = false
 	visible = true
@@ -238,22 +235,7 @@ func open() -> void:
 	call_deferred("_arm")
 	_layout()
 	_focus_first()
-	var card := _card
-	_scrim.modulate.a = 0.0
-	if _instant():
-		card.modulate.a = 1.0
-		card.scale = Vector2.ONE
-		_scrim.modulate.a = 1.0
-		return
-	card.modulate.a = 0.0
-	card.scale = Vector2.ONE * SCALE_FROM
-	if _tween != null:
-		_tween.kill()
-	_tween = create_tween().set_parallel(true)
-	_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_tween.tween_property(card, "modulate:a", 1.0, UiTokens.SCREEN_IN)
-	_tween.tween_property(card, "scale", Vector2.ONE, UiTokens.SCREEN_IN)
-	_tween.tween_property(_scrim, "modulate:a", 1.0, UiTokens.SCREEN_OUT)
+	present(_card, _scrim)
 
 
 func close() -> void:
@@ -267,18 +249,7 @@ func close() -> void:
 	if focus != null and is_ancestor_of(focus):
 		focus.release_focus()
 	closed.emit()
-	if _tween != null:
-		_tween.kill()
-	if _instant():
-		visible = false
-		return
-	var card := _card
-	_tween = create_tween().set_parallel(true)
-	_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_tween.tween_property(card, "modulate:a", 0.0, UiTokens.SCREEN_OUT)
-	_tween.tween_property(card, "scale", Vector2.ONE * SCALE_FROM, UiTokens.SCREEN_OUT)
-	_tween.tween_property(_scrim, "modulate:a", 0.0, UiTokens.SCREEN_OUT)
-	_tween.chain().tween_callback(func() -> void: visible = false)
+	dismiss_modal(_card, _scrim, func() -> void: visible = false)
 
 
 func is_open() -> bool:
@@ -297,7 +268,7 @@ func scout_ids() -> Array:
 func _build() -> void:
 	_scrim = ColorRect.new()
 	_scrim.name = "Scrim"
-	_scrim.color = SCRIM
+	_scrim.color = SHELL_SCRIM
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_scrim.gui_input.connect(_on_scrim_input)
 	add_child(_scrim)
@@ -450,17 +421,6 @@ func _is_modal_owner() -> bool:
 func _arm() -> void:
 	if _open:
 		_armed = true
-
-
-func _ui_nav() -> Node:
-	return get_node_or_null("/root/UiNav")
-
-
-# Looked up by path: the modal is also instantiated by the headless tests
-# directly, where a bare UiTransition identifier does not resolve.
-func _instant() -> bool:
-	var transition := get_node_or_null("/root/UiTransition")
-	return transition != null and bool(transition.get("instant"))
 
 
 func _exit_tree() -> void:

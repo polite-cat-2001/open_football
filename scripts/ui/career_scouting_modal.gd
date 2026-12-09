@@ -1,5 +1,5 @@
 class_name CareerScoutingModal
-extends Control
+extends UiModalShell
 # Shared modal shell of the scouting screen, ported from the prototype's
 # ScoutingModal / ScoutActionsModal / PlayerActionsModal overlays: a scrim, a
 # light card with a title line, an optional content block (the player pane for
@@ -17,8 +17,6 @@ const PAD := 16.0
 const ROW_H := 46.0
 const MARGIN := 24.0
 const MAX_HEIGHT_RATIO := 0.92
-const SCALE_FROM := 0.96
-const SCRIM := Color(0.024, 0.047, 0.102, 0.68)
 
 
 # One action row: label on the left, the ticket (key or reason) on the right.
@@ -117,7 +115,6 @@ class Row extends Button:
 var _scrim: ColorRect
 var _card: PanelContainer
 var _box: VBoxContainer
-var _window_scrim: ColorRect
 var _head: MarginContainer
 var _title: Label
 var _subtitle: Label
@@ -129,7 +126,6 @@ var _content: Control = null
 var _extra_focus: Array[Control] = []
 var _open := false
 var _armed := false
-var _tween: Tween
 
 
 func _ready() -> void:
@@ -188,7 +184,6 @@ func open() -> void:
 	# Before `_open`: reparenting leaves and re-enters the tree, and _exit_tree
 	# pops an open modal off the stack.
 	host_overlay(self)
-	_host_scrim()
 	_open = true
 	_armed = false
 	visible = true
@@ -202,27 +197,7 @@ func open() -> void:
 	call_deferred("_arm")
 	_layout()
 	focus_first()
-	_scrim.modulate.a = 0.0
-	if _window_scrim != null:
-		_window_scrim.modulate.a = 0.0
-	if _instant():
-		_card.modulate.a = 1.0
-		_card.scale = Vector2.ONE
-		_scrim.modulate.a = 1.0
-		if _window_scrim != null:
-			_window_scrim.modulate.a = 1.0
-		return
-	_card.modulate.a = 0.0
-	_card.scale = Vector2.ONE * SCALE_FROM
-	if _tween != null:
-		_tween.kill()
-	_tween = create_tween().set_parallel(true)
-	_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_tween.tween_property(_card, "modulate:a", 1.0, UiTokens.SCREEN_IN)
-	_tween.tween_property(_card, "scale", Vector2.ONE, UiTokens.SCREEN_IN)
-	_tween.tween_property(_scrim, "modulate:a", 1.0, UiTokens.SCREEN_OUT)
-	if _window_scrim != null:
-		_tween.tween_property(_window_scrim, "modulate:a", 1.0, UiTokens.SCREEN_OUT)
+	present(_card, _scrim)
 
 
 func close() -> void:
@@ -237,53 +212,12 @@ func close() -> void:
 	if focus != null and is_ancestor_of(focus):
 		focus.release_focus()
 	closed.emit()
-	if _tween != null:
-		_tween.kill()
-	if _instant():
-		visible = false
-		_release_scrim()
-		return
-	_tween = create_tween().set_parallel(true)
-	_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_tween.tween_property(_card, "modulate:a", 0.0, UiTokens.SCREEN_OUT)
-	_tween.tween_property(_card, "scale", Vector2.ONE * SCALE_FROM, UiTokens.SCREEN_OUT)
-	_tween.tween_property(_scrim, "modulate:a", 0.0, UiTokens.SCREEN_OUT)
-	if _window_scrim != null:
-		_tween.tween_property(_window_scrim, "modulate:a", 0.0, UiTokens.SCREEN_OUT)
-	_tween.chain().tween_callback(func() -> void:
-		visible = false
-		_release_scrim())
+	dismiss_modal(_card, _scrim, func() -> void: visible = false)
 
 
 # The design canvas is letterboxed inside the window, so a scrim drawn inside it
-# leaves the bars at the edges uncovered. A second dim layer on the screen root
-# covers the whole window; it is input-transparent (a root-level STOP rect would
-# eat the mouse before the card, as Godot picks Controls by tree order, not z),
-# and the card's own scrim keeps the click-to-close.
-func _host_scrim() -> void:
-	var tree := get_tree()
-	if tree == null or _scrim == null or _window_scrim != null:
-		return
-	var screen := tree.current_scene
-	if not (screen is Control) or screen == self:
-		return
-	_window_scrim = ColorRect.new()
-	_window_scrim.name = "WindowScrim"
-	_window_scrim.color = SCRIM
-	_window_scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_window_scrim.z_index = 90
-	_window_scrim.modulate.a = 0.0
-	(screen as Control).add_child(_window_scrim)
-	_window_scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_scrim.color = Color(SCRIM, 0.0)
-
-
-func _release_scrim() -> void:
-	if _window_scrim != null:
-		_window_scrim.queue_free()
-		_window_scrim = null
-	if _scrim != null:
-		_scrim.color = SCRIM
+# leaves the bars at the edges uncovered. The shared shell draws one scrim on
+# the screen root for every open modal.
 
 
 func is_open() -> bool:
@@ -322,7 +256,7 @@ func focus_first() -> void:
 func _build() -> void:
 	_scrim = ColorRect.new()
 	_scrim.name = "Scrim"
-	_scrim.color = SCRIM
+	_scrim.color = SHELL_SCRIM
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_scrim.gui_input.connect(_on_scrim_input)
 	add_child(_scrim)
@@ -519,25 +453,6 @@ func _on_scrim_input(event: InputEvent) -> void:
 		close()
 
 
-# The screen body is a widget: a scrim parented there only dims that widget and
-# a tall card is clipped by it. Career overlays move onto the full-screen design
-# canvas (the 1920x1080 node the hub's own overlays live on) while they are open.
-# Headless tests host the screen in a plain full-rect control, which is found the
-# same way; a smaller parent keeps the overlay where it is.
-static func host_overlay(overlay: Control) -> void:
-	var host: Control = null
-	var node := overlay.get_parent()
-	while node != null and node is Control:
-		if is_equal_approx((node as Control).size.x, UiTokens.DESIGN_SIZE.x) \
-				and is_equal_approx((node as Control).size.y, UiTokens.DESIGN_SIZE.y):
-			host = node as Control
-		node = node.get_parent()
-	if host == null or host == overlay.get_parent():
-		return
-	overlay.reparent(host, false)
-	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-
 func _is_modal_owner() -> bool:
 	var nav := _ui_nav()
 	return _open and _armed and nav != null and nav.modal_owner() == self
@@ -548,17 +463,8 @@ func _arm() -> void:
 		_armed = true
 
 
-func _ui_nav() -> Node:
-	return get_node_or_null("/root/UiNav")
-
-
-func _instant() -> bool:
-	var transition := get_node_or_null("/root/UiTransition")
-	return transition != null and bool(transition.get("instant"))
-
-
 func _exit_tree() -> void:
-	_release_scrim()
+	release_modal_scrim()
 	if _open:
 		var nav := _ui_nav()
 		if nav != null:
