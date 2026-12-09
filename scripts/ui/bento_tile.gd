@@ -391,6 +391,10 @@ func _animate_selection(animate: bool) -> void:
 		return
 	if _entrance_tween != null and _entrance_tween.is_valid():
 		_entrance_tween.kill()
+		_entrance_tween = null
+		# A focus change during a delayed entrance used to cancel the fade
+		# before it reached 1.0, leaving the tile half-transparent forever.
+		modulate.a = 1.0
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
 	_tween = create_tween().set_parallel(true)

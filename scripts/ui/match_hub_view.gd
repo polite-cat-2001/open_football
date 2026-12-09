@@ -43,6 +43,11 @@ var game_plan: GpfGamePlan
 var side_select: SettingsSideSelect
 var _side_select_layer: CanvasLayer
 var _side_select_opening := false
+# Deferred plan inputs: the plan node is built on first open, not with the hub.
+var _plan_home: MatchLineup
+var _plan_away: MatchLineup
+var _plan_human_teams: Array = [0]
+var _plan_options: Dictionary = {}
 
 var _ui_nav: Node
 var _state: Dictionary = {}
@@ -52,10 +57,22 @@ var _command_index := COMMAND_START
 var _commands: Array = []
 var _back_label := "back"
 var _transitioning := false
+var _perf_on := OS.get_environment("GPF_PERF") != ""
+var _perf_t := 0
+
+
+func _perf(label: String) -> void:
+	if not _perf_on:
+		return
+	var now := Time.get_ticks_usec()
+	print("PERF hub view ", label, " ", (now - _perf_t) / 1000.0)
+	_perf_t = now
 
 
 func _ready() -> void:
+	_perf_t = Time.get_ticks_usec()
 	theme = UiTheme.load_or_build()
+	_perf("theme")
 	add_to_group(&"ui_shell")
 	_ui_nav = get_node_or_null("/root/UiNav")
 	if _ui_nav != null:
@@ -72,7 +89,7 @@ func _ready() -> void:
 	if settings_screen != null:
 		settings_screen.set_scrim(false)
 	_build_commands()
-	_build_game_plan()
+	_perf("commands")
 	settings_screen.match_options_changed.connect(_on_option_changed)
 	settings_screen.closed.connect(_close_overlay)
 	settings_screen.side_select_requested.connect(_open_side_select)
@@ -81,6 +98,7 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_layout)
 	refresh_legend()
 	_layout()
+	_perf("hub ready")
 
 
 func setup(state: Dictionary, options: Dictionary = {}) -> void:
@@ -90,18 +108,23 @@ func setup(state: Dictionary, options: Dictionary = {}) -> void:
 
 
 func apply_state(state: Dictionary) -> void:
+	_perf_t = Time.get_ticks_usec()
 	_state = state
 	_flags = state.get("flags", {})
 	var sides: Array = state.get("sides", [])
 	home_lineup.setup(sides[0] if sides.size() > 0 else {})
+	_perf("home column")
 	away_lineup.setup(sides[1] if sides.size() > 1 else {})
+	_perf("away column")
 	scoreboard.setup(state)
+	_perf("scoreboard")
 	if settings_screen.is_open():
 		settings_screen.update_context(_settings_context())
 	_apply_command_states()
 	set_status(str(state.get("status", "")), bool(state.get("status_error", false)))
 	refresh_legend()
 	_layout()
+	_perf("apply state")
 
 
 func set_status(text: String, error := false) -> void:
@@ -116,13 +139,21 @@ func status_text() -> String:
 
 func setup_game_plan(home_lineup_model: MatchLineup, away_lineup_model: MatchLineup,
 		human_teams: Array = [0], options: Dictionary = {}) -> void:
-	if game_plan == null:
-		return
-	game_plan.setup_prematch(home_lineup_model, away_lineup_model, human_teams, options)
+	# Stored, not applied: the ~30 ms plan UI is built on the first open.
+	_plan_home = home_lineup_model
+	_plan_away = away_lineup_model
+	_plan_human_teams = human_teams
+	_plan_options = options
+	if game_plan != null:
+		game_plan.setup_prematch(home_lineup_model, away_lineup_model,
+			human_teams, options)
 
 
 func open_game_plan() -> void:
-	if game_plan == null or _mode == "game_plan":
+	if _mode == "game_plan":
+		return
+	_ensure_game_plan()
+	if game_plan == null:
 		return
 	_mode = "game_plan"
 	_transitioning = true
@@ -272,6 +303,17 @@ func _build_game_plan() -> void:
 	game_plan.lineup_changed.connect(_on_game_plan_changed)
 	game_plan_host.add_child(game_plan)
 	game_plan_host.visible = false
+
+
+# First open of TEAM MANAGEMENT: build the plan and feed it the last models
+# the adapter supplied.
+func _ensure_game_plan() -> void:
+	if game_plan != null:
+		return
+	_build_game_plan()
+	if _plan_home != null and _plan_away != null:
+		game_plan.setup_prematch(_plan_home, _plan_away,
+			_plan_human_teams, _plan_options)
 
 
 func _apply_command_states() -> void:

@@ -24,6 +24,8 @@ void uninitialize_open_football_gdext(ModuleInitializationLevel p_level) {
     }
     
     UtilityFunctions::print("Uninitializing OpenFootball GDExtension");
+    // The original runtime's threads must be joined before this DLL unloads.
+    open_football_shutdown_runtime();
 }
 
 extern "C" {

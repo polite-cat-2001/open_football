@@ -1169,8 +1169,12 @@ func human_teams() -> Array:
 func open_plan() -> void:
 	if not _built:
 		_build_chrome()
+	var nav := get_node_or_null("/root/UiNav")
+	if nav != null and not nav.device_changed.is_connected(_on_device_changed):
+		nav.device_changed.connect(_on_device_changed)
 	_closing = false
 	visible = true
+	_set_music_shortcut(false)
 	move_to_front()
 	_close_at_ms = 0
 	if mode == "match" and _plan_net_client():
@@ -1202,6 +1206,7 @@ func close_plan() -> void:
 	var transition := get_node_or_null("/root/UiTransition")
 	if transition == null or bool(transition.get("instant")):
 		visible = false
+		_set_music_shortcut(true)
 		return
 	_closing = true
 	transition.hide_target(_panels_root, _finish_close)
@@ -1210,6 +1215,22 @@ func close_plan() -> void:
 func _finish_close() -> void:
 	_closing = false
 	visible = false
+	_set_music_shortcut(true)
+
+
+func _set_music_shortcut(enabled: bool) -> void:
+	var music := get_node_or_null("/root/UiMusic")
+	if music == null:
+		return
+	if enabled:
+		if music.has_method("unblock_shortcuts"):
+			music.unblock_shortcuts(self)
+	elif music.has_method("block_shortcuts"):
+		music.block_shortcuts(self)
+
+
+func _exit_tree() -> void:
+	_set_music_shortcut(true)
 
 
 func _animate_open() -> void:
@@ -2718,25 +2739,40 @@ func _refresh_hints(panel: Dictionary) -> void:
 func _hints_for(panel: Dictionary) -> Array:
 	var tab := int(panel["tab"])
 	if bool(panel["details_open"]):
-		return [{"keys": ["B"], "label": "back"}]
+		return [{"keys": _hint_keys(["ESC"], ["B"]), "label": "back"}]
+	var tabs := _hint_keys(["Q", "E"], ["LB", "RB"])
 	if tab == TAB_FORMATIONS:
 		return [
-			{"keys": ["Q/E"], "label": "tabs"},
-			{"keys": ["A"], "label": "apply"},
-			{"keys": ["B"], "label": "ready"},
+			{"keys": tabs, "label": "tabs"},
+			{"keys": _hint_keys(["ENTER"], ["A"]), "label": "apply"},
+			{"keys": _hint_keys(["ESC"], ["B"]), "label": "ready"},
 		]
 	if tab == TAB_ROLES:
 		return [
-			{"keys": ["Q/E"], "label": "tabs"},
-			{"keys": ["A"], "label": "pick"},
-			{"keys": ["B"], "label": "ready"},
+			{"keys": tabs, "label": "tabs"},
+			{"keys": _hint_keys(["ENTER"], ["A"]), "label": "pick"},
+			{"keys": _hint_keys(["ESC"], ["B"]), "label": "ready"},
 		]
 	return [
-		{"keys": ["Q/E"], "label": "tabs"},
-		{"keys": ["A"], "label": "select"},
+		{"keys": tabs, "label": "tabs"},
+		{"keys": _hint_keys(["ENTER"], ["A"]), "label": "select"},
 		{"keys": ["Y"], "label": "details"},
-		{"keys": ["B"], "label": "ready"},
+		{"keys": _hint_keys(["ESC"], ["B"]), "label": "ready"},
 	]
+
+
+func _hint_keys(keyboard: Array, gamepad: Array) -> Array:
+	var nav := get_node_or_null("/root/UiNav")
+	if nav != null and nav.has_method("hint_keys"):
+		return nav.hint_keys(keyboard, gamepad)
+	return keyboard
+
+
+func _on_device_changed(_gamepad: bool) -> void:
+	if not is_open():
+		return
+	for panel in _panels:
+		_refresh_hints(panel)
 
 
 func _refresh_ready(panel: Dictionary) -> void:

@@ -30,6 +30,28 @@ func _ready() -> void:
 	view.row_cancel_requested.connect(_on_row_cancel)
 	view.back_requested.connect(_leave)
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
+	_warm_catalog.call_deferred()
+	# Windowed only: the crossfade hides the load, and a headless test that quits
+	# with the task still running leaves shutdown errors.
+	if DisplayServer.get_name() != "headless":
+		ResourceLoader.load_threaded_request(TEAM_SELECT_SCENE, "PackedScene")
+
+
+func _exit_tree() -> void:
+	# Adopt a finished preload so its task does not linger in the loader. An
+	# in-progress one is left alone: waiting here would stall the exit (up to
+	# ~800 ms backing out of the kit screen right after entry).
+	if ResourceLoader.load_threaded_get_status(TEAM_SELECT_SCENE) \
+			== ResourceLoader.THREAD_LOAD_LOADED:
+		ResourceLoader.load_threaded_get(TEAM_SELECT_SCENE)
+
+
+# Team select would otherwise validate the database and scan countries on its
+# first frame; the player is still choosing sides here.
+func _warm_catalog() -> void:
+	var catalog := TeamCatalog.shared()
+	if catalog.load_data_root():
+		catalog.countries()
 
 
 func _build_participants() -> void:

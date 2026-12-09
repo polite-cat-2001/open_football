@@ -35,6 +35,13 @@ func setup(runtime: Node, camera: Camera3D, actors: GpfActors, goal_nets: GpfGoa
 	_actors = actors
 	_goal_nets = goal_nets
 	_hud = hud
+
+
+# The banner/hint layer is not needed for the ring buffer, so the match start
+# keeps only the capture setup; gpf_slice builds this once the curtain is down.
+func build_ui() -> void:
+	if replay_layer != null:
+		return
 	_build_ui()
 
 

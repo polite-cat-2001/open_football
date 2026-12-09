@@ -27,6 +27,8 @@ const TEAM_COLUMNS := [
 	"logo_url", "kit_url", "tm_id",
 ]
 
+signal rating_ready(team_id: int)
+
 var error := ""
 
 # One catalog for the whole shell: the screen adapters (team select, hub, squad,
@@ -52,6 +54,17 @@ var _fieldable := {}
 var _player_counts := {}
 var _eligibility := {}
 var _eligibility_loaded := false
+
+# Team select asks for the current league's ratings on a worker: the players
+# index walk behind one rating costs 8-19 ms, which a keypress used to wait for.
+# The worker gets its own catalog (own reader: the shared one is not thread-safe)
+# and its results land in the same _ratings cache load_team_rating reads.
+var _rating_thread: Thread = null
+var _rating_job: TeamCatalog = null
+var _rating_job_ids: Array = []
+var _rating_wanted: Array = []
+var _rating_wanted_root := ""
+var _rating_cancel := false
 
 
 func load_data_root(root: String = "") -> bool:
@@ -393,6 +406,79 @@ func load_team_rating(team_id: int) -> Dictionary:
 	var rating := TeamRatings.from_players(players)
 	_ratings[team_id] = rating
 	return rating
+
+
+func cached_team_rating(team_id: int) -> Dictionary:
+	return _ratings.get(team_id, {})
+
+
+# Computes the ratings of a league on a worker; rating_ready fires per team once
+# the results are merged on the main thread. A request while a batch runs becomes
+# the next batch, so the league the player just opened wins. The calling catalog
+# must stay alive until prefetch_wait(): the worker calls back into it.
+func prefetch_ratings(team_ids: Array, root: String = "") -> void:
+	_rating_wanted_root = root
+	_rating_wanted = []
+	for raw_id in team_ids:
+		var team_id := int(raw_id)
+		if team_id > 0 and not _ratings.has(team_id) and not _rating_wanted.has(team_id):
+			_rating_wanted.append(team_id)
+	if _rating_thread == null:
+		_start_rating_worker()
+
+
+# Main-thread teardown: finish and merge a running prefetch instead of waiting
+# for the whole league.
+func prefetch_wait() -> void:
+	_rating_cancel = true
+	_rating_wanted = []
+	_publish_ratings()
+	_rating_cancel = false
+
+
+func _start_rating_worker() -> void:
+	var ids: Array = []
+	for team_id in _rating_wanted:
+		if not _ratings.has(team_id):
+			ids.append(team_id)
+	_rating_wanted = []
+	if ids.is_empty():
+		return
+	_rating_job = TeamCatalog.new()
+	_rating_job_ids = ids
+	_rating_thread = Thread.new()
+	_rating_thread.start(_rating_worker.bind(_rating_job, ids, _rating_wanted_root,
+		Callable(self, "_publish_ratings")))
+
+
+func _rating_worker(job: TeamCatalog, ids: Array, root: String, done: Callable) -> void:
+	# Opening the database validates the file, so that stays on the worker too.
+	if job.load_data_root(root):
+		for team_id in ids:
+			if _rating_cancel:
+				break
+			job.load_team_rating(team_id)
+	done.call_deferred()
+
+
+func _publish_ratings() -> void:
+	if _rating_thread != null:
+		_rating_thread.wait_to_finish()
+		_rating_thread = null
+	var job := _rating_job
+	_rating_job = null
+	var ids := _rating_job_ids
+	_rating_job_ids = []
+	# Ratings computed for a different data root belong to another database.
+	if job != null and job._loaded_root == _loaded_root:
+		for team_id in ids:
+			if not _ratings.has(team_id) and job._ratings.has(team_id):
+				_ratings[team_id] = job._ratings[team_id]
+	if not _rating_wanted.is_empty():
+		_start_rating_worker()
+	for team_id in ids:
+		if _ratings.has(team_id):
+			rating_ready.emit(team_id)
 
 
 func can_field_eleven(team_id: int) -> bool:

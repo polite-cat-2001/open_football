@@ -21,9 +21,20 @@ var away_lineup: MatchLineup
 
 var _match_started := false
 var _status := ""
+var _perf_on := OS.get_environment("GPF_PERF") != ""
+var _perf_t := 0
+
+
+func _perf(label: String) -> void:
+	if not _perf_on:
+		return
+	var now := Time.get_ticks_usec()
+	print("PERF prematch ", label, " ", (now - _perf_t) / 1000.0)
+	_perf_t = now
 
 
 func _ready() -> void:
+	_perf_t = Time.get_ticks_usec()
 	view.start_requested.connect(_on_start_requested)
 	view.back_requested.connect(_on_back_requested)
 	view.game_plan_requested.connect(_on_game_plan_requested)
@@ -33,12 +44,37 @@ func _ready() -> void:
 	if not catalog.load_data_root(data_root):
 		_leave_to(TEAM_SELECT_SCENE)
 		return
+	_perf("catalog")
 	# The match scene (stadium, goals, fullbody, scripts) takes ~0.4 s to load; do
 	# it here, while the hub is up, instead of under the loader curtain.
 	ResourceLoader.load_threaded_request(MATCH_SCENE)
+	# The match's world resources are its heaviest first-match loads (the stadium
+	# and pitch glbs, the body/ball assets): load them on the loader's worker
+	# from the hub instead of under the match curtain. The two pitch source PNGs
+	# are owned by GpfEnvironment.start_pitch_texture_warm() below.
+	if DisplayServer.get_name() != "headless":
+		for path in [GpfEnvironment.STADIUM_SCENE, GpfEnvironment.PITCH_SCENE,
+				GpfActors.BODY_SCENE, GpfActors.BALL_SCENE, GpfActors.BALL_TEXTURE]:
+			ResourceLoader.load_threaded_request(path)
+	_perf("preloads")
 	kit_catalog.load_data_root(data_root)
+	_perf("kit catalog")
 	_load_lineups()
+	_perf("lineups")
 	_refresh_state()
+	_perf("refresh state")
+	# The pitch source textures load on a worker (threaded, no main-thread
+	# block); the match joins it before decoding the images. The original
+	# runtime itself is warmed at main-menu boot (main_menu._warm_runtime), not
+	# here, so the hub has no one-time hitch.
+	if DisplayServer.get_name() != "headless":
+		GpfEnvironment.start_pitch_texture_warm()
+
+
+func _exit_tree() -> void:
+	# The pitch texture warm may still be running and the match needs its
+	# result; never leave the worker dangling either.
+	GpfEnvironment.join_pitch_texture_warm()
 
 
 func _load_lineups() -> void:

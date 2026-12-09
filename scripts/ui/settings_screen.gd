@@ -59,6 +59,9 @@ const ROW_GAP := 8.0
 const TRANSITION_OUT := 0.15
 const TRANSITION_IN := 0.24
 const TRANSITION_SCALE := 0.96
+# The design-canvas scrim uses HUB_SCRIM (0.78); the full-window layer is
+# lighter so the stage still reads behind it.
+const WINDOW_SCRIM := Color(0.015686, 0.035294, 0.078431, 0.55)
 
 const RESOLUTIONS := [
 	Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080),
@@ -89,11 +92,15 @@ var _title: Label
 var _note: Label
 var _scroll_track: ColorRect
 var _scroll_thumb: ColorRect
+var _window_scrim: ColorRect
 var _scrim := true
 
 
 func _ready() -> void:
 	_build()
+	var nav := get_node_or_null("/root/UiNav")
+	if nav != null and not nav.device_changed.is_connected(_on_device_changed):
+		nav.device_changed.connect(_on_device_changed)
 	resized.connect(_layout)
 	visible = false
 	set_process(false)
@@ -120,12 +127,13 @@ func set_scrim(value: bool) -> void:
 	queue_redraw()
 
 
-func open(context: Dictionary = {}) -> void:
+func open(context: Dictionary = {}, page := "menu") -> void:
 	_build()
 	_context = context.duplicate(true)
 	_runtime = context.get("runtime")
 	_mode = "menu"
 	_capture.clear()
+	_set_music_shortcut(true)
 	_swap_group = -1
 	_swap_index = -1
 	visible = true
@@ -135,7 +143,10 @@ func open(context: Dictionary = {}) -> void:
 		(node as Control).scale = Vector2.ONE
 	_project_state()
 	_tiles[6].set_tile_disabled(not bool(_context.get("side_select_available", false)))
-	_show_menu(true)
+	_show_menu(page == "menu")
+	if page != "menu":
+		_enter_page(page)
+	_host_window_scrim()
 	_layout()
 	_refresh_hints()
 	queue_redraw()
@@ -171,6 +182,8 @@ func dismiss() -> void:
 	_swap_index = -1
 	modulate.a = 1.0
 	scale = Vector2.ONE
+	_set_music_shortcut(true)
+	_release_window_scrim()
 
 
 func is_open() -> bool:
@@ -355,6 +368,7 @@ func _open_tile(index: int) -> void:
 func _enter_page(id: String) -> void:
 	_mode = id
 	_capture.clear()
+	_set_music_shortcut(true)
 	_swap_group = -1
 	_swap_index = -1
 	_grid.visible = false
@@ -457,8 +471,13 @@ func _build_page() -> void:
 				_add_slider_row(str(entry["label"]), SettingsStore.camera()[entry["key"]],
 					0.0, 1.0, 0.01, "ratio", "camera:" + str(entry["key"]))
 		"audio":
-			_add_slider_row("volume", SettingsStore.audio(), 0.0, 1.0, 0.01, "percent",
-				"audio:volume")
+			_add_slider_row("master volume", SettingsStore.audio(), 0.0, 1.0, 0.01,
+				"percent", "audio:volume")
+			_add_slider_row("music volume", SettingsStore.music_volume(), 0.0, 1.0,
+				0.01, "percent", "audio:music")
+			var music := get_node_or_null("/root/UiMusic")
+			if music == null or not music.has_tracks():
+				_add_note_row("no tracks found in assets/music")
 		"graphics":
 			_build_graphics_rows()
 		"options":
@@ -802,6 +821,7 @@ func _group_of(function_index: int) -> int:
 
 func _start_capture(kind: String, index: int) -> void:
 	_capture = {"kind": kind, "index": index}
+	_set_music_shortcut(false)
 	set_process(kind == "button")
 	_refresh_hints()
 	_hints.set_status("press key/button for '%s'" % _capture_label(kind, index))
@@ -817,9 +837,59 @@ func _capture_label(kind: String, index: int) -> String:
 
 func _cancel_capture() -> void:
 	_capture.clear()
+	_set_music_shortcut(true)
 	set_process(false)
 	_hints.set_status("")
 	_refresh_hints()
+
+
+func _set_music_shortcut(enabled: bool) -> void:
+	var music := get_node_or_null("/root/UiMusic")
+	if music == null:
+		return
+	if enabled:
+		if music.has_method("unblock_shortcuts"):
+			music.unblock_shortcuts(self)
+	elif music.has_method("block_shortcuts"):
+		music.block_shortcuts(self)
+
+
+# The design canvas is letterboxed inside the window, so a scrim drawn inside
+# it leaves the bars uncovered. A second dim on the screen root covers the whole
+# window (transparent to input) while the settings page draws above it, the same
+# pattern as the career modals. Hosts whose current scene is not a Control
+# (the in-match pause) keep the design scrim.
+func _host_window_scrim() -> void:
+	if _window_scrim != null:
+		return
+	var tree := get_tree()
+	if tree == null:
+		return
+	var screen := tree.current_scene
+	if not (screen is Control) or screen == self:
+		return
+	var host := screen as Control
+	_window_scrim = ColorRect.new()
+	_window_scrim.name = "WindowScrim"
+	_window_scrim.color = WINDOW_SCRIM
+	_window_scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_window_scrim.z_index = 90
+	_window_scrim.modulate.a = 0.0
+	host.add_child(_window_scrim)
+	_window_scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	z_index = 100
+	var tween := create_tween()
+	tween.tween_property(_window_scrim, "modulate:a", 1.0, 0.15)
+	queue_redraw()
+
+
+func _release_window_scrim() -> void:
+	if _window_scrim != null:
+		if is_instance_valid(_window_scrim):
+			_window_scrim.queue_free()
+		_window_scrim = null
+	z_index = 0
+	queue_redraw()
 
 
 func _apply_resolution(action: String) -> void:
@@ -846,6 +916,8 @@ func _on_slider_changed(value: float, row: Dictionary) -> void:
 		_apply_runtime()
 	elif target == "audio:volume":
 		SettingsStore.set_audio(value)
+	elif target == "audio:music":
+		SettingsStore.set_music_volume(value)
 	elif target.begins_with("option:"):
 		_context[target.substr(7)] = value
 		match_options_changed.emit(target.substr(7), value)
@@ -1067,6 +1139,11 @@ func _using_gamepad() -> bool:
 	return nav != null and bool(nav.using_gamepad())
 
 
+func _on_device_changed(_gamepad: bool) -> void:
+	if visible:
+		_refresh_hints()
+
+
 func _on_tile_focused(index: int) -> void:
 	_tile_index = index
 
@@ -1084,6 +1161,7 @@ func handle_key(event: InputEventKey) -> bool:
 				and event.keycode != KEY_ALT and event.keycode != KEY_META:
 			SettingsStore.set_key_for_function(int(_capture["index"]), event.keycode)
 			_capture.clear()
+			_set_music_shortcut(true)
 			_hints.set_status("")
 			_build_page()
 			_layout()
@@ -1152,6 +1230,7 @@ func handle_motion(event: InputEventJoypadMotion) -> bool:
 func _finish_gamepad_capture() -> void:
 	_apply_runtime()
 	_capture.clear()
+	_set_music_shortcut(true)
 	set_process(false)
 	_hints.set_status("")
 	_build_page()
@@ -1288,6 +1367,13 @@ func _cancel() -> void:
 	if _mode == "menu":
 		close()
 		return
+	# Opened directly at a page from the main menu: Esc closes the whole screen
+	# instead of dropping into the settings grid, which has no way back to the
+	# shell's own tab/grid.
+	if bool(_context.get("close_on_cancel", false)) \
+			and _mode in ["gameplay", "controls", "graphics", "audio", "camera", "options"]:
+		close()
+		return
 	var target := "menu"
 	match _mode:
 		"keyboard", "gamepads":
@@ -1302,6 +1388,7 @@ func _cancel() -> void:
 func _apply_back(target: String) -> void:
 	_mode = target
 	_capture.clear()
+	_set_music_shortcut(true)
 	_swap_group = -1
 	_swap_index = -1
 	if target == "menu":
@@ -1317,9 +1404,14 @@ func _apply_back(target: String) -> void:
 
 
 func _draw() -> void:
-	if not _scrim:
+	if not _scrim or _window_scrim != null:
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), UiTokens.HUB_SCRIM, true)
+
+
+func _exit_tree() -> void:
+	_set_music_shortcut(true)
+	_release_window_scrim()
 
 
 

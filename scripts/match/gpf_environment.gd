@@ -151,10 +151,30 @@ var flood_lights: Array[Light3D] = []
 var goal_lights: Array[SpotLight3D] = []
 var _seat_materials: Array[StandardMaterial3D] = []
 var _stadium_meshes: Array[MeshInstance3D] = []
+# Staged material pass: one entry per [mesh, surface, source, material index].
+var _stadium_work: Array = []
+var _stadium_work_index := 0
+var _seat_copies := {}
+# Material resource names processed by the last step (GPF_PERF diagnostics).
+var last_batch_materials: Array[String] = []
 
 var _runtime: Node
+var _stadium: Node3D
 var _pitch_grass: Image
 var _pitch_overlay: Image
+# Staged merged-pitch mesh (the 4 gpf_pitch.glb chunks, one per frame).
+var _pitch_merge_chunks: Array = []
+var _pitch_merge_index := 0
+var _pitch_merge_vertices := PackedVector3Array()
+var _pitch_merge_normals := PackedVector3Array()
+var _pitch_merge_uvs := PackedVector2Array()
+var _pitch_merge_indices := PackedInt32Array()
+# Staged macro-map texture creation (one 4K/2K map per frame).
+var _pitch_map_images := {}
+var _pitch_map_queue: Array = []
+var _pitch_pending_textures := {}
+var _pitch_pending_detail := {}
+var _pitch_join_done := false
 
 static var _pitch_detail_cache := {}
 # The three macro maps cost ~0.6 s of single-threaded pixel work; they are made
@@ -167,12 +187,275 @@ static var _pitch_sources := {}
 # Worker that generates the maps for the first match (joined before the curtain).
 static var _pitch_thread: Thread = null
 static var _pitch_generated: Dictionary = {}
+# Worker that loads the two source textures (started from the hub). get_image()
+# must stay on the main thread, but it is free once the texture is loaded; the
+# strong refs here keep the ResourceCache hit for the match.
+static var _pitch_texture_thread: Thread = null
+static var _pitch_texture_refs := {}
+# The imported stadium and its processed surface overrides never change between
+# matches: one instance source and 31 materials per process. The overrides are
+# deterministic (the only per-match value is the night seat tint, which
+# _apply_lighting rewrites from the preset every setup).
+static var _stadium_source: PackedScene = null
+static var _stadium_materials := {}
+static var _pitch_scene: PackedScene = null
+# Deterministic pitch resources: the merged surface material (maps + detail) and
+# the track apron never change between matches, only their per-match tint.
+static var _pitch_surface_material: ShaderMaterial = null
+static var _pitch_detail_textures := {}
+static var _apron_mesh: PlaneMesh = null
+static var _apron_material: StandardMaterial3D = null
 
 
+# Staged on purpose: gpf_slice yields a frame between these calls so the loader
+# keeps animating, and the expensive parts (stadium instantiation, the first
+# material pass) stay on their own frame.
 func setup(runtime: Node, sun: DirectionalLight3D, fill: DirectionalLight3D) -> void:
 	_runtime = runtime
 	_build_world_environment(sun, fill)
-	_build_environment()
+
+
+func load_stadium() -> void:
+	if _stadium_source == null:
+		_stadium_source = load(STADIUM_SCENE) as PackedScene
+
+
+func setup_stadium() -> void:
+	load_stadium()
+	if _stadium_source == null:
+		return
+	_stadium = _stadium_source.instantiate() as Node3D
+	if _stadium == null:
+		return
+	_stadium.name = "Stadium"
+	add_child(_stadium)
+
+
+func setup_stadium_materials() -> void:
+	begin_stadium_materials()
+	while step_stadium_materials(1 << 20):
+		pass
+	finish_stadium_materials()
+
+
+# first match costs ~140 ms (31 duplicates + mipmaps), the second ~50 ms just
+# assigning the cached copies: gpf_slice feeds it a few surfaces per drawn frame.
+func begin_stadium_materials() -> void:
+	if _stadium == null:
+		return
+	_stadium_work.clear()
+	_stadium_work_index = 0
+	_seat_copies.clear()
+	for node in _stadium.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := node as MeshInstance3D
+		if mesh_instance.mesh == null:
+			continue
+		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		_stadium_meshes.append(mesh_instance)
+		for surface in mesh_instance.mesh.get_surface_count():
+			var source := mesh_instance.mesh.surface_get_material(surface)
+			if source == null:
+				continue
+			var material_index := GpfAssets.material_index(source.resource_name)
+			if material_index < 0 or material_index == 2 or material_index > 30:
+				continue
+			_stadium_work.append([mesh_instance, surface, source, material_index])
+
+
+# Processes up to `count` surface assignments; false when the pass is complete.
+func step_stadium_materials(count: int) -> bool:
+	last_batch_materials.clear()
+	var end := mini(_stadium_work_index + count, _stadium_work.size())
+	# The tail (metal / barrier / seats) is the most expensive per surface, so it
+	# gets one surface per frame even when the general chunk is larger.
+	if _stadium_work_index < _stadium_work.size() \
+			and int((_stadium_work[_stadium_work_index] as Array)[3]) >= 28:
+		end = _stadium_work_index + 1
+	while _stadium_work_index < end:
+		var item: Array = _stadium_work[_stadium_work_index]
+		_stadium_work_index += 1
+		var mesh_instance: MeshInstance3D = item[0]
+		var surface: int = item[1]
+		var source: Material = item[2]
+		var material_index: int = item[3]
+		last_batch_materials.append(str(source.resource_name))
+		var material: Material = _stadium_material(source, material_index)
+		if material == null:
+			continue
+		if material_index == 30:
+			# The seat albedo is the one per-match mutation (_apply_lighting
+			# lifts it at night): keep a private copy per environment so two
+			# stadiums can never fight over it.
+			if not _seat_copies.has(material):
+				var seat := (material as StandardMaterial3D).duplicate() as StandardMaterial3D
+				_seat_copies[material] = seat
+				_seat_materials.append(seat)
+			material = _seat_copies[material]
+		mesh_instance.set_surface_override_material(surface, material)
+	return _stadium_work_index < _stadium_work.size()
+
+
+func last_stadium_batch() -> Array[String]:
+	return last_batch_materials
+
+
+func finish_stadium_materials() -> void:
+	_stadium_work.clear()
+	_stadium_work_index = 0
+	if _stadium == null:
+		return
+	# Materials before the floodlight fixtures: the override pass treats every
+	# stadium mesh as shadow-casting, and the emissive panels are not.
+	_build_floodlights(_stadium)
+	_apply_lighting()
+
+
+# One-shot pitch build; gpf_slice calls the staged parts below instead.
+func setup_pitch() -> void:
+	setup_pitch_root()
+	load_pitch_grass()
+	load_pitch_overlay()
+	begin_pitch_mesh()
+	while step_pitch_mesh():
+		pass
+	finish_pitch_mesh()
+	build_pitch_surface()
+	build_track_apron()
+
+
+func setup_pitch_root() -> void:
+	if _pitch_scene == null:
+		_pitch_scene = load(PITCH_SCENE) as PackedScene
+	if _pitch_scene == null:
+		return
+	pitch_root = _pitch_scene.instantiate() as Node3D
+	pitch_root.name = "Pitch"
+	pitch_root.position = Vector3(0.0, 0.0, 0.01)
+	add_child(pitch_root)
+	# The merged surface replaces the shipped chunks on every match; the merged
+	# mesh itself is cached.
+	for node in pitch_root.find_children("*", "MeshInstance3D", true, false):
+		(node as MeshInstance3D).visible = false
+
+
+# The two source tiles decode once per process (~3.7 MB of PNG): each is its own
+# stage on the first match, then a cache hit.
+func load_pitch_grass() -> void:
+	_pitch_grass = _pitch_source_image(PITCH_GRASS_TEXTURE)
+
+
+func load_pitch_overlay() -> void:
+	_pitch_overlay = _pitch_source_image(PITCH_OVERLAY_TEXTURE)
+
+
+# One gpf_pitch.glb chunk per call; the tangents/surface pass is finish_pitch_mesh.
+func begin_pitch_mesh() -> void:
+	if _pitch_mesh_cache != null or pitch_root == null:
+		return
+	_pitch_merge_chunks = pitch_root.find_children("*", "MeshInstance3D", true, false)
+	_pitch_merge_index = 0
+	_pitch_merge_vertices = PackedVector3Array()
+	_pitch_merge_normals = PackedVector3Array()
+	_pitch_merge_uvs = PackedVector2Array()
+	_pitch_merge_indices = PackedInt32Array()
+
+
+func step_pitch_mesh() -> bool:
+	if _pitch_mesh_cache != null or _pitch_merge_index >= _pitch_merge_chunks.size():
+		return false
+	_merge_pitch_chunk(_pitch_merge_chunks[_pitch_merge_index] as MeshInstance3D)
+	_pitch_merge_index += 1
+	return _pitch_merge_index < _pitch_merge_chunks.size()
+
+
+func finish_pitch_mesh() -> void:
+	if _pitch_mesh_cache != null or _pitch_merge_chunks.is_empty():
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = _pitch_merge_vertices
+	arrays[Mesh.ARRAY_NORMAL] = _pitch_merge_normals
+	arrays[Mesh.ARRAY_TEX_UV] = _pitch_merge_uvs
+	arrays[Mesh.ARRAY_INDEX] = _pitch_merge_indices
+	var combined := ArrayMesh.new()
+	combined.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	# The merged chunk mesh ships without tangents; the normal map needs them.
+	var tangent_tool := SurfaceTool.new()
+	tangent_tool.create_from(combined, 0)
+	tangent_tool.generate_tangents()
+	_pitch_mesh_cache = tangent_tool.commit()
+	_pitch_merge_chunks.clear()
+
+
+func build_pitch_surface() -> void:
+	if pitch_root == null or _pitch_mesh_cache == null:
+		return
+	if _pitch_grass == null or _pitch_overlay == null:
+		push_warning("GpfEnvironment: pitch source images are missing")
+		return
+	# Empty while the generator runs on its worker; the map textures are staged
+	# in later, before the loader curtain is dropped.
+	var maps := _pitch_map_textures(_pitch_grass, _pitch_overlay)
+	# One material per process: shader, macro maps and detail maps are the same
+	# every match; only the tint is re-applied by set_pitch_theme() below.
+	if _pitch_surface_material == null:
+		_pitch_surface_material = ShaderMaterial.new()
+		_pitch_surface_material.shader = load(PITCH_SHADER)
+	_assign_pitch_maps(_pitch_surface_material, maps)
+	_assign_pitch_detail(_pitch_surface_material, _pitch_detail_cache)
+	pitch_materials.append(_pitch_surface_material)
+	var surface := MeshInstance3D.new()
+	surface.name = "PitchSurface"
+	surface.mesh = _pitch_mesh_cache
+	surface.material_override = _pitch_surface_material
+	surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pitch_root.add_child(surface)
+	set_pitch_theme(pitch_theme)
+
+
+func build_track_apron() -> void:
+	# The apron outside the grass reads as an athletics track. The stadium's own
+	# floor there is concrete and read as a black band behind the goals at night.
+	# Mesh + material are deterministic: build them once per process.
+	if _apron_mesh == null:
+		_apron_mesh = PlaneMesh.new()
+		_apron_mesh.size = Vector2(160.0, 118.0)
+	if _apron_material == null:
+		_apron_material = StandardMaterial3D.new()
+		var grain := FastNoiseLite.new()
+		grain.frequency = 1.4
+		grain.fractal_octaves = 3
+		var ramp := Gradient.new()
+		ramp.set_color(0, Color(0.38, 0.38, 0.38))
+		ramp.set_color(1, Color.WHITE)
+		var grain_texture := NoiseTexture2D.new()
+		grain_texture.width = 512
+		grain_texture.height = 512
+		grain_texture.seamless = true
+		grain_texture.noise = grain
+		grain_texture.color_ramp = ramp
+		var grain_normal := NoiseTexture2D.new()
+		grain_normal.width = 256
+		grain_normal.height = 256
+		grain_normal.seamless = true
+		grain_normal.noise = grain
+		grain_normal.as_normal_map = true
+		grain_normal.bump_strength = 8.0
+		_apron_material.albedo_texture = grain_texture
+		_apron_material.albedo_color = Color(0.62, 0.30, 0.15)
+		_apron_material.uv1_scale = Vector3(60.0, 60.0, 1.0)
+		_apron_material.roughness = 0.9
+		_apron_material.roughness_texture = grain_texture
+		_apron_material.normal_enabled = true
+		_apron_material.normal_texture = grain_normal
+		_apron_material.normal_scale = 0.8
+	var apron := MeshInstance3D.new()
+	apron.name = "TrackApron"
+	apron.mesh = _apron_mesh
+	apron.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	apron.material_override = _apron_material
+	apron.position = Vector3(0.0, 0.004, 0.0)
+	get_parent().add_child(apron)
 
 
 func set_lighting(index: int) -> void:
@@ -347,123 +630,50 @@ func _apply_lighting() -> void:
 	_refresh_pitch_tint()
 
 
-func _build_environment() -> void:
-	var stadium_scene := load(STADIUM_SCENE) as PackedScene
-	if stadium_scene != null:
-		var stadium := stadium_scene.instantiate() as Node3D
-		stadium.name = "Stadium"
-		add_child(stadium)
-		_fix_stadium_materials(stadium)
-		_build_floodlights(stadium)
-		_apply_lighting()
-
-	var pitch_scene := load(PITCH_SCENE) as PackedScene
-	if pitch_scene != null:
-		pitch_root = pitch_scene.instantiate() as Node3D
-		pitch_root.name = "Pitch"
-		pitch_root.position = Vector3(0.0, 0.0, 0.01)
-		add_child(pitch_root)
-		_apply_pitch_texture(pitch_root)
-
-	# The apron outside the grass reads as an athletics track. The stadium's own
-	# floor there is concrete and read as a black band behind the goals at night.
-	var apron := MeshInstance3D.new()
-	apron.name = "TrackApron"
-	var apron_mesh := PlaneMesh.new()
-	apron_mesh.size = Vector2(160.0, 118.0)
-	apron.mesh = apron_mesh
-	apron.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var apron_material := StandardMaterial3D.new()
-	var grain := FastNoiseLite.new()
-	grain.frequency = 1.4
-	grain.fractal_octaves = 3
-	var ramp := Gradient.new()
-	ramp.set_color(0, Color(0.38, 0.38, 0.38))
-	ramp.set_color(1, Color.WHITE)
-	var grain_texture := NoiseTexture2D.new()
-	grain_texture.width = 512
-	grain_texture.height = 512
-	grain_texture.seamless = true
-	grain_texture.noise = grain
-	grain_texture.color_ramp = ramp
-	var grain_normal := NoiseTexture2D.new()
-	grain_normal.width = 256
-	grain_normal.height = 256
-	grain_normal.seamless = true
-	grain_normal.noise = grain
-	grain_normal.as_normal_map = true
-	grain_normal.bump_strength = 8.0
-	apron_material.albedo_texture = grain_texture
-	apron_material.albedo_color = Color(0.62, 0.30, 0.15)
-	apron_material.uv1_scale = Vector3(60.0, 60.0, 1.0)
-	apron_material.roughness = 0.9
-	apron_material.roughness_texture = grain_texture
-	apron_material.normal_enabled = true
-	apron_material.normal_texture = grain_normal
-	apron_material.normal_scale = 0.8
-	apron.material_override = apron_material
-	apron.position = Vector3(0.0, 0.004, 0.0)
-	get_parent().add_child(apron)
-
-
-func _fix_stadium_materials(root: Node3D) -> void:
-	for node in root.find_children("*", "MeshInstance3D", true, false):
-		var mesh_instance := node as MeshInstance3D
-		if mesh_instance.mesh == null:
-			continue
-		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		_stadium_meshes.append(mesh_instance)
-		for surface in mesh_instance.mesh.get_surface_count():
-			var source := mesh_instance.mesh.surface_get_material(surface)
-			if source == null:
-				continue
-			var material_index := GpfAssets.material_index(source.resource_name)
-			if material_index == 0:
-				# The flat run-off apron around the pitch: an athletics-track
-				# surface instead of the dark green floor.
-				var track := source.duplicate() as StandardMaterial3D
-				if track != null:
-					track.albedo_color = Color(0.62, 0.30, 0.14)
-					track.roughness = 0.92
-					mesh_instance.set_surface_override_material(surface, track)
-				continue
-			if material_index == 1:
-				# The concrete bowl wall is one-sided in the .ase; from inside
-				# the bowl its back faces were culled into a black band.
-				var concrete := source.duplicate() as StandardMaterial3D
-				if concrete != null:
-					concrete.cull_mode = BaseMaterial3D.CULL_DISABLED
-					mesh_instance.set_surface_override_material(surface, concrete)
-				continue
-			if material_index < 3 or material_index > 30:
-				continue
-			var material := source.duplicate() as StandardMaterial3D
-			if material == null:
-				continue
-			material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-			if material_index >= 3 and material_index <= 25:
-				material.uv1_scale = Vector3(-1.0, 1.0, 1.0)
-				material.uv1_offset = Vector3(1.0, 0.0, 0.0)
-				# test.ase stores each ad panel as a coplanar front/back pair;
-				# rendering both sides makes the pair z-fight.
-				material.cull_mode = BaseMaterial3D.CULL_BACK
-			var texture := material.albedo_texture
-			if texture is ImageTexture:
-				var image := (texture as ImageTexture).get_image()
-				if image != null and not image.has_mipmaps():
-					image.generate_mipmaps()
-					material.albedo_texture = ImageTexture.create_from_image(image)
-			if material_index == 30:
-				material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-				material.alpha_scissor_threshold = 0.12
-				_seat_materials.append(material)
-			if material_index == 29:
-				# The pitch barrier (hekje) is a one-sided wall in the .ase; from
-				# inside the bowl its inner face was culled and read as a black void.
-				material.cull_mode = BaseMaterial3D.CULL_DISABLED
-				# The barrier reads as the athletics-track apron behind the ads.
-				material.albedo_color = Color(0.72, 0.33, 0.16)
-			mesh_instance.set_surface_override_material(surface, material)
+# One processed material per matN resource per process: the source glb is a
+# single shared resource and every override below is deterministic, so a rematch
+# reuses the first match's copy instead of duplicating 31 stadium materials again.
+func _stadium_material(source: Material, material_index: int) -> Material:
+	var key := source.resource_name
+	if _stadium_materials.has(key):
+		return _stadium_materials[key]
+	var material := source.duplicate() as StandardMaterial3D
+	if material == null:
+		return null
+	if material_index == 0:
+		# The flat run-off apron around the pitch: an athletics-track surface
+		# instead of the dark green floor.
+		material.albedo_color = Color(0.62, 0.30, 0.14)
+		material.roughness = 0.92
+	elif material_index == 1:
+		# The concrete bowl wall is one-sided in the .ase; from inside the bowl
+		# its back faces were culled into a black band.
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	else:
+		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		if material_index <= 25:
+			material.uv1_scale = Vector3(-1.0, 1.0, 1.0)
+			material.uv1_offset = Vector3(1.0, 0.0, 0.0)
+			# test.ase stores each ad panel as a coplanar front/back pair;
+			# rendering both sides makes the pair z-fight.
+			material.cull_mode = BaseMaterial3D.CULL_BACK
+		var texture := material.albedo_texture
+		if texture is ImageTexture:
+			var image := (texture as ImageTexture).get_image()
+			if image != null and not image.has_mipmaps():
+				image.generate_mipmaps()
+				material.albedo_texture = ImageTexture.create_from_image(image)
+		if material_index == 30:
+			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			material.alpha_scissor_threshold = 0.12
+		if material_index == 29:
+			# The pitch barrier (hekje) is a one-sided wall in the .ase; from
+			# inside the bowl its inner face was culled and read as a black void.
+			material.cull_mode = BaseMaterial3D.CULL_DISABLED
+			# The barrier reads as the athletics-track apron behind the ads.
+			material.albedo_color = Color(0.72, 0.33, 0.16)
+	_stadium_materials[key] = material
+	return material
 
 
 # The floodlight truss (mat28_metal) runs along the roof rim in four clusters;
@@ -495,87 +705,36 @@ func _build_floodlights(stadium: Node3D) -> void:
 	floodlights = group
 
 
-func _apply_pitch_texture(root: Node3D) -> void:
-	var grass := _pitch_source_image(PITCH_GRASS_TEXTURE)
-	var overlay := _pitch_source_image(PITCH_OVERLAY_TEXTURE)
-	if grass == null or overlay == null:
-		push_warning("GpfEnvironment: pitch source images are missing")
+# Per-chunk merge for the one process-wide pitch mesh: the four gpf_pitch.glb
+# chunks and their transforms never change, and the GDScript vertex merge is the
+# expensive half of building the surface, so gpf_slice merges one chunk a frame.
+func _merge_pitch_chunk(mesh_instance: MeshInstance3D) -> void:
+	if mesh_instance == null or mesh_instance.mesh == null:
 		return
-	_pitch_grass = grass
-	_pitch_overlay = overlay
-	# Empty while the generator runs on its worker; finish_pitch_maps() fills the
-	# material in before the loader curtain is dropped.
-	var maps := _pitch_map_textures(grass, overlay)
-	var combined := _pitch_combined_mesh(root)
-	var material := ShaderMaterial.new()
-	material.shader = load(PITCH_SHADER)
-	_assign_pitch_maps(material, maps)
-	_assign_pitch_detail(material, _pitch_detail_cache)
-	pitch_materials.append(material)
-	var surface := MeshInstance3D.new()
-	surface.name = "PitchSurface"
-	surface.mesh = combined
-	surface.material_override = material
-	surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(surface)
-	set_pitch_theme(pitch_theme)
-
-
-# One merged pitch mesh for the whole process: the four gpf_pitch.glb chunks and
-# their transforms never change, and the GDScript vertex merge is the expensive
-# half of building the surface.
-func _pitch_combined_mesh(root: Node3D) -> ArrayMesh:
-	var chunks := root.find_children("*", "MeshInstance3D", true, false)
-	for node in chunks:
-		(node as MeshInstance3D).visible = false
-	if _pitch_mesh_cache != null:
-		return _pitch_mesh_cache
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var uvs := PackedVector2Array()
-	var indices := PackedInt32Array()
-	for node in chunks:
-		var mesh_instance := node as MeshInstance3D
-		if mesh_instance.mesh == null:
-			continue
-		var xform := mesh_instance.transform
-		for surface in mesh_instance.mesh.get_surface_count():
-			var arrays: Array = mesh_instance.mesh.surface_get_arrays(surface)
-			var src_vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-			var src_normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-			var src_indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-			var base := vertices.size()
+	var xform := mesh_instance.transform
+	for surface in mesh_instance.mesh.get_surface_count():
+		var arrays: Array = mesh_instance.mesh.surface_get_arrays(surface)
+		var src_vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var src_normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var src_indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var base := _pitch_merge_vertices.size()
+		for i in src_vertices.size():
+			var position: Vector3 = xform * src_vertices[i]
+			_pitch_merge_vertices.append(position)
+			var normal_vector := Vector3.UP
+			if i < src_normals.size():
+				normal_vector = (xform.basis * src_normals[i]).normalized()
+			_pitch_merge_normals.append(normal_vector)
+			_pitch_merge_uvs.append(Vector2(
+				clampf((position.x + 60.0) / 120.0, 0.0, 1.0),
+				clampf((40.0 - position.y) / 80.0, 0.0, 1.0)
+			))
+		if src_indices.is_empty():
 			for i in src_vertices.size():
-				var position: Vector3 = xform * src_vertices[i]
-				vertices.append(position)
-				var normal_vector := Vector3.UP
-				if i < src_normals.size():
-					normal_vector = (xform.basis * src_normals[i]).normalized()
-				normals.append(normal_vector)
-				uvs.append(Vector2(
-					clampf((position.x + 60.0) / 120.0, 0.0, 1.0),
-					clampf((40.0 - position.y) / 80.0, 0.0, 1.0)
-				))
-			if src_indices.is_empty():
-				for i in src_vertices.size():
-					indices.append(base + i)
-			else:
-				for index in src_indices:
-					indices.append(base + index)
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_TEX_UV] = uvs
-	arrays[Mesh.ARRAY_INDEX] = indices
-	var combined := ArrayMesh.new()
-	combined.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	# The merged chunk mesh ships without tangents; the normal map needs them.
-	var tangent_tool := SurfaceTool.new()
-	tangent_tool.create_from(combined, 0)
-	tangent_tool.generate_tangents()
-	_pitch_mesh_cache = tangent_tool.commit()
-	return _pitch_mesh_cache
+				_pitch_merge_indices.append(base + i)
+		else:
+			for index in src_indices:
+				_pitch_merge_indices.append(base + index)
 
 
 
@@ -599,29 +758,71 @@ func is_pitch_pending() -> bool:
 	return _pitch_thread != null and _pitch_thread.is_alive()
 
 
-# Main thread: join the generator and put its maps on every pitch material.
-func finish_pitch_maps() -> void:
+# Main thread: join the generator (a 0.7 s worker, first match only) and queue
+# its three 4K/2K maps. step_pitch_map() creates one ImageTexture per frame (the
+# mipmap + upload pass is the 75 ms block); apply_pitch_maps() assigns them.
+func join_pitch_maps() -> void:
 	if _pitch_thread == null:
 		return
 	_pitch_thread.wait_to_finish()
 	_pitch_thread = null
 	var generated: Dictionary = _pitch_generated
 	_pitch_generated = {}
-	var textures := _pitch_textures_from_images(generated.get("maps", {}))
-	if textures.is_empty():
+	_pitch_map_images = generated.get("maps", {})
+	_pitch_pending_detail = generated.get("detail", {})
+	_pitch_map_queue = ["albedo", "normal", "roughness"]
+	_pitch_pending_textures = {}
+	_pitch_join_done = true
+
+
+# Builds one macro-map texture per call; false when none remain.
+func step_pitch_map() -> bool:
+	if _pitch_map_queue.is_empty():
+		return false
+	var key: String = _pitch_map_queue.pop_front()
+	var image: Image = _pitch_map_images.get(key)
+	if image != null:
+		# Mipmaps were built on the generator worker; this is only the upload.
+		_pitch_pending_textures[key] = ImageTexture.create_from_image(image)
+	_pitch_map_images.erase(key)
+	return not _pitch_map_queue.is_empty()
+
+
+func apply_pitch_maps() -> void:
+	if not _pitch_join_done:
+		return
+	_pitch_join_done = false
+	if _pitch_pending_textures.is_empty():
 		push_warning("GpfRuntime returned no pitch maps")
 		return
-	_pitch_map_cache = textures
-	var detail: Dictionary = generated.get("detail", {})
+	_pitch_map_cache = _pitch_pending_textures
+	_pitch_pending_textures = {}
+	var detail: Dictionary = _pitch_pending_detail
+	_pitch_pending_detail = {}
 	for material in pitch_materials:
-		_assign_pitch_maps(material, textures)
+		_assign_pitch_maps(material, _pitch_map_cache)
 		_assign_pitch_detail(material, detail)
 
 
+# One-shot form: headless checks count frames, so they cannot wait on the worker.
+func finish_pitch_maps() -> void:
+	join_pitch_maps()
+	while step_pitch_map():
+		pass
+	apply_pitch_maps()
+
+
 func _generate_pitch_maps(runtime: Node, grass: Image, overlay: Image) -> void:
+	var maps: Dictionary = runtime.generate_pitch_maps(
+		PITCH_TEXTURE_WIDTH, PITCH_TEXTURE_HEIGHT, grass, overlay)
+	# The mipmap levels are plain pixel work: the generator worker builds them so
+	# the main thread only pays the texture upload (one map per frame).
+	for key in ["albedo", "normal", "roughness"]:
+		var image: Image = maps.get(key)
+		if image != null:
+			image.generate_mipmaps()
 	_pitch_generated = {
-		"maps": runtime.generate_pitch_maps(
-			PITCH_TEXTURE_WIDTH, PITCH_TEXTURE_HEIGHT, grass, overlay),
+		"maps": maps,
 		# The micro-detail maps are GDScript pixel work too (~0.3 s): same worker.
 		"detail": pitch_detail_maps(grass),
 	}
@@ -652,14 +853,21 @@ func _assign_pitch_maps(material: ShaderMaterial, maps: Dictionary) -> void:
 func _assign_pitch_detail(material: ShaderMaterial, detail: Dictionary) -> void:
 	if detail.is_empty():
 		return
-	material.set_shader_parameter("detail_albedo", ImageTexture.create_from_image(detail["albedo"]))
-	material.set_shader_parameter("detail_normal", ImageTexture.create_from_image(detail["normal"]))
+	# The detail tiles are immutable: build the two textures once per process.
+	if _pitch_detail_textures.is_empty():
+		_pitch_detail_textures["albedo"] = ImageTexture.create_from_image(detail["albedo"])
+		_pitch_detail_textures["normal"] = ImageTexture.create_from_image(detail["normal"])
+	material.set_shader_parameter("detail_albedo", _pitch_detail_textures["albedo"])
+	material.set_shader_parameter("detail_normal", _pitch_detail_textures["normal"])
 	material.set_shader_parameter("detail_meters", PITCH_DETAIL_METERS)
 	material.set_shader_parameter("detail_strength", PITCH_DETAIL_STRENGTH)
 
 
 
 func _pitch_source_image(path: String) -> Image:
+	# The hub pre-loads both textures on its worker; get_image() is a main-thread
+	# call but it is free once the texture resource is in the cache.
+	join_pitch_texture_warm()
 	if _pitch_sources.has(path):
 		return _pitch_sources[path]
 	var texture := load(path) as Texture2D
@@ -668,9 +876,39 @@ func _pitch_source_image(path: String) -> Image:
 	var image := texture.get_image()
 	if image == null:
 		return null
-	image.convert(Image.FORMAT_RGBA8)
+	if image.get_format() != Image.FORMAT_RGBA8:
+		image.convert(Image.FORMAT_RGBA8)
 	_pitch_sources[path] = image
 	return image
+
+
+# The two source textures take ~25 ms each to load (~3.7 MB of PNG). The hub
+# starts this on a worker after its entry fade; the match joins it on first use.
+# get_image() itself stays on the main thread (it must); it is ~0 ms then.
+static func start_pitch_texture_warm() -> void:
+	if _pitch_texture_thread != null:
+		return
+	if _pitch_texture_refs.has(PITCH_GRASS_TEXTURE) \
+			and _pitch_texture_refs.has(PITCH_OVERLAY_TEXTURE):
+		return
+	_pitch_texture_thread = Thread.new()
+	_pitch_texture_thread.start(_warm_pitch_textures)
+
+
+static func join_pitch_texture_warm() -> void:
+	if _pitch_texture_thread == null:
+		return
+	_pitch_texture_thread.wait_to_finish()
+	_pitch_texture_thread = null
+
+
+static func _warm_pitch_textures() -> void:
+	for path in [PITCH_GRASS_TEXTURE, PITCH_OVERLAY_TEXTURE]:
+		if _pitch_texture_refs.has(path):
+			continue
+		var texture := load(path) as Texture2D
+		if texture != null:
+			_pitch_texture_refs[path] = texture
 
 
 # Micro-detail for the pitch plane, built from the same seamless grass tile:
@@ -735,10 +973,11 @@ func regenerate_pitch() -> void:
 
 
 func _exit_tree() -> void:
-	# Never leave the generator thread dangling when the scene goes away.
+	# Never leave a worker dangling when the scene goes away.
 	if _pitch_thread != null:
 		_pitch_thread.wait_to_finish()
 		_pitch_thread = null
+	join_pitch_texture_warm()
 
 
 func _refresh_pitch_tint() -> void:

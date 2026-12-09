@@ -303,3 +303,7 @@ public:
 };
 
 } // namespace godot
+
+// Stops the original Gpf runtime (managers, renderer and worker threads) once,
+// when the extension module is uninitialized. Safe when it never started.
+void open_football_shutdown_runtime();

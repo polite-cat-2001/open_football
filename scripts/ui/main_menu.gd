@@ -5,27 +5,21 @@ extends UiScreen
 
 const CONTROLLER_SCENE := preload("res://scenes/controller_select.tscn")
 const NETWORK_SCENE := preload("res://scenes/network_menu.tscn")
+# The runtime is process-wide and its owner lives in the match script; warm it
+# through that script instead of duplicating the acquisition here.
+const GpfSliceScript := preload("res://scripts/match/gpf_slice.gd")
 
 const PLAY_TAB := 0
 const SETTINGS_TAB := 1
 
-const SETTINGS_NOTES := {
-	"GAMEPLAY": "Difficulty, assists and match length.",
-	"CONTROLS": "Keyboard layout and gamepad functions.",
-	"GRAPHICS": "Resolution, quality and effects.",
-	"AUDIO": "Music, commentary and effects.",
-}
-
-enum Zone { GRID, TABS, PANEL }
+enum Zone { GRID, TABS }
 
 @onready var panel_wrap: Control = $Design/PanelWrap
 @onready var tab_bar: UiTabBar = $Design/PanelWrap/TabBar
 @onready var play_grid: BentoGrid = $Design/PanelWrap/PlayGrid
 @onready var settings_grid: BentoGrid = $Design/PanelWrap/SettingsGrid
-@onready var breadcrumb: UiBreadcrumb = $Design/PanelWrap/Breadcrumb
-@onready var menu_panel: UiMenuPanel = $Design/PanelWrap/MenuPanel
 @onready var hints: UiHintsBar = $Design/PanelWrap/Hints
-@onready var brand: HBoxContainer = $Design/Brand
+@onready var settings_screen: SettingsScreen = $Design/SettingsScreen
 @onready var quick_tile: BentoTile = $Design/PanelWrap/PlayGrid/QuickMatchTile
 @onready var continue_tile: BentoTile = $Design/PanelWrap/PlayGrid/ContinueCareerTile
 @onready var career_tile: BentoTile = $Design/PanelWrap/PlayGrid/CareerTile
@@ -34,11 +28,13 @@ enum Zone { GRID, TABS, PANEL }
 @onready var controls_tile: BentoTile = $Design/PanelWrap/SettingsGrid/ControlsTile
 @onready var graphics_tile: BentoTile = $Design/PanelWrap/SettingsGrid/GraphicsTile
 @onready var audio_tile: BentoTile = $Design/PanelWrap/SettingsGrid/AudioTile
+@onready var camera_tile: BentoTile = $Design/PanelWrap/SettingsGrid/CameraTile
+@onready var options_tile: BentoTile = $Design/PanelWrap/SettingsGrid/MatchOptionsTile
 
 var _zone := Zone.GRID
-var _panel_open := false
-var _panel_opener: BentoTile
 var _last_tab := PLAY_TAB
+var _settings_open := false
+var _settings_opener: BentoTile
 
 
 func _ready() -> void:
@@ -47,6 +43,9 @@ func _ready() -> void:
 	theme = UiTheme.load_or_build()
 	SettingsStore.apply_graphics_once()
 	SettingsStore.apply_audio()
+	# The main menu is where the saved match-option defaults enter the shell;
+	# the hub's own edits live only in ShellState for that match.
+	ShellState.set_match_options(SettingsStore.match_options())
 
 	_setup_grids()
 	tab_bar.setup(["PLAY", "SETTINGS"])
@@ -63,16 +62,39 @@ func _ready() -> void:
 
 	quick_tile.pressed.connect(_open_scene.bind(CONTROLLER_SCENE))
 	network_tile.pressed.connect(_open_scene.bind(NETWORK_SCENE))
-	for tile in [gameplay_tile, controls_tile, graphics_tile, audio_tile]:
-		tile.pressed.connect(_open_settings_panel.bind(tile))
+	gameplay_tile.pressed.connect(_open_settings_page.bind("gameplay", gameplay_tile))
+	controls_tile.pressed.connect(_open_settings_page.bind("controls", controls_tile))
+	graphics_tile.pressed.connect(_open_settings_page.bind("graphics", graphics_tile))
+	audio_tile.pressed.connect(_open_settings_page.bind("audio", audio_tile))
+	camera_tile.pressed.connect(_open_settings_page.bind("camera", camera_tile))
+	options_tile.pressed.connect(_open_settings_page.bind("options", options_tile))
+	settings_screen.closed.connect(_on_settings_closed)
+	settings_screen.match_options_changed.connect(_on_match_option_changed)
 	for tile in [quick_tile, continue_tile, career_tile, network_tile,
-			gameplay_tile, controls_tile, graphics_tile, audio_tile]:
+			gameplay_tile, controls_tile, graphics_tile, audio_tile,
+			camera_tile, options_tile]:
 		tile.focus_entered.connect(_on_tile_focused)
 
 	_layout()
 	get_viewport().size_changed.connect(_layout)
-	brand.resized.connect(_position_brand)
 	call_deferred("_focus_initial")
+	# One-shot 3D warm-up and runtime init add nodes under the tree root. The
+	# root is still busy building this scene during _ready, so both must run
+	# deferred; the deferred idle of this frame still precedes the first draw.
+	KitPreview3D.prewarm.call_deferred(self)
+	_warm_runtime.call_deferred()
+
+
+func _warm_runtime() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var runtime := GpfSliceScript.acquire_runtime(get_tree())
+	if runtime == null or not runtime.is_inside_tree():
+		push_warning("MainMenu: original runtime could not be parked")
+		return
+	if not GpfSliceScript.start_runtime(runtime):
+		push_warning("MainMenu: original runtime unavailable: "
+			+ str(runtime.get_last_error()))
 
 
 func _setup_grids() -> void:
@@ -81,56 +103,32 @@ func _setup_grids() -> void:
 	play_grid.add_cell(career_tile, 3, 2, 1, 1)
 	play_grid.add_cell(network_tile, 4, 2, 1, 1)
 
+	# Six logical columns, two per tile: three tiles per row.
+	settings_grid.columns = 6
 	settings_grid.add_cell(gameplay_tile, 1, 1, 2, 1)
 	settings_grid.add_cell(controls_tile, 3, 1, 2, 1)
-	settings_grid.add_cell(graphics_tile, 1, 2, 2, 1)
-	settings_grid.add_cell(audio_tile, 3, 2, 2, 1)
+	settings_grid.add_cell(graphics_tile, 5, 1, 2, 1)
+	settings_grid.add_cell(audio_tile, 1, 2, 2, 1)
+	settings_grid.add_cell(camera_tile, 3, 2, 2, 1)
+	settings_grid.add_cell(options_tile, 5, 2, 2, 1)
 
 
 func _layout() -> void:
 	if layout_canvas() <= 0.0:
 		return
 	_apply_view_state()
-	_position_brand()
 
 
 func _apply_view_state() -> void:
 	var active_tab := tab_bar.get_active_tab()
-	if _panel_open:
-		tab_bar.visible = false
-		play_grid.visible = false
-		settings_grid.visible = false
-		breadcrumb.visible = true
-		menu_panel.visible = true
-	else:
-		tab_bar.visible = true
-		play_grid.visible = active_tab == PLAY_TAB
-		settings_grid.visible = active_tab == SETTINGS_TAB
-		breadcrumb.visible = false
-		menu_panel.visible = false
+	tab_bar.visible = true
+	play_grid.visible = active_tab == PLAY_TAB
+	settings_grid.visible = active_tab == SETTINGS_TAB
 
 	var hints_height := hints.height()
 	var panel_x := (UiTokens.DESIGN_SIZE.x - UiTokens.PANEL_W) * 0.5
-
-	if _panel_open:
-		var content_height := menu_panel.content_height()
-		var block_height := UiTokens.TAB_H + UiTokens.GAP + content_height + UiTokens.HINTS_GAP + hints_height
-		var panel_top := (UiTokens.DESIGN_SIZE.y - block_height) * 0.5
-		panel_wrap.position = Vector2(panel_x, panel_top)
-		panel_wrap.size = Vector2(UiTokens.PANEL_W, block_height)
-		breadcrumb.position = Vector2.ZERO
-		menu_panel.position = Vector2(0.0, UiTokens.TAB_H + UiTokens.GAP)
-		menu_panel.size = Vector2(UiTokens.PANEL_W, content_height)
-		hints.position = Vector2(
-			0.0,
-			UiTokens.TAB_H + UiTokens.GAP + content_height + UiTokens.HINTS_GAP
-		)
-
-		hints.size = Vector2(UiTokens.PANEL_W, hints_height)
-		_update_focus_chain()
-		return
-
-	var total_height := UiTokens.TAB_H + UiTokens.GAP + UiTokens.GRID_H + UiTokens.HINTS_GAP + hints_height
+	var total_height := UiTokens.TAB_H + UiTokens.GAP + UiTokens.GRID_H \
+		+ UiTokens.HINTS_GAP + hints_height
 	var top := (UiTokens.DESIGN_SIZE.y - total_height) * 0.5
 	panel_wrap.position = Vector2(panel_x, top)
 	panel_wrap.size = Vector2(UiTokens.PANEL_W, total_height)
@@ -146,21 +144,9 @@ func _apply_view_state() -> void:
 	settings_grid.position = grid_position
 	settings_grid.size = grid_size
 
-	breadcrumb.position = Vector2.ZERO
-	menu_panel.position = grid_position
-	menu_panel.size = grid_size
-
 	hints.position = Vector2(0.0, grid_position.y + UiTokens.GRID_H + UiTokens.HINTS_GAP)
 	hints.size = Vector2(UiTokens.PANEL_W, hints_height)
 	_update_focus_chain()
-
-
-func _position_brand() -> void:
-	brand.size = brand.get_combined_minimum_size()
-	brand.position = Vector2(
-		UiTokens.DESIGN_SIZE.x - UiTokens.SAFE - brand.size.x,
-		UiTokens.DESIGN_SIZE.y - 18.0 - brand.size.y
-	)
 
 
 func _focus_initial() -> void:
@@ -168,6 +154,11 @@ func _focus_initial() -> void:
 	_apply_view_state()
 	quick_tile.grab_focus()
 	_zone = Zone.GRID
+
+
+func _settings_tiles() -> Array:
+	return [gameplay_tile, controls_tile, graphics_tile,
+		audio_tile, camera_tile, options_tile]
 
 
 func _update_focus_chain() -> void:
@@ -190,33 +181,33 @@ func _update_focus_chain() -> void:
 		network_tile.focus_next = network_tile.get_path_to(tab_play)
 		network_tile.focus_neighbor_left = network_tile.get_path_to(quick_tile)
 		network_tile.focus_neighbor_top = network_tile.get_path_to(tab_play)
-	else:
-		tab_settings.focus_next = tab_settings.get_path_to(gameplay_tile)
-		tab_play.focus_neighbor_bottom = tab_play.get_path_to(gameplay_tile)
-		tab_settings.focus_neighbor_bottom = tab_settings.get_path_to(gameplay_tile)
-		gameplay_tile.focus_next = gameplay_tile.get_path_to(controls_tile)
-		controls_tile.focus_next = controls_tile.get_path_to(graphics_tile)
-		graphics_tile.focus_next = graphics_tile.get_path_to(audio_tile)
-		audio_tile.focus_next = audio_tile.get_path_to(tab_play)
-		gameplay_tile.focus_neighbor_right = gameplay_tile.get_path_to(controls_tile)
-		controls_tile.focus_neighbor_left = controls_tile.get_path_to(gameplay_tile)
-		graphics_tile.focus_neighbor_right = graphics_tile.get_path_to(audio_tile)
-		audio_tile.focus_neighbor_left = audio_tile.get_path_to(graphics_tile)
-		gameplay_tile.focus_neighbor_bottom = gameplay_tile.get_path_to(graphics_tile)
-		graphics_tile.focus_neighbor_top = graphics_tile.get_path_to(gameplay_tile)
-		controls_tile.focus_neighbor_bottom = controls_tile.get_path_to(audio_tile)
-		audio_tile.focus_neighbor_top = audio_tile.get_path_to(controls_tile)
-		gameplay_tile.focus_neighbor_top = gameplay_tile.get_path_to(tab_settings)
-		controls_tile.focus_neighbor_top = controls_tile.get_path_to(tab_settings)
-		graphics_tile.focus_neighbor_top = graphics_tile.get_path_to(gameplay_tile)
-		audio_tile.focus_neighbor_top = audio_tile.get_path_to(controls_tile)
+		return
+
+	var tiles := _settings_tiles()
+	tab_settings.focus_next = tab_settings.get_path_to(tiles[0])
+	tab_play.focus_neighbor_bottom = tab_play.get_path_to(tiles[0])
+	tab_settings.focus_neighbor_bottom = tab_settings.get_path_to(tiles[0])
+	for index in tiles.size():
+		var tile: BentoTile = tiles[index]
+		tile.focus_next = tile.get_path_to(tiles[index + 1]
+			if index + 1 < tiles.size() else tab_play)
+		var column := index % 3
+		if column > 0:
+			tile.focus_neighbor_left = tile.get_path_to(tiles[index - 1])
+		if column < 2:
+			tile.focus_neighbor_right = tile.get_path_to(tiles[index + 1])
+		if index >= 3:
+			tile.focus_neighbor_top = tile.get_path_to(tiles[index - 3])
+		else:
+			tile.focus_neighbor_top = tile.get_path_to(tab_settings)
+		if index < 3:
+			tile.focus_neighbor_bottom = tile.get_path_to(tiles[index + 3])
 
 
 func _on_nav_moved(direction: Vector2i) -> void:
-	if _panel_open:
-		menu_panel.move_focus(direction)
+	if _settings_open:
+		settings_screen.handle_nav(direction)
 		return
-
 	if _zone == Zone.TABS:
 		if direction == Vector2i.LEFT:
 			_switch_tab(-1)
@@ -247,31 +238,32 @@ func _move_in_grid(direction: Vector2i) -> void:
 				quick_tile.grab_focus()
 		else:
 			quick_tile.grab_focus()
-	else:
-		var order := [gameplay_tile, controls_tile, graphics_tile, audio_tile]
-		var index := order.find(focus)
-		if index == -1:
-			order[0].grab_focus()
-			return
-		var target := index
-		if direction == Vector2i.LEFT and index in [1, 3]:
-			target = index - 1
-		elif direction == Vector2i.RIGHT and index in [0, 2]:
-			target = index + 1
-		elif direction == Vector2i.UP and index in [2, 3]:
-			target = index - 2
-		elif direction == Vector2i.UP:
-			_focus_active_tab()
-			return
-		elif direction == Vector2i.DOWN and index in [0, 1]:
-			target = index + 2
-		if target != index:
-			order[target].grab_focus()
+		return
+
+	var tiles := _settings_tiles()
+	var index := tiles.find(focus)
+	if index == -1:
+		tiles[0].grab_focus()
+		return
+	var target := index
+	if direction == Vector2i.LEFT and index % 3 > 0:
+		target = index - 1
+	elif direction == Vector2i.RIGHT and index % 3 < 2:
+		target = index + 1
+	elif direction == Vector2i.UP and index >= 3:
+		target = index - 3
+	elif direction == Vector2i.UP:
+		_focus_active_tab()
+		return
+	elif direction == Vector2i.DOWN and index < 3:
+		target = index + 3
+	if target != index:
+		tiles[target].grab_focus()
 
 
 func _on_nav_confirmed() -> void:
-	if _panel_open:
-		menu_panel.activate_focused()
+	if _settings_open:
+		settings_screen.handle_confirm()
 		return
 	if _zone == Zone.TABS:
 		_focus_first_tile()
@@ -282,17 +274,18 @@ func _on_nav_confirmed() -> void:
 
 
 func _on_nav_cancelled() -> void:
-	if _panel_open:
-		_close_panel()
+	if _settings_open:
+		settings_screen.handle_cancel()
+		return
 
 
 func _on_nav_tab_previous() -> void:
-	if not _panel_open:
+	if not _settings_open:
 		_switch_tab(-1)
 
 
 func _on_nav_tab_next() -> void:
-	if not _panel_open:
+	if not _settings_open:
 		_switch_tab(1)
 
 
@@ -333,40 +326,74 @@ func _on_tile_focused() -> void:
 	_zone = Zone.GRID
 
 
-func _open_settings_panel(tile: BentoTile) -> void:
-	if _panel_open:
+func _open_settings_page(page: String, tile: BentoTile) -> void:
+	if _settings_open:
 		return
-	UiTransition.change_content(panel_wrap, _apply_open_panel.bind(tile))
+	_settings_open = true
+	_settings_opener = tile
+	panel_wrap.visible = false
+	var context := {
+		"runtime": get_tree().get_first_node_in_group(&"gpf_runtime"),
+		"side_select_available": false,
+		"close_on_cancel": true,
+		"animate_close": true,
+	}
+	if page == "options":
+		var options := SettingsStore.match_options()
+		context["options"] = {
+			"difficulty": float(options["difficulty"]),
+			"duration": float(options["duration"]),
+			"editable": true,
+		}
+	settings_screen.open(context, page)
+	settings_screen.modulate.a = 1.0
+	settings_screen.scale = Vector2.ONE
+	var transition := get_node_or_null("/root/UiTransition")
+	if transition != null:
+		transition.show_target(settings_screen)
 
 
-func _apply_open_panel(tile: BentoTile) -> void:
-	_panel_open = true
-	_panel_opener = tile
-	breadcrumb.set_items(["PLAY", "SETTINGS", tile.title])
-	menu_panel.setup(String(SETTINGS_NOTES.get(tile.title, "")), [])
-	_apply_view_state()
-	_zone = Zone.PANEL
-	if menu_panel.has_rows():
-		menu_panel.focus_first()
+func _on_settings_closed() -> void:
+	if not _settings_open:
+		return
+	_settings_open = false
+	var transition := get_node_or_null("/root/UiTransition")
+	if transition != null:
+		transition.hide_target(settings_screen, _finish_settings_close)
 	else:
-		var focus := get_viewport().gui_get_focus_owner()
-		if focus != null:
-			focus.release_focus()
+		_finish_settings_close()
 
 
-func _close_panel() -> void:
-	if not _panel_open:
-		return
-	UiTransition.change_content(panel_wrap, _apply_close_panel)
-
-
-func _apply_close_panel() -> void:
-	_panel_open = false
+func _finish_settings_close() -> void:
+	settings_screen.dismiss()
+	settings_screen.visible = false
+	panel_wrap.visible = true
 	_apply_view_state()
-	if _panel_opener != null:
-		_panel_opener.grab_focus()
-		_panel_opener = null
+	if _settings_opener != null:
+		_settings_opener.grab_focus()
+		_settings_opener = null
 	_zone = Zone.GRID
+
+
+func _on_match_option_changed(field: String, value: float) -> void:
+	SettingsStore.set_match_option(field, value)
+	# The shell's per-match copy follows the main-menu default until the hub
+	# edits it for a single match.
+	ShellState.set_match_options(SettingsStore.match_options())
+
+
+func _input(event: InputEvent) -> void:
+	if not _settings_open or not settings_screen.is_capturing():
+		return
+	var captured := false
+	if event is InputEventKey:
+		captured = settings_screen.handle_key(event as InputEventKey)
+	elif event is InputEventJoypadButton:
+		captured = settings_screen.handle_joy(event as InputEventJoypadButton)
+	elif event is InputEventJoypadMotion:
+		captured = settings_screen.handle_motion(event as InputEventJoypadMotion)
+	if captured:
+		get_viewport().set_input_as_handled()
 
 
 func _on_device_changed(gamepad: bool) -> void:
@@ -393,4 +420,3 @@ func _gamepad_hints() -> Array:
 
 func _open_scene(scene: PackedScene) -> void:
 	UiTransition.change_scene_packed(scene)
-

@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/main_menu.gd" id="main"]
 [ext_resource type="Script" path="res://scripts/ui/ui_tab_bar.gd" id="tabbar"]
@@ -6,8 +6,7 @@
 [ext_resource type="Script" path="res://scripts/ui/bento_tile.gd" id="tile"]
 [ext_resource type="PackedScene" path="res://scenes/ui/ui_hints_bar.tscn" id="legend"]
 [ext_resource type="PackedScene" path="res://scenes/ui/ui_stage.tscn" id="stage"]
-[ext_resource type="Script" path="res://scripts/ui/ui_breadcrumb.gd" id="breadcrumb"]
-[ext_resource type="Script" path="res://scripts/ui/ui_menu_panel.gd" id="panel"]
+[ext_resource type="PackedScene" path="res://scenes/ui/settings_screen.tscn" id="settings"]
 
 [node name="MainMenu" type="Control" groups=["ui_shell"]]
 layout_mode = 3
@@ -140,20 +139,27 @@ title = "AUDIO"
 glyph_name = "volume"
 wide = true
 
-[node name="Breadcrumb" type="Control" parent="Design/PanelWrap"]
-visible = false
+[node name="CameraTile" type="Button" parent="Design/PanelWrap/SettingsGrid"]
 layout_mode = 0
-offset_right = 480.0
-offset_bottom = 52.0
-script = ExtResource("breadcrumb")
+offset_left = 745.0
+offset_top = 318.0
+offset_right = 1107.0
+offset_bottom = 626.0
+script = ExtResource("tile")
+title = "CAMERA"
+glyph_name = "play"
+wide = true
 
-[node name="MenuPanel" type="Control" parent="Design/PanelWrap"]
-visible = false
+[node name="MatchOptionsTile" type="Button" parent="Design/PanelWrap/SettingsGrid"]
 layout_mode = 0
-offset_top = 62.0
+offset_left = 1117.0
+offset_top = 318.0
 offset_right = 1480.0
-offset_bottom = 688.0
-script = ExtResource("panel")
+offset_bottom = 626.0
+script = ExtResource("tile")
+title = "MATCH OPTIONS"
+glyph_name = "tactics"
+wide = true
 
 [node name="Hints" parent="Design/PanelWrap" instance=ExtResource("legend")]
 layout_mode = 0
@@ -161,21 +167,7 @@ offset_top = 704.0
 offset_right = 1480.0
 offset_bottom = 764.0
 
-[node name="Brand" type="HBoxContainer" parent="Design"]
-layout_mode = 0
-offset_left = 1750.0
-offset_top = 1030.0
-offset_right = 1876.0
-offset_bottom = 1062.0
-theme_override_constants/separation = 0
-
-[node name="Open" type="Label" parent="Design/Brand"]
-layout_mode = 2
-theme_type_variation = &"Brand"
-text = "OPEN"
-
-[node name="Football" type="Label" parent="Design/Brand"]
-layout_mode = 2
-theme_type_variation = &"BrandAccent"
-text = "FOOTBALL"
+[node name="SettingsScreen" parent="Design" instance=ExtResource("settings")]
+visible = false
+layout_mode = 1
 

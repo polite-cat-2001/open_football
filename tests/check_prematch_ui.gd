@@ -275,27 +275,48 @@ func _run() -> void:
 							Vector3.ZERO)).length() > 1.5:
 						break
 					runtime.step_fixed(50)
-				var before: Dictionary = runtime.get_player_pose(controlled)
-				runtime.set_button(1, true)
-				runtime.step_fixed(20)
-				runtime.set_button(1, false)
-				var after: Dictionary = runtime.get_player_pose(controlled)
-				var moved := (Vector3(after.get("pos", Vector3.ZERO))
-					- Vector3(before.get("pos", Vector3.ZERO))).length()
+				# The kickoff presentation can keep holding the players after the
+				# ball starts moving, so a fixed 20-tick probe raced the release
+				# and saw zero movement for the first direction only. Hold each
+				# direction until it is acknowledged instead: same claim (human
+				# input reaches the away player after the side change), no race.
+				var moved := _hold_until_moved(runtime, controlled, 1)
 				_check(moved > 0.02,
 					"the human still moves after the side change")
-				var up_before: Dictionary = runtime.get_player_pose(controlled)
-				runtime.set_button(0, true)
-				runtime.step_fixed(20)
-				runtime.set_button(0, false)
-				var up_after: Dictionary = runtime.get_player_pose(controlled)
-				var up_moved := (Vector3(up_after.get("pos", Vector3.ZERO))
-					- Vector3(up_before.get("pos", Vector3.ZERO))).length()
+				var up_moved := _hold_until_moved(runtime, controlled, 0)
 				_check(up_moved > 0.02, "Up still moves after the side change")
 				runtime.set("manual_step", false)
 
 	ShellState.clear()
 	_finish()
+
+
+# Holds a direction until the player has actually moved: the kickoff
+# presentation can keep the players frozen for a moment after the ball leaves
+# the spot, so a fixed tick count races the release (the first direction then
+# reads zero while the later ones pass). Returns the distance covered.
+func _hold_until_moved(runtime: Node, controlled: int, button: int) -> float:
+	var before: Vector3 = runtime.get_player_pose(controlled).get("pos", Vector3.ZERO)
+	runtime.set_button(button, true)
+	var moved := 0.0
+	for _step in 40:
+		runtime.step_fixed(5)
+		moved = (Vector3(runtime.get_player_pose(controlled).get("pos", Vector3.ZERO))
+			- before).length()
+		if moved > 0.02:
+			break
+	runtime.set_button(button, false)
+	# Settle before returning: the held direction leaves velocity behind, and the
+	# next probe samples its own start position. Step (capped) until the body
+	# actually stops, so each assertion only measures its own button.
+	var last: Vector3 = runtime.get_player_pose(controlled).get("pos", Vector3.ZERO)
+	for _step in 40:
+		runtime.step_fixed(5)
+		var now: Vector3 = runtime.get_player_pose(controlled).get("pos", Vector3.ZERO)
+		if (now - last).length() < 0.001:
+			break
+		last = now
+	return moved
 
 
 func _finish() -> void:

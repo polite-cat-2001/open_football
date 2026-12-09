@@ -69,19 +69,50 @@ func _run() -> void:
 	_check(screen.mode_name() == "keyboard", "Keyboard opens the key list")
 	screen.handle_confirm()
 	_check(screen.is_capturing(), "Enter starts key capture")
+	var music := root.get_node_or_null("UiMusic")
+	if music != null:
+		_check(not music.shortcuts_enabled(),
+			"key capture blocks the music shortcut")
 	screen.handle_key(_key(KEY_K))
 	_check(SettingsStore.key_for_function(0) == KEY_K, "the key binding is stored")
 	_check(SettingsStore.functions_for_key(KEY_K).has(0),
 		"the slice lookup maps the new key to walk north")
+	if music != null:
+		_check(music.shortcuts_enabled(),
+			"ending key capture re-enables the music shortcut")
 
 	# Gamepad defaults still map onto the C++ controller-button encoding.
 	var buttons := SettingsStore.gamepad_buttons()
 	_check(SettingsStore.controller_label(int(buttons[0])) == "A1-",
 		"the left stick up default survives the encoding round trip")
 
-	screen.close()
-	_check(not screen.is_open(), "close hides the screen")
+	# Opened directly from the main menu at a page: the audio page has both
+	# volumes and Esc closes the whole screen instead of dropping to the grid.
+	screen.open({"close_on_cancel": true}, "audio")
+	_check(screen.mode_name() == "audio", "open() can jump straight to a page")
+	_check(str(screen.focused_row()["caption"].text) == "MASTER VOLUME",
+		"the audio page starts with the master volume")
+	screen.handle_nav(Vector2i.DOWN)
+	_check(str(screen.focused_row()["caption"].text) == "MUSIC VOLUME",
+		"the audio page has a music volume row")
+	var music_before := SettingsStore.music_volume()
+	screen.handle_nav(Vector2i.RIGHT)
+	var music_after := SettingsStore.music_volume()
+	_check(music_after > music_before, "Right raises the music volume")
+	screen.handle_cancel()
+	_check(not screen.is_open(), "Esc closes a directly opened settings page")
 	_check(FileAccess.file_exists(TEST_CONFIG), "closing writes the config file")
+
+	# Match-option defaults live in settings.cfg; the hub overrides its copy.
+	var defaults := SettingsStore.match_options()
+	_check(absf(float(defaults["difficulty"]) - 0.8) < 0.001,
+		"match difficulty defaults to 0.8")
+	_check(absf(float(defaults["duration"]) - MatchPackage.DEFAULT_DURATION) < 0.001,
+		"match length defaults to the package length")
+	SettingsStore.set_match_option("difficulty", 0.6)
+	_check(absf(float(SettingsStore.match_options()["difficulty"]) - 0.6) < 0.001,
+		"match difficulty can be changed from the main menu")
+	SettingsStore.save()
 
 	# Persistence: reload from disk and see the edited values again.
 	SettingsStore.reset_for_tests()
@@ -89,6 +120,10 @@ func _run() -> void:
 	_check(SettingsStore.key_for_function(0) == KEY_K, "the key binding survives a reload")
 	_check(absf(float(SettingsStore.gameplay()["shortpass_direction"]) - after) < 0.001,
 		"the slider value survives a reload")
+	_check(absf(SettingsStore.music_volume() - music_after) < 0.001,
+		"the music volume survives a reload")
+	_check(absf(float(SettingsStore.match_options()["difficulty"]) - 0.6) < 0.001,
+		"the match-option default survives a reload")
 
 	var runtime_values := SettingsStore.gameplay_for_runtime()
 	_check(is_equal_approx(float(runtime_values["gameplay_shot_curlspin"]),

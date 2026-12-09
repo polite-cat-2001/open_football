@@ -78,3 +78,12 @@
   `modulate`).
 - **Тема**: `assets/ui/theme/ui_theme.tres` — генерируется `tools/build_ui_theme.gd`
   из `scripts/ui/ui_tokens.gd` / `scripts/ui/ui_theme.gd`.
+
+## UI-звуки меню (assets/ui/sfx/)
+
+- `nav.ogg` — Kenney «Interface Sounds» (2020), `tick_001`; CC0, kenney.nl/assets/interface-sounds.
+- `confirm.ogg`, `back.ogg`, `open.ogg`, `close.ogg` — Kenney «UI Audio» (2012),
+  CC0 (creativecommons.org/publicdomain/zero/1.0/), источник kenney.nl/assets/ui-audio.
+- В оригинале GameplayFootball звуков меню нет: это новые файлы. Играет `scripts/ui/ui_sfx.gd`
+  (autoload `UiSfx`) на сигналы `UiNav` и `UiTransition`; громкость идёт через мастер-шину
+  Godot, звук матча — отдельно, через OpenAL рантайма.

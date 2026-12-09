@@ -28,6 +28,10 @@ bin/
 assets/faces/*
 !assets/faces/.gdignore
 
+# Personal music: local mp3s only, the folder/README stay in the repo
+assets/music/*.mp3
+assets/music/*.mp3.import
+
 # Local scratch screenshots and probes (not part of the game)
 .scratch/
 scratch_*.png

@@ -1,15 +1,15 @@
 class_name KitPreview
 extends Control
-# Middle column of the kit select: "MATCH PREVIEW" header, a static 3D
-# broadcast-camera diorama, and the two team names. The 3D node lives in its own
-# SubViewport so the menu's 2D canvas stays flat.
+# Middle column of the kit select: "MATCH PREVIEW" header, the shared 3D
+# broadcast-camera diorama, and the two team names. The screen owns only 2D; the
+# diorama lives in one process-wide SubViewport parked at the tree root, so the
+# 320x240 World3D init is paid once at boot instead of on every kit-screen entry.
 
-const VIEWPORT_SIZE := Vector2i(640, 480)
-# The screen appears behind UiTransition's 240 ms fade-in, and a SubViewport that
-# is not being drawn in that window does not consume UPDATE_ONCE: the preview then
-# stays blank (white render target) until the next kit change. Render for real
-# until the fade is over, then freeze the (static) diorama.
-const WARM_MS := 700
+# A nested SubViewport that is not drawn never renders, so the draw waits for
+# UiTransition to finish. Bounded on purpose: a stuck busy flag must not leave a
+# permanent placeholder.
+const RENDER_FRAMES := 3
+const BUSY_WATCHDOG_MS := 2000
 
 var home_kit: Dictionary = {}
 var away_kit: Dictionary = {}
@@ -24,28 +24,60 @@ var _footer: HBoxContainer
 var _home_name: Label
 var _vs: Label
 var _away_name: Label
-var _sub_viewport: SubViewport
-var _preview_3d: KitPreview3D
+var _shared: KitPreview3D
+var _shared_viewport: SubViewport
 var _built := false
-var _warm_until_ms := 0
+var _render_frames := 0
+var _render_wait_ms := 0
 
 
 func _process(_delta: float) -> void:
-	if _warm_until_ms == 0 or Time.get_ticks_msec() < _warm_until_ms:
+	if _render_frames == 0:
 		return
-	_warm_until_ms = 0
-	if _sub_viewport != null:
-		_sub_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	# The placeholder only covers the gap before the preview is built.
-	if _pitch_bg != null:
+	# Drawing needs the screen past the fade-in; the watchdog keeps a stuck busy
+	# flag from blocking the preview forever.
+	# Looked up by path (not the autoload name) so headless SceneTree tests compile.
+	if _blocked_by_transition(_render_wait_ms):
+		return
+	# The update mode is only raised here, never in _refresh_preview: under the
+	# transition the viewport must stay disabled so it cannot draw at all.
+	if _shared_viewport.render_target_update_mode != SubViewport.UPDATE_ALWAYS:
+		_shared_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		if OS.get_environment("GPF_PERF") != "":
+			print("PERF preview draw begin")
+	_render_frames -= 1
+	if _render_frames == 0:
+		_shared_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		# Only now swap the placeholder for the real (drawn) target.
+		_pitch.visible = true
 		_pitch_bg.visible = false
+		if OS.get_environment("GPF_PERF") != "":
+			print("PERF preview draw end")
+
+
+# True while UiTransition should hold this phase back, unless its watchdog ran out.
+func _blocked_by_transition(deadline_ms: int) -> bool:
+	var transition := get_node_or_null("/root/UiTransition")
+	if transition == null or not transition.is_busy():
+		return false
+	return Time.get_ticks_msec() < deadline_ms
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ensure_built()
+	# setup() can run before the screen is in the tree, where shared_preview()
+	# cannot park the host yet; retry now so the placeholder never sticks.
+	if _shared == null:
+		_ensure_shared_view()
 	resized.connect(_layout)
 	_layout()
+
+
+func _exit_tree() -> void:
+	# The shared viewport outlives screens; never leave it rendering.
+	if _shared_viewport != null and is_instance_valid(_shared_viewport):
+		_shared_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 
 func setup(state: Dictionary) -> void:
@@ -56,8 +88,8 @@ func setup(state: Dictionary) -> void:
 	_away_name.text = _entry_name(away)
 	home_kit = home.get("kit", {})
 	away_kit = away.get("kit", {})
-	if _preview_3d != null:
-		_preview_3d.set_kits(home_kit, away_kit)
+	if _shared != null:
+		_shared.set_kits(home_kit, away_kit)
 		_refresh_preview()
 	_layout()
 
@@ -75,7 +107,7 @@ func pitch_rect() -> Rect2:
 
 
 func render_size() -> Vector2i:
-	return _sub_viewport.size if _sub_viewport != null else Vector2i.ZERO
+	return _shared_viewport.size if _shared_viewport != null else KitPreview3D.PREVIEW_SIZE
 
 
 func _ensure_built() -> void:
@@ -117,27 +149,13 @@ func _ensure_built() -> void:
 	_pitch.visible = false
 	add_child(_pitch)
 
-	# On top of the render target: it covers the unrendered (blank) first frames
-	# and is hidden as soon as the viewport has drawn once.
+	# On top of the render target: it covers the shared texture until this screen
+	# has drawn a frame past UiTransition (the shared host may hold a neutral one).
 	_pitch_bg = ColorRect.new()
 	_pitch_bg.name = "PitchPlaceholder"
 	_pitch_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pitch_bg.color = UiTokens.KIT_PREVIEW_PITCH
 	add_child(_pitch_bg)
-
-	_sub_viewport = SubViewport.new()
-	_sub_viewport.name = "PreviewViewport"
-	_sub_viewport.size = VIEWPORT_SIZE
-	_sub_viewport.own_world_3d = true
-	# Started disabled: a request made before the 3D nodes exist (and before the
-	# screen is actually drawn) is wasted. `_refresh_preview` warms it up.
-	_sub_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	_sub_viewport.disable_3d = false
-	add_child(_sub_viewport)
-	# Instantiating 22 skinned bodies is the expensive part of this screen. Do it
-	# after the panel has been laid out, so the scene transition is not stalled by
-	# it (the placeholder grass is shown for one frame).
-	_build_preview.call_deferred()
 
 	_footer = HBoxContainer.new()
 	_footer.name = "Footer"
@@ -159,31 +177,34 @@ func _ensure_built() -> void:
 	_away_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_footer.add_child(_away_name)
 
+	# One shared host for the whole process: boot prewarm usually created it, and a
+	# direct kit load pays the one-time build here instead.
+	_ensure_shared_view()
 
-func _build_preview() -> void:
-	if _preview_3d != null:
+
+func _ensure_shared_view() -> void:
+	var build_start := Time.get_ticks_usec()
+	_shared = KitPreview3D.shared_preview(self)
+	if OS.get_environment("GPF_PERF") != "":
+		print("PERF preview build ", (Time.get_ticks_usec() - build_start) / 1000.0)
+	if _shared == null:
 		return
-	_preview_3d = KitPreview3D.new()
-	_preview_3d.name = "Preview3D"
-	_sub_viewport.add_child(_preview_3d)
-	_preview_3d.set_kits(home_kit, away_kit)
-	_pitch.texture = _sub_viewport.get_texture()
-	_pitch.visible = true
-	# The diorama may still be blank for a frame; the screen is mid fade-in, so
-	# the placeholder only covers the deferred-build gap.
-	_pitch_bg.visible = false
+	_shared_viewport = _shared.get_parent() as SubViewport
+	_pitch.texture = _shared_viewport.get_texture()
+	if not home_kit.is_empty() or not away_kit.is_empty():
+		_shared.set_kits(home_kit, away_kit)
 	_refresh_preview()
-	_layout()
 
 
-# Render the (static) diorama for a short window after every change: the screen
-# may still be fading in, and a SubViewport inside a transition that is not drawn
-# never gets its UPDATE_ONCE. Afterwards the last frame is kept as the texture.
+# Draw the shared diorama for RENDER_FRAMES frames, then freeze it: the last
+# drawn frame stays as the viewport texture. Only opens the window here; the
+# update mode is raised by _process after the transition check.
 func _refresh_preview() -> void:
-	if _sub_viewport == null:
+	if _shared_viewport == null:
 		return
-	_warm_until_ms = Time.get_ticks_msec() + WARM_MS
-	_sub_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_render_frames = RENDER_FRAMES
+	_render_wait_ms = Time.get_ticks_msec() + BUSY_WATCHDOG_MS
+	_shared_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 
 func _label(node_name: String, variation: StringName, text: String) -> Label:
