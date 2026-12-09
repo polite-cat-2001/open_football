@@ -1,5 +1,5 @@
 class_name CareerTournamentIntro
-extends Control
+extends UiModalShell
 # The first-time tournament intro. A modal card over the hub with the
 # competition logo (or its code as a monogram when no logo is downloaded) and the
 # facts CareerIntro builds from the format. The hub owns input and the calendar
@@ -104,11 +104,14 @@ func open() -> void:
 	_open = true
 	visible = true
 	move_to_front()
+	present(_card, _backdrop)
 
 
 func close() -> void:
+	if not _open:
+		return
 	_open = false
-	visible = false
+	dismiss_modal(_card, _backdrop, func() -> void: visible = false)
 
 
 func is_open() -> bool:

@@ -83,11 +83,18 @@ func _run() -> void:
 	var monogram_visible: bool = intro.get("_monogram").visible
 	_check(logo_visible != monogram_visible,
 		"the card shows either the logo or the monogram")
+	var window_scrim := hub.get_node_or_null("UiModalWindowScrim") as ColorRect
+	_check(window_scrim != null and window_scrim.size == (hub as Control).size,
+		"the dim covers the whole window, not only the design canvas")
+	_check((intro.get("_backdrop") as ColorRect).color.a <= 0.0,
+		"the design scrim does not dim the same area twice")
 	_check(CareerIntro.seen(career).has("CDR"), "showing the card marks the cup as seen")
 
 	nav.confirmed.emit()
 	await _frames(4)
 	_check(not intro.is_open(), "confirm closes the popup")
+	_check(hub.get_node_or_null("UiModalWindowScrim") == null,
+		"closing removes the window dim")
 	_check(CareerSession.career != null, "the calendar stays on a loaded career")
 
 	# The same tournament is never introduced again.

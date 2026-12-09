@@ -1,5 +1,5 @@
 class_name CareerAmountModal
-extends Control
+extends UiModalShell
 # Prototype shared/AmountModal.svelte: a modal amount editor. Nine digit places
 # in three groups (hundreds of millions … units), left/right walks the places,
 # up/down rolls the digit of the focused place, confirm applies and Esc/Back
@@ -24,10 +24,6 @@ const CARD_W := 480.0
 const CARD_PAD := 28.0
 const DIGIT_W := 40.0
 const DIGIT_H := 64.0
-const SCALE_FROM := 0.96
-const OUT_TIME := 0.15
-const IN_TIME := 0.24
-const SCRIM := Color(0.024, 0.047, 0.102, 0.68)
 
 var _open := false
 var _digits := PackedInt32Array()
@@ -52,7 +48,6 @@ var _digit_panels: Array[PanelContainer] = []
 var _digit_labels: Array[Label] = []
 var _carets_top: Array[Label] = []
 var _carets_bottom: Array[Label] = []
-var _tween: Tween
 
 
 func _ready() -> void:
@@ -89,28 +84,13 @@ func open(value: int, config := {}) -> void:
 	_hint_label.text = _hint
 	_hint_label.visible = not _hint.is_empty()
 	_refresh()
-	if _tween != null:
-		_tween.kill()
 	visible = true
 	_open = true
 	var nav := _ui_nav()
 	if nav != null:
 		nav.push_modal(self)
 	_layout()
-	_card.pivot_offset = _card.size * 0.5
-	_card.modulate.a = 0.0
-	_card.scale = Vector2.ONE * SCALE_FROM
-	_scrim.modulate.a = 0.0
-	if not _instant():
-		_tween = create_tween().set_parallel(true)
-		_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		_tween.tween_property(_card, "modulate:a", 1.0, IN_TIME)
-		_tween.tween_property(_card, "scale", Vector2.ONE, IN_TIME)
-		_tween.tween_property(_scrim, "modulate:a", 1.0, OUT_TIME)
-	else:
-		_card.modulate.a = 1.0
-		_card.scale = Vector2.ONE
-		_scrim.modulate.a = 1.0
+	present(_card, _scrim)
 
 
 func close() -> void:
@@ -121,18 +101,7 @@ func close() -> void:
 	if nav != null:
 		nav.pop_modal(self)
 	closed.emit()
-	if _tween != null:
-		_tween.kill()
-	_card.pivot_offset = _card.size * 0.5
-	if _instant():
-		visible = false
-		return
-	_tween = create_tween().set_parallel(true)
-	_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_tween.tween_property(_card, "modulate:a", 0.0, OUT_TIME)
-	_tween.tween_property(_card, "scale", Vector2.ONE * SCALE_FROM, OUT_TIME)
-	_tween.tween_property(_scrim, "modulate:a", 0.0, OUT_TIME)
-	_tween.chain().tween_callback(func() -> void: visible = false)
+	dismiss_modal(_card, _scrim, func() -> void: visible = false)
 
 
 func is_open() -> bool:
@@ -163,7 +132,7 @@ func place_text() -> String:
 func _build() -> void:
 	_scrim = ColorRect.new()
 	_scrim.name = "Scrim"
-	_scrim.color = SCRIM
+	_scrim.color = SHELL_SCRIM
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_scrim.gui_input.connect(_on_scrim_input)
 	add_child(_scrim)
@@ -453,17 +422,6 @@ func _on_device_changed(_gamepad: bool) -> void:
 func _is_modal_owner() -> bool:
 	var nav := _ui_nav()
 	return _open and nav != null and nav.modal_owner() == self
-
-
-func _ui_nav() -> Node:
-	return get_node_or_null("/root/UiNav")
-
-
-# Looked up by path: the modal is also instantiated by the headless tests
-# directly, where a bare UiTransition identifier does not resolve.
-func _instant() -> bool:
-	var transition := get_node_or_null("/root/UiTransition")
-	return transition != null and bool(transition.get("instant"))
 
 
 func _exit_tree() -> void:
