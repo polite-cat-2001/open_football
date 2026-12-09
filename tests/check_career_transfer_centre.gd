@@ -191,6 +191,11 @@ func _run() -> void:
 	_check(screen.detail_title() == "SENT OFFERS", "the sent detail pane is titled")
 	_check(screen.selected_id() == ids["buyout"], "the first row drives the detail")
 	_check(not screen.is_empty_state(), "a populated tab hides the empty state")
+	var sent_row = (screen.get("_row_nodes") as Array)[0]
+	var offer_head: Array = screen.get("_offer_head")
+	var sent_kind: Label = sent_row.get("_kind")
+	_check(sent_kind.position.x == (offer_head[2] as Label).position.x,
+		"the sent kind column lines up with its header")
 
 	# Pending buyout: only END TALKS.
 	screen.focus_row_at(0)
@@ -282,6 +287,10 @@ func _run() -> void:
 		transition.set("instant", false)
 	nav.confirmed.emit()
 	var listed_row = (screen.get("_row_nodes") as Array)[0]
+	var listed_head: Array = screen.get("_listed_head")
+	var listed_kind: Label = listed_row.get("_kind")
+	_check(listed_kind.position.x == (listed_head[1] as Label).position.x,
+		"the listed kind column lines up with its header")
 	var listed_acc: Control = listed_row.get("_acc")
 	_check(listed_acc != null and listed_acc.clip_contents,
 		"the listed plate clips its content while it unfolds")
@@ -338,6 +347,13 @@ func _run() -> void:
 	screen.open(second, catalog, {"tab": "received"})
 	await _frames(2)
 	_check(screen.row_count() == 2, "both received offers are listed")
+	var received_row = (screen.get("_row_nodes") as Array)[0]
+	var received_kind: Label = received_row.get("_kind")
+	var received_crest: Control = received_row.get("_crest")
+	_check(received_kind.position.x >= received_crest.position.x + received_crest.size.x,
+		"the received crest does not overlap the kind column")
+	_check(received_kind.position.x == (offer_head[2] as Label).position.x,
+		"the received kind column lines up with its header")
 	_check(screen.unread_badge() == 2 and screen.tab_badge("received") == 2,
 		"the unread badge counts both offers")
 	_check(screen.detail_title() == "TRANSFER OFFERS", "the received detail is titled")
