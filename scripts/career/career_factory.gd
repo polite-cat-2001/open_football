@@ -287,10 +287,23 @@ static func _stage_windows(format: Dictionary, season_start: String,
 		if ends[index].is_empty():
 			ends[index] = season_end
 	for index in range(stages.size()):
-		if index > 0 and not str(ends[index - 1]).is_empty():
-			var previous_end := str(ends[index - 1])
-			if starts[index].is_empty() or str(starts[index]) <= previous_end:
-				starts[index] = CareerSeason.add_days(previous_end, 1)
+		# A stage after a split starts after its own source, not after the
+		# previous array entry: the championship and qualifying groups both draw
+		# from the regular season and run side by side.
+		var anchor := ""
+		if index > 0:
+			for source in _stage_sources(format, str(stages[index].get("id", ""))):
+				for probe in range(index):
+					if str(stages[probe].get("id", "")) != str(source):
+						continue
+					if not str(ends[probe]).is_empty() \
+							and (anchor.is_empty() or str(ends[probe]) > anchor):
+						anchor = str(ends[probe])
+			if anchor.is_empty():
+				anchor = str(ends[index - 1])
+			if not anchor.is_empty() and (starts[index].is_empty()
+					or str(starts[index]) <= anchor):
+				starts[index] = CareerSeason.add_days(anchor, 1)
 		if starts[index].is_empty():
 			starts[index] = season_start_default
 	var windows: Array = []

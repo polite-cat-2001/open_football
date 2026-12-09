@@ -29,6 +29,8 @@ const TIE_GAP := 6.0
 const PIN_ROUNDS := 4
 const PIN_GAP := 10.0
 const BRACKET_GAP := 14.0
+const SPLIT_GAP := 18.0
+const STAGE_HEAD_H := 26.0
 const MATCH_W := 720.0
 const MATCH_H := 220.0
 const TABLE_COLUMNS := [
@@ -71,6 +73,7 @@ var _bracket_lines: Array = []
 var _model: Dictionary = {}
 var _index := 0
 var _zone_competition := ""
+var split_columns := true
 var _open := false
 var _card_rect := Rect2()
 var _own_y := -1.0
@@ -233,6 +236,8 @@ func render() -> void:
 	match str(section.get("view", "")):
 		"table":
 			_render_table(section)
+		"tables":
+			_render_tables(section)
 		"groups":
 			_render_groups(section)
 		"bracket":
@@ -310,17 +315,62 @@ func _chips_style() -> void:
 
 func _render_table(section: Dictionary) -> void:
 	var width := _body_width()
-	_zone_competition = str(section.get("id", ""))
-	var rows: Array = _as_array(section.get("rows", []))
-	var markers := _markers_by_after(_as_array(section.get("markers", [])))
-	var zones := _zone_rows(markers, rows.size())
+	var height := _render_table_block(section, section, Vector2.ZERO, width, false)
+	_body.custom_minimum_size = Vector2(width, height)
+
+
+func _render_tables(section: Dictionary) -> void:
+	var width := _body_width()
+	var tables: Array = _as_array(section.get("tables", []))
+	if tables.is_empty():
+		var empty_y := _render_empty(section, width)
+		_body.custom_minimum_size = Vector2(width, empty_y)
+		return
+	var single := tables.size() == 1
+	var columns := 2 if split_columns and not single else 1
+	var col_w := width if columns == 1 else floorf((width - SPLIT_GAP) / 2.0)
 	var y := 0.0
+	var x := 0.0
+	var row_h := 0.0
+	for index in range(tables.size()):
+		var table: Dictionary = _as_dict(tables[index])
+		var height := _render_table_block(section, table, Vector2(x, y), col_w,
+			not single)
+		row_h = maxf(row_h, height)
+		if columns == 2 and index % 2 == 0 and index + 1 < tables.size():
+			x += col_w + SPLIT_GAP
+		else:
+			y += row_h + SPLIT_GAP
+			x = 0.0
+			row_h = 0.0
+	if row_h > 0.0:
+		y += row_h + SPLIT_GAP
+	y = _render_note(section, y, width)
+	_body.custom_minimum_size = Vector2(width, y + 4.0)
+	_row_h = TABLE_ROW_H
+
+
+func _render_table_block(section: Dictionary, table: Dictionary,
+		offset: Vector2, width: float, with_header: bool) -> float:
+	_zone_competition = str(section.get("id", ""))
+	var panel := Control.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.position = offset
+	panel.size = Vector2(width, 0.0)
+	_body.add_child(panel)
+	var y := 0.0
+	if with_header:
+		_render_stage_head(panel, table, y, width)
+		y += STAGE_HEAD_H
+	var rows: Array = _as_array(table.get("rows", []))
+	var markers := _markers_by_after(_as_array(table.get("markers", [])))
+	var zones := _zone_rows(markers, rows.size())
 	var head := _make_row(TABLE_COLUMNS, true)
 	_fill_row(head, {}, true)
 	_place_row(head, y, TABLE_HEAD_H, width)
-	_body.add_child(head["root"])
+	panel.add_child(head["root"])
 	y += TABLE_HEAD_H
-	y += _render_legend(_as_array(section.get("markers", [])), y, width)
+	y += _render_legend(_as_array(table.get("markers", [])), y, width, panel)
 	var own := str(_model.get("club_id", ""))
 	for index in range(rows.size()):
 		var row: Dictionary = rows[index]
@@ -330,13 +380,30 @@ func _render_table(section: Dictionary) -> void:
 			or str(row.get("club_id", "")) == own
 		var zone: Dictionary = zones[index] if zones[index] is Dictionary else {}
 		_place_row(item, y, TABLE_ROW_H, width, _zone_tint(zone))
-		_body.add_child(item["root"])
-		if item["own"]:
-			_own_y = y
+		panel.add_child(item["root"])
+		if item["own"] and _own_y < 0.0:
+			_own_y = offset.y + y
 		y += TABLE_ROW_H
-	y = _render_note(section, y, width)
-	_body.custom_minimum_size = Vector2(width, y + 4.0)
-	_row_h = TABLE_ROW_H
+	y = _render_note(table, y, width, panel)
+	panel.size = Vector2(width, y)
+	return y
+
+
+func _render_stage_head(parent: Control, table: Dictionary, y: float,
+		width: float) -> void:
+	var label := _label(13, UiTheme.inter(700), UiTokens.INK)
+	label.text = str(table.get("label", "")).to_upper()
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.position = Vector2(4.0, y + 3.0)
+	label.size = Vector2(maxf(80.0, width - 280.0), 20.0)
+	parent.add_child(label)
+	var meta := _label(10, UiTheme.inter(600), UiTokens.INK_2)
+	meta.text = str(table.get("meta", "")).to_upper()
+	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	meta.position = Vector2(width - 204.0, y + 5.0)
+	meta.size = Vector2(200.0, 16.0)
+	parent.add_child(meta)
 
 
 func _make_row(columns: Array, head: bool) -> Dictionary:
@@ -520,7 +587,9 @@ func _zone_tint(marker: Dictionary) -> Color:
 	return Color(_zone_color(marker), alpha)
 
 
-func _render_legend(values: Array, y: float, width: float) -> float:
+func _render_legend(values: Array, y: float, width: float,
+		parent: Control = null) -> float:
+	var target: Control = parent if parent != null else _body
 	var seen := {}
 	var items: Array = []
 	for value in values:
@@ -550,10 +619,10 @@ func _render_legend(values: Array, y: float, width: float) -> float:
 		chip.position = Vector2(x, line_y + 5.0)
 		chip.size = Vector2(10.0, 10.0)
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_body.add_child(chip)
+		target.add_child(chip)
 		label.position = Vector2(x + 14.0, line_y)
 		label.size = Vector2(label.get_combined_minimum_size().x + 4.0, 18.0)
-		_body.add_child(label)
+		target.add_child(label)
 		x += item_w
 	return line_y - y + 22.0
 
@@ -1015,7 +1084,9 @@ func _render_empty(section: Dictionary, width: float) -> float:
 	return _render_note(section, 30.0, width)
 
 
-func _render_note(section: Dictionary, y: float, width: float) -> float:
+func _render_note(section: Dictionary, y: float, width: float,
+		parent: Control = null) -> float:
+	var target: Control = parent if parent != null else _body
 	var note := str(section.get("note", ""))
 	if note.is_empty():
 		return y
@@ -1025,7 +1096,7 @@ func _render_note(section: Dictionary, y: float, width: float) -> float:
 	label.position = Vector2(4.0, y)
 	label.size = Vector2(width - 8.0, NOTE_H)
 	label.custom_minimum_size = Vector2(width - 8.0, 0.0)
-	_body.add_child(label)
+	target.add_child(label)
 	return y + NOTE_H
 
 
