@@ -15,7 +15,7 @@ signal focused(offer_id: String)
 const HEAD_H := 52.0
 const PAD_X := 16.0
 const COL_GAP := 10.0
-const STATUS_W := 46.0
+const STATUS_W := 56.0
 const CREST_W := 34.0
 const POS_W := 52.0
 const DATE_W := 58.0
@@ -386,9 +386,9 @@ func _layout() -> void:
 	if _crest.visible:
 		_crest.position = Vector2(x + (CREST_W - CREST) * 0.5, (HEAD_H - CREST) * 0.5)
 		_crest.size = Vector2(CREST, CREST)
-	_kind.position = Vector2(x, 0.0)
+	_kind.position = Vector2(x + CREST_W + COL_GAP, 0.0)
 	_kind.size = Vector2(kind_w, HEAD_H)
-	x += kind_w + COL_GAP
+	x += CREST_W + COL_GAP + kind_w + COL_GAP
 	_photo.position = Vector2(x, (HEAD_H - PHOTO_H) * 0.5)
 	_photo.size = Vector2(PHOTO_W, PHOTO_H)
 	_name.position = Vector2(x + PHOTO_W + 10.0, 0.0)
