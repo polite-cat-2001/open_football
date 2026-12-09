@@ -349,6 +349,9 @@ static func _advance(career: Career, conf_block: Dictionary,
 				else:
 					entrants = _snake(entrants, state.get("ratings", {}),
 						int(round["groups"].get("count", 1)))
+					# Keep the drawn group order: the group tables and the
+					# advancers must read the same clubs as the fixtures.
+					state["entrants"][str(index)] = entrants
 					fixtures = _group_fixtures(career, round, entrants, prefix)
 			else:
 				var legs := maxi(1, int(round.get("legs", 1)))
