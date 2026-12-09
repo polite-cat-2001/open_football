@@ -179,6 +179,11 @@ static func _league_section(section: Dictionary, snapshot: Dictionary,
 		item["own"] = str(item.get("club_id", "")) == own
 		rows.append(item)
 	var record := LeagueRegulations.record(str(career.league_id))
+	var format_value = record.get("format")
+	if format_value is Dictionary and CareerStages.stages(format_value).size() > 1:
+		var split := _split_tables(career, catalog, format_value, snapshot, record)
+		if not split.is_empty():
+			return _split_section(section, split, season, career, snapshot)
 	var table := _league_table_stage(career, record, rows, catalog)
 	var zones := _league_zones(career, record, table, rows, snapshot)
 	var notes: Array = _as_array(zones.get("notes", []))
@@ -200,6 +205,167 @@ static func _league_section(section: Dictionary, snapshot: Dictionary,
 		meta = stage_label.to_upper() + " · " + meta
 	section["meta"] = meta
 	return section
+
+
+static func _split_section(section: Dictionary, tables: Array,
+		season: Dictionary, career: Career, snapshot: Dictionary) -> Dictionary:
+	var played := _int(season.get("played_round"), 0)
+	var start_date := str(season.get("season_start", ""))
+	var notes: Array = []
+	var continental := _continental_zones(career, [], snapshot)
+	notes.append_array(_as_array(continental.get("notes", [])))
+	if played <= 0 and not start_date.is_empty():
+		notes.append("Season starts %s." % start_date)
+	section["view"] = "tables"
+	section["tables"] = tables
+	section["rows"] = []
+	section["markers"] = []
+	section["note"] = " ".join(notes)
+	section["round"] = played
+	section["started"] = played > 0
+	section["start_date"] = start_date
+	var current: Array = []
+	for value in tables:
+		if bool((value as Dictionary).get("current", false)):
+			current.append(value)
+	var first: Dictionary = _as_dict((current if not current.is_empty() else tables)[0])
+	var labels: Array = []
+	for value in (current if not current.is_empty() else tables):
+		var label := str((value as Dictionary).get("label", ""))
+		if not label.is_empty() and not labels.has(label):
+			labels.append(label)
+	section["stage"] = str(first.get("label", "League"))
+	if current.is_empty():
+		section["meta"] = "SEASON COMPLETE" if played > 0 else "NOT STARTED"
+	else:
+		section["meta"] = " + ".join(labels).to_upper()
+		var stage_meta := str(first.get("meta", ""))
+		if not stage_meta.is_empty():
+			section["meta"] += " · " + stage_meta
+	return section
+
+
+static func _split_tables(career: Career, catalog: TeamCatalog, format: Dictionary,
+		snapshot: Dictionary, record: Dictionary) -> Array:
+	var ranking_rows: Array = _as_array(
+		_as_dict(snapshot.get("season", {})).get("standings", []))
+	var ranking := _league_table_stage(career, record, ranking_rows, catalog)
+	var ranking_id := str(ranking.get("id", ""))
+	var clubs := {}
+	for club_id in career.league_club_ids:
+		_club(catalog, clubs, str(club_id))
+	var current: Array = []
+	var past: Array = []
+	for stage_value in CareerStages.stages(format):
+		var stage: Dictionary = _as_dict(stage_value)
+		var kind := str(stage.get("kind", ""))
+		if kind == "knockout":
+			continue
+		var stage_id := str(stage.get("id", ""))
+		var fixtures: Array = CareerFactory._stage_fixtures(career, stage_id)
+		if fixtures.is_empty():
+			continue
+		var group_keys: Array = []
+		for value in fixtures:
+			var group := _int((value as Dictionary).get("group", -1), -1)
+			if group >= 0 and not group_keys.has(group):
+				group_keys.append(group)
+		group_keys.sort()
+		var stage_current := false
+		for value in fixtures:
+			if not career.results.has(str((value as Dictionary).get("id", ""))):
+				stage_current = true
+				break
+		var rounds := _int(stage.get("rounds", 0), 0)
+		if group_keys.is_empty():
+			var rows := CareerFactory.stage_table(career, clubs, stage_id)
+			if rows.is_empty():
+				continue
+			var entry := _split_table_entry(career, format, stage, stage_id, -1,
+				rows, fixtures, stage_current, rounds, ranking_id, snapshot)
+			if stage_current:
+				current.append(entry)
+			else:
+				past.append(entry)
+			continue
+		for index in range(group_keys.size()):
+			var group := int(group_keys[index])
+			var rows := CareerFactory.stage_table(career, clubs, stage_id, group)
+			if rows.is_empty():
+				continue
+			var entry := _split_table_entry(career, format, stage, stage_id, group,
+				rows, fixtures, stage_current, rounds, ranking_id, snapshot,
+				index if group_keys.size() > 1 else -1,
+				group_keys.size() == 1)
+			if stage_current:
+				current.append(entry)
+			else:
+				past.append(entry)
+	var tables := current + past
+	# The accumulated table only exists once both short tournaments are complete;
+	# before that the same clubs already have the stage tables above.
+	if _aggregate_ready(career, format):
+		var rows := CareerFactory._aggregate_table(career, clubs, format)
+		if not rows.is_empty():
+			tables.append(_split_table_entry(career, format,
+				{"label": "Aggregate"}, "aggregate", -1, rows, [], false, 0,
+				ranking_id, snapshot))
+	return tables
+
+
+static func _aggregate_ready(career: Career, format: Dictionary) -> bool:
+	var sources := _as_array(format.get("aggregate", []))
+	if sources.is_empty():
+		return false
+	for stage_id in sources:
+		var fixtures: Array = CareerFactory._stage_fixtures(career, str(stage_id))
+		if fixtures.is_empty():
+			return false
+		for value in fixtures:
+			if not career.results.has(str((value as Dictionary).get("id", ""))):
+				return false
+	return true
+
+
+static func _split_table_entry(career: Career, format: Dictionary,
+		stage: Dictionary, table_id: String, group: int, rows: Array,
+		fixtures: Array, current: bool, rounds: int, ranking_id: String,
+		snapshot: Dictionary, group_index := -1, whole_stage := true) -> Dictionary:
+	var kind := str(stage.get("kind", ""))
+	if table_id == "aggregate":
+		kind = "aggregate"
+	var zones := _format_zones(format, {"id": table_id, "kind": kind}, rows.size())
+	var markers: Array = _visible_markers(
+		_as_array(zones.get("markers", [])), rows.size())
+	if table_id == ranking_id and whole_stage:
+		var continental := _continental_zones(career, rows, snapshot)
+		markers.append_array(_as_array(continental.get("markers", [])))
+		markers = _visible_markers(markers, rows.size())
+	var played := 0
+	for value in fixtures:
+		var fixture: Dictionary = value
+		if group >= 0 and _int(fixture.get("group", -1), -1) != group:
+			continue
+		if career.results.has(str(fixture.get("id", ""))):
+			played = maxi(played, _int(fixture.get("stage_round",
+				fixture.get("round", 0)), 0))
+	var label := str(stage.get("label", table_id))
+	if group_index >= 0:
+		label += " · GROUP " + _letter(group_index)
+	var meta := "NOT STARTED"
+	if table_id == "aggregate":
+		meta = "SEASON TOTAL"
+	elif played > 0:
+		meta = "MATCHDAY %d" % played
+		if rounds > 0:
+			meta += " / %d" % rounds
+			if not current and played >= rounds:
+				meta = "FINAL · %d / %d" % [played, rounds]
+	return {
+		"id": table_id, "group": group, "kind": kind, "label": label,
+		"rows": rows, "markers": markers, "note": "",
+		"current": current, "meta": meta,
+	}
 
 
 static func _league_table_stage(career: Career, record: Dictionary,

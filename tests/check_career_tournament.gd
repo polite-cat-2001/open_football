@@ -211,6 +211,76 @@ func _run() -> void:
 			else:
 				_check((conf.get("rounds", []) as Array).size() > 0,
 					"the confederation bracket is drawn")
+
+	# A split season: the regular table and both group tables are in the model,
+	# the current groups first, zones only on the table that decides them.
+	var dk_teams: Array = catalog.all_teams_for_league("DK1")
+	_check(not dk_teams.is_empty(), "the Danish league has clubs")
+	if not dk_teams.is_empty():
+		var dk_id := int(str((dk_teams[0] as Dictionary).get("id", "0")))
+		var dk := CareerFactory.create(catalog, dk_id, "Split Test", 189, 33)
+		_check(dk != null, "the Danish career is created: " + CareerFactory.last_error)
+		if dk != null:
+			var dk_strengths := {}
+			for value in dk_teams:
+				var id := str((value as Dictionary).get("id", ""))
+				dk_strengths[id] = float(
+					catalog.load_team_rating(int(id)).get("average", 55.0))
+			if not (dk.data.get("results") is Dictionary):
+				dk.data["results"] = {}
+			for value in dk.schedule:
+				var fixture: Dictionary = value
+				if str(fixture.get("stage", "")) == "regular":
+					dk.data["results"][str(fixture.get("id", ""))] = \
+						CareerSeason.simulate(dk.seed, fixture, dk_strengths)
+			CareerFactory.ensure_stages(dk)
+			var undated := 0
+			for value in dk.schedule:
+				var fixture: Dictionary = value
+				if ["championship", "qualifying"].has(
+						str(fixture.get("stage", ""))) \
+						and str(fixture.get("date", "")).is_empty():
+					undated += 1
+			_check(undated == 0, "both split groups get fixture dates")
+			for value in dk.schedule:
+				var fixture: Dictionary = value
+				if not ["championship", "qualifying"].has(
+						str(fixture.get("stage", ""))):
+					continue
+				if int(fixture.get("stage_round", 0)) > 4:
+					continue
+				dk.data["results"][str(fixture.get("id", ""))] = \
+					CareerSeason.simulate(dk.seed, fixture, dk_strengths)
+			var dk_snapshot := CareerFactory.snapshot(catalog, dk)
+			var dk_model := CareerTournamentModel.screen(dk_snapshot, dk, catalog)
+			var split: Dictionary = dk_model["sections"].get(dk.league_id, {})
+			_check(str(split.get("view", "")) == "tables",
+				"the split league shows all stage tables")
+			var split_tables: Array = split.get("tables", [])
+			_check(split_tables.size() == 3,
+				"the split league lists the regular and both group tables")
+			var split_regular: Dictionary = {}
+			var split_qualifying: Dictionary = {}
+			var split_champ: Dictionary = {}
+			for value in split_tables:
+				var table: Dictionary = value
+				if str(table.get("id", "")) == "regular":
+					split_regular = table
+				elif str(table.get("id", "")) == "qualifying":
+					split_qualifying = table
+				elif str(table.get("id", "")) == "championship":
+					split_champ = table
+			if not split_tables.is_empty():
+				_check(bool((split_tables[0] as Dictionary).get("current", false)),
+					"the current stage is first")
+			_check(str(split_regular.get("meta", "")).begins_with("FINAL"),
+				"the regular table is marked final")
+			_check(_has_marker(split_qualifying.get("markers", []), "Relegation"),
+				"the qualifying table keeps its relegation zone")
+			_check(_has_marker(split_champ.get("markers", []), "UCL"),
+				"the ranking table keeps the European zones")
+			_check((split_regular.get("markers", []) as Array).is_empty(),
+				"the regular table has no invented zones")
 	_finish()
 
 
