@@ -79,12 +79,18 @@ const CURL_AIM_MAX := 0.3
 
 const CAMERA_DEFAULTS := {"zoom": 0.5, "height": 0.3, "fov": 0.4, "angle": 0.0}
 const AUDIO_DEFAULT := 0.5
+const MUSIC_DEFAULT := 0.4
+# Main-menu MATCH OPTIONS defaults: the hub starts each match from these and
+# its own edits live only in ShellState for that match.
+const MATCH_DEFAULTS := {"difficulty": 0.8, "duration": MatchPackage.DEFAULT_DURATION}
 
 static var config_path := CONFIG_PATH
 static var _config: ConfigFile = null
 static var _gameplay: Dictionary = {}
 static var _camera: Dictionary = {}
 static var _audio := AUDIO_DEFAULT
+static var _music := MUSIC_DEFAULT
+static var _match: Dictionary = {}
 static var _graphics: Dictionary = {}
 static var _graphics_saved := false
 static var _graphics_applied_once := false
@@ -112,6 +118,14 @@ static func ensure_loaded() -> void:
 
 	_audio = clampf(float(_config.get_value("audio", "volume", AUDIO_DEFAULT)),
 		0.0, 1.0)
+	_music = clampf(float(_config.get_value("audio", "music_volume", MUSIC_DEFAULT)),
+		0.0, 1.0)
+
+	_match = MATCH_DEFAULTS.duplicate(true)
+	for key in MATCH_DEFAULTS:
+		_match[key] = float(_config.get_value("match", key, MATCH_DEFAULTS[key]))
+	_match["difficulty"] = clampf(float(_match["difficulty"]), 0.6, 1.0)
+	_match["duration"] = maxf(float(_match["duration"]), 0.0)
 
 	var size := DisplayServer.window_get_size()
 	if size.x <= 0 or size.y <= 0:
@@ -157,6 +171,8 @@ static func reset_for_tests() -> void:
 	_graphics = {}
 	_graphics_saved = false
 	_audio = AUDIO_DEFAULT
+	_music = MUSIC_DEFAULT
+	_match = {}
 	_keys = []
 	_gp_buttons = []
 	_gp_functions = []
@@ -174,6 +190,9 @@ static func save() -> void:
 	for key in _camera:
 		_config.set_value("camera", key, _camera[key])
 	_config.set_value("audio", "volume", _audio)
+	_config.set_value("audio", "music_volume", _music)
+	for key in _match:
+		_config.set_value("match", key, _match[key])
 	for key in _graphics:
 		_config.set_value("graphics", key, _graphics[key])
 	for i in _keys.size():
@@ -235,6 +254,37 @@ static func set_audio(value: float) -> void:
 	ensure_loaded()
 	_audio = clampf(value, 0.0, 1.0)
 	apply_audio()
+
+
+static func music_volume() -> float:
+	ensure_loaded()
+	return _music
+
+
+static func set_music_volume(value: float) -> void:
+	ensure_loaded()
+	_music = clampf(value, 0.0, 1.0)
+	# The music player is an autoload; keep this call safe for `-s` tests and
+	# for the first frames before the autoload exists.
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree:
+		var music := (loop as SceneTree).root.get_node_or_null("UiMusic")
+		if music != null and music.has_method("set_volume"):
+			music.set_volume(_music)
+
+
+static func match_options() -> Dictionary:
+	ensure_loaded()
+	return _match.duplicate(true)
+
+
+static func set_match_option(key: String, value: float) -> void:
+	ensure_loaded()
+	if not _match.has(key):
+		return
+	_match[key] = maxf(value, 0.0)
+	if key == "difficulty":
+		_match[key] = clampf(_match[key], 0.6, 1.0)
 
 
 static func graphics() -> Dictionary:

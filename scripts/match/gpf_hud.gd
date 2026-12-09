@@ -57,8 +57,41 @@ var net_client := false
 
 
 func setup(runtime: Node) -> void:
+	setup_core(runtime)
+	build_overlays()
+	build_taker_menu()
+
+
+# Staged by gpf_slice: the score/clock chrome, the banners/hints and the taker
+# overlay are each built on their own drawn frame, all before `started` flips.
+func setup_core(runtime: Node) -> void:
 	_runtime = runtime
 	_build_hud()
+
+
+func build_overlays() -> void:
+	if set_piece_hints != null or root_layer == null:
+		return
+	set_piece_hints = SetPieceHints.new()
+	set_piece_hints.name = "SetPieceHints"
+	root_layer.add_child(set_piece_hints)
+
+	substitution_stack = SubstitutionStack.new()
+	substitution_stack.name = "SubstitutionStack"
+	root_layer.add_child(substitution_stack)
+
+	event_banner = EventBanner.new()
+	event_banner.name = "EventBanner"
+	root_layer.add_child(event_banner)
+
+	kickoff_banner = KickoffBanner.new()
+	kickoff_banner.name = "KickoffBanner"
+	root_layer.add_child(kickoff_banner)
+
+
+func build_taker_menu() -> void:
+	if taker_menu != null:
+		return
 	_build_taker_menu()
 
 
@@ -783,22 +816,6 @@ func _build_hud() -> void:
 	hud.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	hud.add_theme_constant_override("outline_size", 4)
 	layer.add_child(hud)
-
-	set_piece_hints = SetPieceHints.new()
-	set_piece_hints.name = "SetPieceHints"
-	layer.add_child(set_piece_hints)
-
-	substitution_stack = SubstitutionStack.new()
-	substitution_stack.name = "SubstitutionStack"
-	layer.add_child(substitution_stack)
-
-	event_banner = EventBanner.new()
-	event_banner.name = "EventBanner"
-	layer.add_child(event_banner)
-
-	kickoff_banner = KickoffBanner.new()
-	kickoff_banner.name = "KickoffBanner"
-	layer.add_child(kickoff_banner)
 
 
 func _build_taker_menu() -> void:

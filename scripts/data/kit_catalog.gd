@@ -31,6 +31,11 @@ var _loaded := false
 # The kit file is ~1.9 MB; parsing it on every kit-screen open caused a visible
 # hitch. The parsed teams object is immutable, so share it between instances.
 static var _file_cache := {}
+# Team select starts a worker for that parse while the player picks teams.
+static var _warm_thread: Thread = null
+static var _warm_owner: KitCatalog = null
+static var _warm_path := ""
+static var _warm_teams := {}
 
 
 func load_data_root(root: String = "") -> bool:
@@ -40,28 +45,76 @@ func load_data_root(root: String = "") -> bool:
 	_loaded = true
 	data_root = root if not root.is_empty() else TeamCatalog.new().resolve_data_root()
 	var path := data_root.path_join(FILE)
+	warm_join()
 	if _file_cache.has(path):
 		_teams = _file_cache[path]
 		available = not _teams.is_empty()
 		return true
 	if not FileAccess.file_exists(path):
 		return true
-	var text := FileAccess.get_file_as_string(path)
-	if text.is_empty():
-		error = "Kit specs are empty: " + path
-		return false
-	var parsed = JSON.parse_string(text)
-	if not (parsed is Dictionary):
-		error = "Kit specs are not a JSON object: " + path
-		return false
-	var teams = parsed.get("teams", {})
+	var teams = _parse_teams(path)
 	if not (teams is Dictionary):
-		error = "Kit specs have no teams object: " + path
+		error = "Kit specs could not be read: " + path
 		return false
 	_teams = teams
 	_file_cache[path] = _teams
 	available = not _teams.is_empty()
 	return true
+
+
+# Keeps kits.json off the kit screen's first frame: the parse runs on a worker
+# and the result is published to _file_cache from the main thread.
+static func warm_async(root: String = "") -> void:
+	if _warm_thread != null:
+		return
+	var data_root := root if not root.is_empty() else TeamCatalog.new().resolve_data_root()
+	var path := data_root.path_join(FILE)
+	if _file_cache.has(path) or not FileAccess.file_exists(path):
+		return
+	_warm_path = path
+	_warm_teams = {}
+	_warm_owner = KitCatalog.new()
+	_warm_thread = Thread.new()
+	_warm_thread.start(_warm_owner._warm_worker.bind(path))
+
+
+# Main thread: adopt a running or finished warmup instead of parsing here.
+static func warm_join() -> void:
+	if _warm_owner != null:
+		_warm_owner._warm_finish()
+
+
+func _warm_worker(path: String) -> void:
+	var teams = _parse_teams(path)
+	if teams is Dictionary:
+		_warm_teams = teams
+	call_deferred("_warm_finish")
+
+
+func _warm_finish() -> void:
+	if _warm_thread != null:
+		_warm_thread.wait_to_finish()
+		_warm_thread = null
+	if not _warm_path.is_empty() and not _warm_teams.is_empty():
+		_file_cache[_warm_path] = _warm_teams
+	_warm_path = ""
+	_warm_teams = {}
+	_warm_owner = null
+
+
+# null means unreadable or invalid (the caller reports it); a valid file with an
+# empty teams object parses to {} so the colour fallback still applies.
+static func _parse_teams(path: String) -> Variant:
+	if not FileAccess.file_exists(path):
+		return null
+	var text := FileAccess.get_file_as_string(path)
+	if text.is_empty():
+		return null
+	var parsed = JSON.parse_string(text)
+	if not (parsed is Dictionary):
+		return null
+	var teams = parsed.get("teams", {})
+	return teams if teams is Dictionary else null
 
 
 func is_loaded() -> bool:

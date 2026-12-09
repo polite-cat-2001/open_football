@@ -115,6 +115,8 @@ func _build_once() -> void:
 	content.add_child(hints)
 
 	_nav = get_node_or_null("/root/UiNav")
+	if _nav != null and not _nav.device_changed.is_connected(_on_device_changed):
+		_nav.device_changed.connect(_on_device_changed)
 	_apply_hints()
 	_layout()
 	_apply_online()
@@ -296,6 +298,11 @@ func _apply_hints() -> void:
 		{"keys": ["D-PAD"] if gamepad else ["←", "↑", "↓", "→"], "label": "move"},
 		{"keys": ["A"] if gamepad else ["ENTER"], "label": "select"},
 	])
+
+
+func _on_device_changed(_gamepad: bool) -> void:
+	if visible:
+		_apply_hints()
 
 
 func _focus_initial() -> void:

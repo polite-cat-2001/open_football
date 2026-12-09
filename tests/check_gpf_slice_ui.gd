@@ -149,7 +149,6 @@ func _run() -> void:
 	# Pause menu navigation must not be double-stepped by Godot's GUI focus:
 	# Up moves to the lineup card, Enter opens the game plan (keyboard path).
 	var pause_menu := scene.get("pause_menu") as GpfPauseMenu
-	var game_plan := scene.get("game_plan") as GpfGamePlan
 	await _inject_key(KEY_ESCAPE)
 	_check(pause_menu.is_open(), "Esc opens the pause menu")
 	_check(pause_menu.buttons[0].has_focus(), "Continue owns focus on entry")
@@ -158,7 +157,9 @@ func _run() -> void:
 	_check(focus_owner == pause_menu.screen.lineup_tile,
 		"Left moves to the lineup card")
 	await _inject_key(KEY_ENTER)
-	_check(not pause_menu.is_open() and game_plan.is_open(),
+	# The in-match plan is built lazily on its first open.
+	var game_plan := scene.get("game_plan") as GpfGamePlan
+	_check(game_plan != null and not pause_menu.is_open() and game_plan.is_open(),
 		"Enter opens the game plan from the lineup card")
 	await _inject_key(KEY_ESCAPE)
 	await create_timer(0.7).timeout

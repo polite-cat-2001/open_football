@@ -27,6 +27,9 @@ var human_side := 0
 var _status := ""
 var _error := false
 var _leaving := false
+# Team id whose squad was warmed for the hub; a re-ready after a team change
+# warms the new one once.
+var _warmed_squads := [0, 0]
 
 
 func _ready() -> void:
@@ -38,7 +41,14 @@ func _ready() -> void:
 	view.side_cancel_requested.connect(_on_side_cancel)
 	view.back_requested.connect(_leave)
 	view.retry_requested.connect(_reload)
+	catalog.rating_ready.connect(_on_rating_ready)
 	_load_catalog()
+	# Parses kits.json (~70 ms) on a worker while the player picks teams.
+	KitCatalog.warm_async(data_root)
+	# Windowed only: the crossfade hides the load, and a headless test that quits
+	# with the task still running leaves shutdown errors.
+	if DisplayServer.get_name() != "headless":
+		ResourceLoader.load_threaded_request(KIT_SELECT_SCENE, "PackedScene")
 
 
 func _sides_init() -> void:
@@ -66,6 +76,7 @@ func _side_model(side: int) -> Dictionary:
 func _load_catalog() -> void:
 	_error = false
 	_status = ""
+	_warmed_squads = [0, 0]
 	if not catalog.load_data_root(data_root):
 		_error = true
 		_status = catalog.error
@@ -107,10 +118,24 @@ func _load_catalog() -> void:
 	_resolve_devices()
 	_apply_live_flags()
 	_refresh()
+	_prefetch_ratings()
 
 
 func _reload() -> void:
 	_load_catalog()
+
+
+func _exit_tree() -> void:
+	# Workers must not outlive the shell: joining here stops them before the
+	# engine tears the script classes down at exit.
+	catalog.prefetch_wait()
+	KitCatalog.warm_join()
+	# Adopt a finished preload so its task does not linger in the loader. An
+	# in-progress one is left alone: waiting here would stall the exit (up to
+	# ~800 ms backing out of the kit screen right after entry).
+	if ResourceLoader.load_threaded_get_status(KIT_SELECT_SCENE) \
+			== ResourceLoader.THREAD_LOAD_LOADED:
+		ResourceLoader.load_threaded_get(KIT_SELECT_SCENE)
 
 
 func _clear_entries() -> void:
@@ -306,7 +331,9 @@ func _build_state() -> Dictionary:
 		var team := _team_entry(side)
 		var rating := {}
 		if not team.is_empty() and not _error:
-			rating = catalog.load_team_rating(int(str(team.get("id", "0"))))
+			# Cached only: the prefetch owns the players-index walk, so a keypress
+			# never blocks on SQL. An empty rating fills in from rating_ready.
+			rating = catalog.cached_team_rating(int(str(team.get("id", "0"))))
 		side_states.append({
 			"side": int(side["side"]),
 			"label": "HOME" if int(side["side"]) == 0 else "AWAY",
@@ -356,7 +383,36 @@ func _on_side_move(side: int, field: String, delta: int, _input: Dictionary) -> 
 				return
 			model["team_index"] = posmod(int(model["team_index"]) + delta, teams.size())
 	_status = ""
+	if field != FIELD_TEAM:
+		# A league/country move swaps the visible team too; its rating is not in
+		# the cache yet, so pay this one query now instead of flashing an empty
+		# card for the prefetch. Team moves stay cache-only (the league is warm).
+		catalog.load_team_rating(_team_id(model))
 	_refresh()
+	_prefetch_ratings()
+
+
+func _prefetch_ratings() -> void:
+	var ids: Array = []
+	for side in sides:
+		for entry in side["team_entries"]:
+			ids.append(int(str(entry.get("id", "0"))))
+	catalog.prefetch_ratings(ids, data_root)
+
+
+func _on_rating_ready(team_id: int) -> void:
+	# Still true inside _exit_tree; this only skips a node already detached
+	# from the tree.
+	if not is_inside_tree():
+		return
+	for side in sides:
+		var entries: Array = side["team_entries"]
+		if entries.is_empty():
+			continue
+		var index := clampi(int(side["team_index"]), 0, entries.size() - 1)
+		if int(str(entries[index].get("id", "0"))) == team_id:
+			_refresh()
+			return
 
 
 func _on_side_confirm(side: int, _input: Dictionary) -> void:
@@ -377,6 +433,12 @@ func _on_side_confirm(side: int, _input: Dictionary) -> void:
 		return
 	_status = ""
 	model["ready"] = true
+	# The hub loads this squad on its first frame (~15 ms); warm it while the
+	# ready state renders. load_squad caches, so the hub's call only duplicates.
+	var team_id := int(str(team.get("id", "0")))
+	if _warmed_squads[side] != team_id:
+		_warmed_squads[side] = team_id
+		catalog.load_squad(team_id)
 	if parallel:
 		_refresh()
 		if bool(sides[0]["ready"]) and bool(sides[1]["ready"]):
@@ -447,6 +509,9 @@ func _restore_team(side_index: int, team_id: int) -> void:
 	var team := catalog.team_by_id(team_id)
 	if team.is_empty():
 		return
+	# The restored pair is on screen at once; pay its two ratings here and let the
+	# prefetch fill the rest of the league.
+	catalog.load_team_rating(team_id)
 	var league := catalog.league_by_id(int(team.get("league_id", 0)))
 	if league.is_empty():
 		return

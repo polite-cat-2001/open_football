@@ -31,6 +31,8 @@ var _error := false
 var _status_text := ""
 var _status_error := false
 var _back_label := "back"
+var _applied_panels: Array = [{}, {}]
+var _away_build_deferred := false
 
 
 func _ready() -> void:
@@ -87,7 +89,9 @@ func apply_state(state: Dictionary) -> void:
 		if live and not _was_live[side] and not ready:
 			_focus[side] = FIELD_TEAM
 		_was_live[side] = live
-		_apply_panel(side)
+		if _defer_away_build(side):
+			continue
+		_apply_panel_if_changed(side)
 	refresh_legend()
 
 
@@ -146,13 +150,42 @@ func _panel(side: int) -> TeamPanel:
 	return home_panel if side == 0 else away_panel
 
 
+func _apply_panel_if_changed(side: int) -> void:
+	# A panel redraw is the expensive part of a state push (~0.2-0.7 ms each); a
+	# refresh that leaves one side's snapshot and focus untouched skips it.
+	if _applied_panels[side] == {"state": _side_state(side), "focus": _visible_focus(side)}:
+		return
+	_apply_panel(side)
+
+
+# A card's first build costs ~25 ms. The home card is built on this frame; the
+# away card joins one frame later, hidden behind the ~200 ms crossfade.
+func _defer_away_build(side: int) -> bool:
+	if side != 1 or _away_build_deferred or not _applied_panels[1].is_empty():
+		return false
+	if get_tree() == null:
+		return false
+	_away_build_deferred = true
+	get_tree().process_frame.connect(_apply_away_build, CONNECT_ONE_SHOT)
+	return true
+
+
+func _apply_away_build() -> void:
+	if _applied_panels[1].is_empty():
+		_apply_panel(1)
+
+
 func _apply_panel(side: int) -> void:
 	var side_state := _side_state(side)
+	var focus := _visible_focus(side)
 	var panel := _panel(side)
 	if panel == null:
 		return
 	var data := side_state.duplicate(true)
-	data["focus"] = _visible_focus(side)
+	# Snapshot by value: an adapter may hand back the same nested dictionaries on
+	# the next push, and a live reference would hide an in-place change.
+	_applied_panels[side] = {"state": data.duplicate(true), "focus": focus}
+	data["focus"] = focus
 	panel.setup(data)
 
 

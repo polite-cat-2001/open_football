@@ -1,6 +1,8 @@
 #include "gpf_runtime_node.h"
 
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/classes/audio_server.hpp>
+#include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
@@ -44,6 +46,13 @@ using namespace godot;
 namespace {
 
 constexpr unsigned long TICK_MS = 10;
+
+// blunted::Initialize() starts the original runtime's managers plus its worker,
+// renderer and audio threads. They must be stopped before the extension DLL
+// unloads or the process faults at exit, so remember that a teardown is owed.
+// One-shot: the runtime itself is process-lifetime.
+bool g_gpf_runtime_initialized = false;
+bool g_gpf_runtime_shutdown = false;
 
 godot::Vector3 to_godot(const blunted::Vector3 &v) {
     return godot::Vector3(v.coords[0], v.coords[1], v.coords[2]);
@@ -1112,12 +1121,22 @@ bool GpfRuntimeNode::start_runtime() {
     Properties *config = new Properties();
     config->LoadFile("football.config");
     config->Set("graphics3d_renderer", "mock");
-    config->Set("audio_renderer", "mock");
+    // The original runtime plays its own match sounds through OpenAL, which logs
+    // a fatal error and calls exit(1) when there is no output device. Headless
+    // and device-less machines keep the no-op mock instead.
+    DisplayServer *display_server = DisplayServer::get_singleton();
+    const bool headless = display_server && display_server->get_name() == "headless";
+    AudioServer *audio_server = AudioServer::get_singleton();
+    const bool has_audio_output = audio_server && !audio_server->get_output_device_list().is_empty();
+    config->Set("audio_renderer", (headless || !has_audio_output) ? "mock" : "openal");
     config->Set("match_difficulty", 0.8f);
     config->Set("match_duration", match_duration);
     config->Set("debug", false);
 
     blunted::Initialize(*config);
+    // Owed even if a later init step fails: the manager and renderer threads
+    // are already live by now.
+    g_gpf_runtime_initialized = true;
     if (!InitGameContext(*config)) {
         runtime_failed = true;
         last_error = "InitGameContext failed";
@@ -3036,4 +3055,36 @@ bool GpfRuntimeNode::debug_skip_to_period_end() {
     match->GetBall()->SetMomentum(blunted::Vector3(0.0f, 0.0f, 0.0f));
     match->UpdateLatestMentalImageBallPredictions();
     return true;
+}
+
+// Module-shutdown hook (register_types.cpp): stop the original runtime once at
+// process teardown. Never call this from the node: the runtime is one-shot and
+// a rematch reuses it.
+void open_football_shutdown_runtime() {
+    if (!g_gpf_runtime_initialized || g_gpf_runtime_shutdown) {
+        return;
+    }
+    g_gpf_runtime_shutdown = true;
+    // Follow the original src/main.cpp exit order: release the game-context
+    // globals (a live Match included) while the managers and systems their
+    // destructors reach into are still alive. Releasing them later, during CRT
+    // teardown after blunted::Exit(), faults when a match was left running.
+    gameTask.reset();  // GameTask::Exit() stops the match and menu scene
+    menuTask.reset();
+    if (greenPilon) { greenPilon->Exit(); greenPilon.reset(); }
+    if (bluePilon) { bluePilon->Exit(); bluePilon.reset(); }
+    if (yellowPilon) { yellowPilon->Exit(); yellowPilon.reset(); }
+    if (redPilon) { redPilon->Exit(); redPilon.reset(); }
+    if (smallDebugCircle1) { smallDebugCircle1->Exit(); smallDebugCircle1.reset(); }
+    if (smallDebugCircle2) { smallDebugCircle2->Exit(); smallDebugCircle2.reset(); }
+    if (largeDebugCircle) { largeDebugCircle->Exit(); largeDebugCircle.reset(); }
+    debugImage.reset();
+    debugOverlay.reset();
+    scene2D.reset();
+    scene3D.reset();
+    ShutdownGameContext();  // controllers, config, db
+    // Canonical teardown: scene/resource/task/system managers, then the worker,
+    // renderer and audio threads are joined and TTF/SDL quit. It sleeps 1 s
+    // before destroying the environment manager; acceptable once, at exit.
+    blunted::Exit();
 }

@@ -106,7 +106,7 @@ func _run() -> void:
 	_check(away.mode == KitPanel.Mode.NORMAL, "the idle panel stays light")
 	_check(preview.home_name_text() == "FC BARCELONA", "preview mirrors the home team")
 	_check(preview.away_name_text() == "REAL MADRID", "preview mirrors the away team")
-	_check(preview.render_size() == Vector2i(640, 480), "preview uses a 640x480 3D viewport")
+	_check(preview.render_size() == Vector2i(320, 240), "preview uses a 320x240 3D viewport")
 
 	moves.clear()
 	await _tap(KEY_RIGHT)

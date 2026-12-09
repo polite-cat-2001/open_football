@@ -19,6 +19,7 @@ var human_side := 0
 var _status := ""
 var _error := false
 var _leaving := false
+var _preload_started := false
 
 
 func _ready() -> void:
@@ -33,6 +34,8 @@ func _ready() -> void:
 
 
 func _load_data() -> void:
+	var perf_on := OS.get_environment("GPF_PERF") != ""
+	var perf_t := Time.get_ticks_usec()
 	_error = false
 	_status = ""
 	if not ShellState.has_selection():
@@ -41,6 +44,9 @@ func _load_data() -> void:
 	if not catalog.load_data_root(data_root):
 		_error = true
 		_status = catalog.error
+	if perf_on:
+		print("PERF kit catalog ", (Time.get_ticks_usec() - perf_t) / 1000.0)
+		perf_t = Time.get_ticks_usec()
 	sides = [_side_model(0), _side_model(1)]
 	for side in sides:
 		var index := int(side["side"])
@@ -60,13 +66,27 @@ func _load_data() -> void:
 				kit_index = catalog.default_away_index(side["kits"], home_kit)
 		side["kit_index"] = clampi(kit_index, 0, maxi(0, (side["kits"] as Array).size() - 1))
 		side["ready"] = false
+	if perf_on:
+		print("PERF kit sides ", (Time.get_ticks_usec() - perf_t) / 1000.0)
+		perf_t = Time.get_ticks_usec()
 	_resolve_devices()
 	_apply_live_flags()
 	_refresh()
+	if perf_on:
+		print("PERF kit refresh ", (Time.get_ticks_usec() - perf_t) / 1000.0)
 
 
 func _reload() -> void:
 	_load_data()
+
+
+func _exit_tree() -> void:
+	# Adopt a finished preload so its task does not linger in the loader. An
+	# in-progress one is left alone: waiting here would stall the exit (measured
+	# ~800 ms backing out of this screen right after entry).
+	if ResourceLoader.load_threaded_get_status(PREMATCH_SCENE) \
+			== ResourceLoader.THREAD_LOAD_LOADED:
+		ResourceLoader.load_threaded_get(PREMATCH_SCENE)
 
 
 func _side_model(side: int) -> Dictionary:
@@ -177,6 +197,18 @@ func _build_state() -> Dictionary:
 	}
 
 
+func _start_preload() -> void:
+	if _preload_started:
+		return
+	_preload_started = true
+	# The prematch scene takes ~300 ms; start it on the first interaction so a
+	# player who backs out without touching anything never starts a loader.
+	# Windowed only: headless swaps are instant and tests must not leave a
+	# loader task running at quit.
+	if DisplayServer.get_name() != "headless":
+		ResourceLoader.load_threaded_request(PREMATCH_SCENE, "PackedScene")
+
+
 func _on_side_move(side: int, delta: int, _input: Dictionary) -> void:
 	var model: Dictionary = sides[side]
 	if _error or bool(model["ready"]) or not bool(model["live"]) or delta == 0:
@@ -185,6 +217,7 @@ func _on_side_move(side: int, delta: int, _input: Dictionary) -> void:
 	if kits.size() < 2:
 		return
 	model["kit_index"] = posmod(int(model["kit_index"]) + delta, kits.size())
+	_start_preload()
 	_status = ""
 	_refresh()
 
@@ -202,6 +235,7 @@ func _on_side_confirm(side: int, _input: Dictionary) -> void:
 		return
 	model["ready"] = true
 	_status = ""
+	_start_preload()
 	if parallel:
 		_refresh()
 		if bool(sides[0]["ready"]) and bool(sides[1]["ready"]):

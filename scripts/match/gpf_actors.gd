@@ -74,13 +74,59 @@ var _role_kits: Dictionary = {}
 var _runtime: Node
 var _reticle: MeshInstance3D
 
+# Immutable presentation resources: the shipped glbs, the ball material and the
+# card prop never change between matches, so the process loads them once (a
+# second match used to spend ~78 ms re-loading them). Bodies, kits, skin and hair
+# stay per instance below.
+static var _body_source: PackedScene = null
+static var _ball_source: PackedScene = null
+static var _ball_material: StandardMaterial3D = null
+static var _card_mesh: BoxMesh = null
+static var _card_materials := {}
+static var _reticle_mesh: TorusMesh = null
+static var _reticle_material: StandardMaterial3D = null
+
 
 func setup(runtime: Node) -> void:
+	setup_runtime(runtime)
+	build_ball()
+	build_props()
+
+
+# Staged form for gpf_slice: the ball instancing and the prop meshes are cheap
+# but not free on the first match, so each gets its own drawn frame.
+func setup_runtime(runtime: Node) -> void:
 	_runtime = runtime
-	body_scene = load(BODY_SCENE)
+	warm()
+	body_scene = _body_source
+
+
+func build_ball() -> void:
 	_build_ball()
+
+
+func build_props() -> void:
+	build_reticle()
+	build_cards()
+
+
+func build_reticle() -> void:
 	_build_reticle()
+
+
+func build_cards() -> void:
 	_build_referee_cards()
+
+
+# Loads the shipped scenes and the ball texture into the process caches without
+# building anything. gpf_slice calls it on its own frame: the first match's body
+# + ball decode is ~50 ms, too much to share a stage with the instances.
+static func warm() -> void:
+	if _body_source == null:
+		_body_source = load(BODY_SCENE) as PackedScene
+	if _ball_source == null:
+		_ball_source = load(BALL_SCENE) as PackedScene
+	_ball_override_material()
 
 
 func set_match_kits(package: Dictionary) -> void:
@@ -345,25 +391,32 @@ func refresh_labels() -> void:
 
 
 func _build_ball() -> void:
-	var ball_scene: PackedScene = load(BALL_SCENE)
-	if ball_scene == null:
+	if _ball_source == null:
+		_ball_source = load(BALL_SCENE) as PackedScene
+	if _ball_source == null:
 		push_warning("Could not load " + BALL_SCENE)
 		return
-	ball_root = ball_scene.instantiate()
+	ball_root = _ball_source.instantiate()
 	if ball_root is GeometryInstance3D:
 		ball_root.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	var texture := load(BALL_TEXTURE) as Texture2D
-	var material: StandardMaterial3D
-	if texture != null:
-		material = StandardMaterial3D.new()
-		material.albedo_texture = texture
-		material.roughness = 0.35
-		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var material := _ball_override_material()
 	for mesh in ball_root.find_children("*", "MeshInstance3D", true, false):
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		if material != null:
 			mesh.material_override = material
 	add_child(ball_root)
+
+
+static func _ball_override_material() -> StandardMaterial3D:
+	if _ball_material == null:
+		var texture := load(BALL_TEXTURE) as Texture2D
+		if texture == null:
+			return null
+		_ball_material = StandardMaterial3D.new()
+		_ball_material.albedo_texture = texture
+		_ball_material.roughness = 0.35
+		_ball_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return _ball_material
 
 
 func _build_referee_cards() -> void:
@@ -375,15 +428,18 @@ func _build_referee_cards() -> void:
 
 
 func _build_referee_card(card_name: String, color: Color) -> MeshInstance3D:
+	if _card_mesh == null:
+		_card_mesh = BoxMesh.new()
+		_card_mesh.size = REFEREE_CARD_SIZE
+	if not _card_materials.has(color):
+		var material := StandardMaterial3D.new()
+		material.albedo_color = color
+		material.roughness = 0.75
+		_card_materials[color] = material
 	var card := MeshInstance3D.new()
 	card.name = card_name
-	var box := BoxMesh.new()
-	box.size = REFEREE_CARD_SIZE
-	card.mesh = box
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.75
-	card.material_override = material
+	card.mesh = _card_mesh
+	card.material_override = _card_materials[color]
 	card.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	card.visible = false
 	referee_card_root.add_child(card)
@@ -393,17 +449,19 @@ func _build_referee_card(card_name: String, color: Color) -> MeshInstance3D:
 func _build_reticle() -> void:
 	_reticle = MeshInstance3D.new()
 	_reticle.name = "PenaltyReticle"
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.22
-	ring.outer_radius = 0.32
-	ring.rings = 24
-	ring.ring_segments = 8
-	_reticle.mesh = ring
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(1.0, 0.85, 0.15)
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.no_depth_test = true
-	_reticle.material_override = material
+	if _reticle_mesh == null:
+		_reticle_mesh = TorusMesh.new()
+		_reticle_mesh.inner_radius = 0.22
+		_reticle_mesh.outer_radius = 0.32
+		_reticle_mesh.rings = 24
+		_reticle_mesh.ring_segments = 8
+	_reticle.mesh = _reticle_mesh
+	if _reticle_material == null:
+		_reticle_material = StandardMaterial3D.new()
+		_reticle_material.albedo_color = Color(1.0, 0.85, 0.15)
+		_reticle_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_reticle_material.no_depth_test = true
+	_reticle.material_override = _reticle_material
 	_reticle.rotation = Vector3(0, 0, PI / 2.0)
 	_reticle.visible = false
 	add_child(_reticle)

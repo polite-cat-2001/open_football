@@ -48,6 +48,7 @@ func _run() -> void:
 	await _check_geometry(Vector2i(1920, 1080), 1.0)
 	await _check_geometry(Vector2i(1280, 720), 2.0 / 3.0)
 	await _check_navigation()
+	await _check_window_scrim()
 	var transition := root.get_node_or_null("UiTransition")
 	_check(transition != null and transition.instant, "UiTransition is instant in headless")
 	_finish()
@@ -122,21 +123,24 @@ func _check_navigation() -> void:
 	var panel_wrap: Control = screen.get_node("Design/PanelWrap")
 	var ui_nav := root.get_node("UiNav")
 	var tab := screen.get_node("Design/PanelWrap/TabBar") as UiTabBar
-	var breadcrumb: Control = screen.get_node("Design/PanelWrap/Breadcrumb")
-	var panel: Control = screen.get_node("Design/PanelWrap/MenuPanel")
 	var settings_grid: Control = screen.get_node("Design/PanelWrap/SettingsGrid")
+	var settings_screen := screen.get_node("Design/SettingsScreen") as SettingsScreen
 	var gameplay := screen.get_node(
 		"Design/PanelWrap/SettingsGrid/GameplayTile") as BentoTile
-	var controls := screen.get_node(
-		"Design/PanelWrap/SettingsGrid/ControlsTile") as BentoTile
 	var audio := screen.get_node(
 		"Design/PanelWrap/SettingsGrid/AudioTile") as BentoTile
+	var camera := screen.get_node(
+		"Design/PanelWrap/SettingsGrid/CameraTile") as BentoTile
+	var options := screen.get_node(
+		"Design/PanelWrap/SettingsGrid/MatchOptionsTile") as BentoTile
 
 	_check(tab.get_active_tab() == 0, "starts on the Play tab")
 	_joy(JOY_BUTTON_RIGHT_SHOULDER)
 	await _frames(4)
 	_check(tab.get_active_tab() == 1, "RB switches to Settings")
 	_check(settings_grid.visible, "Settings grid is shown")
+	_check(screen.get_node("Design/PanelWrap/SettingsGrid").get("columns") == 6,
+		"six settings tiles use a 6-column grid")
 
 	# Down from the tab bar must land on the first tile, not skip to the bottom row.
 	tab.focus_tab(1)
@@ -154,7 +158,8 @@ func _check_navigation() -> void:
 	await _frames(2)
 	ui_nav.moved.emit(Vector2i.UP)
 	await _frames(2)
-	_check(viewport.gui_get_focus_owner() == controls, "UP from Audio focuses Controls")
+	_check(viewport.gui_get_focus_owner() == gameplay,
+		"UP from Audio focuses Gameplay")
 	ui_nav.moved.emit(Vector2i.UP)
 	await _frames(2)
 	_check(viewport.gui_get_focus_owner() == tab.get_tab_button(1),
@@ -164,15 +169,36 @@ func _check_navigation() -> void:
 
 	gameplay.pressed.emit()
 	await _frames(3)
-	_check(breadcrumb.visible and panel.visible, "Settings tile opens the panel")
-	_check(not tab.visible, "tab bar is hidden while the panel is open")
+	_check(settings_screen.visible, "Settings tile opens the real settings screen")
+	_check(settings_screen.mode_name() == "gameplay",
+		"the tile opens its own page directly")
+	_check(settings_screen.size.x > 1000.0 and settings_screen.size.y > 700.0,
+		"the settings screen fills the design canvas")
+	_check(not panel_wrap.visible,
+		"the menu is hidden behind the settings screen")
 
 	_joy(JOY_BUTTON_B)
 	await _frames(4)
-	_check(not breadcrumb.visible and not panel.visible, "B closes the panel")
+	_check(not settings_screen.visible, "B closes the settings screen")
 	_check(tab.visible and settings_grid.visible, "Settings grid returns after close")
+	_check(viewport.gui_get_focus_owner() == gameplay,
+		"focus returns to the tile that opened settings")
 	_check_vec(panel_wrap.position, Vector2(220.0, 157.8), "panel wrap position restored")
 	_check_vec(panel_wrap.size, Vector2(1480.0, 764.4), "panel wrap size restored")
+
+	# Every one of the six tiles opens a real page.
+	camera.pressed.emit()
+	await _frames(3)
+	_check(settings_screen.visible and settings_screen.mode_name() == "camera",
+		"Camera tile opens the camera page")
+	_joy(JOY_BUTTON_B)
+	await _frames(3)
+	options.pressed.emit()
+	await _frames(3)
+	_check(settings_screen.visible and settings_screen.mode_name() == "options",
+		"Match Options tile opens the options page")
+	_joy(JOY_BUTTON_B)
+	await _frames(3)
 
 	_joy(JOY_BUTTON_LEFT_SHOULDER)
 	await _frames(4)
@@ -180,6 +206,30 @@ func _check_navigation() -> void:
 
 	viewport.queue_free()
 	await _frames(1)
+
+
+func _check_window_scrim() -> void:
+	print("-- full-window settings scrim")
+	change_scene_to_file(MAIN_MENU)
+	await _frames(6)
+	var screen := current_scene
+	if screen == null or screen.name != "MainMenu":
+		_check(false, "the main menu scene is current")
+		return
+	var tile: BentoTile = screen.get_node("Design/PanelWrap/SettingsGrid/AudioTile")
+	screen.call("_open_settings_page", "audio", tile)
+	await _frames(3)
+	var scrim := screen.get_node_or_null("WindowScrim") as ColorRect
+	_check(scrim != null, "the settings overlay adds a window scrim")
+	if scrim != null:
+		_check(scrim.size.x > 1000.0 and scrim.size.y > 700.0,
+			"the window scrim covers the viewport, not just the design canvas")
+		_check(scrim.color.a <= 0.6, "the window scrim is a light dim")
+	var settings: SettingsScreen = screen.get_node("Design/SettingsScreen")
+	settings.close()
+	await _frames(4)
+	_check(screen.get_node_or_null("WindowScrim") == null,
+		"closing the settings removes the window scrim")
 
 
 func _joy(button: int) -> void:

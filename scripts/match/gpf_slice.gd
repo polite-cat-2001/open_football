@@ -12,6 +12,10 @@ const MAIN_MENU_SCENE := "res://scenes/main_menu.tscn"
 const TEAM_SELECT_SCENE := "res://scenes/team_select.tscn"
 const NETWORK_SIDES_SCENE := preload("res://scenes/network_sides.tscn")
 const SUBSTITUTION_NOTICES := preload("res://scripts/match/substitution_notices.gd")
+# Actors spawned per presentation frame (see _build_presentation).
+const PRESENTATION_SLICE := 7
+# Stadium surfaces whose material is processed/assigned per drawn frame.
+const STADIUM_MATERIAL_CHUNK := 3
 # Hold the READY view long enough to finish its entry animation before the
 # last vote fades it out.
 const RESUME_READY_DWELL_MS := 650
@@ -67,9 +71,24 @@ var _leaving := false
 var _restarting := false
 var _building := false
 var _sync_build := false
+var _perf_on := OS.get_environment("GPF_PERF") != ""
+var _perf_t := 0
+
+
+func _perf(label: String) -> void:
+	if not _perf_on:
+		return
+	var now := Time.get_ticks_usec()
+	print("PERF slice ", label, " ", (now - _perf_t) / 1000.0)
+	_perf_t = now
 
 
 func _ready() -> void:
+	_perf_t = Time.get_ticks_usec()
+	# The shell has no music during a match; the fade runs under the loader.
+	var music := get_node_or_null("/root/UiMusic")
+	if music != null:
+		music.set_match_active(true)
 	# The match only exists from a real shell selection: the prematch builds the
 	# package. There is no built-in team pair to fall back to.
 	if not ShellState.has_package():
@@ -77,18 +96,28 @@ func _ready() -> void:
 		_drop_loader_after_draw()
 		_return_to_team_select.call_deferred()
 		return
-	runtime = _acquire_runtime(ShellState.match_package)
+	# Headless checks mount this scene and count frames, so they keep the old
+	# single-frame setup. Windowed yields a drawn frame between the stages below,
+	# so the loader curtain keeps animating through the scene's ~0.7 s of setup.
+	_sync_build = DisplayServer.get_name() == "headless"
+
+	# The pre-match hub usually brought the runtime up already (a no-match start
+	# costs ~0.2 s); acquiring here covers a direct scene load.
+	runtime = acquire_runtime(get_tree(), ShellState.match_package)
+	if runtime == null or not start_runtime(runtime):
+		push_error("GpfRuntime failed: "
+			+ (str(runtime.get_last_error()) if runtime != null else "runtime unavailable"))
+		_drop_loader_after_draw()
+		# Do not strand the player on an empty frozen scene.
+		_return_to_team_select.call_deferred()
+		return
 	# The runtime scene starts manually; gamepad registration needs the original
-	# input singletons, so bring the runtime up before applying the setup.
-	if not bool(runtime.is_runtime_ready()):
-		runtime.start_runtime_now()
+	# input singletons, so the runtime is up before applying the setup.
 	_configure_input()
 	var window := get_window()
 	if window != null:
 		window.focus_exited.connect(_on_window_focus_lost)
 	SettingsStore.apply_to_runtime(runtime)
-	actors.setup(runtime)
-	actors.set_match_kits(ShellState.match_package)
 
 	# Every local scene load is a new match: stop and restart so the previous
 	# match's clock, score and objects cannot leak into this one. A LAN host has
@@ -96,11 +125,10 @@ func _ready() -> void:
 	# presentation to that live match instead of restarting it under the client.
 	var live_snapshot: Dictionary = runtime.get_snapshot()
 	var live_net_match: bool = bool(runtime.is_net_active()) and not live_snapshot.is_empty()
-	# A local build takes ~2 s. Windowed, it runs on the runtime's worker so the
-	# loader curtain keeps animating and this frame is not frozen; headless checks
-	# mount this scene and count frames, so they build in place (same convention
-	# as UiTransition.instant).
-	_sync_build = DisplayServer.get_name() == "headless"
+	# A local build takes ~2 s. Windowed, it runs on the runtime's worker while
+	# the presentation stages below fill the wait; headless checks mount this
+	# scene and count frames, so they build in place (same convention as
+	# UiTransition.instant).
 	if not live_net_match:
 		var started_build: bool = runtime.restart_match() if _sync_build \
 			else runtime.restart_match_async()
@@ -109,28 +137,104 @@ func _ready() -> void:
 			_drop_loader_after_draw()
 			return
 		_building = not _sync_build
-	# The pitch and the presentation nodes never read match data, so they fill the
-	# wait while the worker builds (first match: ~0.6 s of pitch maps) and every
-	# component is set up before the first frame that could drive it.
+	# Nothing below reads match data, so it fills the wait while the worker
+	# builds (first match: ~0.6 s of pitch maps) and every component is set up
+	# before the first frame that could drive it. The end-of-match carrier goes
+	# first: its own _process polls input every frame and expects its screens.
+	match_over.setup()
+	match_over.set_match(runtime, ShellState.match_package)
+	_perf("startup")
+
+	await _stage()
+	# Loading the shipped glbs is its own frame: the first match's body + ball
+	# decode is ~50 ms and must not share a frame with instantiation.
+	GpfActors.warm()
+	_perf("actors warm")
+	await _stage()
+	actors.setup_runtime(runtime)
+	actors.set_match_kits(ShellState.match_package)
+	_perf("actors setup")
+	await _stage()
+	actors.build_ball()
+	_perf("actors ball")
+	await _stage()
+	actors.build_reticle()
+	_perf("actors reticle")
+	await _stage()
+	actors.build_cards()
+	_perf("actors cards")
+
+	await _stage()
 	environment_view.setup(runtime, $Sun, $FillLight)
+	_perf("world environment")
+	await _stage()
+	environment_view.load_stadium()
+	_perf("stadium load")
+	await _stage()
+	environment_view.setup_stadium()
+	_perf("stadium instantiate")
+	await _stage()
+	# 31 stadium materials cost ~140 ms on the first match: a few surfaces per
+	# drawn frame, then the floodlights/lighting pass.
+	environment_view.begin_stadium_materials()
+	while true:
+		var material_more := environment_view.step_stadium_materials(STADIUM_MATERIAL_CHUNK)
+		_perf("stadium materials batch")
+		if _perf_on:
+			print("PERF slice stadium batch ", environment_view.last_stadium_batch())
+		if not material_more:
+			break
+		await _stage()
+	environment_view.finish_stadium_materials()
+	_perf("stadium materials done")
+
+	await _stage()
+	environment_view.setup_pitch_root()
+	_perf("pitch root")
+	await _stage()
+	environment_view.load_pitch_grass()
+	_perf("pitch grass")
+	await _stage()
+	environment_view.load_pitch_overlay()
+	_perf("pitch overlay")
+	await _stage()
+	environment_view.begin_pitch_mesh()
+	while true:
+		var mesh_more := environment_view.step_pitch_mesh()
+		_perf("pitch chunk")
+		if not mesh_more:
+			break
+		await _stage()
+	environment_view.finish_pitch_mesh()
+	_perf("pitch mesh done")
+	await _stage()
+	environment_view.build_pitch_surface()
+	_perf("pitch surface")
+	await _stage()
+	environment_view.build_track_apron()
+	_perf("pitch apron")
+
+	await _stage()
 	camera_rig.setup(camera, actors)
-	hud.setup(runtime)
+	hud.setup_core(runtime)
 	hud.set_net_client(bool(runtime.is_net_client()))
 	hud.set_match_package(ShellState.match_package)
+	_perf("hud scoreboard")
+	await _stage()
+	hud.build_overlays()
+	_perf("hud overlays")
+	await _stage()
+	hud.build_taker_menu()
+	_perf("hud taker")
+	await _stage()
+	# Capture refs only: the replay banner is built after the curtain, the
+	# ring buffer needs nothing but the actors/camera/goal nets.
 	replay.setup(runtime, camera, actors, goal_nets, hud)
 	shootout.setup()
 	shootout.set_scoreboard(hud.scoreboard)
-	pause_menu.setup()
-	pause_menu.set_match(runtime, ShellState.match_package)
-	pause_menu.set_team(_pause_team(-1))
-	match_over.setup()
-	match_over.set_match(runtime, ShellState.match_package)
-	shootout_order = GpfShootoutOrder.new()
-	add_child(shootout_order)
-	shootout_order.setup()
-	shootout_order.confirmed.connect(_on_shootout_order_confirmed)
-	shootout_order.unreadied.connect(_on_shootout_order_unreadied)
-
+	_perf("replay + shootout")
+	# The pause screen, the in-match plan and the shootout order screen are
+	# built on their first open; only node-level signal wiring stays here.
 	match_over.advance_requested.connect(_return_to_main_menu)
 	match_over.restart_requested.connect(_start_fresh_match)
 	match_over.choice_made.connect(_on_end_choice)
@@ -155,16 +259,45 @@ func _ready() -> void:
 	else:
 		while environment_view.is_pitch_pending():
 			await get_tree().process_frame
-		environment_view.finish_pitch_maps()
-	# Goal nets and the game plan read the live match: they come after the join.
-	goal_nets.setup(runtime, environment_view)
+		# Three 4K/2K maps: one ImageTexture (mipmaps + upload) per drawn frame.
+		environment_view.join_pitch_maps()
+		while environment_view.step_pitch_map():
+			_perf("pitch map")
+			await _stage()
+		_perf("pitch map")
+		environment_view.apply_pitch_maps()
+	_perf("build + pitch maps")
+	await _stage()
+	# Goal nets read the live match; the in-match game plan is built lazily on
+	# its first open (its construction is not needed for the match to run).
+	goal_nets.setup_material(runtime)
+	_perf("goal net material")
+	await _stage()
+	goal_nets.begin_frames(environment_view)
+	_perf("goal net frames")
+	await _stage()
+	while goal_nets.build_next_frame():
+		_perf("goal net frame mesh")
+		await _stage()
+	_perf("goal net frame mesh")
 	goal_nets.set_frame_night(environment_view.lighting_name() == "Night")
-	_build_game_plan()
 
+	await _stage()
 	goal_nets.build_dynamic()
-	_build_presentation()
-	# The loader curtain (join / match start) is dropped over a built match.
+	await _build_presentation()
+	_perf("presentation")
+	# The loader curtain (join / match start) is dropped over a built match; the
+	# replay UI is only needed once the match can show a replay.
 	await _drop_loader_after_draw()
+	replay.build_ui()
+	_perf("loader dropped")
+
+
+# One drawn frame between setup stages so the loader curtain keeps animating.
+# Headless keeps the synchronous setup its checks count frames on.
+func _stage() -> void:
+	if not _sync_build:
+		await get_tree().process_frame
 
 
 # The runtime builds the match on its own worker thread; wait for it across
@@ -191,24 +324,50 @@ func _exit_tree() -> void:
 	# The runtime node stays under the tree root for the next match; park it stopped.
 	if runtime != null and is_instance_valid(runtime):
 		runtime.stop_match()
+	# Back in the shell: start the next track from the beginning.
+	var music := get_node_or_null("/root/UiMusic")
+	if music != null:
+		music.set_match_active(false)
 
 
-func _acquire_runtime(package: Dictionary) -> Node:
-	var existing := get_tree().get_first_node_in_group(RUNTIME_GROUP)
+# The original runtime can only initialise once per process, so its node
+# outlives every match scene: it is parked under the tree root and shared by the
+# pre-match hub (which starts it with no match) and the match. Static because the
+# hub warms it through this script before the match scene exists.
+static func acquire_runtime(tree: SceneTree, package: Dictionary = {}) -> Node:
+	if tree == null:
+		return null
+	var existing := tree.get_first_node_in_group(RUNTIME_GROUP)
 	if existing != null:
 		# A live LAN host match keeps the package it was started with.
-		if existing.get_snapshot().is_empty():
+		if not package.is_empty() and existing.get_snapshot().is_empty():
 			existing.set_match_package(package)
 		return existing
 	var node: Node = RUNTIME_SCENE.instantiate()
-	if not node.set_match_package(package):
+	if not package.is_empty() and not node.set_match_package(package):
 		push_error("GpfRuntime rejected the match package: " + str(node.get_last_error()))
 	# The shell builds exactly one match per scene load: initialising the runtime
 	# must not also start one behind our back (it would be rebuilt right after).
 	node.set("auto_start_match", false)
 	node.add_to_group(RUNTIME_GROUP)
-	get_tree().root.add_child(node)
+	tree.root.add_child(node)
+	if not node.is_inside_tree():
+		node.queue_free()
+		return null
 	return node
+
+
+# Brings the original runtime up without building a match. False leaves
+# `last_error` set on the node; the caller falls back and reports it.
+static func start_runtime(node: Node) -> bool:
+	if node == null or not is_instance_valid(node):
+		return false
+	if bool(node.is_runtime_ready()):
+		return true
+	if str(node.get_data_root()).is_empty():
+		node.set("data_root", TeamCatalog.new().resolve_data_root())
+	node.start_runtime_now()
+	return bool(node.is_runtime_ready())
 
 
 func _configure_input() -> void:
@@ -236,6 +395,16 @@ func _build_game_plan() -> void:
 	_game_plan_layer.add_child(game_plan)
 	game_plan.close_requested.connect(_on_game_plan_closed)
 	game_plan.setup_match(runtime, _human_teams(), _game_plan_options())
+
+
+# The pause carrier node is cheap; the screen scene + its 11 lineup chips are
+# ~70 ms, so it is built on the first pause/break instead of the match start.
+func _ensure_pause_menu() -> void:
+	if pause_menu.screen != null:
+		return
+	pause_menu.setup()
+	pause_menu.set_match(runtime, ShellState.match_package)
+	pause_menu.set_team(_pause_team(-1))
 
 
 func _net_local_team() -> int:
@@ -289,8 +458,13 @@ func _game_plan_options() -> Dictionary:
 
 
 func _open_game_plan() -> void:
-	if game_plan == null or game_plan.is_open():
+	if game_plan != null and game_plan.is_open():
 		return
+	var existing := game_plan != null
+	if not existing:
+		# ~30 ms of plan UI + 22 cards: only needed once the player opens it;
+		# the build already applies the current match models.
+		_build_game_plan()
 	# A network plan is a local submenu of the shared pause. Opening it must
 	# withdraw the local "continue" vote so the match cannot resume while the
 	# player is editing.
@@ -298,7 +472,9 @@ func _open_game_plan() -> void:
 		runtime.net_action("setresumeready", 0, 0, 0)
 	pause_menu.hide_for_submenu()
 	hud.set_visible(false)
-	game_plan.setup_match(runtime, _human_teams(), _game_plan_options())
+	if existing:
+		# Later opens refresh the teams/options (side selection, substitutions).
+		game_plan.setup_match(runtime, _human_teams(), _game_plan_options())
 	game_plan.open_plan()
 
 
@@ -319,16 +495,33 @@ func _on_game_plan_closed() -> void:
 				or bool(snap.get("phase_break", false)):
 			_show_break_overlay(snap)
 			return
+		_ensure_pause_menu()
 		pause_menu.open()
 
 
 func _build_presentation() -> void:
+	# The match exists now but no frame may simulate it before `started` flips:
+	# the spawn is spread over frames on a rematch/second load.
+	runtime.set("manual_step", true)
 	var ids: Array = runtime.get_player_ids()
 	var controlled := _pick_controlled(ids)
 	if controlled >= 0:
 		runtime.select_player(controlled)
 		print("display_player_id=", controlled, " human_after_select=", runtime.get_human_player_id())
-	actors.spawn(ids)
+	# 22 rigged bodies is a visible stall on the first match: spawn them in
+	# slices (the curtain keeps animating) and flip `started` only once the
+	# whole presentation exists. Headless spawns them in one go.
+	var index := 0
+	while index < ids.size():
+		var chunk_start := Time.get_ticks_usec()
+		actors.spawn(ids.slice(index, index + PRESENTATION_SLICE))
+		if _perf_on:
+			print("PERF slice spawn %d-%d %d %.1f" % [index,
+				mini(index + PRESENTATION_SLICE, ids.size()), ids.size(),
+				(Time.get_ticks_usec() - chunk_start) / 1000.0])
+		index += PRESENTATION_SLICE
+		if index < ids.size():
+			await _stage()
 	actors.set_controlled(controlled)
 	_remember_roster(ids)
 	# A rejoining thin client receives the host's substitution history in its
@@ -588,6 +781,7 @@ func _can_pause() -> bool:
 func _open_pause(device := -1) -> void:
 	_resume_fade_at_ms = 0
 	_resume_sequence = false
+	_ensure_pause_menu()
 	pause_menu.set_team(_pause_team(device))
 	pause_menu.set_waiting("")
 	pause_menu.open()
@@ -630,6 +824,7 @@ func _show_break_overlay(snap: Dictionary) -> void:
 		# Thin client: the host's latch never runs here, so its match phase is
 		# the period being started.
 		next_phase = int(snap.get("match_phase", 0))
+	_ensure_pause_menu()
 	pause_menu.open_break(next_phase, _pause_team(-1))
 	_release_sticks()
 	_release_buttons()
@@ -672,11 +867,11 @@ func _sync_match_over(snap: Dictionary) -> void:
 func _sync_shootout_order_pending(snap: Dictionary) -> void:
 	var pending := bool(snap.get("shootout_order_pending", false))
 	if not pending:
-		if _pending_order_active:
+		if _pending_order_active and shootout_order != null:
 			shootout_order.close_now()
 			_pending_order_active = false
 		return
-	if shootout_order == null or shootout_order.is_open() \
+	if (shootout_order != null and shootout_order.is_open()) \
 			or side_select_overlay != null:
 		return
 	# Same as the pause screen: a direction held through the 120' whistle must
@@ -723,9 +918,20 @@ func _on_end_choice(id: String) -> void:
 # Order screen between the 90:00 PENALTIES choice and StartShootout. Local 2P
 # shows both squads side by side; in a network match each peer configures its
 # own half in parallel (the client sends its order to the host).
-func _open_shootout_order(pending := false) -> void:
-	if shootout_order == null or shootout_order.is_open():
+func _ensure_shootout_order() -> void:
+	if shootout_order != null:
 		return
+	shootout_order = GpfShootoutOrder.new()
+	add_child(shootout_order)
+	shootout_order.setup()
+	shootout_order.confirmed.connect(_on_shootout_order_confirmed)
+	shootout_order.unreadied.connect(_on_shootout_order_unreadied)
+
+
+func _open_shootout_order(pending := false) -> void:
+	if shootout_order != null and shootout_order.is_open():
+		return
+	_ensure_shootout_order()
 	var teams := _human_teams()
 	var lists: Array = []
 	for raw_team in teams:
@@ -1056,6 +1262,7 @@ func _update_network_pause(snap: Dictionary) -> void:
 			pause_menu.dismiss()
 		return
 	if not _menu_open():
+		_ensure_pause_menu()
 		pause_menu.set_team(_pause_team(-1))
 		pause_menu.open()
 		_release_sticks()
@@ -1549,7 +1756,7 @@ func _start_fresh_match() -> void:
 		_drop_loader_after_draw()
 		return
 	goal_nets.update()
-	_build_presentation()
+	await _build_presentation()
 	_restarting = false
 	_drop_loader_after_draw()
 	print("new match: ids=", runtime.get_player_ids().size(),

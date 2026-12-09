@@ -14,14 +14,59 @@ var _frame_materials: Array[StandardMaterial3D] = []
 var _net_uvs := PackedVector2Array()
 var _net_indices := PackedInt32Array()
 var _net_drawn: Array = []
+# Imported frame meshes, one processed per drawn frame by gpf_slice.
+var _frame_meshes: Array = []
+var _frame_mesh_index := 0
 
 var _runtime: Node
 
+# Process-wide: the goal-net shader material and the imported frames never
+# change between matches.
+static var _net_material_cache: ShaderMaterial = null
+static var _goals_scene: PackedScene = null
+
 
 func setup(runtime: Node, environment: Node3D) -> void:
+	setup_material(runtime)
+	build_frames(environment)
+
+
+# Staged by gpf_slice: the material and the imported frames each get a drawn
+# frame of their own.
+func setup_material(runtime: Node) -> void:
 	_runtime = runtime
 	_build_material()
-	_build_goal_frames(environment)
+
+
+# One-shot form.
+func build_frames(environment: Node3D) -> void:
+	begin_frames(environment)
+	while build_next_frame():
+		pass
+
+
+func begin_frames(environment: Node3D) -> void:
+	if _goals_scene == null:
+		_goals_scene = load(GOALS_SCENE) as PackedScene
+	if _goals_scene == null:
+		push_warning("Could not load " + GOALS_SCENE)
+		return
+	var frames := _goals_scene.instantiate() as Node3D
+	frames.name = "GoalFrames"
+	environment.add_child(frames)
+	_frame_meshes = frames.find_children("*", "MeshInstance3D", true, false)
+	_frame_mesh_index = 0
+	for node in _frame_meshes:
+		(node as MeshInstance3D).visible = false
+
+
+func build_next_frame() -> bool:
+	if _frame_mesh_index >= _frame_meshes.size():
+		return false
+	var mesh_instance := _frame_meshes[_frame_mesh_index] as MeshInstance3D
+	_frame_mesh_index += 1
+	_process_frame_mesh(mesh_instance)
+	return _frame_mesh_index < _frame_meshes.size()
 
 
 func build_dynamic() -> void:
@@ -122,48 +167,40 @@ func _build_topology(layout: Dictionary) -> void:
 
 
 func _build_material() -> void:
-	var shader := load(NET_SHADER) as Shader
-	if shader == null:
-		push_warning("Could not load the goal-net shader")
-		return
-	var net_material := ShaderMaterial.new()
-	net_material.shader = shader
-	net_material.set_shader_parameter("net_tint", Color(0.96, 0.98, 1.0))
-	goal_net_material = net_material
+	if _net_material_cache == null:
+		var shader := load(NET_SHADER) as Shader
+		if shader == null:
+			push_warning("Could not load the goal-net shader")
+			return
+		_net_material_cache = ShaderMaterial.new()
+		_net_material_cache.shader = shader
+		_net_material_cache.set_shader_parameter("net_tint", Color(0.96, 0.98, 1.0))
+	goal_net_material = _net_material_cache
 
 
-func _build_goal_frames(environment: Node3D) -> void:
-	var goal_scene := load(GOALS_SCENE) as PackedScene
-	if goal_scene == null:
-		push_warning("Could not load " + GOALS_SCENE)
+func _process_frame_mesh(mesh_instance: MeshInstance3D) -> void:
+	if mesh_instance == null or mesh_instance.mesh == null:
 		return
-	var frames := goal_scene.instantiate() as Node3D
-	frames.name = "GoalFrames"
-	environment.add_child(frames)
-	for node in frames.find_children("*", "MeshInstance3D", true, false):
-		var mesh_instance := node as MeshInstance3D
-		if mesh_instance.mesh == null:
-			continue
-		var is_frame := false
+	var is_frame := false
+	for surface in mesh_instance.mesh.get_surface_count():
+		var source := mesh_instance.mesh.surface_get_material(surface)
+		if source != null and GpfAssets.material_index(source.resource_name) == 0:
+			is_frame = true
+			break
+	# gpf_goals.glb also contains the static net panels; the live net is
+	# rendered from the C++ NetSim positions instead.
+	mesh_instance.visible = is_frame
+	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if is_frame \
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if is_frame:
 		for surface in mesh_instance.mesh.get_surface_count():
 			var source := mesh_instance.mesh.surface_get_material(surface)
-			if source != null and GpfAssets.material_index(source.resource_name) == 0:
-				is_frame = true
-				break
-		# gpf_goals.glb also contains the static net panels; the live net is
-		# rendered from the C++ NetSim positions instead.
-		mesh_instance.visible = is_frame
-		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if is_frame \
-			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if is_frame:
-			for surface in mesh_instance.mesh.get_surface_count():
-				var source := mesh_instance.mesh.surface_get_material(surface)
-				if source == null:
-					continue
-				var frame_material := source.duplicate() as StandardMaterial3D
-				if frame_material != null:
-					mesh_instance.set_surface_override_material(surface, frame_material)
-					_frame_materials.append(frame_material)
+			if source == null:
+				continue
+			var frame_material := source.duplicate() as StandardMaterial3D
+			if frame_material != null:
+				mesh_instance.set_surface_override_material(surface, frame_material)
+				_frame_materials.append(frame_material)
 
 
 func _redraw(goal: int) -> void:

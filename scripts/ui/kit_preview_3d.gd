@@ -22,6 +22,106 @@ const ACTOR_BASIS := Basis(
 
 static var _pitch_texture_cache: ImageTexture
 static var _grass_texture_cache: ImageTexture
+# Keep the glb sources alive for the whole process: letting the last preview drop
+# them makes Godot purge the PackedScene, and the next preview reloads it (~78 ms).
+static var _body_source: PackedScene
+static var _ball_source: PackedScene
+# One diorama for the whole process: a root-parked SubViewport + 22 dressed
+# bodies. A fresh 320x240 World3D per kit screen cost ~46 ms on every entry.
+static var _shared_viewport: SubViewport
+static var _shared_preview: KitPreview3D
+static var _prewarm_started := false
+
+const PREVIEW_SIZE := Vector2i(320, 240)
+const NEUTRAL_KIT := {
+	"shirt": "#ffffff", "shorts": "#ffffff",
+	"pattern": "plain", "pattern_color": "#ffffff",
+}
+
+
+# Process-wide one-shot warm-up from the main menu: create the shared diorama,
+# build all 22 bodies and draw a couple of frames behind the menu's first draw.
+# Headless loads the shared sources but creates no 3D, so tests stay cheap.
+static func prewarm(parent: Node) -> bool:
+	if _prewarm_started:
+		return false
+	_prewarm_started = true
+	_body_packed()
+	_ball_packed()
+	if DisplayServer.get_name() == "headless" or parent == null or parent.get_tree() == null:
+		return false
+	var viewport := shared_viewport(parent)
+	if viewport == null:
+		return false
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_freeze_after_frames(viewport)
+	return true
+
+
+static func shared_preview(parent: Node) -> KitPreview3D:
+	_ensure_shared(parent)
+	return _shared_preview
+
+
+static func shared_viewport(parent: Node) -> SubViewport:
+	_ensure_shared(parent)
+	return _shared_viewport
+
+
+# Parked under the tree root: scene changes and freeing a kit screen never destroy
+# it, and it is freed only with the tree at exit.
+static func _ensure_shared(parent: Node) -> void:
+	if _shared_viewport != null and is_instance_valid(_shared_viewport):
+		return
+	var tree := parent.get_tree() if parent != null else null
+	if tree == null:
+		return
+	var host := Node.new()
+	host.name = "KitPreviewHost"
+	tree.root.add_child(host)
+	if not host.is_inside_tree():
+		host.queue_free()
+		return
+	var viewport := SubViewport.new()
+	viewport.name = "KitPreviewShared"
+	viewport.size = PREVIEW_SIZE
+	viewport.own_world_3d = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	viewport.disable_3d = false
+	host.add_child(viewport)
+	var preview := KitPreview3D.new()
+	preview.name = "Preview3D"
+	viewport.add_child(preview)
+	preview.set_kits(NEUTRAL_KIT, NEUTRAL_KIT)
+	preview._build()
+	_shared_viewport = viewport
+	_shared_preview = preview
+
+
+static func is_prewarmed() -> bool:
+	return _prewarm_started
+
+
+static func _freeze_after_frames(viewport: SubViewport) -> void:
+	var tree := viewport.get_tree()
+	for _frame in 3:
+		await tree.process_frame
+	if is_instance_valid(viewport):
+		viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+
+
+static func _body_packed() -> PackedScene:
+	if _body_source == null:
+		_body_source = load(BODY_SCENE) as PackedScene
+		if _body_source == null:
+			push_warning("KitPreview3D: could not load " + BODY_SCENE)
+	return _body_source
+
+
+static func _ball_packed() -> PackedScene:
+	if _ball_source == null:
+		_ball_source = load(BALL_SCENE) as PackedScene
+	return _ball_source
 
 # One captured idle/run pose from the C++ skeleton (14 bones, rotations only).
 # Keeping it static is enough for the preview and avoids running a match just
@@ -61,54 +161,45 @@ var away_kit: Dictionary = {}
 var body_scene: PackedScene
 var _actors: Node3D
 var _players: Array = []
-var _built := false
-
-
-func _ready() -> void:
-	_build()
 
 
 func set_kits(home: Dictionary, away: Dictionary) -> void:
 	home_kit = home.duplicate(true) if home is Dictionary else {}
 	away_kit = away.duplicate(true) if away is Dictionary else {}
-	if _built:
+	if not _players.is_empty():
 		_apply_kits()
 
 
+# Whole diorama in one synchronous call: the shared host is created at boot
+# (windowed) or on first use, when the one-time cost is expected.
 func _build() -> void:
-	if _built:
-		return
-	_built = true
 	_build_environment()
 	_build_pitch()
 	_actors = Node3D.new()
 	_actors.name = "Actors"
 	_actors.transform = Transform3D(ACTOR_BASIS, Vector3.ZERO)
 	add_child(_actors)
-	_build_players()
 	_build_ball()
-	_apply_kits()
+	body_scene = _body_packed()
+	if body_scene == null:
+		return
+	for index in HOME_FORMATION.size():
+		_spawn_body(0, HOME_FORMATION[index], PI)
+		_spawn_body(1, AWAY_FORMATION[index], 0.0)
 
 
 func _build_environment() -> void:
+	# The background is never in frame (the camera looks down at the 800 m grass
+	# plane), so a flat colour is only a cheap fill instead of a ProceduralSky;
+	# the fog goes with it.
 	var environment := Environment.new()
-	environment.background_mode = Environment.BG_SKY
+	environment.background_mode = Environment.BG_COLOR
+	environment.background_color = Color(0.58, 0.70, 0.82)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.52, 0.58, 0.66)
 	environment.ambient_light_energy = 0.55
 	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
 	environment.tonemap_exposure = 1.0
-	environment.fog_enabled = true
-	environment.fog_light_color = Color(0.42, 0.52, 0.62)
-	environment.fog_density = 0.0035
-	var sky := Sky.new()
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.12, 0.25, 0.48)
-	sky_material.sky_horizon_color = Color(0.58, 0.70, 0.82)
-	sky_material.ground_horizon_color = Color(0.20, 0.28, 0.24)
-	sky_material.sky_curve = 0.12
-	sky.sky_material = sky_material
-	environment.sky = sky
 	var world := WorldEnvironment.new()
 	world.name = "WorldEnvironment"
 	world.environment = environment
@@ -119,7 +210,7 @@ func _build_environment() -> void:
 	sun.rotation_degrees = Vector3(-52.0, -38.0, 0.0)
 	sun.light_color = Color(1.0, 0.92, 0.82)
 	sun.light_energy = 1.25
-	sun.shadow_enabled = true
+	sun.shadow_enabled = false
 	add_child(sun)
 
 	var fill := DirectionalLight3D.new()
@@ -175,17 +266,6 @@ func _build_pitch() -> void:
 
 
 
-func _build_players() -> void:
-	body_scene = load(BODY_SCENE) as PackedScene
-	if body_scene == null:
-		push_warning("KitPreview3D: could not load " + BODY_SCENE)
-		return
-	for index in HOME_FORMATION.size():
-		_spawn_body(0, HOME_FORMATION[index], PI)
-		_spawn_body(1, AWAY_FORMATION[index], 0.0)
-	_apply_kits()
-
-
 func _spawn_body(team: int, raw_position: Vector2, yaw: float) -> void:
 	var body := body_scene.instantiate() as Node3D
 	if body == null:
@@ -209,10 +289,11 @@ func _spawn_body(team: int, raw_position: Vector2, yaw: float) -> void:
 			skeleton.set_bone_pose_rotation(index,
 				Quaternion(value[0], value[1], value[2], value[3]))
 	_players.append({"team": team, "body": body})
+	_apply_kit(_players[-1])
 
 
 func _build_ball() -> void:
-	var scene := load(BALL_SCENE) as PackedScene
+	var scene := _ball_packed()
 	if scene == null:
 		return
 	var ball := scene.instantiate() as Node3D
@@ -225,14 +306,18 @@ func _build_ball() -> void:
 
 func _apply_kits() -> void:
 	for entry in _players:
-		var body := entry["body"] as Node3D
-		if body == null or not is_instance_valid(body):
-			continue
-		var kit: Dictionary = home_kit if int(entry["team"]) == 0 else away_kit
-		if kit.is_empty():
-			KitTexture.apply_color_to_body(body, Color(0.86, 0.88, 0.92))
-		else:
-			KitTexture.apply_to_body(body, kit)
+		_apply_kit(entry)
+
+
+func _apply_kit(entry: Dictionary) -> void:
+	var body := entry["body"] as Node3D
+	if body == null or not is_instance_valid(body):
+		return
+	var kit: Dictionary = home_kit if int(entry["team"]) == 0 else away_kit
+	if kit.is_empty():
+		KitTexture.apply_color_to_body(body, Color(0.86, 0.88, 0.92))
+	else:
+		KitTexture.apply_to_body(body, kit)
 
 
 static func _pitch_texture() -> ImageTexture:

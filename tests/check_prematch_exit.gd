@@ -52,6 +52,8 @@ func _run() -> void:
 	await _frames(10)
 	_check(current_scene != null and current_scene.name == "MainMenu",
 		"EXIT returns to the main menu")
+	# Let the swapped-out hub finish its deferred frees before the process exits.
+	await _frames(2)
 	ShellState.clear()
 	_finish()
 
