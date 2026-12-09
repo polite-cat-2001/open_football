@@ -77,6 +77,24 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	# Hint labels (music pill, bars) follow the last real input even when
+	# navigation is inactive; this is the single device tracker.
+	if event is InputEventMouseMotion or event is InputEventMouseButton:
+		_set_device(Device.MOUSE)
+	elif event is InputEventKey:
+		var any_key := event as InputEventKey
+		if any_key.pressed and not any_key.echo:
+			_set_device(Device.KEYBOARD)
+			_last_device_id = 0
+	elif event is InputEventJoypadButton:
+		var any_button := event as InputEventJoypadButton
+		if any_button.pressed:
+			_set_device(Device.GAMEPAD)
+			_last_device_id = int(any_button.device)
+	elif event is InputEventJoypadMotion:
+		var any_motion := event as InputEventJoypadMotion
+		_set_device(Device.GAMEPAD)
+		_last_device_id = int(any_motion.device)
 	if not _is_active():
 		return
 
@@ -167,6 +185,14 @@ func _input(event: InputEvent) -> void:
 
 func using_gamepad() -> bool:
 	return _last_device == Device.GAMEPAD
+
+
+func hint_text(keyboard: String, gamepad: String) -> String:
+	return gamepad if using_gamepad() else keyboard
+
+
+func hint_keys(keyboard: Array, gamepad: Array) -> Array:
+	return gamepad if using_gamepad() else keyboard
 
 
 func last_device_id() -> int:
