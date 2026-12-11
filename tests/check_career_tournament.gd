@@ -251,6 +251,14 @@ func _run() -> void:
 					continue
 				dk.data["results"][str(fixture.get("id", ""))] = \
 					CareerSeason.simulate(dk.seed, fixture, dk_strengths)
+			var last_date := ""
+			for value in dk.schedule:
+				var fixture: Dictionary = value
+				var date := str(fixture.get("date", ""))
+				if dk.results.has(str(fixture.get("id", ""))) and date > last_date:
+					last_date = date
+			if not last_date.is_empty():
+				dk.data["date"] = CareerSeason.add_days(last_date, 1)
 			var dk_snapshot := CareerFactory.snapshot(catalog, dk)
 			var dk_model := CareerTournamentModel.screen(dk_snapshot, dk, catalog)
 			var split: Dictionary = dk_model["sections"].get(dk.league_id, {})
@@ -281,6 +289,67 @@ func _run() -> void:
 				"the ranking table keeps the European zones")
 			_check((split_regular.get("markers", []) as Array).is_empty(),
 				"the regular table has no invented zones")
+
+	# Apertura/Clausura are two tournaments: separate chips, two tables each.
+	var ar_teams: Array = catalog.all_teams_for_league("ARGC")
+	_check(not ar_teams.is_empty(), "the Argentine league has clubs")
+	if not ar_teams.is_empty():
+		var ar_id := int(str((ar_teams[0] as Dictionary).get("id", "0")))
+		var ar := CareerFactory.create(catalog, ar_id, "Phase Test", 189, 34)
+		_check(ar != null, "the Argentine career is created: " + CareerFactory.last_error)
+		if ar != null:
+			var ar_strengths := {}
+			for value in ar_teams:
+				var id := str((value as Dictionary).get("id", ""))
+				ar_strengths[id] = float(
+					catalog.load_team_rating(int(id)).get("average", 55.0))
+			if not (ar.data.get("results") is Dictionary):
+				ar.data["results"] = {}
+			for value in ar.schedule:
+				var fixture: Dictionary = value
+				if str(fixture.get("stage", "")) == "apertura_regular":
+					ar.data["results"][str(fixture.get("id", ""))] = \
+						CareerSeason.simulate(ar.seed, fixture, ar_strengths)
+			for value in ar.schedule:
+				var fixture: Dictionary = value
+				if str(fixture.get("stage", "")) != "clausura_regular":
+					continue
+				if int(fixture.get("stage_round", 0)) > 5:
+					continue
+				ar.data["results"][str(fixture.get("id", ""))] = \
+					CareerSeason.simulate(ar.seed, fixture, ar_strengths)
+			var ar_last := ""
+			for value in ar.schedule:
+				var fixture: Dictionary = value
+				var date := str(fixture.get("date", ""))
+				if ar.results.has(str(fixture.get("id", ""))) and date > ar_last:
+					ar_last = date
+			if not ar_last.is_empty():
+				ar.data["date"] = CareerSeason.add_days(ar_last, 1)
+			var ar_snapshot := CareerFactory.snapshot(catalog, ar)
+			var ar_model := CareerTournamentModel.screen(ar_snapshot, ar, catalog)
+			var phase_ids: Array = []
+			for value in ar_model.get("competitions", []):
+				var comp: Dictionary = value
+				if str(comp.get("base_id", "")) == ar.league_id:
+					phase_ids.append(str(comp.get("id", "")))
+			_check(phase_ids.has("ARGC:apertura")
+				and phase_ids.has("ARGC:clausura"),
+				"the league splits into Apertura and Clausura chips")
+			_check(phase_ids.has("ARGC:aggregate"),
+				"the season aggregate is a separate Season chip")
+			var apertura: Dictionary = ar_model["sections"].get(
+				"ARGC:apertura", {})
+			var clausura: Dictionary = ar_model["sections"].get(
+				"ARGC:clausura", {})
+			_check((apertura.get("tables", []) as Array).size() == 2,
+				"the Apertura tab has its two groups")
+			_check((clausura.get("tables", []) as Array).size() == 2,
+				"the Clausura tab has its two groups")
+			_check(bool(clausura.get("current", false)),
+				"the current phase is marked")
+			_check(str(clausura.get("note", "")).contains("aggregate"),
+				"the link to the season aggregate is written under the table")
 	_finish()
 
 

@@ -104,15 +104,17 @@ static func facts(career: Career, competition_id: String,
 	if not league.is_empty():
 		var label := competition_id
 		var country := ""
+		var league_row := {}
 		if catalog != null:
-			var row: Dictionary = catalog.league_by_id(competition_id)
-			label = str(row.get("name", label))
-			country = str(catalog.country_by_id(_int(row.get("country_id"), 0))
+			league_row = catalog.league_by_id(competition_id)
+			label = str(league_row.get("name", label))
+			country = str(catalog.country_by_id(_int(league_row.get("country_id"), 0))
 				.get("name", ""))
 		var format_key := _league_format_key(league)
 		return {
 			"competition": competition_id, "kind": "league", "format": format_key,
-			"country": country, "label": label,
+			"country": country, "label": label, "league": league_row,
+			"logo_type": "league",
 			"lines": _league_lines(career, competition_id, league, catalog, format_key),
 		}
 	return _continental(career, competition_id)

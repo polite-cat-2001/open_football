@@ -98,6 +98,15 @@ static func country_flag(country: Dictionary) -> Texture2D:
 
 
 static func league_logo(league: Dictionary) -> Texture2D:
+	# The legacy league files are the old prototype set: several are federation
+	# crests or retired competition logos. The Transfermarkt raster is the
+	# current competition logo, so prefer it when the league has one.
+	var public_id := str(league.get("id", ""))
+	if not public_id.is_empty():
+		var current := load_texture_mipmapped(
+			"raster/tournaments/%s.png" % public_id)
+		if current != null:
+			return current
 	# Legacy media names stay keyed by the old numeric league id; the league's
 	# public id is its transfermarkt code.
 	var legacy_id := int(league.get("legacy_id", 0))
