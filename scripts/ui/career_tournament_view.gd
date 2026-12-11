@@ -46,6 +46,21 @@ const TABLE_COLUMNS := [
 	{"key": "goal_difference", "width": 70.0, "label": "GD", "align": "right"},
 	{"key": "points", "width": 60.0, "label": "PTS", "align": "right"},
 ]
+# The two-column split gives a table half the canvas. The number columns give
+# their width back to the club name instead of clipping it.
+const TABLE_COLUMNS_NARROW := [
+	{"key": "position", "width": 30.0, "label": "#", "align": "left"},
+	{"key": "crest", "width": 20.0, "label": "", "align": "left"},
+	{"key": "club_name", "width": 0.0, "label": "CLUB", "align": "left"},
+	{"key": "played", "width": 38.0, "label": "P", "align": "right"},
+	{"key": "won", "width": 34.0, "label": "W", "align": "right"},
+	{"key": "drawn", "width": 34.0, "label": "D", "align": "right"},
+	{"key": "lost", "width": 34.0, "label": "L", "align": "right"},
+	{"key": "goals_for", "width": 44.0, "label": "GF", "align": "right"},
+	{"key": "goals_against", "width": 44.0, "label": "GA", "align": "right"},
+	{"key": "goal_difference", "width": 46.0, "label": "GD", "align": "right"},
+	{"key": "points", "width": 44.0, "label": "PTS", "align": "right"},
+]
 const GROUP_COLUMNS := [
 	{"key": "position", "width": 24.0, "label": "#", "align": "left"},
 	{"key": "crest", "width": 16.0, "label": "", "align": "left"},
@@ -77,6 +92,9 @@ var split_columns := true
 var _open := false
 var _card_rect := Rect2()
 var _own_y := -1.0
+var _own_table_y := -1.0
+var _own_table_h := 0.0
+var _own_current := false
 var _row_h := TABLE_ROW_H
 
 
@@ -127,10 +145,15 @@ func _ready() -> void:
 func setup(model: Dictionary) -> void:
 	_model = model
 	_index = 0
-	_build_chips(_as_array(model.get("competitions", [])))
+	var competitions: Array = _as_array(model.get("competitions", []))
+	for index in range(competitions.size()):
+		if bool((competitions[index] as Dictionary).get("current", false)):
+			_index = index
+			break
+	_build_chips(competitions)
 	render()
 	_scroll.scroll_vertical = 0
-	_scroll_to_own()
+	_defer_scroll()
 
 
 func open() -> void:
@@ -138,7 +161,7 @@ func open() -> void:
 	visible = true
 	move_to_front()
 	_scroll.scroll_vertical = 0
-	_scroll_to_own()
+	_defer_scroll()
 
 
 func close() -> void:
@@ -175,7 +198,7 @@ func switch_competition(delta: int) -> void:
 	_index = posmod(_index + delta, competitions.size())
 	render()
 	_scroll.scroll_vertical = 0
-	_scroll_to_own()
+	_defer_scroll()
 
 
 func scroll_step(direction: int) -> void:
@@ -225,6 +248,9 @@ func render() -> void:
 	_lines = null
 	_bracket_lines.clear()
 	_own_y = -1.0
+	_own_table_y = -1.0
+	_own_table_h = 0.0
+	_own_current = false
 	_chips_style()
 	_update_header()
 	var section := current_section()
@@ -263,7 +289,7 @@ func _update_header() -> void:
 	_logo.texture = texture
 	_logo.visible = texture != null
 	_monogram.visible = texture == null
-	_monogram.text = str(section.get("id", "")).to_upper()
+	_monogram.text = str(section.get("base_id", section.get("id", ""))).to_upper()
 
 
 func _build_chips(competitions: Array) -> void:
@@ -362,29 +388,38 @@ func _render_table_block(section: Dictionary, table: Dictionary,
 	if with_header:
 		_render_stage_head(panel, table, y, width)
 		y += STAGE_HEAD_H
+	var columns := _table_columns(width)
 	var rows: Array = _as_array(table.get("rows", []))
 	var markers := _markers_by_after(_as_array(table.get("markers", [])))
 	var zones := _zone_rows(markers, rows.size())
-	var head := _make_row(TABLE_COLUMNS, true)
+	var head := _make_row(columns, true)
 	_fill_row(head, {}, true)
 	_place_row(head, y, TABLE_HEAD_H, width)
 	panel.add_child(head["root"])
 	y += TABLE_HEAD_H
 	y += _render_legend(_as_array(table.get("markers", [])), y, width, panel)
 	var own := str(_model.get("club_id", ""))
+	var stage_current := bool(table.get("current", false))
+	var own_here := false
 	for index in range(rows.size()):
 		var row: Dictionary = rows[index]
-		var item := _make_row(TABLE_COLUMNS, false)
+		var item := _make_row(columns, false)
 		_fill_row(item, row, false)
 		item["own"] = bool(row.get("own", false)) \
 			or str(row.get("club_id", "")) == own
 		var zone: Dictionary = zones[index] if zones[index] is Dictionary else {}
 		_place_row(item, y, TABLE_ROW_H, width, _zone_tint(zone))
 		panel.add_child(item["root"])
-		if item["own"] and _own_y < 0.0:
+		if item["own"] and (_own_y < 0.0
+				or (stage_current and not _own_current)):
 			_own_y = offset.y + y
+			_own_current = stage_current
+			own_here = true
 		y += TABLE_ROW_H
 	y = _render_note(table, y, width, panel)
+	if own_here:
+		_own_table_y = offset.y
+		_own_table_h = y
 	panel.size = Vector2(width, y)
 	return y
 
@@ -404,6 +439,10 @@ func _render_stage_head(parent: Control, table: Dictionary, y: float,
 	meta.position = Vector2(width - 204.0, y + 5.0)
 	meta.size = Vector2(200.0, 16.0)
 	parent.add_child(meta)
+
+
+func _table_columns(width: float) -> Array:
+	return TABLE_COLUMNS_NARROW if width < 900.0 else TABLE_COLUMNS
 
 
 func _make_row(columns: Array, head: bool) -> Dictionary:
@@ -431,6 +470,9 @@ func _make_row(columns: Array, head: bool) -> Dictionary:
 			UiTheme.inter(600) if head else UiTheme.inter(500), UiTokens.INK_2)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT \
 			if str(column.get("align", "")) == "right" else HORIZONTAL_ALIGNMENT_LEFT
+		if str(column.get("key", "")) == "club_name":
+			label.clip_text = true
+			label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		root.add_child(label)
 		cells[str(column.get("key", ""))] = label
 	return {"root": root, "bg": bg, "rail": rail, "cells": cells,
@@ -1155,13 +1197,25 @@ func _update_pinned() -> void:
 			stack_y += TIE_H + PIN_GAP
 
 
+func _defer_scroll() -> void:
+	await get_tree().process_frame
+	_scroll_to_own()
+
+
 func _scroll_to_own() -> void:
-	if _own_y < 0.0:
+	if _own_y < 0.0 or _scroll == null or not is_inside_tree():
 		return
 	var view := _scroll.size.y
 	if view <= 0.0:
 		return
+	# A whole table is more useful than a single row: open with the club's
+	# current table at the top when it fits, otherwise bring the row into view.
+	if _own_table_y >= 0.0 and _own_table_h > 0.0 \
+			and _own_table_h <= view - 8.0:
+		_scroll.scroll_vertical = maxi(0, int(_own_table_y - 8.0))
+		return
 	if _own_y + _row_h <= view:
+		_scroll.scroll_vertical = 0
 		return
 	_scroll.scroll_vertical = maxi(0, int(_own_y - view * 0.35))
 

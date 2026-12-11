@@ -82,6 +82,10 @@ func setup(facts: Dictionary) -> void:
 	parts.append(str(KINDS.get(str(facts.get("kind", "")), "TOURNAMENT")))
 	_eyebrow.text = " · ".join(parts)
 	var texture := UiAssets.tournament_logo(competition)
+	if str(facts.get("logo_type", "")) == "league":
+		var value = facts.get("league", {})
+		var league: Dictionary = value if value is Dictionary else {}
+		texture = UiAssets.usable_texture(UiAssets.league_logo(league))
 	_logo.texture = texture
 	_logo.visible = texture != null
 	_monogram.visible = texture == null

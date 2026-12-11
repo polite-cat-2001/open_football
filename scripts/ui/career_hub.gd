@@ -1084,10 +1084,16 @@ func _close_intro() -> void:
 func _open_rules_from_screen() -> void:
 	if _intro.is_open() or not overlay.is_open():
 		return
-	var id := overlay.current_id()
+	var section := overlay.current_section()
+	var id := str(section.get("base_id", section.get("id", "")))
 	if id.is_empty():
 		return
-	_intro.setup(CareerIntro.facts(_career, id, CareerSession.catalog))
+	var facts := CareerIntro.facts(_career, id, CareerSession.catalog)
+	if not str(section.get("phase", "")).is_empty():
+		# Apertura/Clausura are separate tournaments: the shared league facts
+		# must not title the Apertura card with the league's Clausura name.
+		facts["label"] = str(section.get("label", facts.get("label", "")))
+	_intro.setup(facts)
 	_intro.open()
 	_intro_from_screen = true
 
