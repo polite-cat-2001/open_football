@@ -11354,6 +11354,140 @@
    "confidence": "medium",
    "source": "https://www.transfermarkt.com/x/startseite/wettbewerb/FR5H",
    "note": "Championnat National 2 group, 13 clubs; the season window follows the French calendar (August to May). Added from Transfermarkt on 2026-11-21 (clubs, squads, logos, kits)."
+  },
+  "RSK1": {
+   "start_md": "02-28",
+   "end_md": "12-06",
+   "filled": "",
+   "phases": "split",
+   "relegation": {
+    "slots": 1,
+    "playoff": true
+   },
+   "tiebreak": [
+    "points",
+    "goals_scored",
+    "goal_difference",
+    "wins",
+    "head_to_head_points"
+   ],
+   "transfer_windows": [],
+   "confidence": "high",
+   "source": "https://en.wikipedia.org/wiki/2026_K_League_1",
+   "note": "2026 K League 1: 12 clubs, 33 rounds (triple round-robin), then Final A / Final B of six clubs with five more rounds (38 total); points and goals carry. The 12th is relegated directly and the 11th plays the K League 2 promotion play-off winner. The game moves one club each way and does not simulate that play-off. 2026 is an expansion season (K League 1 grows to 14 in 2027), so the real movement was one down and three or four up; the game keeps the league at 12.",
+   "format": {
+    "season": "2026",
+    "start_md": "02-28",
+    "end_md": "12-06",
+    "champion": "stage:championship",
+    "stages": [
+     {
+      "id": "regular",
+      "kind": "league",
+      "label": "Regular season",
+      "start_md": "02-28",
+      "end_md": "11-01",
+      "precision": "day",
+      "rounds": 33,
+      "entrants": [
+       {
+        "rule": "all"
+       }
+      ],
+      "champion": "table"
+     },
+     {
+      "id": "championship",
+      "kind": "group",
+      "label": "Final A",
+      "start_md": "11-08",
+      "end_md": "12-06",
+      "precision": "day",
+      "rounds": 5,
+      "entrants": [
+       {
+        "rule": "top",
+        "from": "regular",
+        "rank": 1,
+        "n": 6
+       }
+      ],
+      "champion": "none",
+      "groups": {
+       "sizes": [
+        6
+       ],
+       "assign": "seeded"
+      },
+      "schedule": {
+       "kind": "per_group"
+      }
+     },
+     {
+      "id": "relegation",
+      "kind": "group",
+      "label": "Final B",
+      "start_md": "11-08",
+      "end_md": "12-06",
+      "precision": "day",
+      "rounds": 5,
+      "entrants": [
+       {
+        "rule": "rest",
+        "from": "regular"
+       }
+      ],
+      "champion": "none",
+      "groups": {
+       "sizes": [
+        6
+       ],
+       "assign": "seeded"
+      },
+      "schedule": {
+       "kind": "per_group"
+      }
+     }
+    ],
+    "carry": {
+     "points": "full",
+     "goals": "carry"
+    },
+    "promotion": [
+     {
+      "rule": "none"
+     }
+    ],
+    "relegation": [
+     {
+      "rule": "bottom",
+      "from": "relegation",
+      "slots": 1
+     }
+    ],
+    "note": "33 rounds, then 6+6 for five more. The bottom of Final B is relegated; the play-off place is documented but not played."
+   }
+  },
+  "RSK2": {
+   "start_md": "02-28",
+   "end_md": "11-29",
+   "filled": "",
+   "phases": "single",
+   "relegation": {
+    "slots": 0,
+    "playoff": false
+   },
+   "tiebreak": [
+    "points",
+    "goals_scored",
+    "goal_difference",
+    "wins",
+    "head_to_head_points"
+   ],
+   "transfer_windows": [],
+   "confidence": "high",
+   "source": "https://en.wikipedia.org/wiki/2026_K_League_2",
+   "note": "2026 K League 2: 17 clubs, 34 rounds (double round-robin with two byes). The champion is promoted directly; 3rd-6th play a promotion play-off whose winner is promoted (the 2026 expansion also sent 2nd up). The last club faces the K3 champion, but K3 is not in the game database, so the game keeps K League 2 closed at the bottom and moves one club up."
   }
  }
 }

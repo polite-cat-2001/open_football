@@ -133,7 +133,7 @@ static func create(
 
 static func build_schedule(club_ids: Array, start_date := Career.START_DATE,
 		end_date := "", rules: Array = [], scope := "world",
-		dates: Array = []) -> Array:
+		dates: Array = [], target_rounds := 0) -> Array:
 	var teams: Array = []
 	var seen := {}
 	for club_id in club_ids:
@@ -167,16 +167,24 @@ static func build_schedule(club_ids: Array, start_date := Career.START_DATE,
 		rotation = next_rotation
 
 	var fixtures: Array = []
-	var total_rounds: int = rounds.size() * 2
+	var base_rounds: int = rounds.size()
+	var double_rounds: int = base_rounds * 2
+	# A triple round-robin asks for more rounds than the double round-robin
+	# holds; the extra cycles repeat it with the venues swapped.
+	var total_rounds: int = target_rounds if target_rounds > double_rounds \
+		else double_rounds
 	var span := 0
 	if not str(end_date).is_empty():
 		span = CareerSeason.days_between(start_date, str(end_date))
 	var planned := dates
 	if planned.is_empty():
 		planned = _round_dates(start_date, str(end_date), total_rounds, rules, scope)
-	for half in [0, 1]:
-		for round_index in range(rounds.size()):
-			var round_no: int = int(half) * rounds.size() + round_index + 1
+	var cycles: int = int(ceil(float(total_rounds) / float(base_rounds)))
+	for cycle in range(cycles):
+		for round_index in range(base_rounds):
+			var round_no: int = cycle * base_rounds + round_index + 1
+			if round_no > total_rounds:
+				break
 			var match_date := _round_date(start_date, span, round_no, total_rounds)
 			if round_no <= planned.size():
 				match_date = str(planned[round_no - 1])
@@ -184,7 +192,7 @@ static func build_schedule(club_ids: Array, start_date := Career.START_DATE,
 			for match_index in range(pairs.size()):
 				var home: String = str(pairs[match_index][0])
 				var away: String = str(pairs[match_index][1])
-				if half == 1:
+				if cycle % 2 == 1:
 					var swap := home
 					home = away
 					away = swap
