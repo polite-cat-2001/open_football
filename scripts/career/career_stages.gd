@@ -306,8 +306,9 @@ static func _schedule(ids: Array, start_date: String, end_date: String,
 		# day.
 		dates = CareerCalendar.round_dates(start_date, end_date, int(rounds),
 			rules, scope)
+	var target := int(rounds) if rounds is int or rounds is float else 0
 	var fixtures := CareerFactory.build_schedule(ids, start_date, end_date, rules,
-		scope, dates)
+		scope, dates, target)
 	if rounds is int or rounds is float:
 		var limit := int(rounds)
 		var filtered: Array = []
