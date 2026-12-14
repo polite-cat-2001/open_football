@@ -171,11 +171,21 @@ func _team_package(squad: Dictionary, lineup: MatchLineup, side: String,
 			"position": entry.get("position", Vector2.ZERO),
 		})
 
+	var raw_country = team.get("country_id")
+	var country_id := int(raw_country) if raw_country != null else 0
+	var raw_career_logo = team.get("career_logo")
+	var career_logo := str(raw_career_logo) if raw_career_logo != null else ""
+	var raw_league_id = team.get("league_id")
+	var league_id := str(raw_league_id) if raw_league_id != null else ""
+
 	return {
 		"database_id": team_id,
+		"league_id": league_id,
+		"country_id": country_id,
 		"name": str(team.get("name", "")),
 		"short_name": str(team.get("shortname", "")),
 		"league": league_name,
+		"career_logo": career_logo,
 		"logo_url": _asset_url(team.get("logo_url", "")),
 		"kit_url": _asset_url(team.get("kit_url", "")),
 		"kit": kit,

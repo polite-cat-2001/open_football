@@ -371,10 +371,7 @@ func show_ready() -> void:
 	_ready_seq += 1
 	var seq := _ready_seq
 	var team: Dictionary = _package.get("home" if _team_id == 0 else "away", {})
-	ready_view.crest = UiAssets.usable_texture(UiAssets.team_logo({
-		"id": int(team.get("database_id", 0)),
-		"logo_url": str(team.get("logo_url", "")),
-	}))
+	ready_view.crest = UiAssets.package_crest(team)
 	ready_view.team_name = str(team.get("name", "")).to_upper()
 	ready_view.ready_text = "READY!"
 	ready_view.queue_redraw()

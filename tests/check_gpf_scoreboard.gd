@@ -109,6 +109,8 @@ func _run() -> void:
 		and tv.anchor_right == 1.0 and tv.offset_right < 0.0,
 		"the PDTV logo sits in the top-right corner")
 
+	_check_unified_package_crests(hud, board)
+
 	if failures.is_empty():
 		print("CHECK PASS: match scoreboard")
 		quit(0)
@@ -116,3 +118,42 @@ func _run() -> void:
 		for failure in failures:
 			print("CHECK FAIL: ", failure)
 		quit(1)
+
+
+func _check_unified_package_crests(hud: GpfHud, board: MatchScoreboard) -> void:
+	var catalog := TeamCatalog.new()
+	if not catalog.load_data_root():
+		_check(false, "unified catalog loads for crest check: " + catalog.error)
+		return
+	var package := MatchPackage.new().build_from_ids(catalog, 131, 418)
+	_check(not package.is_empty(), "real match package builds for Barcelona vs Real Madrid")
+	if package.is_empty():
+		return
+	var home_row := catalog.team_by_id(131)
+	var away_row := catalog.team_by_id(418)
+	var home_path := str(home_row.get("career_logo", "")).trim_prefix("/")
+	var away_path := str(away_row.get("career_logo", "")).trim_prefix("/")
+	var expected_home := UiAssets.load_texture_mipmapped(home_path)
+	var expected_away := UiAssets.load_texture_mipmapped(away_path)
+	_check(expected_home != null and expected_away != null,
+		"unified data root ships Barcelona and Real Madrid emblems")
+	hud.set_match_package(package)
+	_check(board.home_crest == expected_home,
+		"in-match scoreboard uses unified career_logo emblem for home club")
+	_check(board.away_crest == expected_away,
+		"in-match scoreboard uses unified career_logo emblem for away club")
+	var sub_stack := hud.get("substitution_stack") as SubstitutionStack
+	_check(sub_stack != null and sub_stack.get("_home_crest") == expected_home
+		and sub_stack.get("_away_crest") == expected_away,
+		"substitution stack uses the same unified club emblems")
+	var nat_id := catalog.national_league_id()
+	if not nat_id.is_empty():
+		var nationals := catalog.teams_for_league(nat_id)
+		if not nationals.is_empty():
+			var nat_team: Dictionary = nationals[0]
+			var nat_pkg := MatchPackage.new().build_from_ids(
+				catalog, int(nat_team["id"]), 418)
+			if not nat_pkg.is_empty():
+				var nat_crest := UiAssets.package_crest(nat_pkg["home"])
+				_check(nat_crest != null and nat_crest.get_image().has_mipmaps(),
+					"national team package crest resolves through unified flag/logo lookup")

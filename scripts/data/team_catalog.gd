@@ -680,8 +680,8 @@ func load_squad(team_id: int) -> Dictionary:
 	var national := str(league.get("name", "")) == NATIONAL_LEAGUE_NAME
 
 	var team_rows := reader.select_indexed("teams", "id", team_id,
-		PackedStringArray(["id", "name", "league_id", "shortname", "color1", "color2",
-			"logo_url", "kit_url", "formation_xml", "formation_factory_xml",
+		PackedStringArray(["id", "name", "league_id", "country_id", "shortname", "color1", "color2",
+			"logo_url", "career_logo", "kit_url", "formation_xml", "formation_factory_xml",
 			"tactics_xml", "tactics_factory_xml"]))
 	if not _query_ok("teams") or team_rows.is_empty():
 		return {}
