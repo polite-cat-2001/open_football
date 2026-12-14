@@ -8,7 +8,7 @@ namespace Gpf
     //
     // ШОВ MentalImage: оригинал спрашивает `mentalImage->GetBallPrediction(t)` — «мяч, каким игрок
     // его помнит». Порт всюду берёт объективный `Ball.Predict(t)`; это главное системное
-    // приближение, оно уже задокументировано в [[расхождения-с-оригиналом]] и снимается фазой 8.
+    // приближение, оно уже задокументировано в [[original-divergences]] и снимается фазой 8.
     //
     // `Match*`/`Player*` развёрнуты в плоские аргументы — тот же приём, что в `TouchVectors`.
     public partial class AiFunctions : RefCounted

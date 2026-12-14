@@ -332,7 +332,7 @@ func _check_trace_whitelist() -> void:
 	var b := _write_trace("t_g.csv", port)
 
 	var always := _write_whitelist("wl_always.txt",
-		"# комментарий\nanim_name|always|расхождения-с-оригиналом.md, строка про отбор клипа\n")
+		"# комментарий\nanim_name|always|original-divergences.md, строка про отбор клипа\n")
 	var r := Trace.compare(a, b, _mref, _mport, always)
 	if r.verdict != "mismatch" or r.first_field != "frame_num" or r.first_tick != 9:
 		_fail("поле из белого списка не исключено: вердикт '%s', %s на тике %d"

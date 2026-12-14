@@ -17,7 +17,7 @@ namespace Gpf
     // здесь лишь собирает PlayerCommand и делегирует). Это закрывает бывший открытый вопрос
     // фазы 3: движение раньше по ошибке шло по базовому AnimSelector (humanoidbase.cpp,
     // фаза 2) — расхождение с путём игроков было задокументировано в
-    // docs/wiki/открытые-вопросы.md. AnimSelector.SelectMovementInternal остался портом базовой
+    // docs/wiki/open-questions.md. AnimSelector.SelectMovementInternal остался портом базовой
     // ветки для судей (голый HumanoidBase), которые SelectAnim наследника не вызывают. Порядок
     // тика и startPos/startAngle наследника совпадают с базой (humanoid.cpp:120-138, :270-271).
     // Smuggle-поля (Action*/Movement*-офсеты и *Movement в SpatialState) до фазы 4 — нули,

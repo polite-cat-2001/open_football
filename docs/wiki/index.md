@@ -6,88 +6,88 @@ Windows-only). Страницы здесь **поддерживаются в а�
 `docs/superpowers/specs/` и `docs/superpowers/plans/` и **не редактируются** — это первоисточники
 на момент задачи.
 
-Начинать с [[архитектура]]. Хронология проекта (вехи, крупные фичи, отвергнутые подходы) —
+Начинать с [[architecture]]. Хронология проекта (вехи, крупные фичи, отвергнутые подходы) —
 append-only `log.md` в корне репозитория.
 
 ⚠️ **С 2026-08-04 проект в режиме полного порта.** Портируется вся игра GameplayFootball, а не только
 ядро: судья, командный ИИ, стандарты, поле, сетка, камеры, ассеты, UI. Большинство страниц ниже описывают
 подсистемы, которые **будут замещены** и уедут в `legacy/` — они верны на сегодня, но развивать их
-перестали. Читать сначала [[порт-gameplayfootball]] и [[расхождения-с-оригиналом]], спека решения —
+перестали. Читать сначала [[gameplayfootball-port]] и [[original-divergences]], спека решения —
 `docs/superpowers/specs/2026-08-04-full-port-scope-roadmap-design.md`.
 
 ## Ядро и презентация
 
 | Страница | О чём |
 |---|---|
-| [[архитектура]] | один «мозг» match_manager, сквозная схема, компонент-мозги, инварианты |
-| [[фабрика-игроков]] | `PlayerFactory`/`Team`/`PlayerConfig`, ИИ как `Brain`-компонент, ростер |
-| [[презентация-и-ассеты]] | `PlayerVisual`, AnimationTree, конвейер Mixamo → Godot |
-| [[поле-и-камера]] | система координат поля (FIFA), камеры (broadcast / 3-е лицо) |
+| [[architecture]] | один «мозг» match_manager, сквозная схема, компонент-мозги, инварианты |
+| [[player-factory]] | `PlayerFactory`/`Team`/`PlayerConfig`, ИИ как `Brain`-компонент, ростер |
+| [[presentation-assets]] | `PlayerVisual`, AnimationTree, конвейер Mixamo → Godot |
+| [[pitch-camera]] | система координат поля (FIFA), камеры (broadcast / 3-е лицо) |
 
 ## Движение и мяч
 
 | Страница | О чём |
 |---|---|
-| [[локомоция]] | `PlayerMotor`: velocity+inertia, слои коллизий |
-| [[мяч-и-дриблинг]] | `ball_controller`: `BallState`, lead-follow дриблинг, отскок, curl |
-| [[подкат-и-падение]] | слайд-подкат, два радиуса попадания, анимационная цепочка падения |
+| [[locomotion]] | `PlayerMotor`: velocity+inertia, слои коллизий |
+| [[ball-dribbling]] | `ball_controller`: `BallState`, lead-follow дриблинг, отскок, curl |
+| [[tackle-fall]] | слайд-подкат, два радиуса попадания, анимационная цепочка падения |
 
 ## Атака
 
 | Страница | О чём |
 |---|---|
-| [[пас]] | пять типов паса, `PassSystem`, авто-наводка, приём, стенка, перехват |
-| [[удар]] | `ShotSystem`: настильный/черпачок/кручёный, непрерывный прицел, очередь |
+| [[pass-system]] | пять типов паса, `PassSystem`, авто-наводка, приём, стенка, перехват |
+| [[shot-system]] | `ShotSystem`: настильный/черпачок/кручёный, непрерывный прицел, очередь |
 
 ## Ворота и вратарь
 
 | Страница | О чём |
 |---|---|
-| [[сетка-ворот]] | объёмная Verlet-сетка, стоп мяча, поток гола (Law 10), заморозка ИИ |
-| [[вратарь]] | ИИ-сейвер → HANDS/OUTFIELD/RETURNING, бэк-пас, два голкипера |
+| [[goal-net]] | объёмная Verlet-сетка, стоп мяча, поток гола (Law 10), заморозка ИИ |
+| [[goalkeeper]] | ИИ-сейвер → HANDS/OUTFIELD/RETURNING, бэк-пас, два голкипера |
 
 ## Стандартные положения
 
 | Страница | О чём |
 |---|---|
-| [[стандарты-и-intent-seam]] | per-actor intent-шов, `SetPiecePresentation`, судья, общий контур |
-| [[начальный-удар]] | kickoff — единственный с реальной диспетчеризацией судьёй |
-| [[пенальти]] | `PenaltyController`/`PenaltyLogic`, P и Alt+K (в наши ворота) |
-| [[штрафной]] | `FreeKickController`/`FreeKickLogic`, стенка, curl |
-| [[угловой]] | `CornerController`, навес head/standard/свеча, короткая опция |
-| [[ввод-от-ворот]] | `GoalKickController`, бьёт вратарь, две расчистки |
-| [[вбрасывание]] | `ThrowInController`, мяч в руках, правило 2 м |
+| [[set-pieces-intent-seam]] | per-actor intent-шов, `SetPiecePresentation`, судья, общий контур |
+| [[kickoff]] | kickoff — единственный с реальной диспетчеризацией судьёй |
+| [[penalty]] | `PenaltyController`/`PenaltyLogic`, P и Alt+K (в наши ворота) |
+| [[free-kick]] | `FreeKickController`/`FreeKickLogic`, стенка, curl |
+| [[corner]] | `CornerController`, навес head/standard/свеча, короткая опция |
+| [[goal-kick]] | `GoalKickController`, бьёт вратарь, две расчистки |
+| [[throw-in]] | `ThrowInController`, мяч в руках, правило 2 м |
 
 ## Оболочка и данные
 
 | Страница | О чём |
 |---|---|
-| [[каталог-команд]] | `SqliteReader`/`TeamCatalog`/`ShellState`, экран выбора лиг и команд из базы |
-| [[статы-и-формация]] | `PlayerStats`/`Formation`, нормализация схемы, экран состава, эталон C++ |
-| [[пакет-матча]] | `MatchPackage`, прематч, `set_match_package` в C++, статы/позиции без чтения базы |
-| [[план-игры]] | `GpfGamePlan`: вкладки, bench/reserve, READY, фото/радар, сетевые правки состава |
-| [[ввод-и-контроллеры]] | выбор стороны/устройства, `InputSetup`, геймпад и клавиатура в C++ |
-| [[дизайн-система-ui]] | `UiTokens`/`UiTheme`/`UiNav`/`UiTransition`, общий Stage/`UiScreen`, бенто-меню, `SideSelectView`/`TeamSelectView`/`KitSelectView`/`MatchHubView`, сетевые меню/OSK/Back-голосование |
-| [[система-настроек]] | общий экран SettingsScreen в главном меню/паузе/хабе, `SettingsStore` (`user://settings.cfg`), мост настроек в C++ |
-| [[музыка]] | `UiMusic`: треки из `assets/music`, шафл, фейды, тишина в матче, now-playing пилюля, music volume |
+| [[team-catalog]] | `SqliteReader`/`TeamCatalog`/`ShellState`, экран выбора лиг и команд из базы |
+| [[stats-formation]] | `PlayerStats`/`Formation`, нормализация схемы, экран состава, эталон C++ |
+| [[match-package]] | `MatchPackage`, прематч, `set_match_package` в C++, статы/позиции без чтения базы |
+| [[game-plan]] | `GpfGamePlan`: вкладки, bench/reserve, READY, фото/радар, сетевые правки состава |
+| [[input-controllers]] | выбор стороны/устройства, `InputSetup`, геймпад и клавиатура в C++ |
+| [[ui-design-system]] | `UiTokens`/`UiTheme`/`UiNav`/`UiTransition`, общий Stage/`UiScreen`, бенто-меню, `SideSelectView`/`TeamSelectView`/`KitSelectView`/`MatchHubView`, сетевые меню/OSK/Back-голосование |
+| [[settings]] | общий экран SettingsScreen в главном меню/паузе/хабе, `SettingsStore` (`user://settings.cfg`), мост настроек в C++ |
+| [[music]] | `UiMusic`: треки из `assets/music`, шафл, фейды, тишина в матче, now-playing пилюля, music volume |
 
 ## Порт ядра
 
 | Страница | О чём |
 |---|---|
-| [[порт-gdextension]] | действующий трек: оригинальный C++ runtime в GDExtension, первый срез с игроком и мячом |
-| [[порт-gameplayfootball]] | исторический C#-порт: .anim-датасет, варпинг, смагглы, физика мяча, лаб-сцены, оракул и фазы 5–11 |
-| [[расхождения-с-оригиналом]] | где порт сознательно отличается от GameplayFootball; белый список для диффа трасс |
+| [[gdextension-port]] | действующий трек: оригинальный C++ runtime в GDExtension, первый срез с игроком и мячом |
+| [[gameplayfootball-port]] | исторический C#-порт: .anim-датасет, варпинг, смагглы, физика мяча, лаб-сцены, оракул и фазы 5–11 |
+| [[original-divergences]] | где порт сознательно отличается от GameplayFootball; белый список для диффа трасс |
 
 ## Операционное
 
 | Страница | О чём |
 |---|---|
-| [[константы]] | все настраиваемые числа в одном месте, сверено с кодом |
-| [[конвенции]] | InputMap, «грабли, о которые убьёшься», отладочные флаги |
-| [[тестирование-ui]] | три уровня проверки UI: живой прогон с MCP, headless layout/focus, Svelte-эталон |
-| [[глоссарий]] | имена предметной области и запрещённые синонимы |
-| [[открытые-вопросы]] | что не доведено, что отложено и почему |
+| [[constants]] | все настраиваемые числа в одном месте, сверено с кодом |
+| [[conventions]] | InputMap, «грабли, о которые убьёшься», отладочные флаги |
+| [[ui-testing]] | три уровня проверки UI: живой прогон с MCP, headless layout/focus, Svelte-эталон |
+| [[glossary]] | имена предметной области и запрещённые синонимы |
+| [[open-questions]] | что не доведено, что отложено и почему |
 
 ## Первоисточники (не редактировать)
 
