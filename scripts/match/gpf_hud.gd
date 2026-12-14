@@ -45,6 +45,7 @@ var _score_baseline := true
 var _goal_seen := false
 var _last_match_ms := 0
 var _player_names: Dictionary = {}
+var _package: Dictionary = {}
 
 var taker_menu: GpfSetPieceTakerMenu
 
@@ -87,6 +88,8 @@ func build_overlays() -> void:
 	kickoff_banner = KickoffBanner.new()
 	kickoff_banner.name = "KickoffBanner"
 	root_layer.add_child(kickoff_banner)
+	if not _package.is_empty():
+		_apply_package_to_overlays()
 
 
 func build_taker_menu() -> void:
@@ -219,14 +222,10 @@ func set_charge(ratio: float, screen_pos: Vector2, above_head := false) -> void:
 
 
 func set_match_package(package: Dictionary) -> void:
+	_package = package
 	if scoreboard != null:
 		scoreboard.set_teams(package.get("home", {}), package.get("away", {}))
-	if kickoff_banner != null:
-		kickoff_banner.set_teams(package.get("home", {}), package.get("away", {}))
-	if substitution_stack != null:
-		substitution_stack.set_crests(
-			UiAssets.package_crest(package.get("home", {})),
-			UiAssets.package_crest(package.get("away", {})))
+	_apply_package_to_overlays()
 	_player_names.clear()
 	for side in ["home", "away"]:
 		for player in package.get(side, {}).get("players", []):
@@ -236,6 +235,15 @@ func set_match_package(package: Dictionary) -> void:
 				name = str(player.get("first_name", ""))
 			if id > 0:
 				_player_names[id] = name
+
+
+func _apply_package_to_overlays() -> void:
+	if kickoff_banner != null:
+		kickoff_banner.set_teams(_package.get("home", {}), _package.get("away", {}))
+	if substitution_stack != null:
+		substitution_stack.set_crests(
+			UiAssets.package_crest(_package.get("home", {})),
+			UiAssets.package_crest(_package.get("away", {})))
 
 
 func reset() -> void:
