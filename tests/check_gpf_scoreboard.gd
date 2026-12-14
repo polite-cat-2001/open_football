@@ -110,6 +110,7 @@ func _run() -> void:
 		"the PDTV logo sits in the top-right corner")
 
 	_check_unified_package_crests(hud, board)
+	_check_staged_overlay_package()
 
 	if failures.is_empty():
 		print("CHECK PASS: match scoreboard")
@@ -157,3 +158,34 @@ func _check_unified_package_crests(hud: GpfHud, board: MatchScoreboard) -> void:
 				var nat_crest := UiAssets.package_crest(nat_pkg["home"])
 				_check(nat_crest != null and nat_crest.get_image().has_mipmaps(),
 					"national team package crest resolves through unified flag/logo lookup")
+
+
+func _check_staged_overlay_package() -> void:
+	# gpf_slice stages HUD setup across frames: setup_core -> set_match_package
+	# -> build_overlays. Overlays built after set_match_package must still get
+	# the teams and crests (kickoff banner and substitution stack).
+	var catalog := TeamCatalog.new()
+	if not catalog.load_data_root():
+		_check(false, "catalog loads for staged HUD check: " + catalog.error)
+		return
+	var package := MatchPackage.new().build_from_ids(catalog, 131, 418)
+	if package.is_empty():
+		_check(false, "package builds for staged HUD check")
+		return
+	var staged: GpfHud = GpfHudScript.new()
+	get_root().add_child(staged)
+	staged.setup_core(null)
+	staged.set_match_package(package)
+	staged.build_overlays()
+	var kickoff := staged.get("kickoff_banner") as KickoffBanner
+	_check(kickoff != null and str(kickoff.home.get("name", "")) == "FC Barcelona"
+		and str(kickoff.away.get("name", "")) == "Real Madrid",
+		"staged kickoff banner carries both team names after build_overlays")
+	_check(kickoff != null and UiAssets.package_crest(kickoff.home) != null
+		and UiAssets.package_crest(kickoff.away) != null,
+		"staged kickoff banner resolves both team crests after build_overlays")
+	var sub_stack := staged.get("substitution_stack") as SubstitutionStack
+	_check(sub_stack != null and sub_stack.get("_home_crest") != null
+		and sub_stack.get("_away_crest") != null,
+		"staged substitution stack carries both crests after build_overlays")
+	staged.queue_free()
