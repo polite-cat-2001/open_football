@@ -1,5 +1,5 @@
 class_name CareerSortModal
-extends Control
+extends UiModalShell
 # Player-search sort editor over the transfer results: two toggles (the field and
 # the direction) and a confirm row. Left/right steps the focused toggle, up/down
 # moves between the rows, confirm applies and Back closes. Opens over the whole
@@ -25,8 +25,6 @@ const CARD_W := 480.0
 const PAD := 24.0
 const ROW_H := 52.0
 const ROW_GAP := 8.0
-const SCALE_FROM := 0.96
-const SCRIM := Color(0.024, 0.047, 0.102, 0.68)
 const CONFIRM := 2
 
 var _sort := "overall"
@@ -39,13 +37,11 @@ var _fields: Array = FIELDS
 var _title := "SORT PLAYERS"
 
 var _scrim: ColorRect
-var _window_scrim: ColorRect
 var _card: PanelContainer
 var _title_label: Label
 var _rows: Array = []
 var _confirm_panel: PanelContainer
 var _confirm_label: Label
-var _tween: Tween
 
 
 func _ready() -> void:
@@ -69,8 +65,7 @@ func open(sort: String, direction: String, fields: Array = [],
 	_direction = _option_value(DIRECTIONS, direction, "asc")
 	_focus = 0
 	_refresh()
-	CareerScoutingModal.host_overlay(self)
-	_host_scrim()
+	UiModalShell.host_overlay(self)
 	_open = true
 	visible = true
 	move_to_front()
@@ -78,27 +73,7 @@ func open(sort: String, direction: String, fields: Array = [],
 	if nav != null:
 		nav.push_modal(self)
 	_layout()
-	_scrim.modulate.a = 0.0
-	if _window_scrim != null:
-		_window_scrim.modulate.a = 0.0
-	if _instant():
-		_card.modulate.a = 1.0
-		_card.scale = Vector2.ONE
-		_scrim.modulate.a = 1.0
-		if _window_scrim != null:
-			_window_scrim.modulate.a = 1.0
-		return
-	_card.modulate.a = 0.0
-	_card.scale = Vector2.ONE * SCALE_FROM
-	if _tween != null:
-		_tween.kill()
-	_tween = create_tween().set_parallel(true)
-	_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_tween.tween_property(_card, "modulate:a", 1.0, UiTokens.SCREEN_IN)
-	_tween.tween_property(_card, "scale", Vector2.ONE, UiTokens.SCREEN_IN)
-	_tween.tween_property(_scrim, "modulate:a", 1.0, UiTokens.SCREEN_OUT)
-	if _window_scrim != null:
-		_tween.tween_property(_window_scrim, "modulate:a", 1.0, UiTokens.SCREEN_OUT)
+	present(_card, _scrim)
 
 
 func close() -> void:
@@ -109,22 +84,7 @@ func close() -> void:
 	if nav != null:
 		nav.pop_modal(self)
 	closed.emit()
-	if _tween != null:
-		_tween.kill()
-	if _instant():
-		visible = false
-		_release_scrim()
-		return
-	_tween = create_tween().set_parallel(true)
-	_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_tween.tween_property(_card, "modulate:a", 0.0, UiTokens.SCREEN_OUT)
-	_tween.tween_property(_card, "scale", Vector2.ONE * SCALE_FROM, UiTokens.SCREEN_OUT)
-	_tween.tween_property(_scrim, "modulate:a", 0.0, UiTokens.SCREEN_OUT)
-	if _window_scrim != null:
-		_tween.tween_property(_window_scrim, "modulate:a", 0.0, UiTokens.SCREEN_OUT)
-	_tween.chain().tween_callback(func() -> void:
-		visible = false
-		_release_scrim())
+	dismiss_modal(_card, _scrim, func() -> void: visible = false)
 
 
 # Host teardown: drop input and the scrim at once, without a fade or a signal.
@@ -135,10 +95,8 @@ func dismiss() -> void:
 	var nav := _ui_nav()
 	if nav != null:
 		nav.pop_modal(self)
-	if _tween != null:
-		_tween.kill()
 	visible = false
-	_release_scrim()
+	release_modal_scrim()
 
 
 func is_open() -> bool:
@@ -162,7 +120,7 @@ func focus_index() -> int:
 func _build() -> void:
 	_scrim = ColorRect.new()
 	_scrim.name = "Scrim"
-	_scrim.color = SCRIM
+	_scrim.color = SHELL_SCRIM
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_scrim.gui_input.connect(_on_scrim_input)
 	add_child(_scrim)
@@ -420,15 +378,6 @@ func _is_modal_owner() -> bool:
 	return _open and nav != null and nav.modal_owner() == self
 
 
-func _ui_nav() -> Node:
-	return get_node_or_null("/root/UiNav")
-
-
-func _instant() -> bool:
-	var transition := get_node_or_null("/root/UiTransition")
-	return transition != null and bool(transition.get("instant"))
-
-
 # Layout ---------------------------------------------------------------------
 
 func _layout() -> void:
@@ -444,38 +393,8 @@ func _layout() -> void:
 	_card.pivot_offset = _card.size * 0.5
 
 
-# The design canvas is letterboxed inside the window, so a scrim drawn inside it
-# leaves the bars at the edges uncovered. A second dim layer on the screen root
-# covers the whole window (transparent to input; the card's scrim keeps the
-# click-to-close), like the other career modals.
-func _host_scrim() -> void:
-	var tree := get_tree()
-	if tree == null or _scrim == null or _window_scrim != null:
-		return
-	var screen := tree.current_scene
-	if not (screen is Control) or screen == self:
-		return
-	_window_scrim = ColorRect.new()
-	_window_scrim.name = "WindowScrim"
-	_window_scrim.color = SCRIM
-	_window_scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_window_scrim.z_index = 90
-	_window_scrim.modulate.a = 0.0
-	(screen as Control).add_child(_window_scrim)
-	_window_scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_scrim.color = Color(SCRIM, 0.0)
-
-
-func _release_scrim() -> void:
-	if _window_scrim != null:
-		_window_scrim.queue_free()
-		_window_scrim = null
-	if _scrim != null:
-		_scrim.color = SCRIM
-
-
 func _exit_tree() -> void:
-	_release_scrim()
+	release_modal_scrim()
 	if _open:
 		var nav := _ui_nav()
 		if nav != null:

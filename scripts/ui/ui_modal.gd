@@ -1,5 +1,5 @@
 ﻿class_name UiModal
-extends Control
+extends UiModalShell
 # Confirmation modal ported from the prototype's warning plate: a full-viewport
 # dark scrim, a light message block and full-width action rows (navy + lime for
 # the focused row, white for the rest, with its shortcut key shown on the left).
@@ -119,7 +119,6 @@ var _actions: VBoxContainer
 var _rows: Array[ModalAction] = []
 var _panel_style: StyleBoxFlat
 var _open := false
-var _tween: Tween
 
 
 func _ready() -> void:
@@ -191,28 +190,18 @@ func open(message: String, actions: Array) -> void:
 			String(action.get("key", "")))
 		_rows.append(row)
 	_message.text = message
-	if _tween != null:
-		_tween.kill()
 	_open = true
 	visible = true
 	move_to_front()
 	_layout()
 	focus_first()
 	call_deferred("_layout")
-	_panel.modulate.a = 0.0
-	_panel.scale = Vector2(0.96, 0.96)
-	_scrim.modulate.a = 0.0
-	_tween = create_tween().set_parallel(true)
-	_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_tween.tween_property(_panel, "modulate:a", 1.0, 0.24)
-	_tween.tween_property(_panel, "scale", Vector2.ONE, 0.24)
-	_tween.tween_property(_scrim, "modulate:a", 1.0, 0.15)
+	present(_panel, _scrim)
 
 
 func close() -> void:
 	if not _open:
-		if _tween != null:
-			_tween.kill()
+		release_modal_scrim()
 		visible = false
 		return
 	_open = false
@@ -220,15 +209,8 @@ func close() -> void:
 	if focus != null:
 		focus.release_focus()
 	closed.emit()
-	if _tween != null:
-		_tween.kill()
 	_panel.pivot_offset = _panel.size * 0.5
-	_tween = create_tween().set_parallel(true)
-	_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_tween.tween_property(_panel, "modulate:a", 0.0, 0.15)
-	_tween.tween_property(_panel, "scale", Vector2(0.96, 0.96), 0.15)
-	_tween.tween_property(_scrim, "modulate:a", 0.0, 0.15)
-	_tween.chain().tween_callback(func() -> void: visible = false)
+	dismiss_modal(_panel, _scrim, func() -> void: visible = false)
 
 
 func is_open() -> bool:

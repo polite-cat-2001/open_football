@@ -3,9 +3,7 @@ extends RefCounted
 # Career creation and read models ported from server/career/{core,season,snapshot}.py.
 # Only the data the career shell needs today is built; later tickets extend it.
 
-const SCHEDULE_VERSION := 2
-const PROMOTION_PLACES := 3
-const RELEGATION_PLACES := 3
+const SCHEDULE_VERSION := 3
 static var last_error := ""
 
 
@@ -14,7 +12,9 @@ static func create(
 	club_id: int,
 	manager_name: String,
 	nationality_id: int,
-	seed := -1
+	seed := -1,
+	europe_mode := "none",
+	country_mode := "static"
 ) -> Career:
 	last_error = ""
 	var manager := manager_name.strip_edges()
@@ -46,13 +46,58 @@ static func create(
 	for player in squad:
 		player_ids.append(str(player.get("id", "")))
 
+	# The league calendar decides the season: the career opens on the boundary
+	# nearest to the data snapshot, and the fixtures run inside the league's own
+	# window. A club in an early cup or qualifier will widen this later with the
+	# competition container.
+	var league_id := str(club.get("league_id", ""))
+	var season_start := LeagueRegulations.nearest_boundary(league_id, Career.START_DATE)
+	if season_start.is_empty():
+		season_start = Career.START_DATE
+	var country_name := str(catalog.country_by_id(
+		int(catalog.league_by_id(league_id).get("country_id", 0))).get("name", ""))
+	var confederation := CareerConfederation.confederation_of(country_name)
+	if not confederation.is_empty():
+		# The club's continental cup may start before the league: open the season
+		# early enough for it, like the European window does.
+		var continental_start := CareerConfederation.earliest_start(confederation,
+			season_start)
+		if not continental_start.is_empty():
+			var wished := CareerSeason.add_days(continental_start, -7)
+			if wished < season_start:
+				season_start = wished
+	var continental := {}
+	if europe_mode != "none":
+		if CareerEurope.uefa_association(country_name):
+			continental = CareerEurope.first_season(europe_mode, str(club_id))
+			if not CareerEurope.last_error.is_empty():
+				last_error = CareerEurope.last_error
+				return null
+		else:
+			europe_mode = "none"
+	var confederation_block := {}
+	if not confederation.is_empty():
+		confederation_block = CareerConfederation.build_first_season(catalog,
+			confederation, season_start, str(club_id))
+	var career_seed := seed if seed >= 0 else Career.random_seed()
+	var built := CareerCompetitions.build_season(catalog, league_id, league_ids,
+		season_start, {}, continental, str(club_id), career_seed)
+	var schedule: Array = built.get("schedule", [])
+	var stages_generated: Dictionary = built.get("stages_generated", {})
+	var competitions: Array = built.get("competitions", [])
+
 	var now := Career.utc_now()
+	var continental_data := continental
+	if not confederation_block.is_empty():
+		if continental_data.is_empty():
+			continental_data = {}
+		continental_data["confederations"] = {confederation: confederation_block}
 	var career := Career.new({
 		"version": Career.SAVE_VERSION,
 		"id": Career.random_id(),
-		"seed": seed if seed >= 0 else Career.random_seed(),
-		"date": Career.START_DATE,
-		"season_start": Career.START_DATE,
+		"seed": career_seed,
+		"date": season_start,
+		"season_start": season_start,
 		"created_at": now,
 		"updated_at": now,
 		"manager": {
@@ -63,20 +108,32 @@ static func create(
 		"club_id": str(club_id),
 		"player_ids": player_ids,
 		"journal": [],
-		"league_id": str(club.get("league_id", "")),
+		"league_id": league_id,
 		"league_club_ids": league_ids,
 		"formation": Career.DEFAULT_FORMATION,
 		"hub_tab": "centre",
-		"schedule": build_schedule(league_ids, Career.START_DATE),
+		"schedule": schedule,
+		"stages_generated": stages_generated,
+		"competitions": competitions,
+		"europe_mode": europe_mode,
+		"country_coefficients_mode": country_mode,
+		"coefficients": CareerCoefficients.table(),
+		"country_coefficients": CareerCountryCoefficients.table(),
+		"continental": {season_start: continental_data} if not continental_data.is_empty() else {},
+		"seasons_completed": 0,
 		"schedule_version": SCHEDULE_VERSION,
-		"incoming_market_date": Career.START_DATE,
-		"last_tick_date": Career.START_DATE,
+		"incoming_market_date": season_start,
+		"last_tick_date": season_start,
 	})
 	CareerSquad.ensure_finances(career, squad)
+	if not confederation_block.is_empty():
+		CareerConfederation.ensure(career, catalog)
 	return career
 
 
-static func build_schedule(club_ids: Array, start_date := Career.START_DATE) -> Array:
+static func build_schedule(club_ids: Array, start_date := Career.START_DATE,
+		end_date := "", rules: Array = [], scope := "world",
+		dates: Array = [], target_rounds := 0) -> Array:
 	var teams: Array = []
 	var seen := {}
 	for club_id in club_ids:
@@ -110,15 +167,32 @@ static func build_schedule(club_ids: Array, start_date := Career.START_DATE) -> 
 		rotation = next_rotation
 
 	var fixtures: Array = []
-	for half in [0, 1]:
-		for round_index in range(rounds.size()):
-			var round_no: int = int(half) * rounds.size() + round_index + 1
-			var match_date := _add_days(start_date, 7 * round_no)
+	var base_rounds: int = rounds.size()
+	var double_rounds: int = base_rounds * 2
+	# A triple round-robin asks for more rounds than the double round-robin
+	# holds; the extra cycles repeat it with the venues swapped.
+	var total_rounds: int = target_rounds if target_rounds > double_rounds \
+		else double_rounds
+	var span := 0
+	if not str(end_date).is_empty():
+		span = CareerSeason.days_between(start_date, str(end_date))
+	var planned := dates
+	if planned.is_empty():
+		planned = _round_dates(start_date, str(end_date), total_rounds, rules, scope)
+	var cycles: int = int(ceil(float(total_rounds) / float(base_rounds)))
+	for cycle in range(cycles):
+		for round_index in range(base_rounds):
+			var round_no: int = cycle * base_rounds + round_index + 1
+			if round_no > total_rounds:
+				break
+			var match_date := _round_date(start_date, span, round_no, total_rounds)
+			if round_no <= planned.size():
+				match_date = str(planned[round_no - 1])
 			var pairs: Array = rounds[round_index]
 			for match_index in range(pairs.size()):
 				var home: String = str(pairs[match_index][0])
 				var away: String = str(pairs[match_index][1])
-				if half == 1:
+				if cycle % 2 == 1:
 					var swap := home
 					home = away
 					away = swap
@@ -132,20 +206,537 @@ static func build_schedule(club_ids: Array, start_date := Career.START_DATE) -> 
 	return fixtures
 
 
+static func _round_dates(start_date: String, end_date: String, total_rounds: int,
+		rules: Array, scope: String) -> Array:
+	return CareerCalendar.round_dates(start_date, end_date, total_rounds, rules,
+		scope)
+
+
+static func _round_date(start_date: String, span: int, round_no: int,
+		total_rounds: int) -> String:
+	# Rounds run evenly from the window start to its end, so every league
+	# finishes inside its own calendar; without a window the old weekly pace
+	# stays (one round every seven days).
+	if span <= 0 or total_rounds < 2:
+		return _add_days(start_date, 7 * round_no)
+	var offset := int(round(float(round_no - 1) * float(span) / float(total_rounds - 1)))
+	return _add_days(start_date, offset)
+
+
+static func season_schedule(league_id: String, club_ids: Array,
+		season_start: String, plan: Dictionary = {}) -> Dictionary:
+	var window := LeagueRegulations.window_for_season(league_id, season_start)
+	var schedule_start := str(window.get("start", season_start))
+	var schedule_end := str(window.get("end", ""))
+	var format = LeagueRegulations.record(league_id).get("format")
+	var schedule: Array = []
+	var generated := {}
+	if format is Dictionary:
+		var stages := CareerStages.stages(format)
+		var windows := _stage_windows(format, season_start, schedule_start, schedule_end)
+		var stage_offset := 0
+		for index in range(stages.size()):
+			var stage: Dictionary = stages[index]
+			var clauses = stage.get("entrants", [])
+			var is_all := clauses is Array and (clauses as Array).size() == 1 \
+				and str((clauses as Array)[0].get("rule", "")) == "all"
+			if not is_all:
+				continue
+			var stage_window: Dictionary = windows[index]
+			var stage_dates = plan.get(str(stage.get("id", "")), [])
+			var fixtures := CareerStages.build_stage(stage, club_ids,
+				str(stage_window.get("start", schedule_start)),
+				str(stage_window.get("end", schedule_end)),
+				IntlCalendar.rules(), "world", {}, stage_dates)
+			var max_round := 0
+			for fixture in fixtures:
+				var raw_round := int(fixture.get("round", 0))
+				fixture["stage"] = str(stage.get("id", ""))
+				fixture["stage_round"] = raw_round
+				fixture["round"] = stage_offset + raw_round
+				if not fixture.has("group"):
+					fixture["group"] = -1
+				max_round = maxi(max_round, raw_round)
+				schedule.append(fixture)
+			generated[str(stage.get("id", ""))] = "fixtures"
+			stage_offset += max_round
+	if schedule.is_empty():
+		schedule = build_schedule(club_ids, schedule_start, schedule_end,
+			IntlCalendar.rules(), "world", plan.get("league", []))
+	return {"schedule": schedule, "stages_generated": generated}
+
+
+static func _stage_windows(format: Dictionary, season_start: String,
+		season_start_default: String, season_end: String) -> Array:
+	# A stage's window is curated when the asset knows it. A missing end is
+	# derived from the next stage (a week per match day), so a regular phase
+	# cannot run through its own playoffs; a missing start follows the previous
+	# stage. Nothing here names a league.
+	var stages := CareerStages.stages(format)
+	# The stages open with the league window, so a calendar-year league whose
+	# boundary falls in December places them in the following year.
+	var year := int(str(season_start_default).substr(0, 4))
+	var format_start := str(format.get("start_md", ""))
+	var starts: Array = []
+	var ends: Array = []
+	for stage in stages:
+		starts.append(_stage_date(year, str(stage.get("start_md", "")), format_start))
+		ends.append(_stage_date(year, str(stage.get("end_md", "")), format_start))
+	for index in range(stages.size() - 1, -1, -1):
+		if not ends[index].is_empty():
+			continue
+		if index + 1 < stages.size():
+			var next_start := str(starts[index + 1])
+			if next_start.is_empty() and not str(ends[index + 1]).is_empty():
+				next_start = CareerSeason.add_days(str(ends[index + 1]),
+					-7 * maxi(0, _match_days(stages[index + 1]) - 1))
+			if not next_start.is_empty():
+				ends[index] = CareerSeason.add_days(next_start, -1)
+		if ends[index].is_empty():
+			ends[index] = season_end
+	for index in range(stages.size()):
+		# A stage after a split starts after its own source, not after the
+		# previous array entry: the championship and qualifying groups both draw
+		# from the regular season and run side by side.
+		var anchor := ""
+		if index > 0:
+			for source in _stage_sources(format, str(stages[index].get("id", ""))):
+				for probe in range(index):
+					if str(stages[probe].get("id", "")) != str(source):
+						continue
+					if not str(ends[probe]).is_empty() \
+							and (anchor.is_empty() or str(ends[probe]) > anchor):
+						anchor = str(ends[probe])
+			if anchor.is_empty():
+				anchor = str(ends[index - 1])
+			if not anchor.is_empty() and (starts[index].is_empty()
+					or str(starts[index]) <= anchor):
+				starts[index] = CareerSeason.add_days(anchor, 1)
+		if starts[index].is_empty():
+			starts[index] = season_start_default
+	var windows: Array = []
+	for index in range(stages.size()):
+		windows.append({"start": starts[index], "end": ends[index]})
+	return windows
+
+
+static func _match_days(stage: Dictionary) -> int:
+	if str(stage.get("kind", "")) == "knockout":
+		var days := 0
+		for spec in stage.get("rounds", []):
+			days += maxi(1, int((spec as Dictionary).get("legs", 1)))
+		return days
+	return maxi(1, int(stage.get("rounds", 1)))
+
+
+static func ensure_stages(career: Career) -> void:
+	var format = LeagueRegulations.record(career.league_id).get("format")
+	if not (format is Dictionary):
+		return
+	var stages := CareerStages.stages(format)
+	if stages.is_empty():
+		return
+	var generated = career.data.get("stages_generated")
+	if not (generated is Dictionary):
+		generated = {}
+		career.data["stages_generated"] = generated
+	var window := LeagueRegulations.window_for_season(career.league_id, career.season_start)
+	var taken_by_source := {}
+	var windows := _stage_windows(format, career.season_start,
+		str(window.get("start", career.season_start)), str(window.get("end", "")))
+	for index in range(1, stages.size()):
+		var stage: Dictionary = stages[index]
+		var stage_id := str(stage.get("id", ""))
+		if str(stage.get("kind", "")) == "knockout":
+			_ensure_knockout(career, format, stages, index, windows, generated)
+			continue
+		var source := _stage_source(format, stage_id)
+		if source.is_empty() or source == stage_id:
+			continue
+		if generated.has(stage_id):
+			for fixture in _stage_fixtures(career, stage_id):
+				var taken_rows: Dictionary = taken_by_source.get(source, {})
+				taken_rows[str(fixture.get("home", ""))] = true
+				taken_rows[str(fixture.get("away", ""))] = true
+				taken_by_source[source] = taken_rows
+			continue
+		var source_fixtures := _stage_fixtures(career, source)
+		if source_fixtures.is_empty():
+			continue
+		var source_complete := true
+		for fixture in source_fixtures:
+			if not career.results.has(str(fixture.get("id", ""))):
+				source_complete = false
+				break
+		if not source_complete:
+			continue
+		var source_table := stage_table(career, {}, source)
+		var taken: Dictionary = taken_by_source.get(source, {})
+		var entrants := CareerStages.resolve_entrants(stage, source_table, taken,
+			_source_group_tables(career, source), _entrant_sources(career, stage))
+		if entrants.is_empty():
+			continue
+		for club_id in entrants:
+			taken[str(club_id)] = true
+		taken_by_source[source] = taken
+		var round_offset := 0
+		for fixture in source_fixtures:
+			round_offset = maxi(round_offset, int(fixture.get("round", 0)))
+		var stage_window: Dictionary = windows[index]
+		var start := str(stage_window.get("start", career.season_start))
+		var end := str(stage_window.get("end", ""))
+		var fixtures := CareerStages.build_stage(stage, entrants, start, end,
+			IntlCalendar.rules(), "world")
+		for fixture in fixtures:
+			var stage_round := int(fixture.get("round", 0))
+			fixture["stage"] = stage_id
+			fixture["stage_round"] = stage_round
+			fixture["round"] = round_offset + stage_round
+			if not fixture.has("group"):
+				fixture["group"] = -1
+			career.schedule.append(fixture)
+		generated[stage_id] = "fixtures"
+	career.schedule.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var left := str(a.get("date", ""))
+		var right := str(b.get("date", ""))
+		if left != right:
+			return left < right
+		return str(a.get("id", "")) < str(b.get("id", "")))
+
+
+static func _ensure_knockout(career: Career, format: Dictionary, stages: Array,
+		index: int, windows: Array, generated: Dictionary) -> void:
+	# Rounds appear one at a time: the first from the source tables, every later
+	# one from the previous round's winners. A round is created only when every
+	# stage it draws from is fully played.
+	var stage: Dictionary = stages[index]
+	var stage_id := str(stage.get("id", ""))
+	var rounds = stage.get("rounds", [])
+	if not (rounds is Array) or (rounds as Array).is_empty():
+		return
+	var sources := _stage_sources(format, stage_id)
+	if sources.is_empty():
+		return
+	var source_fixtures: Array = []
+	for source in sources:
+		source_fixtures.append_array(_stage_fixtures(career, str(source)))
+	if source_fixtures.is_empty():
+		return
+	var stage_window: Dictionary = windows[index]
+	var start := str(stage_window.get("start", career.season_start))
+	var end := str(stage_window.get("end", ""))
+	var match_days := _match_days(stage)
+	var needed := CareerSeason.add_days(start, 7 * maxi(0, match_days - 1))
+	if end.is_empty() or end < needed:
+		end = needed
+	var dates := CareerCalendar.round_dates(start, end, match_days,
+		IntlCalendar.rules(), "world")
+	var base := 0
+	for fixture in source_fixtures:
+		base = maxi(base, int(fixture.get("round", 0)))
+	var offset := 0
+	for round_index in range((rounds as Array).size()):
+		var spec: Dictionary = rounds[round_index]
+		var legs := maxi(1, int(spec.get("legs", 1)))
+		var existing := _stage_round_fixtures(career, stage_id, round_index + 1)
+		if not existing.is_empty():
+			if not _all_played(career, existing):
+				return
+			offset += legs
+			continue
+		if round_index == 0 and not _all_played(career, source_fixtures):
+			return
+		if round_index > 0:
+			var previous := _stage_round_fixtures(career, stage_id, round_index)
+			if previous.is_empty() or not _all_played(career, previous):
+				return
+		var entrants := _knockout_entrants(career, format, stage, round_index)
+		if entrants.is_empty():
+			return
+		var round_dates: Array = []
+		for leg in range(legs):
+			if offset + leg < dates.size():
+				round_dates.append(dates[offset + leg])
+		var fixtures := CareerBrackets.round_fixtures(stage, round_index, entrants,
+			round_dates, "%s:" % stage_id)
+		for fixture in fixtures:
+			fixture["stage"] = stage_id
+			fixture["stage_round"] = round_index + 1
+			fixture["round"] = base + round_index + 1
+			career.schedule.append(fixture)
+		generated[stage_id] = "fixtures"
+		offset += legs
+
+
+static func _knockout_entrants(career: Career, format: Dictionary,
+		stage: Dictionary, round_index: int) -> Array:
+	if round_index == 0:
+		var sources := _entrant_sources(career, stage)
+		var fallback: Array = []
+		for source in sources.values():
+			fallback = source.get("table", [])
+			break
+		return CareerStages.resolve_entrants(stage, fallback, {}, [], sources)
+	var previous := round_index - 1
+	var entrants := _knockout_entrants(career, format, stage, previous)
+	var fixtures := _stage_round_fixtures(career, str(stage.get("id", "")), previous + 1)
+	if not (career.data.get("results") is Dictionary):
+		career.data["results"] = {}
+	career.data["results"] = CareerBrackets.settle_ties(entrants, fixtures,
+		career.results, career.seed, CareerStages.tiebreak(stage, format))
+	return CareerBrackets.round_winners(entrants, fixtures, career.results)
+
+
+static func stage_decided(career: Career, stage_id: String) -> Dictionary:
+	var format = LeagueRegulations.record(career.league_id).get("format")
+	if not (format is Dictionary):
+		return {}
+	for stage in CareerStages.stages(format):
+		if str(stage.get("id", "")) != stage_id:
+			continue
+		var rounds = stage.get("rounds", [])
+		if str(stage.get("kind", "")) != "knockout" \
+				or not (rounds is Array) or (rounds as Array).is_empty():
+			return {}
+		var last := (rounds as Array).size() - 1
+		var entrants := _knockout_entrants(career, format, stage, last)
+		var fixtures := _stage_round_fixtures(career, stage_id, last + 1)
+		if not (career.data.get("results") is Dictionary):
+			career.data["results"] = {}
+		career.data["results"] = CareerBrackets.settle_ties(entrants, fixtures,
+			career.results, career.seed, CareerStages.tiebreak(stage, format))
+		var winners := CareerBrackets.round_winners(entrants, fixtures, career.results)
+		if winners.is_empty():
+			return {}
+		var winner_id := str(winners[0])
+		var loser_id := ""
+		for fixture in fixtures:
+			var home := str(fixture.get("home", ""))
+			var away := str(fixture.get("away", ""))
+			if home == winner_id or away == winner_id:
+				loser_id = away if home == winner_id else home
+				break
+		return {"winner": winner_id, "loser": loser_id}
+	return {}
+
+
+static func _entrant_sources(career: Career, stage: Dictionary) -> Dictionary:
+	var sources := {}
+	for clause in stage.get("entrants", []):
+		var source := str(clause.get("from", ""))
+		if source.is_empty() or source == "aggregate" or sources.has(source):
+			continue
+		sources[source] = {
+			"table": stage_table(career, {}, source),
+			"groups": _source_group_tables(career, source),
+			"decided": stage_decided(career, source),
+		}
+	return sources
+
+
+static func _stage_sources(format: Dictionary, stage_id: String) -> Array:
+	var sources: Array = []
+	for stage in CareerStages.stages(format):
+		if str(stage.get("id", "")) != stage_id:
+			continue
+		for clause in stage.get("entrants", []):
+			var source := str(clause.get("from", ""))
+			if source.is_empty() or source == "aggregate":
+				continue
+			if not sources.has(source):
+				sources.append(source)
+		break
+	return sources
+
+
+static func _all_played(career: Career, fixtures: Array) -> bool:
+	for fixture in fixtures:
+		if not career.results.has(str(fixture.get("id", ""))):
+			return false
+	return true
+
+
+static func _stage_round_fixtures(career: Career, stage_id: String,
+		stage_round: int) -> Array:
+	var fixtures: Array = []
+	for fixture in career.schedule:
+		if str(fixture.get("stage", "")) == stage_id \
+				and int(fixture.get("stage_round", 0)) == stage_round:
+			fixtures.append(fixture)
+	return fixtures
+
+
+static func _source_group_tables(career: Career, stage_id: String) -> Array:
+	var numbers := {}
+	for fixture in _stage_fixtures(career, stage_id):
+		var group := int(fixture.get("group", -1))
+		if group >= 0:
+			numbers[group] = true
+	var keys := numbers.keys()
+	keys.sort()
+	var tables: Array = []
+	for group in keys:
+		tables.append(stage_table(career, {}, stage_id, int(group)))
+	return tables
+
+
+static func stage_table(career: Career, clubs: Dictionary, stage_id: String,
+		group := -1) -> Array:
+	var fixtures := _stage_fixtures(career, stage_id, group)
+	if fixtures.is_empty():
+		return []
+	var ids := {}
+	for fixture in fixtures:
+		ids[str(fixture.get("home", ""))] = true
+		ids[str(fixture.get("away", ""))] = true
+	var club_ids := ids.keys()
+	club_ids.sort()
+	var carried := {}
+	var format = LeagueRegulations.record(career.league_id).get("format")
+	var stages := CareerStages.stages(format) if format is Dictionary else []
+	if not stages.is_empty() and stage_id != str(stages[0].get("id", "")):
+		var source := _stage_source(format, stage_id)
+		if not source.is_empty() and source != stage_id:
+			var source_rows := stage_table(career, clubs, source)
+			var stage_carry: Dictionary = {}
+			var carry_value = format.get("carry")
+			if carry_value is Dictionary:
+				stage_carry = carry_value
+			for stage in stages:
+				if str(stage.get("id", "")) == stage_id and stage.get("carry") is Dictionary:
+					stage_carry = stage.get("carry")
+			carried = CareerStages.carry(source_rows, stage_carry)
+	var rows := CareerStages.table(fixtures, career.results, club_ids, carried)
+	return _enrich_rows(rows, clubs)
+
+
+static func season_table(career: Career, clubs: Dictionary) -> Array:
+	var format = LeagueRegulations.record(career.league_id).get("format")
+	if format is Dictionary:
+		var champion := str(format.get("champion", ""))
+		if champion.begins_with("stage:"):
+			var stage_id := champion.substr(6)
+			# The champion comes from a knockout (Peru's playoff, Venezuela's final
+			# absoluta, Malta's title match) as often as from a league stage: a
+			# bracket has no table, so the season is ranked by the aggregate of its
+			# phases, or by the regular stage, instead of a two-club final.
+			if str(_stage_kind(format, stage_id)) != "knockout":
+				var table := stage_table(career, clubs, stage_id)
+				if not table.is_empty():
+					return table
+		if format.get("aggregate") is Array:
+			var aggregate := _aggregate_table(career, clubs, format)
+			if not aggregate.is_empty():
+				return aggregate
+		for stage in CareerStages.stages(format):
+			var stage_spec: Dictionary = stage
+			if str(stage_spec.get("kind", "")) != "league":
+				continue
+			var regular := stage_table(career, clubs, str(stage_spec.get("id", "")))
+			if not regular.is_empty():
+				return regular
+	return standings(career, clubs)
+
+
+static func _stage_kind(format: Dictionary, stage_id: String) -> String:
+	for stage in CareerStages.stages(format):
+		if str(stage.get("id", "")) == stage_id:
+			return str(stage.get("kind", ""))
+	return ""
+
+
+static func _aggregate_table(career: Career, clubs: Dictionary,
+		format: Dictionary) -> Array:
+	var fixtures: Array = []
+	for stage_id in format.get("aggregate", []):
+		fixtures.append_array(_stage_fixtures(career, str(stage_id)))
+	if fixtures.is_empty():
+		return standings(career, clubs)
+	var ids := {}
+	for fixture in fixtures:
+		ids[str(fixture.get("home", ""))] = true
+		ids[str(fixture.get("away", ""))] = true
+	var club_ids := ids.keys()
+	club_ids.sort()
+	var rows := CareerStages.table(fixtures, career.results, club_ids)
+	return _enrich_rows(rows, clubs)
+
+
+static func _enrich_rows(rows: Array, clubs: Dictionary) -> Array:
+	for index in range(rows.size()):
+		var row: Dictionary = rows[index]
+		row["club_id"] = str(row.get("id", ""))
+		var club: Dictionary = clubs.get(str(row.id), {})
+		row["club_name"] = str(club.get("name", row.id))
+		row["club_logo"] = _club_logo(club)
+		row["position"] = index + 1
+	return rows
+
+
+static func _is_league_fixture(career: Career, fixture: Dictionary) -> bool:
+	return str(fixture.get("competition", career.league_id)) == career.league_id
+
+
+static func _competition_label(career: Career, competition_id: String) -> String:
+	var entries = career.data.get("competitions")
+	if entries is Array:
+		for entry in entries:
+			if str(entry.get("id", "")) == competition_id:
+				return str(entry.get("label", competition_id))
+	return competition_id
+
+
+static func _stage_fixtures(career: Career, stage_id: String, group := -1) -> Array:
+	var fixtures: Array = []
+	for fixture in career.schedule:
+		if str(fixture.get("stage", "")) != stage_id:
+			continue
+		if group >= 0 and int(fixture.get("group", -1)) != group:
+			continue
+		fixtures.append(fixture)
+	return fixtures
+
+
+static func _stage_source(format: Dictionary, stage_id: String) -> String:
+	var stages := CareerStages.stages(format)
+	for stage in stages:
+		if str(stage.get("id", "")) != stage_id:
+			continue
+		for clause in stage.get("entrants", []):
+			var source := str(clause.get("from", ""))
+			if not source.is_empty() and source != "aggregate":
+				return source
+		break
+	return str(stages[0].get("id", "")) if not stages.is_empty() else ""
+
+
+static func _stage_date(year: int, md: String, reference_md: String) -> String:
+	return CareerCalendar.stage_date(year, md, reference_md)
+
+
 static func ensure_schedule(career: Career, league_club_ids: Array) -> void:
+	var format = LeagueRegulations.record(career.league_id).get("format")
+	if format is Dictionary:
+		ensure_stages(career)
+		return
 	var club_ids: Array = []
 	for club_id in league_club_ids:
 		club_ids.append(str(club_id))
 	if not club_ids.has(career.club_id):
 		club_ids.append(career.club_id)
+	var window := LeagueRegulations.window_for_season(career.league_id, career.season_start)
+	var schedule_start := str(window.get("start", career.season_start))
+	var schedule_end := str(window.get("end", ""))
 	if not career.data.has("schedule") or career.data.get("schedule") == null:
-		career.data["schedule"] = build_schedule(club_ids, career.season_start)
+		career.data["schedule"] = build_schedule(club_ids, schedule_start, schedule_end,
+			IntlCalendar.rules(), "world")
 		career.data["schedule_version"] = SCHEDULE_VERSION
 		return
 	if career.schedule_version >= SCHEDULE_VERSION:
 		return
 	var corrected := {}
-	for fixture in build_schedule(club_ids, career.season_start):
+	for fixture in build_schedule(club_ids, schedule_start, schedule_end,
+			IntlCalendar.rules(), "world"):
 		corrected[str(fixture["id"])] = fixture
 	for fixture in career.schedule:
 		if career.results.has(str(fixture.get("id", ""))):
@@ -305,6 +896,8 @@ static func _season_state(career: Career, clubs: Dictionary) -> Dictionary:
 			break
 	var rounds_total := 0
 	for fixture in fixtures:
+		if not _is_league_fixture(career, fixture):
+			continue
 		rounds_total = maxi(rounds_total, int(fixture.get("round", 0)))
 	var next_match = null
 	if not next_fixture.is_empty():
@@ -312,13 +905,17 @@ static func _season_state(career: Career, clubs: Dictionary) -> Dictionary:
 		var opponent_id := str(next_fixture.get("away", "")) if home \
 			else str(next_fixture.get("home", ""))
 		var opponent: Dictionary = clubs.get(opponent_id, {})
+		var competition_id := str(next_fixture.get("competition", career.league_id))
+		var competition := _competition_label(career, competition_id)
+		if competition_id == career.league_id:
+			competition = str(clubs.get(career.club_id, {}).get("league_name", competition))
 		next_match = {
 			"fixture_id": str(next_fixture.get("id", "")),
 			"date": str(next_fixture.get("date", "")),
 			"round": int(next_fixture.get("round", 0)),
 			"home": home,
-			"competition": str(clubs.get(career.club_id, {}).get("league_name", "")),
-			"competition_id": career.league_id,
+			"competition": competition,
+			"competition_id": competition_id,
 			"opponent": {
 				"id": opponent_id,
 				"name": str(opponent.get("name", opponent_id)),
@@ -335,9 +932,9 @@ static func _season_state(career: Career, clubs: Dictionary) -> Dictionary:
 		"next": next_match,
 		"last_result": _last_result(career, clubs),
 		"form": _recent_form(career, clubs),
-		"standings": standings(career, clubs),
-		"promotion_places": PROMOTION_PLACES,
-		"relegation_places": RELEGATION_PLACES,
+		"standings": season_table(career, clubs),
+		"promotion_places": CareerPyramids.promotion_places(career.league_id),
+		"relegation_places": CareerPyramids.relegation_places(career.league_id),
 	}
 
 
@@ -346,6 +943,8 @@ static func _played_fixtures(career: Career) -> Array:
 	for fixture in career.schedule:
 		var fixture_id := str(fixture.get("id", ""))
 		if not career.results.has(fixture_id):
+			continue
+		if not _is_league_fixture(career, fixture):
 			continue
 		if career.club_id not in [str(fixture.get("home", "")), str(fixture.get("away", ""))]:
 			continue
@@ -418,6 +1017,8 @@ static func standings(career: Career, clubs: Dictionary, exclude_round := -1) ->
 			"goals_for": 0, "goals_against": 0, "goal_difference": 0, "points": 0,
 		}
 	for fixture in career.schedule:
+		if not _is_league_fixture(career, fixture):
+			continue
 		if exclude_round >= 0 and int(fixture.get("round", 0)) == exclude_round:
 			continue
 		var score = career.results.get(str(fixture.get("id", "")))

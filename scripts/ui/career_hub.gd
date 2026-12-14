@@ -27,9 +27,10 @@ enum Zone { TABS, GRID }
 @onready var squad_view: CareerSquadView = $Design/PanelWrap/Body/SquadView
 @onready var transfers_view: CareerTransfersView = $Design/PanelWrap/Body/TransfersView
 @onready var hints: UiHintsBar = $Design/PanelWrap/Hints
-@onready var overlay: CareerHubOverlay = $Design/Overlay
+@onready var overlay: CareerTournamentView = $Design/Overlay
 @onready var _match_overlay: CareerMatchOverlay = $Design/MatchOverlay
 @onready var plan_host: Control = $Design/PlanHost
+@onready var _intro: CareerTournamentIntro = $Design/TournamentIntro
 
 var _plan: GpfGamePlan
 var _plan_open := false
@@ -61,6 +62,9 @@ var _advancing := false
 var _advance_token := 0
 var _sim_start := ""
 var _sim_date := ""
+var _intro_queue: Array = []
+var _intro_target := ""
+var _intro_from_screen := false
 var _match_day := false
 var _match_phase := ""
 var _match_setup: Dictionary = {}
@@ -100,6 +104,7 @@ func _ready() -> void:
 
 	overlay.z_index = 10
 	_match_overlay.z_index = 10
+	_intro.z_index = 12
 	plan_host.z_index = 10
 	hints.z_index = 20
 	hints.visible = true
@@ -250,6 +255,7 @@ func _layout() -> void:
 	# The overlay is a full shell replacement: it covers the tabs too, like the
 	# prototype hides the hub while a tournament/match screen is open.
 	overlay.layout_overlay(Rect2(panel_wrap.position, body.size))
+	_intro.layout_overlay(Rect2(Vector2.ZERO, UiTokens.DESIGN_SIZE))
 	_match_overlay.layout_overlay(Rect2(panel_wrap.position, body.size))
 
 
@@ -633,6 +639,8 @@ func _direction_action(direction: Vector2i) -> String:
 
 
 func _on_nav_moved(direction: Vector2i) -> void:
+	if _intro.is_open():
+		return
 	if _plan_open:
 		_plan_action(_direction_action(direction))
 		return
@@ -720,6 +728,9 @@ func _focus_grid_neighbour(direction: Vector2i) -> Control:
 
 
 func _on_nav_confirmed() -> void:
+	if _intro.is_open():
+		_close_intro()
+		return
 	if _plan_open:
 		_plan_action("confirm")
 		return
@@ -751,6 +762,9 @@ func _on_nav_confirmed() -> void:
 
 
 func _on_nav_cancelled() -> void:
+	if _intro.is_open():
+		_close_intro()
+		return
 	if _plan_open:
 		if not _plan_action("cancel"):
 			_close_plan_overlay()
@@ -780,6 +794,13 @@ func _on_nav_cancelled() -> void:
 
 
 func _on_nav_tab_previous(suppress_landing := true) -> void:
+	if _intro.is_open():
+		return
+	if overlay.is_open():
+		if not _busy:
+			overlay.switch_competition(-1)
+			hints.setup(_overlay_hints())
+		return
 	if _plan_open:
 		_plan_action("tab_prev")
 		return
@@ -796,6 +817,13 @@ func _on_nav_tab_previous(suppress_landing := true) -> void:
 
 
 func _on_nav_tab_next(suppress_landing := true) -> void:
+	if _intro.is_open():
+		return
+	if overlay.is_open():
+		if not _busy:
+			overlay.switch_competition(1)
+			hints.setup(_overlay_hints())
+		return
 	if _plan_open:
 		_plan_action("tab_next")
 		return
@@ -911,8 +939,24 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			_finish_simulation()
 		return
-	if _busy or _advancing or overlay.is_open() or UiNav.is_modal() \
-			or _transfers_overlay():
+	if _intro.is_open():
+		return
+	if overlay.is_open():
+		if _busy:
+			return
+		if _is_details_event(event):
+			get_viewport().set_input_as_handled()
+			_open_rules_from_screen()
+		elif _is_key(event, KEY_Q):
+			get_viewport().set_input_as_handled()
+			overlay.switch_competition(-1)
+			hints.setup(_overlay_hints())
+		elif _is_key(event, KEY_E):
+			get_viewport().set_input_as_handled()
+			overlay.switch_competition(1)
+			hints.setup(_overlay_hints())
+		return
+	if _busy or _advancing or UiNav.is_modal() or _transfers_overlay():
 		return
 	if _squad_screen == null and (_tab != 2 or _zone == Zone.TABS):
 		# On the Transfers landing the transfer screen reads Q/E itself, but
@@ -943,6 +987,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _on_next_pressed() -> void:
+	if _intro.is_open():
+		return
 	if _advancing:
 		_stop_advance()
 		return
@@ -992,8 +1038,81 @@ func _run_advance(match_date: String, token: int) -> void:
 		if _sim_date > match_date:
 			_sim_date = match_date
 		_render_simulation()
+		var intros := CareerIntro.pending(_career, _sim_date, CareerSession.catalog)
+		if not intros.is_empty():
+			if UiTransition.instant:
+				for facts in intros:
+					CareerIntro.mark_seen(_career, str(facts.get("competition", "")))
+			else:
+				_pause_for_intro(intros, match_date)
+				return
 	if _advancing and _advance_token == token:
 		_commit_advance(_sim_date)
+
+
+func _pause_for_intro(intros: Array, target: String) -> void:
+	# The calendar stands on the day the club first reaches the tournament; the
+	# popup closes back into the same advance.
+	_intro_queue = intros
+	_intro_target = target
+	_commit_advance(_sim_date)
+	_show_intro()
+
+
+func _show_intro() -> void:
+	if _intro_queue.is_empty():
+		_resume_advance()
+		return
+	var facts: Dictionary = _intro_queue.pop_front()
+	CareerIntro.mark_seen(_career, str(facts.get("competition", "")))
+	_intro.setup(facts)
+	_intro.open()
+	_save()
+
+
+func _close_intro() -> void:
+	_intro.close()
+	if _intro_from_screen:
+		# The rules popup was opened from the tournament screen: the screen is
+		# still behind it, so the calendar must not resume.
+		_intro_from_screen = false
+		hints.setup(_overlay_hints())
+		return
+	_show_intro()
+
+
+func _open_rules_from_screen() -> void:
+	if _intro.is_open() or not overlay.is_open():
+		return
+	var section := overlay.current_section()
+	var id := str(section.get("base_id", section.get("id", "")))
+	if id.is_empty():
+		return
+	var facts := CareerIntro.facts(_career, id, CareerSession.catalog)
+	if not str(section.get("phase", "")).is_empty():
+		# Apertura/Clausura are separate tournaments: the shared league facts
+		# must not title the Apertura card with the league's Clausura name.
+		facts["label"] = str(section.get("label", facts.get("label", "")))
+	_intro.setup(facts)
+	_intro.open()
+	_intro_from_screen = true
+
+
+func _resume_advance() -> void:
+	var target := _intro_target
+	_intro_target = ""
+	if target.is_empty() or target <= _career.date:
+		_apply_snapshot()
+		return
+	_sim_start = _career.date
+	_sim_date = _career.date
+	if UiTransition.instant:
+		_commit_advance(target)
+		return
+	_advancing = true
+	_advance_token += 1
+	_render_simulation()
+	_run_advance(target, _advance_token)
 
 
 func _stop_advance() -> void:
@@ -1496,7 +1615,8 @@ func _open_overlay() -> void:
 	if overlay.is_open() or _busy or _advancing or _match_overlay.is_open():
 		return
 	_busy = true
-	overlay.setup(CareerHubModel.overlay(_snapshot))
+	overlay.setup(CareerTournamentModel.screen(_snapshot, _career,
+		CareerSession.catalog))
 	hints.setup(_overlay_hints())
 	await _fade_out(body)
 	body.visible = false
@@ -1622,10 +1742,14 @@ func _overlay_hints() -> Array:
 	if UiNav.using_gamepad():
 		return [
 			{"keys": ["L-STICK"], "label": "scroll"},
+			{"keys": ["L1", "R1"], "label": "competition"},
+			{"keys": ["Y"], "label": "rules"},
 			{"keys": ["B"], "label": "back"},
 		]
 	return [
 		{"keys": ["↑", "↓"], "label": "scroll"},
+		{"keys": ["Q", "E"], "label": "competition"},
+		{"keys": ["R"], "label": "rules"},
 		{"keys": ["ESC"], "label": "back"},
 	]
 

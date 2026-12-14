@@ -1665,7 +1665,7 @@ func _ask(message: String, action: Callable, confirm_label := "YES") -> void:
 	var nav := _ui_nav()
 	if nav != null:
 		gamepad = nav.using_gamepad()
-	CareerScoutingModal.host_overlay(_confirm)
+	UiModalShell.host_overlay(_confirm)
 	_confirm.open(message, [
 		{"id": "yes", "label": confirm_label, "key": "A" if gamepad else "ENTER"},
 		{"id": "cancel", "label": "CANCEL", "key": "B" if gamepad else "ESC"},
