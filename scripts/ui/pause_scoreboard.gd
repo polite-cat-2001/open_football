@@ -89,15 +89,7 @@ func _score_baseline() -> float:
 
 
 func _draw_crest(team: Dictionary, rect: Rect2) -> void:
-	var texture: Texture2D = null
-	var path := str(team.get("logo_url", ""))
-	if not path.is_empty():
-		texture = UiAssets.usable_texture(UiAssets.load_texture(path))
-	if texture == null:
-		# The package logo_url points at the original data tree layout; the
-		# imported crests live under images_teams/<team_id>.png.
-		texture = UiAssets.usable_texture(UiAssets.team_logo(
-			{"id": int(team.get("database_id", 0))}))
+	var texture := UiAssets.package_crest(team)
 	if texture == null:
 		var color := Color(0.96, 0.97, 0.98, 0.14)
 		var tint: Vector3 = team.get("color1", Vector3.ZERO)

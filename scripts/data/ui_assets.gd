@@ -76,16 +76,10 @@ static func national_icon() -> Texture2D:
 	return load_texture("media/textures/nationalteams.png")
 
 
-# A team dict from the match package: prefer the path it carries, fall back to
-# the imported crest by database id (the package path mirrors the original tree).
+# A team dict from the match package: uses the exact same unified emblem lookup
+# as the menu and career screens, loaded with mipmaps for small HUD sizes.
 static func package_crest(team: Dictionary) -> Texture2D:
-	var texture := usable_texture(
-		load_texture_mipmapped(str(team.get("logo_url", ""))))
-	var team_id := int(team.get("database_id", 0))
-	if texture == null and team_id > 0:
-		texture = usable_texture(
-			load_texture_mipmapped("databases/default/images_teams/%d.png" % team_id))
-	return texture
+	return _resolve_team_crest(team, true, true)
 
 
 static func usable_texture(texture: Texture2D) -> Texture2D:
@@ -148,29 +142,61 @@ static func tournament_logo(competition_id: String) -> Texture2D:
 	return load_texture_mipmapped("raster/tournaments/%s.png" % competition_id)
 
 
-static func team_logo(team: Dictionary) -> Texture2D:	# National teams have no club emblem. Use the country flag when the row
-	# carries one, otherwise their own logo file from `logo_url`
-	# (databases/default/images_teams/national/<name>_logo.png).
-	if str(team.get("league_id", "")) == "NAT" and int(team.get("country_id", 0)) > 0:
-		var flag := country_flag({"tm_id": str(team.get("country_id", ""))})
-		if usable_texture(flag) != null:
+static func team_logo(team: Dictionary) -> Texture2D:
+	var texture := _resolve_team_crest(team, false, false)
+	if texture != null:
+		return texture
+	# No legacy images_teams/<id>.png fallback on purpose: those copies were made
+	# in several runs and can hold another club's emblem (id 131 = Barcelona had
+	# Tacoma's). A missing emblem shows the card's designed glyph instead.
+	return orange_fallback()
+
+
+static func _load_image(relative_path: String, mipmapped: bool) -> Texture2D:
+	return load_texture_mipmapped(relative_path) if mipmapped else load_texture(relative_path)
+
+
+static func _resolve_team_crest(team: Dictionary, mipmapped: bool,
+		allow_emblem_id_fallback: bool) -> Texture2D:
+	# Single crest source of truth shared by career, shell menus, and match HUD:
+	# 1. National teams: country flag (by country_id), else their own logo_url.
+	var raw_country = team.get("country_id")
+	var country_id := int(raw_country) if raw_country != null else 0
+	if str(team.get("league_id", "")) == "NAT" and country_id > 0:
+		var flag := usable_texture(_load_image(
+			"databases/default/images_countries/%d.png" % country_id,
+			mipmapped))
+		if flag != null:
 			return flag
-	# Career clubs use the prototype's emblems (career_logo); the game's
-	# logo_url files are not shipped in the unified data tree.
-	var career_url := str(team.get("career_logo", ""))
+	# 2. Club emblem from the unified career/game database (raster/teams_emblems/<id>.png).
+	var raw_career = team.get("career_logo")
+	var career_url := str(raw_career) if raw_career != null else ""
 	if not career_url.is_empty():
-		var career_texture := load_texture(career_url.trim_prefix("/"))
+		var career_texture := usable_texture(
+			_load_image(career_url.trim_prefix("/"), mipmapped))
 		if career_texture != null:
 			return career_texture
-	var url := str(team.get("logo_url", ""))
+	# 3. Explicit logo_url (national team logos or test fixtures); accept both
+	#    already-prefixed MatchPackage paths and bare database-relative paths.
+	var raw_url = team.get("logo_url")
+	var url := (str(raw_url) if raw_url != null else "").trim_prefix("/")
 	if not url.is_empty():
-		var texture := load_texture("databases/default/%s" % url)
+		var rel := url if (url.begins_with("databases/") or url.begins_with("raster/")
+			or url.begins_with("media/")) else "databases/default/%s" % url
+		var texture := usable_texture(_load_image(rel, mipmapped))
 		if texture != null:
 			return texture
-	# No id-keyed fallback on purpose: those copies were made in several runs and
-	# can hold another club's emblem (id 131 = Barcelona had Tacoma's). A missing
-	# emblem shows the card's designed glyph instead of a wrong club.
-	return orange_fallback()
+	# 4. Minimal package dicts (e.g. ui_lab stubs) that only carry database_id:
+	#    look up the unified Transfermarkt emblem, never the stale images_teams/<id>.png.
+	if allow_emblem_id_fallback:
+		var raw_id = team.get("database_id")
+		var team_id := int(raw_id) if raw_id != null else 0
+		if team_id > 0:
+			var emblem := usable_texture(
+				_load_image("raster/teams_emblems/%d.png" % team_id, mipmapped))
+			if emblem != null:
+				return emblem
+	return null
 
 
 static func player_face(tm_id: int) -> Texture2D:

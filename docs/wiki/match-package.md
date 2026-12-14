@@ -72,7 +72,8 @@
   home: team, away: team
 }
 team = {
-  database_id, name, short_name, logo_url, kit_url,
+  database_id, league_id, country_id, name, short_name, league,
+  career_logo, logo_url, kit_url,
   kit: {id, shirt, shorts, pattern, pattern_color},   # выбранная форма стороны
   color1/color2: Vector3,                    # те же значения, что GetVectorFromString
   formation_xml, formation_factory_xml, tactics_xml, tactics_factory_xml,
@@ -91,7 +92,10 @@ team = {
 - `formation[].position` — уже нормализованная Godot-версией `Formation` позиция; C++ берёт её
   как есть (`TeamData::InitFromRaw` использует `raw.formation`, если там ровно 11 слотов). Без
   формации C++ парсит `formation_xml`, как раньше.
-- `logo_url`/`kit_url` уже с префиксом `databases/default/`, как их отдавал C++-загрузчик из базы.
+- `logo_url`/`kit_url` уже с префиксом `databases/default/`, как их отдавал C++-загрузчик из базы;
+  матчевые гербы (`UiAssets.package_crest`) используют тот же единый источник, что меню и карьера
+  (`career_logo` → `raster/teams_emblems/<id>.png`, флаги сборных по `league_id == "NAT"` +
+  `country_id`, явный `logo_url`).
 - `options.duration` — оригинальный `match_duration` (часы идут в `1/(0.2*d+0.05)` раз быстрее
   реального времени; UI показывает минуты: 5/7/10/12/15, дефолт 10 → `d ≈ 0.306`; конверсия —
   `MatchPackage.duration_from_minutes`/`minutes_from_duration`), `options.difficulty` —

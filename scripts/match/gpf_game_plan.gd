@@ -2953,8 +2953,7 @@ func _crest_texture(team_id: int) -> Texture2D:
 		team = package.get("home" if team_id == 0 else "away", {})
 		if team.is_empty():
 			return null
-		return UiAssets.usable_texture(UiAssets.team_logo(
-			{"id": int(team.get("database_id", 0))}))
+		return UiAssets.package_crest(team)
 	return UiAssets.usable_texture(UiAssets.team_logo(team))
 
 
