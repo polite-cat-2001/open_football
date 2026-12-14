@@ -2435,3 +2435,43 @@ Gameplay оставалась полупрозрачной. Теперь kill с
 исчез. Убрал `play_entrance` из `main_menu._on_tab_selected`: контент появляется
 сразу, анимируется только маркер таба (280 мс). `BentoGrid.play_entrance` остался
 в компоненте; `check_bento_tile` по-прежнему проверяет его alpha-fix. PASS.
+
+## [2026-12-14] docs | init-better: миграция, core 0.13.2
+Поставлены командные блоки в `AGENTS.md` и тонкий `CLAUDE.md`, настроены хуки вики и `wiki-lint` (`.claude/wiki-hooks.conf`, `.claude/settings.json`), добавлен `log.md merge=union` в `.gitattributes`, обновлён указатель `CONTEXT.md`. Страницы вики переименованы латиницей:
+
+| Было | Стало |
+|---|---|
+| архитектура | architecture |
+| константы | constants |
+| открытые-вопросы | open-questions |
+| глоссарий | glossary |
+| фабрика-игроков | player-factory |
+| презентация-и-ассеты | presentation-assets |
+| поле-и-камера | pitch-camera |
+| локомоция | locomotion |
+| мяч-и-дриблинг | ball-dribbling |
+| подкат-и-падение | tackle-fall |
+| пас | pass-system |
+| удар | shot-system |
+| сетка-ворот | goal-net |
+| вратарь | goalkeeper |
+| стандарты-и-intent-seam | set-pieces-intent-seam |
+| начальный-удар | kickoff |
+| пенальти | penalty |
+| штрафной | free-kick |
+| угловой | corner |
+| ввод-от-ворот | goal-kick |
+| вбрасывание | throw-in |
+| каталог-команд | team-catalog |
+| статы-и-формация | stats-formation |
+| пакет-матча | match-package |
+| план-игры | game-plan |
+| ввод-и-контроллеры | input-controllers |
+| дизайн-система-ui | ui-design-system |
+| система-настроек | settings |
+| музыка | music |
+| порт-gdextension | gdextension-port |
+| порт-gameplayfootball | gameplayfootball-port |
+| расхождения-с-оригиналом | original-divergences |
+| конвенции | conventions |
+| тестирование-ui | ui-testing |

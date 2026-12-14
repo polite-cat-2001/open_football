@@ -1,12 +1,12 @@
 # OpenFootball — Agent Guide
 
 > **Текущее состояние проекта живёт в вики: `docs/wiki/index.md` — начинать оттуда.** Это живой,
-> поддерживаемый слой (страница на подсистему, перекрёстные `[[ссылки]]`, `константы.md` сверена с
+> поддерживаемый слой (страница на подсистему, перекрёстные `[[ссылки]]`, `constants.md` сверена с
 > кодом). Хронология — `log.md` в корне.
 > Разделы ниже — исторический подробный гайд; при расхождении доверяй вике и коду, и правь вику.
 >
 > **2026-10-26:** действующий путь — оригинальный C++ runtime внутри GDExtension, см.
-> [[порт-gdextension]]. Геймплей берётся из ветки **`of_port`** GameplayFootball (не `master`).
+> [[gdextension-port]]. Геймплей берётся из ветки **`of_port`** GameplayFootball (не `master`).
 > Срез: `scenes/gpf_slice.tscn`, тайл **Quick Match** в меню.
 
 ## GDExtension slice
@@ -18,17 +18,17 @@
 - **Окружение:** `assets/models/gpf_stadium.glb` (31 материал, текстуры запечены из `test.ase`) и отдельный `gpf_pitch.glb` (4 чанка исходника, runtime merge в одну поверхность) кладутся под `Environment` (raw X→X, Y→Z, Z→Y, как у ворот); газон получает три процедурные карты C++ (`generate_pitch_maps`: albedo/normal/roughness из `seamlessgrass08.png` + `overlay.png`) и тему `dry/wet/damp/snow` независимо от стадиона. Свет — `DirectionalLight3D` `Sun` с тенями + `FillLight`, ACES-тонмаппинг; `F8` циклически переключает Noon/Afternoon/Sunset/Night. У Night на ферме крыши (`mat28_metal`) четыре эмиссивные панели (`Floodlights` под `Stadium`, видны только ночью) и четыре конусных `SpotLight3D` без теней (`Floodlight0..3`) поверх теневого ключа. `F6` переключает обзор стадиона, `F7` перегенерирует рисунок газона (отладочные клавиши). Ворота — импортированный `gpf_goals.glb` (белая рамка), сетка остаётся процедурной из C++ NetSim.
 - **Подписи игроков:** над каждым полевым — billboard `Label3D` с фамилией из `get_player_ids`; управляемый подсвечен жёлтым, подписи скрываются в обзоре стадиона (`F6`). Имена приходят из C++ моста (`String::utf8`), официальные лица без подписей.
 - **Видеоповторы голов:** `gpf_slice.gd` копит ring buffer последних ~5 секунд поз акторов, мяча и камеры. Гол сначала отыгрывает оригинальное празднование; на `sig_OnExtendedReplayMoment` матч ставится на паузу (`GpfRuntimeNode.set_replay_active(true)`) и проигрывается буфер, зафиксированный на моменте гола, плюс ~3 секунды после пересечения линии (без полноценного празднования), с баннером `REPLAY`; `Space`/`Esc` — пропуск, после — возврат в live. Оригинальный extended replay не размораживает матч, пока идёт наш повтор.
-- **Серия пенальти:** F3 (`debug_force_shootout`) из любого чистого состояния или автоматически при ничьей после 120' (referee вместо `GameOver`). Логика в C++ (`Match::StartShootout`/`ProcessShootout` в чекауте): 5+5 с досрочной остановкой, sudden death парами, монетка, одни случайные ворота; стороны команд переназначаются на каждый удар (`Team::GetSide` override), очередь — все активные игроки по `technical_shot*0.6 + mental_calmness*0.4`, тэйкер форсируется. Счёт/часы матча заморожены, кик-оффа и extended replay нет, не-участники на центральной линии. Исходы и таймаут 3 с — в C++; `sad_normal` бьющему за рядовой сейв/мимо, празднование 5 с только на решающем ударе. В сети вся серия тоже приходит снапшотом (net v21: стороны, фаза, счёт, журнал ударов) и применяется в `ApplyRemoteSnapshot`, иначе клиент строил side-relative камеру пенальти по неверной стороне и смотрел в лицо бьющему. HUD в срезе: кружки сверху/снизу (зелёный/красный/серый), баннеры GOAL/SAVE/MISS, fade 0.3/0.15/0.3; после решающего празднования — пауза, фиксированная broadcast-камера (C++, иначе scorer-камера замирала в трибуне) и экран результата `MatchResultScreen` (подпись `PENALTIES x – y`; `ADVANCE`/`RESTART MATCH`). Спек/план: `docs/superpowers/{specs,plans}/2026-10-29-penalty-shootout-gpf.md`, вики — `docs/wiki/порт-gdextension.md`; тест — `tests/check_gpf_shootout.gd`.
-- **Каталог и выбор команд:** Godot сам читает `database.sqlite` **лениво** (без C++-каталога): `SqliteReader` — read-only table b-tree в GDScript (+ `count_indexed`), `TeamCatalog` открывает файл/валидирует таблицы и запрашивает страны/лиги/команды по требованию (кэши; `team_by_id` идёт точечным rowid-поиском, команды с <11 игроками отфильтровываются при листинге через `can_field_eleven`/`count_indexed` по индексам `players.team_id`/`nationalteam_id`, а при наличии `team_eligibility.json` — готовыми наборами (`tools/build_team_eligibility.py`, аналог SQL-запроса оригинала); крупные лиги без кэша — одним `count_index_values`, ready-проверка — страховка; состав/рейтинг — только выбранной команды), `TeamRatings` — формула звёзд/ATT/MID/DEF из `base_stat`, `UiAssets` — флаги/гербы/лого из `images_{countries,leagues,teams}` (импорт `tools/import_prototype_images.py`, обводка `tools/outline_league_logos.py`, индексы `tools/optimize_game_db.py`), `ShellState` — статический выбор Home/Away (не autoload, чтобы работал в headless `-s`). `scenes/controller_select.tscn` — порт `SideSelectPage`; `scenes/team_select.tscn` — **тонкий адаптер** общего `TeamSelectView` (`scenes/ui/team_select_view.tscn`): две карточки HOME/AWAY с блоками Country/Team/Competition, флагами/гербами, звёздами и ATT/MID/DEF; Ready-ряда нет — `A/Enter` на любом блоке, `B/Esc` снимает/назад; в 1P home → CPU away, в 2P обе панели параллельны. `V` убран, мышь инертна. По умолчанию (без сохранённого выбора) открывается пара FC Barcelona vs Real Madrid. Ready обеих сторон ведёт в Kit Select. Вики — `docs/wiki/каталог-команд.md`, `docs/wiki/дизайн-система-ui.md`, `docs/wiki/ввод-и-контроллеры.md`; тесты — `tests/check_team_catalog.gd`, `tests/check_controller_select_ui.gd`, `tests/check_team_select_view.gd`, `tests/check_team_select_ui.gd`.
-- **Выбор форм:** `scenes/ui/kit_select_view.tscn` (`KitSelectView`) — общий экран из прототипа: две панели HOME/AWAY с каруселью 4 комплектов (`main/white/black/reserve` → HOME/AWAY/THIRD/FOURTH), лого/имя команды, счётчик, `READY!`, и средняя колонка с общим на процесс 3D-превью матча (root-parked `SubViewport` 320×240 с полем и 22 телами `gpf_fullbody`; host собирается на boot в `main_menu._ready` через `KitPreview3D.prewarm`, экран лишь переодевает тела и просит одно окно рендера); home по умолчанию main, away — самый контрастный к форме хозяев. Локальный адаптер — `scenes/kit_select.tscn` (`TeamCatalog`/`ShellState`), сетевой — `scenes/network_kit_select.tscn` (локальный шаг между Teams и Match Hub; киты не синхронизируются, поэтому каждый пир правит обе формы как в 1P: home → away). Управление: `Left/Right` — комплект, `A/Enter` — ready, `B/Esc` — снять/назад; в 1P человек по очереди выбирает home и away, в 2P — каждое устройство свою, в сети — обе формы локально. Мышь инертна, шапки нет. Спеки китов — `databases/default/kits.json` (`tools/import_prototype_kits.py`), арт в меню — `KitArt`, форма в матче — `KitTexture` + `shaders/kit_uv.gdshader` (UV-атлас `gpf_fullbody_gpf_kit.png`). Выбор идёт в `ShellState.kit_home/away` и в `MatchPackage.team.kit`; `GpfActors` применяет текстуру. Вики — `docs/wiki/дизайн-система-ui.md`, `docs/wiki/пакет-матча.md`; тесты — `tests/check_kit_select_view.gd`, `tests/check_kit_select_ui.gd`, `tests/check_kit_texture.gd`; скриншоты — `tests/capture_kit_select_shots.gd`.
-- **Пакет матча:** `MatchPackage` (`scripts/data/match_package.gd`) собирает пакет из выбранных команд (весь состав, 22 итоговых стата, 11 нормализованных позиций/ролей, тактики, цвета, `logo_url`/`kit_url`, `kit`, опции длины/сложности). `scenes/prematch.tscn` (`scripts/ui/prematch.gd`) — тонкий локальный адаптер общего `MatchHubView` (`scenes/ui/match_hub_view.tscn`): две колонки 11 стартовых, scoreboard с рейтингом, command-ячейки **START MATCH / TEAM MANAGEMENT / SYSTEM SETTINGS / EXIT**; Game Plan — `GpfGamePlan` (порт `GamePlanPage`, тот же экран открывается из паузы матча), Options — difficulty + match length (5/7/10/12/15 минут реального матча, дефолт 10; в пакет уходит `duration = (minutes - 4.5) / 18`), Exit — выход в главное меню; локально 2P Start — голос каждого устройства. Сетевой адаптер — `scenes/network_match_hub.tscn` (`scripts/ui/network_match_hub.gd`): host-only options/Start, client ждёт MatchSetup, Game Plan локальный (составы не синхронизируются). `gpf_slice.gd` кладёт пакет в `GpfRuntimeNode.set_match_package()` до `restart_match_async()`. Встроенной пары команд нет: без пакета `gpf_slice` возвращает в выбор команд; пакет каждый раз собирается заново на `Start match`. C++ строит `MatchData` прямо из `TeamDataRaw` (без SQL) и больше не читает базу для матча; `start_match()` без пакета возвращает `false`. Пакет переживает F4/второй матч в узле runtime. Вики — `docs/wiki/пакет-матча.md`; тесты — `tests/check_match_package.gd`, `tests/check_prematch_lineup.gd`, `tests/check_gpf_match_package.gd`, `tests/check_prematch_ui.gd`; `tests/check_gpf_*` собирают пакет через `tests/match_package_fixture.gd`.
-- **Статы и формация:** `PlayerStats` (`scripts/data/player_stats.gd`) переносит C++ `CalculateStat` (идеальный возраст 27, aged base ×1.2, profile ×2, clamp 0.01..1), `Formation` (`scripts/data/formation.gd`) — разбор `formation_xml`, смешение 60/40 с дефолтной позицией роли и расталкивание до 0.5; `TeamCatalog.load_squad()` читает состав по индексам (`SqliteReader.select_indexed`), экран `scenes/squad.tscn` открывается клавишей **V** на портированном team select и показывает схему + все 22 стата. Эталон C++ — `tools/player_stats_reference/` → `tests/fixtures/player_stats_reference.json`; тесты — `tests/check_player_stats.gd`, `tests/check_squad_ui.gd`. Вики — `docs/wiki/статы-и-формация.md`.
+- **Серия пенальти:** F3 (`debug_force_shootout`) из любого чистого состояния или автоматически при ничьей после 120' (referee вместо `GameOver`). Логика в C++ (`Match::StartShootout`/`ProcessShootout` в чекауте): 5+5 с досрочной остановкой, sudden death парами, монетка, одни случайные ворота; стороны команд переназначаются на каждый удар (`Team::GetSide` override), очередь — все активные игроки по `technical_shot*0.6 + mental_calmness*0.4`, тэйкер форсируется. Счёт/часы матча заморожены, кик-оффа и extended replay нет, не-участники на центральной линии. Исходы и таймаут 3 с — в C++; `sad_normal` бьющему за рядовой сейв/мимо, празднование 5 с только на решающем ударе. В сети вся серия тоже приходит снапшотом (net v21: стороны, фаза, счёт, журнал ударов) и применяется в `ApplyRemoteSnapshot`, иначе клиент строил side-relative камеру пенальти по неверной стороне и смотрел в лицо бьющему. HUD в срезе: кружки сверху/снизу (зелёный/красный/серый), баннеры GOAL/SAVE/MISS, fade 0.3/0.15/0.3; после решающего празднования — пауза, фиксированная broadcast-камера (C++, иначе scorer-камера замирала в трибуне) и экран результата `MatchResultScreen` (подпись `PENALTIES x – y`; `ADVANCE`/`RESTART MATCH`). Спек/план: `docs/superpowers/{specs,plans}/2026-10-29-penalty-shootout-gpf.md`, вики — `docs/wiki/gdextension-port.md`; тест — `tests/check_gpf_shootout.gd`.
+- **Каталог и выбор команд:** Godot сам читает `database.sqlite` **лениво** (без C++-каталога): `SqliteReader` — read-only table b-tree в GDScript (+ `count_indexed`), `TeamCatalog` открывает файл/валидирует таблицы и запрашивает страны/лиги/команды по требованию (кэши; `team_by_id` идёт точечным rowid-поиском, команды с <11 игроками отфильтровываются при листинге через `can_field_eleven`/`count_indexed` по индексам `players.team_id`/`nationalteam_id`, а при наличии `team_eligibility.json` — готовыми наборами (`tools/build_team_eligibility.py`, аналог SQL-запроса оригинала); крупные лиги без кэша — одним `count_index_values`, ready-проверка — страховка; состав/рейтинг — только выбранной команды), `TeamRatings` — формула звёзд/ATT/MID/DEF из `base_stat`, `UiAssets` — флаги/гербы/лого из `images_{countries,leagues,teams}` (импорт `tools/import_prototype_images.py`, обводка `tools/outline_league_logos.py`, индексы `tools/optimize_game_db.py`), `ShellState` — статический выбор Home/Away (не autoload, чтобы работал в headless `-s`). `scenes/controller_select.tscn` — порт `SideSelectPage`; `scenes/team_select.tscn` — **тонкий адаптер** общего `TeamSelectView` (`scenes/ui/team_select_view.tscn`): две карточки HOME/AWAY с блоками Country/Team/Competition, флагами/гербами, звёздами и ATT/MID/DEF; Ready-ряда нет — `A/Enter` на любом блоке, `B/Esc` снимает/назад; в 1P home → CPU away, в 2P обе панели параллельны. `V` убран, мышь инертна. По умолчанию (без сохранённого выбора) открывается пара FC Barcelona vs Real Madrid. Ready обеих сторон ведёт в Kit Select. Вики — `docs/wiki/team-catalog.md`, `docs/wiki/ui-design-system.md`, `docs/wiki/input-controllers.md`; тесты — `tests/check_team_catalog.gd`, `tests/check_controller_select_ui.gd`, `tests/check_team_select_view.gd`, `tests/check_team_select_ui.gd`.
+- **Выбор форм:** `scenes/ui/kit_select_view.tscn` (`KitSelectView`) — общий экран из прототипа: две панели HOME/AWAY с каруселью 4 комплектов (`main/white/black/reserve` → HOME/AWAY/THIRD/FOURTH), лого/имя команды, счётчик, `READY!`, и средняя колонка с общим на процесс 3D-превью матча (root-parked `SubViewport` 320×240 с полем и 22 телами `gpf_fullbody`; host собирается на boot в `main_menu._ready` через `KitPreview3D.prewarm`, экран лишь переодевает тела и просит одно окно рендера); home по умолчанию main, away — самый контрастный к форме хозяев. Локальный адаптер — `scenes/kit_select.tscn` (`TeamCatalog`/`ShellState`), сетевой — `scenes/network_kit_select.tscn` (локальный шаг между Teams и Match Hub; киты не синхронизируются, поэтому каждый пир правит обе формы как в 1P: home → away). Управление: `Left/Right` — комплект, `A/Enter` — ready, `B/Esc` — снять/назад; в 1P человек по очереди выбирает home и away, в 2P — каждое устройство свою, в сети — обе формы локально. Мышь инертна, шапки нет. Спеки китов — `databases/default/kits.json` (`tools/import_prototype_kits.py`), арт в меню — `KitArt`, форма в матче — `KitTexture` + `shaders/kit_uv.gdshader` (UV-атлас `gpf_fullbody_gpf_kit.png`). Выбор идёт в `ShellState.kit_home/away` и в `MatchPackage.team.kit`; `GpfActors` применяет текстуру. Вики — `docs/wiki/ui-design-system.md`, `docs/wiki/match-package.md`; тесты — `tests/check_kit_select_view.gd`, `tests/check_kit_select_ui.gd`, `tests/check_kit_texture.gd`; скриншоты — `tests/capture_kit_select_shots.gd`.
+- **Пакет матча:** `MatchPackage` (`scripts/data/match_package.gd`) собирает пакет из выбранных команд (весь состав, 22 итоговых стата, 11 нормализованных позиций/ролей, тактики, цвета, `logo_url`/`kit_url`, `kit`, опции длины/сложности). `scenes/prematch.tscn` (`scripts/ui/prematch.gd`) — тонкий локальный адаптер общего `MatchHubView` (`scenes/ui/match_hub_view.tscn`): две колонки 11 стартовых, scoreboard с рейтингом, command-ячейки **START MATCH / TEAM MANAGEMENT / SYSTEM SETTINGS / EXIT**; Game Plan — `GpfGamePlan` (порт `GamePlanPage`, тот же экран открывается из паузы матча), Options — difficulty + match length (5/7/10/12/15 минут реального матча, дефолт 10; в пакет уходит `duration = (minutes - 4.5) / 18`), Exit — выход в главное меню; локально 2P Start — голос каждого устройства. Сетевой адаптер — `scenes/network_match_hub.tscn` (`scripts/ui/network_match_hub.gd`): host-only options/Start, client ждёт MatchSetup, Game Plan локальный (составы не синхронизируются). `gpf_slice.gd` кладёт пакет в `GpfRuntimeNode.set_match_package()` до `restart_match_async()`. Встроенной пары команд нет: без пакета `gpf_slice` возвращает в выбор команд; пакет каждый раз собирается заново на `Start match`. C++ строит `MatchData` прямо из `TeamDataRaw` (без SQL) и больше не читает базу для матча; `start_match()` без пакета возвращает `false`. Пакет переживает F4/второй матч в узле runtime. Вики — `docs/wiki/match-package.md`; тесты — `tests/check_match_package.gd`, `tests/check_prematch_lineup.gd`, `tests/check_gpf_match_package.gd`, `tests/check_prematch_ui.gd`; `tests/check_gpf_*` собирают пакет через `tests/match_package_fixture.gd`.
+- **Статы и формация:** `PlayerStats` (`scripts/data/player_stats.gd`) переносит C++ `CalculateStat` (идеальный возраст 27, aged base ×1.2, profile ×2, clamp 0.01..1), `Formation` (`scripts/data/formation.gd`) — разбор `formation_xml`, смешение 60/40 с дефолтной позицией роли и расталкивание до 0.5; `TeamCatalog.load_squad()` читает состав по индексам (`SqliteReader.select_indexed`), экран `scenes/squad.tscn` открывается клавишей **V** на портированном team select и показывает схему + все 22 стата. Эталон C++ — `tools/player_stats_reference/` → `tests/fixtures/player_stats_reference.json`; тесты — `tests/check_player_stats.gd`, `tests/check_squad_ui.gd`. Вики — `docs/wiki/stats-formation.md`.
 - **UI-политика:** если тикету нужен экран/элемент UI, портировать его из `GameplayFootball-of_port/src/menu/...` (раскладка, подписи, иконки, управление, порядок экранов), а не изобретать Godot-UI заново. Правило записано в `spec.md` и каждом тикете `.scratch/gpf-game-shell/issues/`. Смена **сцены** — кроссфейд 200 мс для уже загруженной сцены / fallback 150+180 мс при синхронной загрузке; отдельный экран/подстраница/оверлей внутри сцены (настройки, Game Plan, пауза, выбор сторон из паузы) — fade+scale 150/240 мс.
-- **UI-фундамент (главное меню):** `scenes/main_menu.tscn` — порт визуального языка `gf-ui-prototype`: `UiTokens`/`UiTheme` (`assets/ui/theme/ui_theme.tres`, пересборка `tools/build_ui_theme.gd`), `UiNav` (autoload: клавиатура+геймпад+мышь, автоповтор, активен только в группе `ui_shell`), `UiTransition` (кроссфейд 200 мс для загруженных сцен, fallback 150/180, headless bypass; входящий экран предзагружается threaded'ом с предыдущего), `UiStage`/`UiScreen` (общий статичный фон и 1920×1080 scale; фон вне `ui_transition_target`, поэтому не анимируется), `BentoTile`/`BentoGrid`, `UiTabBar`, `UiLegend`, `UiBreadcrumb`/`UiMenuPanel`. Play: Quick Match (hero) → Controller Select, Network → NetworkMenu; Career/Continue disabled (`SOON`); Settings — 6 реальных плиток (GAMEPLAY, CONTROLS, GRAPHICS, AUDIO, CAMERA, MATCH OPTIONS), каждая сразу открывает страницу общего `SettingsScreen`, Esc возвращает в меню; SIDE SELECTION в меню нет. Старые `Select Teams`/`Classic Match` из меню убраны. `main_menu`, `side_select_view` и `team_select_view` инстанцируют один `scenes/ui/ui_stage.tscn`; `UiTransition` анимирует `PanelWrap` (без бренда: правый нижний угол отдан пилюле музыки). На boot `main_menu._ready` отложенно (`call_deferred`: корень ещё занят сборкой меню) прогревает общий 3D-preview и `GpfRuntimeNode` (windowed) — платим один раз при открытии окна, а не на хабе/старте матча. `GPF_PERF=1` печатает тайминги этапов. Вики — `docs/wiki/дизайн-система-ui.md`; тесты — `tests/check_main_menu_ui.gd`, `tests/check_main_menu_layout.gd`.
-- **Музыка оболочки:** `UiMusic` (autoload, CanvasLayer 10) сканирует `assets/music/*.mp3` через `ResourceLoader.list_directory` (работает и в экспорте), название — из имени файла: `_` → пробел, срезаются хвостовой id загрузки и сайт-теги, первое ` - ` даёт `Artist — Title`. Плейлист — `MusicOrder` (шафл без повтора на шве), переходы 0.8 с уход / 0.4 с пауза / 0.8 с вход, `N` / `Y` на геймпаде — следующий трек (кроме матча/текста/ребинда/Game Plan), в матче тишина (`gpf_slice` зовёт `set_match_active`), после матча — следующий трек с начала. Пилюля now-playing в правом нижнем углу (чёрная, нота, 4 с), подсказка по последнему устройству (`N`/`Y`). Громкость — `[audio] music_volume` (дефолт 0.4) на странице AUDIO, offset `volume_db` без отдельной шины. mp3 и их `.import` в `.gitignore`; пустая папка = тишина. Вики — `docs/wiki/музыка.md`; тест — `tests/check_ui_music.gd`.
+- **UI-фундамент (главное меню):** `scenes/main_menu.tscn` — порт визуального языка `gf-ui-prototype`: `UiTokens`/`UiTheme` (`assets/ui/theme/ui_theme.tres`, пересборка `tools/build_ui_theme.gd`), `UiNav` (autoload: клавиатура+геймпад+мышь, автоповтор, активен только в группе `ui_shell`), `UiTransition` (кроссфейд 200 мс для загруженных сцен, fallback 150/180, headless bypass; входящий экран предзагружается threaded'ом с предыдущего), `UiStage`/`UiScreen` (общий статичный фон и 1920×1080 scale; фон вне `ui_transition_target`, поэтому не анимируется), `BentoTile`/`BentoGrid`, `UiTabBar`, `UiLegend`, `UiBreadcrumb`/`UiMenuPanel`. Play: Quick Match (hero) → Controller Select, Network → NetworkMenu; Career/Continue disabled (`SOON`); Settings — 6 реальных плиток (GAMEPLAY, CONTROLS, GRAPHICS, AUDIO, CAMERA, MATCH OPTIONS), каждая сразу открывает страницу общего `SettingsScreen`, Esc возвращает в меню; SIDE SELECTION в меню нет. Старые `Select Teams`/`Classic Match` из меню убраны. `main_menu`, `side_select_view` и `team_select_view` инстанцируют один `scenes/ui/ui_stage.tscn`; `UiTransition` анимирует `PanelWrap` (без бренда: правый нижний угол отдан пилюле музыки). На boot `main_menu._ready` отложенно (`call_deferred`: корень ещё занят сборкой меню) прогревает общий 3D-preview и `GpfRuntimeNode` (windowed) — платим один раз при открытии окна, а не на хабе/старте матча. `GPF_PERF=1` печатает тайминги этапов. Вики — `docs/wiki/ui-design-system.md`; тесты — `tests/check_main_menu_ui.gd`, `tests/check_main_menu_layout.gd`.
+- **Музыка оболочки:** `UiMusic` (autoload, CanvasLayer 10) сканирует `assets/music/*.mp3` через `ResourceLoader.list_directory` (работает и в экспорте), название — из имени файла: `_` → пробел, срезаются хвостовой id загрузки и сайт-теги, первое ` - ` даёт `Artist — Title`. Плейлист — `MusicOrder` (шафл без повтора на шве), переходы 0.8 с уход / 0.4 с пауза / 0.8 с вход, `N` / `Y` на геймпаде — следующий трек (кроме матча/текста/ребинда/Game Plan), в матче тишина (`gpf_slice` зовёт `set_match_active`), после матча — следующий трек с начала. Пилюля now-playing в правом нижнем углу (чёрная, нота, 4 с), подсказка по последнему устройству (`N`/`Y`). Громкость — `[audio] music_volume` (дефолт 0.4) на странице AUDIO, offset `volume_db` без отдельной шины. mp3 и их `.import` в `.gitignore`; пустая папка = тишина. Вики — `docs/wiki/music.md`; тест — `tests/check_ui_music.gd`.
 - **Выбор сторон на дизайн-системе:** `controller_select` и `network_sides` — тонкие адаптеры общего `SideSelectView` (`scenes/ui/side_select_view.tscn`): шапка 56, body 691.2, трек 112×112/inset 260/tween 340 мс, HOME/AWAY, ready-бейдж на устройстве, тона по номеру участника. Ввод только через `UiNav` (Left/Right — строка своего устройства, A/Enter — ready, B/Esc — назад); мышь инертна, кнопок ready/back нет. Локальный адаптер — `InputSetup`+`ShellState`, сетевой — снапшот лобби/resume. Тесты — `tests/check_controller_select_ui.gd`, `tests/check_controller_select_flow.gd`, `tests/check_side_select_view.gd`; скриншоты — `tests/capture_side_select_shots.gd`.
 - **Game plan и замены:** `scripts/match/gpf_game_plan.gd` (`GpfGamePlan`) — порт `GamePlanPage`: поле с карточками, скамейка, курсор на команду, секции Tactics/Positions/Roles/Size, нижняя полоса информации. Все секции живые, кроме Size (заглушка): **Tactics** — 6 оригинальных схем (`scripts/data/tactical_schemes.gd`, венгерское назначение, preview на поле, `apply_tactical_scheme` в C++); **Roles** — капитан и стандарты (`MatchLineup.roles`/пакет `roles` → `MatchData`, в матче `set_team_role`); **Positions** — свопы/замены: любые два игрока одной команды (стартовый↔стартовый — `swap_squad_players` меняет роли/позиции без замены; запасной↔запасной — порядок скамейки; стартовый↔запасной — очередь замены). Один экран в хабе (`TEAM MANAGEMENT`, правит `MatchLineup`) и в матче (из паузы, `PauseMenu.hide_for_submenu()` без resume); хаб маршрутизирует UiNav в `handle_ui_action`. Мост: `queue_substitution`/`cancel_substitution`/`get_pending_substitutions`/`get_substitution_notices`/`get_squad` (включая `roles`)/`apply_tactical_scheme`/`set_team_role`/`swap_squad_players`. C++ применяет очередь на ближайшем рестарте (`ApplyPendingSubstitutions`), `get_squad` отдаёт id/имя/роль/позицию/active/pending/усталость/designated-роль. После применения `gpf_slice` видит `substitution_notice_counter` и зовёт `GpfActors.sync_roster()` (ушедший теряет тело и подпись, вышедший получает свои); HUD показывает `substitution_notices` 5 с. В 2P каждая сторона правит только свою команду (устройство → панель). Ввод: A/Enter — выбрать, B/Esc — назад, **Y/Tab** — поле↔скамейка, **X** — снять очередь; валидные цели подсвечиваются. Тесты — `tests/check_gpf_substitutions.gd`, `tests/check_gpf_game_plan.gd`, `tests/check_tactical_schemes.gd`, `tests/check_gpf_actor_roster.gd`.
-- **Пауза матча:** `GpfPauseMenu` — CanvasLayer с дизайн-системной `PauseScreen` (`scenes/match/pause_screen.tscn`, `scripts/ui/pause_screen.gd`): шапка-счёт с гербами/счётом/часами, карточка состава своей команды (перспективное поле, 11 фишек с рейтингами из `get_squad`, клик → Game Plan) и bento-сетка 2×3 (Continue / Replay / Player Ratings / Match Info / Settings / Quit; у Quit листаются страницы Restart/Change teams). Settings — вторая страница (breadcrumb + 4×2, живая только Side Selection, остальное SOON). Экран строится лениво при первом открытии (`_ensure_pause_menu`), а не на старте матча; Game Plan в матче — так же лениво при первом открытии. Ввод `UiNav` (fallback `handle_key`/`handle_joy`), в сети Continue показывает `WAITING FOR RIVAL`. Тест — `tests/check_gpf_pause.gd`; вики — `docs/wiki/дизайн-система-ui.md`.
+- **Пауза матча:** `GpfPauseMenu` — CanvasLayer с дизайн-системной `PauseScreen` (`scenes/match/pause_screen.tscn`, `scripts/ui/pause_screen.gd`): шапка-счёт с гербами/счётом/часами, карточка состава своей команды (перспективное поле, 11 фишек с рейтингами из `get_squad`, клик → Game Plan) и bento-сетка 2×3 (Continue / Replay / Player Ratings / Match Info / Settings / Quit; у Quit листаются страницы Restart/Change teams). Settings — вторая страница (breadcrumb + 4×2, живая только Side Selection, остальное SOON). Экран строится лениво при первом открытии (`_ensure_pause_menu`), а не на старте матча; Game Plan в матче — так же лениво при первом открытии. Ввод `UiNav` (fallback `handle_key`/`handle_joy`), в сети Continue показывает `WAITING FOR RIVAL`. Тест — `tests/check_gpf_pause.gd`; вики — `docs/wiki/ui-design-system.md`.
 - **Меню исполнителя стандарта:** `scripts/match/gpf_set_piece_taker.gd` (`GpfSetPieceTakerMenu`) — порт `SetPieceTakerPage`: заголовок «set-piece taker», все активные игроки бьющей команды, `*` у текущего, `(GK)` у вратаря, подсказка «enter: apply   escape: close»; прозрачный оверлей поверх матча, список 30–70% ширины от 15% высоты. `Tab`/Select открывает; стрелки/D-pad/стик листают с повтором 220 мс, A/Enter применяет, B/Esc закрывает, кик-кнопки закрывают без удара. Меню открывает/листает/закрывает только устройство human-исполнителя (в 2P чужой ввод не трогает его), список для away-человека — его команда (по `set_piece_hud_player`/`referee_taker`). Авто-закрытие: удар, конец стандарта, потеря human-исполнителя. Выбор идёт через `request_set_piece_taker`; управление остаётся у открывшего. `GpfHud` прячет легенду кнопок под оверлеем. Тесты — `tests/check_gpf_set_piece_taker.gd` (home/away/2P/авто-закрытие + реальный away-человек), `tests/check_gpf_slice_ui.gd`; стенд — состояние `SET-PIECE TAKER` в `ui_lab`.
 - **Оболочка матча:** тайл **Quick Match** в главном меню ведёт по оригинальному пути **Controller Select → Team Select → Kit Select → Match Hub → GPF-матч** (`scenes/gpf_slice.tscn`); старая GDScript-сцена `match.tscn` остаётся в репозитории для отладки, но из меню её больше нет. Носитель runtime — `scenes/gpf_runtime.tscn` (`GpfRuntimeNode`, группа `gpf_runtime`): C++-runtime инициализируется один раз на процесс, поэтому узел живёт под корнем дерева и переживает матчевую сцену; `gpf_slice.gd` берёт его из группы и зовёт `restart_match_async()` при входе (сборка матча ~2.2 с в потоке runtime, ожидание через `is_match_building()`/`finish_match_build()`; headless — синхронный `restart_match()`) и `stop_match()` в `_exit_tree`. Узел создаётся с `auto_start_match=false`: инициализация runtime не должна собирать матч, который тут же пересоберут. Меню конца матча (финальный свисток и серия пенальти) возвращает в главное меню, откуда второй матч стартует в том же запуске; вся презентация (актёры, сетки, HUD, повтор) строится заново. Тесты хаба — `tests/check_match_hub_view.gd`, `tests/check_prematch_ui.gd`, `tests/check_prematch_vote.gd`, `tests/check_prematch_exit.gd`; сеть — `tests/check_gpf_net_ui.gd`; скриншоты — `tests/capture_match_hub_shots.gd`; оболочка — `tests/check_gpf_game_shell.gd`, C++-часть — `tests/check_gpf_rematch.gd`. (Headless-запуск самой `gpf_slice.tscn` падает на выходе — pre-existing teardown одного процесса; headless-тесты, которые сами зовут `quit()`, завершаются чисто.)
 
@@ -47,7 +47,7 @@
 - **Team eligibility cache:** `python tools/build_team_eligibility.py` → внешний `databases/default/team_eligibility.json` (наборы команд с >=11 игроками; без файла — медленный fallback)
 - **Два инстанса для локальной сети:** `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run_two_instances.ps1` — два окна 800×500 (хост слева сверху, клиент справа снизу); проект просит maximized-окно, поэтому скрипт после запуска ставит размер и позицию через Win32.
 - **Конец матча в сети (headless, два процесса):** `godot --headless --path . -s res://tests/check_gpf_net_end_flow.gd` — клиент поднимает настоящую сцену матча (`tests/gpf_net_slice_probe.gd`), хост ставит матч на паузу и завершает его; проверяется, что `game_over` доезжает и экран результата у клиента открывается быстро (сейчас ~50 мс).
-- **UI stand:** run `res://scenes/ui_lab.tscn` (keys `1..9`, `0`, `←/→`); методика — `docs/wiki/тестирование-ui.md`
+- **UI stand:** run `res://scenes/ui_lab.tscn` (keys `1..9`, `0`, `←/→`); методика — `docs/wiki/ui-testing.md`
 
 ## Architecture
 - **Autoload:** `FootballConstants` (see `project.godot` [autoload])
@@ -124,7 +124,7 @@ tests/                          — headless CHECK scripts (godot --headless -s 
 
 ## Goal net
 - Volumetric box goals (front+back frame) with a procedural Verlet cloth net that wobbles on a goal; ball settles in the net, 5s celebration, then reset. Design/plan in `docs/superpowers/{specs/2026-07-12-goal-net-physics-design.md,plans/2026-07-12-goal-net-physics.md}`.
-- **Current GDExtension slice:** uses the original C++ `netsim` inside `GpfRuntimeNode` (`get_goal_net_positions`/`get_goal_net_edges`/`get_goal_net_layout`) and renders the deforming net as a lit textured triangle mesh (`GpfGoalNets`, `shaders/goal_net.gdshader`); see `docs/wiki/порт-gdextension.md`. The GDScript `NetSim`/`GoalNet` below belong to the legacy runtime.
+- **Current GDExtension slice:** uses the original C++ `netsim` inside `GpfRuntimeNode` (`get_goal_net_positions`/`get_goal_net_edges`/`get_goal_net_layout`) and renders the deforming net as a lit textured triangle mesh (`GpfGoalNets`, `shaders/goal_net.gdshader`); see `docs/wiki/gdextension-port.md`. The GDScript `NetSim`/`GoalNet` below belong to the legacy runtime.
 - Math is pure/headless-tested in `net_sim.gd` (`NetSim`, never reads constants); `goal_net.gd` (`GoalNet`) drives+renders it; ball-stop colliders + celebration flow live in `match_manager.gd:_setup_goals()`.
 - Tuning: `FootballConstants` `NET_*` section — primary feel dial is `NET_STIFFNESS` (free↔rigid), then `NET_DAMPING`/`NET_SLACK`/`NET_SHAPE_RETURN`/`NET_CONSTRAINT_ITERATIONS`. Test: `tests/check_net_sim.gd`.
 
@@ -153,3 +153,223 @@ tests/                          — headless CHECK scripts (godot --headless -s 
 - No test framework/CI/lint — only manual headless validation + `tests/` CHECK scripts; rendered visuals need a human running the game
 - **Hybrid art:** pitch/markings/goals/ball still procedural; **players are Mixamo models** (CC0/Mixamo-licensed assets only, per public-repo rules)
 - Godot 4.7 only; `rendering_method=mobile`, fallback `gl_compatibility`
+
+<!-- ai-playbook:begin principles 0.13.2 sha256:0ffb45f8d9f8 -->
+## Принципы работы
+
+За результат отвечает человек: он читает код, понимает его и защищает на ревью как свой. Полный
+свод — https://code.91.team/91team/ai-playbook/src/branch/main/docs/core/principles.md
+
+Четыре правила из [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills):
+
+- Думай до кода. Не додумывай за человека. Задача неясна — спроси. Решений несколько — назови их с
+  компромиссами, а не выбирай молча. Видишь способ проще — скажи об этом.
+- Сначала простота. Минимум кода, который решает задачу. Никаких абстракций ради одного вызова,
+  настроек, которых не просили, и обработки невозможных случаев. Написал 200 строк там, где
+  хватает 50, — перепиши.
+- Точечные правки. Трогай только то, что нужно для задачи: не переформатируй соседний код, не чини
+  попутно чужое, пиши в стиле окружающего кода. Убирай за собой импорты и функции, которые
+  осиротели из-за твоих правок; чужой мёртвый код называй, но не удаляй. Проверка: каждая
+  изменённая строка выводится из задачи.
+- Работа до проверяемого критерия. До начала работы сформулируй, как проверишь готовность.
+  «Добавить валидацию» — это «тесты на недопустимые значения написаны и проходят». Слабый критерий
+  вроде «чтобы работало» заставляет переспрашивать, сильный позволяет дойти до конца самому.
+
+Взятую задачу веди до критерия готовности, не спрашивая «продолжать?». Шаг, которому не нужен
+человек, делай сам; развилку, которую пользователь не заметит, реши сам и назови в итоге работы.
+Останавливайся и спрашивай, когда без человека дальше не пройти: цель неясна, решение меняет то,
+что заметит пользователь, спека расходится с кодом. Остановись и перед тем, что трудно откатить:
+удалением файлов и веток, force push, правкой вне репозитория.
+
+Каждая задача начинается в свежей сессии: в длинной сессии теряется начало разговора. Знание о
+проекте живёт в репозитории, а не в памяти агента.
+
+Секреты не читай и не выводи: `.env`, ключи подписи, токены и пароли. Чтение таких файлов
+запрещено в настройках агента в проекте, но запрет ловит не каждую команду. Не обходи его
+скриптом или другой формой команды: если секрет нужен для задачи, скажи об этом человеку.
+<!-- ai-playbook:end principles -->
+
+<!-- ai-playbook:begin workflow 0.13.2 sha256:d43344585e8a -->
+## Цепочка работы
+
+Задача идёт от идеи до готового кода по семи звеньям. Полное описание —
+https://code.91.team/91team/ai-playbook/src/branch/main/docs/core/workflow.md
+
+| Звено | Команда | Результат |
+|---|---|---|
+| Допрос | `/grill-with-docs` | ADR и термины в репозитории |
+| Спека | `/to-spec` | Issue со спекой |
+| Аудит спеки | `/spec-audit #<спека>` | Замечания до реализации |
+| Тикеты | `/to-tickets #<спека>` | Issues с зависимостями |
+| Реализация | `/implement #<тикет>` или `/frontier #<спека>` | Код, тесты, коммиты в ветке задачи |
+| Ревью | `code-review` внутри реализации, затем человек | Одобренные изменения |
+| Отчёт | `/feature-report` | Текст для PM и заказчика |
+
+Звенья набирает человек. Закончив звено, назови следующую команду из таблицы и дождись её. Сам в
+следующее звено не переходи и не проходи его по памяти, без скилла: скилл несёт проверки, которые
+в пересказе теряются.
+
+Спека не нужна, если правка удовлетворяет всем четырём условиям:
+
+- укладывается в одну сессию;
+- затрагивает один модуль или фичу;
+- не меняет публичный контракт, модель данных, навигацию и заметное пользователю поведение;
+- формулируется одной фразой с проверяемым критерием готовности.
+
+«Список заказов падает на пустом ответе; вместо падения — заглушка, тест на пустой список
+проходит» — мелкая правка. «Добавить в список заказов фильтр по дате» — нет: появляется новое
+поведение, которое заметит пользователь.
+
+Мелкая правка идёт сразу в реализацию: ветка, код, тест, `code-review`, коммит. Тест обязателен и
+здесь, кроме исключений из раздела «Тесты». Если по ходу работы правка перестала подходить под
+условия — остановись и предложи `/to-spec`.
+
+### Ветка и PR
+
+Основная ветка — ветка по умолчанию на сервере, обычно `main` или `master`. Её называет
+`git symbolic-ref refs/remotes/origin/HEAD`, а если ссылки нет — `git remote show origin`. Всё, что
+меняет репозиторий, по умолчанию коммитится в ветку задачи, а не в основную. Если человек попросил,
+коммить и пушь прямо в основную ветку. У каждой задачи своя ветка от свежей основной, имя — по
+конвенции из раздела «Конвенции». Перед реализацией, если текущая ветка — основная или ветка другой
+задачи, переключись на свежую основную и создай ветку этой задачи. Незакоммиченные изменения,
+которые не относятся к задаче, сначала покажи человеку.
+
+Если у тикета есть открытые блокирующие тикеты, скажи об этом до начала работы: блокирующий тикет
+закрыт, только когда его работа влита в основную ветку.
+
+Закончив реализацию и `code-review`, остановись на коммитах в ветке задачи: не пушь ветку и не
+открывай PR, пока человек не попросил. Скажи, в какой ветке лежит работа. Попросили PR — запушь
+ветку и открой PR в основную ветку. В описании: что сделано, как проверено, `Closes #<тикет>`, а
+если теста нет — почему. Если остальные тикеты спеки уже закрыты, добавь `Closes #<спека>`. Правки
+по замечаниям к PR делаются в его ветке. Мержит человек.
+
+Звенья до кода тоже оставляют файлы: допрос — ADR и глоссарий, аудит — отчёт в `docs/reports/`,
+сессии — записи в `log.md`. Закончив `/to-tickets`, закоммить их в ветку
+`docs/<номер спеки>-<тема>` и скажи человеку влить её в основную до реализации (PR — если он хочет):
+иначе исполнитель тикетов не увидит решений допроса.
+
+`/frontier` ведёт ветку сам: вся пачка тикетов идёт в одну ветку, а PR на неё открывается только
+по просьбе. Исполнитель тикета внутри `/frontier` работает там, куда его поставил координатор:
+веток не создаёт, не пушит и PR не открывает.
+<!-- ai-playbook:end workflow -->
+
+### Задачи проекта
+
+Трекер задач — локальный markdown в `.scratch/` (GitHub Issues не используются): правила,
+формат тикетов и операции wayfinder описаны в `docs/agents/issue-tracker.md`, роли триажа — в
+`docs/agents/triage-labels.md`.
+
+<!-- ai-playbook:begin testing 0.13.2 sha256:e4c8ced45cfa -->
+## Тесты
+
+Каждое изменение поведения сопровождается тестом, который без этого изменения падает. Правила —
+https://code.91.team/91team/ai-playbook/src/branch/main/docs/core/testing.md
+
+Тест проверяет то, что изменилось: если откатить изменение, а тест остаётся зелёным, он ничего не
+проверяет. Баг чинится в два шага — сначала падающий тест, воспроизводящий баг, потом фикс.
+
+Логику, состояние и работу с данными проверяют unit-тесты, поведение экрана — компонентные тесты.
+Тесты со сравнением скриншотов пишутся только там, где вёрстка критична. Сквозные сценарии
+проверяются вручную.
+
+Без теста можно менять вёрстку без логики, тексты, ресурсы и конфиги. В этом случае напиши в сообщении
+коммита, что теста нет и почему.
+
+Существующие тесты не удаляй, не пропускай и не ослабляй без согласия человека. Если тест мешает
+изменению — остановись и объясни, что не так: возможно, он защищает поведение, которое менять
+нельзя.
+<!-- ai-playbook:end testing -->
+
+<!-- ai-playbook:begin docs 0.13.2 sha256:fcde7f41681c -->
+## Где живёт знание о проекте
+
+Всё, что нужно знать о проекте, лежит в репозитории: этот файл, вики, `log.md`, Issues. Устройство
+слоёв — https://code.91.team/91team/ai-playbook/src/branch/main/docs/core/knowledge.md
+
+- `docs/wiki/` — как проект устроен сейчас: страница на подсистему, константы, открытые вопросы.
+  Страницы ссылаются друг на друга как `[[имя-страницы]]` и перечислены в `docs/wiki/index.md`.
+  Устаревшее описание переписывается, а не дополняется новым рядом.
+- `log.md` — хронология, записи только дописываются в конец:
+  `## [ГГГГ-ММ-ДД] тип | описание` и одно-три предложения подробностей. Типы — в шапке файла.
+- `docs/adr/` — почему принято труднообратимое решение и чем за него заплатили.
+- `docs/reports/` — датированные снимки: отчёты, handoff. Не редактируются.
+
+Начиная задачу или отвечая на вопрос о проекте, сначала найди в `docs/wiki/index.md` страницы
+затронутой подсистемы и прочитай их, потом иди в код. Вики не отвечает на вопрос — скажи об этом
+и иди в код, а не додумывай ответ по соседним страницам. Ошибка, и первая гипотеза не
+подтвердилась — поищи симптом по вики и `log.md`: возможно, его уже разбирали.
+
+Закончив задачу: перепиши страницы вики для затронутых подсистем; обнови константы, если поменялся
+порог или имя; убери из открытых вопросов то, что перестало быть вопросом (закрытый пункт
+удаляется, а не помечается сделанным); если в проекте есть страница глоссария, внеси туда новый
+термин. Новая страница вики — строка в `docs/wiki/index.md` и ссылка на неё хотя бы с одной
+существующей страницы. Имя файла новой страницы — латиницей, из имени в коде; заголовок внутри —
+по-русски.
+
+Появился отчёт в `docs/reports/` — аудит, исследование, разбор инцидента: перенеси его выводы на
+страницы вики, которых он касается, то, что осталось непроверенным, — в открытые вопросы, а в
+`log.md` допиши запись `docs` со ссылкой на отчёт. Сам отчёт не правится. Handoff сюда не
+относится: он нужен только следующей сессии.
+
+Доверяй вики больше, чем этому файлу и датированным отчётам, а коду — больше, чем всем троим.
+Этот порядок решает расхождения и не требует сверять с кодом каждую прочитанную страницу.
+Расхождение документации с кодом — находка: почини страницу тем же изменением.
+
+Завершая сессию: незакрытая работа — в Issue или комментарий к тикету; неподтверждённое знание — в
+открытые вопросы; итог — запись `session` в `log.md`. Если работа оборвалась на середине, положи
+handoff в `docs/reports/`: он одноразовый и устаревает сразу после того, как следующая сессия им
+воспользовалась.
+<!-- ai-playbook:end docs -->
+
+### Документация проекта
+
+Неизменяемые первоисточники на дату задачи: `docs/superpowers/specs/` и `docs/superpowers/plans/`
+(их не редактируют, как и `docs/reports/`). Архивные рабочие тикеты лежат в `.scratch/`.
+
+<!-- ai-playbook:begin docs-style 0.13.2 sha256:1475f677c402 -->
+## Документация
+
+Пиши по стайлгайду: https://code.91.team/91team/ai-playbook/src/branch/main/docs/core/documentation-style.md
+
+- У текста есть конкретный читатель. Одна тема — одна страница.
+- Первая фраза раздела отвечает на главный вопрос.
+- Факт подкреплён ссылкой на место проверки: файл, команду, Issue, PR.
+- Пример вместо абстракции.
+- Без вступлений и резюме, оценочных слов («мощный», «гибкий»), «Важно!», жирного и эмодзи через
+  строчку, общих «лучших практик», канцелярита.
+- Списки — для однородных пунктов, таблицы — для объектов с одинаковыми свойствами, остальное —
+  абзацами.
+- Перед сдачей сократи текст вдвое. Человек вычитывает документ перед мержем.
+<!-- ai-playbook:end docs-style -->
+
+<!-- ai-playbook:begin conventions 0.13.2 sha256:1cbb56a80297 -->
+## Конвенции
+
+Язык, коммиты и авторство одинаковы во всех проектах 91team —
+https://code.91.team/91team/ai-playbook/src/branch/main/docs/core/conventions.md
+
+По-русски: общение, вики, спеки, Issues, отчёты, комментарии в коде и текст коммита после
+префикса. По-английски: идентификаторы, имена веток, префиксы коммитов и термины в том виде, в
+каком они стоят в коде — если в коде `OrderRepository`, в тексте тоже `OrderRepository`, а не
+«репозиторий заказов». Имена файлов вики — латиницей, заголовок внутри — по-русски.
+
+Сообщение коммита — по [Conventional Commits](https://www.conventionalcommits.org/ru/v1.0.0/):
+английский префикс, после него русский текст.
+
+```
+feat: фильтр заказов по дате
+fix: заглушка вместо падения на пустом списке заказов
+```
+
+Автор коммита — человек, который отвечает за изменение. Агент не указывается соавтором: ни
+трейлером `Co-Authored-By`, ни подписью о том, что текст сгенерирован, ни в коммите, ни в описании
+PR.
+
+Ветка задачи называется `<префикс коммита>/<номер Issue>-<тема латиницей>`: `feat/43-date-filter`,
+`fix/57-empty-orders`. Работа без Issue — без номера: `fix/empty-orders-crash`. Заголовок PR — как
+сообщение коммита: `feat: фильтр заказов по дате`.
+
+По умолчанию работа остаётся коммитами в ветке задачи: ветку не пушь и PR не открывай. PR открывай,
+когда человек попросил, мержит человек. Прямо в основную ветку, `main` или `master`, коммить и пушь,
+когда человек об этом попросил.
+<!-- ai-playbook:end conventions -->

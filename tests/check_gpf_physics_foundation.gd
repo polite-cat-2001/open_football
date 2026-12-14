@@ -59,7 +59,7 @@ func _initialize() -> void:
 		print("CHECK FAIL: GetEffectiveFrameCount"); ok = false
 
 	# --- Кэш позиций: сверка с сырыми ключами player-строки файла ---
-	# Формат CSV (порт-gameplayfootball.md): строка 0 = "player,frame,x,y,z,frame,x,y,z,...",
+	# Формат CSV (gameplayfootball-port.md): строка 0 = "player,frame,x,y,z,frame,x,y,z,...",
 	# строка 1 = "body,frame,qx,qy,qz,qw,..."
 	var f := FileAccess.open(ANIM_PATH, FileAccess.READ)
 	var tokens := f.get_line().split(",")
