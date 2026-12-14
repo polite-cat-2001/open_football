@@ -38,6 +38,7 @@ const GAMEPLAY_ROWS := [
 	{"key": "agility", "label": "human agility factor"},
 	{"key": "acceleration", "label": "human acceleration factor"},
 	{"key": "quantization", "label": "8-way quantization (d-pad)"},
+	{"key": "goalkeeper_skill", "label": "goalkeeper skill"},
 ]
 
 const CAMERA_ROWS := [

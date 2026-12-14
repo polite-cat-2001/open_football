@@ -33,6 +33,7 @@ class TileDots extends Control:
 @export var chip := ""
 @export var still := false
 @export var glyph_center := false
+@export var tags := ""
 
 var _bg: Panel
 var _rail: ColorRect
@@ -40,10 +41,14 @@ var _hatch: ColorRect
 var _title_label: Label
 var _sub_label: Label
 var _meta_label: Label
+var _tags_label: Label
 var _glyph_rect: TextureRect
+var _art_rect: TextureRect
 var _chip: PanelContainer
 var _chip_label: Label
 var _dots: TileDots
+var _badge: PanelContainer
+var _badge_label: Label
 
 var page_count := 0
 var page_index := 0
@@ -73,8 +78,9 @@ func _ready() -> void:
 	resized.connect(_layout_content)
 	focus_entered.connect(_on_focus_changed)
 	focus_exited.connect(_on_focus_changed)
-	if not disabled:
-		mouse_entered.connect(_on_mouse_entered)
+	# Always connect: tiles like Continue Career start disabled in the scene and
+	# are enabled later, and would otherwise never answer the mouse.
+	mouse_entered.connect(_on_mouse_entered)
 	_apply_state(false)
 	call_deferred("_layout_content")
 
@@ -189,6 +195,16 @@ func _build_nodes() -> void:
 	_meta_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	add_child(_meta_label)
 
+	_tags_label = Label.new()
+	_tags_label.name = "Tags"
+	_tags_label.text = tags
+	_tags_label.theme_type_variation = &"TileMeta"
+	_tags_label.visible = not tags.is_empty()
+	_tags_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_tags_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_tags_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_tags_label)
+
 	_glyph_rect = TextureRect.new()
 	_glyph_rect.name = "Glyph"
 	_glyph_rect.texture = UiIcon.texture(glyph_name)
@@ -196,6 +212,14 @@ func _build_nodes() -> void:
 	_glyph_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_glyph_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_glyph_rect)
+
+	_art_rect = TextureRect.new()
+	_art_rect.name = "Art"
+	_art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_art_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_art_rect.visible = false
+	add_child(_art_rect)
 
 	_chip = PanelContainer.new()
 	_chip.name = "Chip"
@@ -214,6 +238,28 @@ func _build_nodes() -> void:
 	_dots.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dots.visible = false
 	add_child(_dots)
+
+	# Bright pill in the bottom-left corner: "3 NEW" style update counters.
+	_badge = PanelContainer.new()
+	_badge.name = "Badge"
+	_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var badge_box := StyleBoxFlat.new()
+	badge_box.bg_color = UiTokens.FOCUS_MARK
+	badge_box.set_corner_radius_all(4)
+	badge_box.content_margin_left = 9.0
+	badge_box.content_margin_right = 9.0
+	badge_box.content_margin_top = 3.0
+	badge_box.content_margin_bottom = 3.0
+	_badge.add_theme_stylebox_override(&"panel", badge_box)
+	_badge_label = Label.new()
+	_badge_label.name = "BadgeLabel"
+	_badge_label.add_theme_font_override(&"font", UiTheme.inter(800))
+	_badge_label.add_theme_font_size_override(&"font_size", 12)
+	_badge_label.add_theme_color_override(&"font_color", UiTokens.INK)
+	_badge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_badge.add_child(_badge_label)
+	_badge.visible = false
+	add_child(_badge)
 
 	var title_variation := &"TileTitle"
 	if hero:
@@ -246,6 +292,51 @@ func _make_box(fill: Color, shadow: Color, blur: int, offset: Vector2) -> StyleB
 	box.shadow_offset = offset
 	box.anti_aliasing = true
 	return box
+
+
+func set_copy(next_title: String, next_subtitle: String, next_meta: String,
+		next_tags := "") -> void:
+	title = next_title
+	subtitle = next_subtitle
+	meta = next_meta
+	tags = next_tags
+	if _title_label == null:
+		return
+	_title_label.text = title
+	_sub_label.text = subtitle
+	_sub_label.visible = not subtitle.is_empty()
+	_meta_label.text = meta
+	_meta_label.visible = not meta.is_empty()
+	_tags_label.text = tags
+	_tags_label.visible = not tags.is_empty()
+	_layout_content()
+
+
+func set_enabled(enabled: bool) -> void:
+	disabled = not enabled
+	focus_mode = Control.FOCUS_NONE if disabled else Control.FOCUS_ALL
+	mouse_filter = Control.MOUSE_FILTER_IGNORE if disabled else Control.MOUSE_FILTER_STOP
+	if disabled and has_focus():
+		release_focus()
+	if _bg != null:
+		_apply_state(false)
+
+
+func set_badge(text: String) -> void:
+	if _badge == null:
+		return
+	_badge_label.text = text
+	_badge.visible = not text.is_empty()
+	_layout_content()
+
+
+func set_art(texture: Texture2D) -> void:
+	if _art_rect == null:
+		return
+	_art_rect.texture = texture
+	_art_rect.visible = texture != null
+	_glyph_rect.visible = texture == null
+	_layout_content()
 
 
 func _layout_content() -> void:
@@ -287,6 +378,17 @@ func _layout_content() -> void:
 	_meta_label.position = Vector2(pad_left, size.y - pad_bottom - 20.0)
 	_meta_label.size = Vector2(size.x - pad_left * 2.0, 20.0)
 
+	var tags_width := size.x * 0.45
+	_tags_label.position = Vector2(size.x - pad_left - tags_width, pad_top)
+	_tags_label.size = Vector2(tags_width, 20.0)
+
+	var art_size := _glyph_size
+	_art_rect.position = Vector2(
+		size.x - pad_left - art_size,
+		size.y - pad_bottom - art_size
+	)
+	_art_rect.size = Vector2(art_size, art_size)
+
 	var glyph_y := size.y - pad_bottom - _glyph_size
 	if glyph_center:
 		glyph_y = (size.y - _glyph_size) * 0.5
@@ -302,6 +404,10 @@ func _layout_content() -> void:
 		_dots.position = Vector2(size.x - pad_left - 40.0, size.y - 14.0)
 		_dots.size = Vector2(40.0, 8.0)
 		_dots.queue_redraw()
+
+	if _badge.visible:
+		_badge.size = _badge.get_combined_minimum_size()
+		_badge.position = Vector2(pad_left, size.y - pad_bottom - _badge.size.y)
 
 
 func _on_mouse_entered() -> void:
@@ -362,7 +468,9 @@ func _apply_state(animate: bool) -> void:
 	_title_label.add_theme_color_override(&"font_color", title_color)
 	_sub_label.add_theme_color_override(&"font_color", sub_color)
 	_meta_label.add_theme_color_override(&"font_color", sub_color)
+	_tags_label.add_theme_color_override(&"font_color", sub_color)
 	_glyph_rect.modulate = glyph_color
+	_art_rect.modulate = Color.WHITE
 
 	if _dots != null:
 		_dots.active_color = UiTokens.FOCUS_MARK if _selected else UiTokens.RAIL
@@ -389,7 +497,8 @@ func _animate_selection(animate: bool) -> void:
 		position = target_position
 		scale = target_scale
 		return
-	if _entrance_tween != null and _entrance_tween.is_valid():
+	var fading := _entrance_tween != null and _entrance_tween.is_valid()
+	if fading:
 		_entrance_tween.kill()
 		_entrance_tween = null
 		# A focus change during a delayed entrance used to cancel the fade

@@ -12,6 +12,12 @@ static var _face_root := ""
 static var _data_root := ""
 static var _fallback: Texture2D = null
 static var _fallback_loaded := false
+static var _placeholder: Texture2D = null
+static var _placeholder_loaded := false
+
+# The silhouette sits 6% inside its portrait slot, like a real cut-out whose
+# head does not touch the top of the frame.
+const PLACEHOLDER_INSET := 0.06
 
 
 static func data_root() -> String:
@@ -104,10 +110,21 @@ static func country_flag(country: Dictionary) -> Texture2D:
 
 
 static func league_logo(league: Dictionary) -> Texture2D:
-	var league_id := int(league.get("id", 0))
-	if league_id > 0:
+	# The legacy league files are the old prototype set: several are federation
+	# crests or retired competition logos. The Transfermarkt raster is the
+	# current competition logo, so prefer it when the league has one.
+	var public_id := str(league.get("id", ""))
+	if not public_id.is_empty():
+		var current := load_texture_mipmapped(
+			"raster/tournaments/%s.png" % public_id)
+		if current != null:
+			return current
+	# Legacy media names stay keyed by the old numeric league id; the league's
+	# public id is its transfermarkt code.
+	var legacy_id := int(league.get("legacy_id", 0))
+	if legacy_id > 0:
 		var outlined := load_texture_mipmapped(
-			"databases/default/images_leagues_outline/%d.png" % league_id)
+			"databases/default/images_leagues_outline/%d.png" % legacy_id)
 		if outlined != null:
 			return outlined
 	var url := str(league.get("logo_url", ""))
@@ -115,25 +132,44 @@ static func league_logo(league: Dictionary) -> Texture2D:
 		var texture := load_texture("databases/default/%s" % url)
 		if texture != null:
 			return texture
-	if league_id > 0:
+	if legacy_id > 0:
 		var imported := load_texture_mipmapped(
-			"databases/default/images_leagues/%d.png" % league_id)
+			"databases/default/images_leagues/%d.png" % legacy_id)
 		if imported != null:
 			return imported
 	return orange_fallback()
 
 
-static func team_logo(team: Dictionary) -> Texture2D:
+static func tournament_logo(competition_id: String) -> Texture2D:
+	# Downloaded from Transfermarkt into the data root (gitignored); a missing
+	# file is a monogram in the UI, not a placeholder picture.
+	if competition_id.is_empty():
+		return null
+	return load_texture_mipmapped("raster/tournaments/%s.png" % competition_id)
+
+
+static func team_logo(team: Dictionary) -> Texture2D:	# National teams have no club emblem. Use the country flag when the row
+	# carries one, otherwise their own logo file from `logo_url`
+	# (databases/default/images_teams/national/<name>_logo.png).
+	if str(team.get("league_id", "")) == "NAT" and int(team.get("country_id", 0)) > 0:
+		var flag := country_flag({"tm_id": str(team.get("country_id", ""))})
+		if usable_texture(flag) != null:
+			return flag
+	# Career clubs use the prototype's emblems (career_logo); the game's
+	# logo_url files are not shipped in the unified data tree.
+	var career_url := str(team.get("career_logo", ""))
+	if not career_url.is_empty():
+		var career_texture := load_texture(career_url.trim_prefix("/"))
+		if career_texture != null:
+			return career_texture
 	var url := str(team.get("logo_url", ""))
 	if not url.is_empty():
 		var texture := load_texture("databases/default/%s" % url)
 		if texture != null:
 			return texture
-	var team_id := int(team.get("id", 0))
-	if team_id > 0:
-		var imported := load_texture("databases/default/images_teams/%d.png" % team_id)
-		if imported != null:
-			return imported
+	# No id-keyed fallback on purpose: those copies were made in several runs and
+	# can hold another club's emblem (id 131 = Barcelona had Tacoma's). A missing
+	# emblem shows the card's designed glyph instead of a wrong club.
 	return orange_fallback()
 
 
@@ -158,6 +194,34 @@ static func player_face(tm_id: int) -> Texture2D:
 	var texture := ImageTexture.create_from_image(image)
 	_faces[path] = texture
 	return texture
+
+
+static func player_placeholder() -> Texture2D:
+	# Portrait fallback, ported from the prototype's PlayerPhoto.svelte: a white
+	# bust mask (assets/faces is gitignored, so a missing face is normal).
+	if not _placeholder_loaded:
+		_placeholder_loaded = true
+		_placeholder = load("res://assets/ui/portraits/player_placeholder.png")
+	return _placeholder
+
+
+static func draw_player_placeholder(target: CanvasItem, rect: Rect2, ink: Color) -> void:
+	if rect.size.x <= 2.0 or rect.size.y <= 2.0:
+		return
+	var texture := player_placeholder()
+	if texture == null:
+		return
+	# Cover the portrait box (real cut-outs are ~0.77 wide, the mask is square),
+	# but keep a little headroom: portraits sit a touch lower than the slot top.
+	var shrink := rect.size * PLACEHOLDER_INSET
+	var inner := Rect2(rect.position + Vector2(shrink.x * 0.5, shrink.y), rect.size - shrink)
+	var texture_size := Vector2(texture.get_size())
+	var scale := maxf(inner.size.x / texture_size.x, inner.size.y / texture_size.y)
+	var region := inner.size / scale
+	var source := Rect2(
+		Vector2((texture_size.x - region.x) * 0.5, texture_size.y - region.y),
+		region)
+	target.draw_texture_rect_region(texture, inner, source, ink.lerp(Color.WHITE, 0.7))
 
 
 static func kit_texture(team: Dictionary, kit: int) -> Texture2D:

@@ -9,6 +9,7 @@ extends RefCounted
 const TILE := Color(0.960784, 0.968627, 0.980392, 0.95)
 const TILE_DISABLED := Color(0.960784, 0.968627, 0.980392, 0.86)
 const FOCUS_FILL := Color(0.090196, 0.105882, 0.247059, 1.0)
+const FOCUS_FILL_SOFT := Color(0.168627, 0.192157, 0.341176, 1.0)
 const INK := Color(0.113725, 0.129412, 0.219608, 1.0)
 const INK_2 := Color(0.352941, 0.372549, 0.470588, 1.0)
 const FOCUS_INK := Color(0.964706, 0.972549, 0.984314, 1.0)
@@ -17,6 +18,20 @@ const RAIL := Color(0.901961, 0.137255, 0.431373, 1.0)
 const FOCUS_MARK := Color(0.788235, 0.949020, 0.152941, 1.0)
 const STAGE_BG := Color(0.039216, 0.062745, 0.125490, 1.0)
 const ERROR_PINK := Color(1.0, 0.607843, 0.658824, 1.0)
+const MARK_WIN := Color(0.184314, 0.490196, 0.309804, 1.0)
+const MARK_WARN := Color(0.650980, 0.415686, 0.0, 1.0)
+const MARK_WARN_SOFT := Color(0.650980, 0.415686, 0.0, 0.12)
+const MARK_LOSS := Color(0.698039, 0.227451, 0.282353, 1.0)
+
+# Position groups, shared by the squad plan and every transfer card.
+const POS_GK := Color(0.850980, 0.419608, 0.0, 1.0)
+const POS_DEF := Color(0.658824, 0.525490, 0.0, 1.0)
+const POS_MID := Color(0.137255, 0.525490, 0.290196, 1.0)
+const POS_FWD := Color(0.121569, 0.388235, 0.721569, 1.0)
+
+const TABLE_ROW_OWN := Color(0.901961, 0.137255, 0.431373, 0.14)
+const TABLE_DIVIDER := Color(0.113725, 0.129412, 0.219608, 0.10)
+const TABLE_DIVIDER_FOCUS := Color(0.964706, 0.972549, 0.984314, 0.12)
 
 const TAB_INACTIVE := Color(0.078431, 0.098039, 0.203922, 0.62)
 const TAB_STRIP := Color(0.960784, 0.968627, 0.980392, 0.30)
@@ -281,6 +296,8 @@ const OSK_ACTION_W := 230.0
 const OSK_ACTION_H := 44.0
 const OSK_ACTION_GAP := 4.0
 const OSK_ROWS := ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM", "1234567890.-_"]
+# Player-search / manager-name keyboard from the career prototype.
+const OSK_ROWS_CAREER := ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"]
 const OSK_ACTION_LABELS := ["SPACE", "DEL", "CLEAR", "APPLY"]
 const OSK_SCRIM := Color(0.015686, 0.035294, 0.078431, 0.62)
 const FORM_PANEL := Color(0.960784, 0.968627, 0.980392, 0.97)
@@ -377,3 +394,30 @@ const SIDE_DEVICE_MOVE := 0.34
 const KIT_PANEL_COLOR := 0.16
 const KIT_PANEL_MOVE := 0.18
 const KIT_PANEL_SHADOW := 0.18
+
+
+# Ratings --------------------------------------------------------------------
+
+static func position_color(group: String) -> Color:
+	match group.to_upper():
+		"GK":
+			return POS_GK
+		"DEF":
+			return POS_DEF
+		"MID":
+			return POS_MID
+		"FWD":
+			return POS_FWD
+	return INK_2
+
+
+static func rating_color(value: int) -> Color:
+	# One ramp for every OVR number in the career UI (result cards, squad, plan),
+	# matching the prototype's ovrClass: 90+ ink, 80+ win, 60+ warn, below loss.
+	if value >= 90:
+		return INK
+	if value >= 80:
+		return MARK_WIN
+	if value >= 60:
+		return MARK_WARN
+	return MARK_LOSS

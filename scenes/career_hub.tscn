@@ -1,0 +1,186 @@
+[gd_scene load_steps=14 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/career_hub.gd" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/ui/ui_stage.tscn" id="2"]
+[ext_resource type="Script" path="res://scripts/ui/ui_tab_bar.gd" id="3"]
+[ext_resource type="Script" path="res://scripts/ui/bento_grid.gd" id="4"]
+[ext_resource type="Script" path="res://scripts/ui/career_hub_next_tile.gd" id="5"]
+[ext_resource type="Script" path="res://scripts/ui/career_hub_table_tile.gd" id="6"]
+[ext_resource type="Script" path="res://scripts/ui/bento_tile.gd" id="7"]
+[ext_resource type="Script" path="res://scripts/ui/ui_menu_panel.gd" id="8"]
+[ext_resource type="PackedScene" path="res://scenes/ui/ui_hints_bar.tscn" id="9"]
+[ext_resource type="Script" path="res://scripts/ui/career_tournament_view.gd" id="10"]
+[ext_resource type="Script" path="res://scripts/ui/career_match_overlay.gd" id="11"]
+[ext_resource type="Script" path="res://scripts/ui/career_tournament_intro.gd" id="15"]
+[ext_resource type="Script" path="res://scripts/ui/career_squad_view.gd" id="12"]
+[ext_resource type="Script" path="res://scripts/ui/career_transfers_view.gd" id="13"]
+[ext_resource type="Script" path="res://scripts/ui/ui_breadcrumb.gd" id="14"]
+
+[node name="CareerHub" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="Stage" parent="." instance=ExtResource("2")]
+layout_mode = 1
+
+[node name="Design" type="Control" parent="."]
+layout_mode = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+
+[node name="PanelWrap" type="Control" parent="Design" groups=["ui_transition_target"]]
+layout_mode = 0
+offset_right = 1480.0
+offset_bottom = 764.0
+
+[node name="Body" type="Control" parent="Design/PanelWrap"]
+layout_mode = 0
+offset_right = 1480.0
+offset_bottom = 688.4
+
+[node name="Breadcrumb" type="Control" parent="Design/PanelWrap/Body"]
+visible = false
+layout_mode = 0
+offset_right = 1480.0
+offset_bottom = 52.0
+script = ExtResource("14")
+
+[node name="TabBar" type="Control" parent="Design/PanelWrap/Body"]
+layout_mode = 0
+offset_right = 1220.0
+offset_bottom = 52.0
+script = ExtResource("3")
+
+[node name="Grid" type="Control" parent="Design/PanelWrap/Body"]
+layout_mode = 0
+offset_top = 62.0
+offset_right = 1480.0
+offset_bottom = 688.4
+script = ExtResource("4")
+
+[node name="NextTile" type="Button" parent="Design/PanelWrap/Body/Grid"]
+layout_mode = 0
+offset_right = 735.0
+offset_bottom = 308.2
+script = ExtResource("5")
+hero = true
+
+[node name="PlayTile" type="Button" parent="Design/PanelWrap/Body/Grid"]
+visible = false
+layout_mode = 0
+offset_right = 362.5
+offset_bottom = 308.2
+script = ExtResource("7")
+title = "PLAY"
+subtitle = "Matchday"
+
+[node name="SimulationTile" type="Button" parent="Design/PanelWrap/Body/Grid"]
+visible = false
+layout_mode = 0
+offset_left = 372.5
+offset_right = 735.0
+offset_bottom = 308.2
+script = ExtResource("7")
+title = "SIMULATION"
+subtitle = "Watch the match"
+glyph_name = "monitor"
+
+[node name="TableTile" type="Button" parent="Design/PanelWrap/Body/Grid"]
+layout_mode = 0
+offset_left = 745.0
+offset_right = 1480.0
+offset_bottom = 308.2
+script = ExtResource("6")
+
+[node name="TransferTile" type="Button" parent="Design/PanelWrap/Body/Grid"]
+layout_mode = 0
+offset_top = 318.2
+offset_right = 362.5
+offset_bottom = 626.4
+script = ExtResource("7")
+title = "TRANSFER CENTRE"
+subtitle = "Offers, talks and signings."
+glyph_name = "shirt"
+
+[node name="NewsTile" type="Button" parent="Design/PanelWrap/Body/Grid"]
+layout_mode = 0
+offset_left = 372.5
+offset_top = 318.2
+offset_right = 1107.5
+offset_bottom = 626.4
+script = ExtResource("7")
+title = "URGENT NEWS"
+subtitle = "News feed and match results — soon."
+glyph_name = "globe"
+chip = "SOON"
+
+[node name="TrainingTile" type="Button" parent="Design/PanelWrap/Body/Grid"]
+layout_mode = 0
+offset_left = 1117.5
+offset_top = 318.2
+offset_right = 1480.0
+offset_bottom = 626.4
+script = ExtResource("7")
+title = "TRAINING"
+subtitle = "Up to five sessions a week: attributes and cost."
+glyph_name = "tactics"
+chip = "SOON"
+
+[node name="SquadView" type="Control" parent="Design/PanelWrap/Body"]
+visible = false
+layout_mode = 0
+offset_top = 62.0
+offset_right = 1480.0
+offset_bottom = 688.4
+script = ExtResource("12")
+
+[node name="TransfersView" type="Control" parent="Design/PanelWrap/Body"]
+visible = false
+layout_mode = 0
+offset_top = 62.0
+offset_right = 1480.0
+offset_bottom = 688.4
+script = ExtResource("13")
+
+[node name="Placeholder" type="Control" parent="Design/PanelWrap/Body"]
+visible = false
+layout_mode = 0
+offset_top = 62.0
+offset_right = 1480.0
+offset_bottom = 688.4
+script = ExtResource("8")
+
+[node name="Hints" parent="Design/PanelWrap" instance=ExtResource("9")]
+layout_mode = 0
+offset_top = 704.4
+offset_right = 1480.0
+offset_bottom = 764.4
+
+[node name="Overlay" type="Control" parent="Design"]
+layout_mode = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+script = ExtResource("10")
+
+[node name="TournamentIntro" type="Control" parent="Design"]
+layout_mode = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+script = ExtResource("15")
+
+[node name="MatchOverlay" type="Control" parent="Design"]
+layout_mode = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+script = ExtResource("11")
+
+[node name="PlanHost" type="Control" parent="Design"]
+visible = false
+layout_mode = 0
+offset_right = 1920.0
+offset_bottom = 1080.0

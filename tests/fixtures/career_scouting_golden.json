@@ -1,0 +1,1367 @@
+{
+ "initial": {
+  "career": {
+   "club_id": "131",
+   "seed": 42.0,
+   "date": "2026-07-01",
+   "created_at": "2026-07-01T00:00:00.000000Z",
+   "manager_name": "Golden Manager",
+   "manager_nationality_id": "189",
+   "balance": 318400000.0
+  },
+  "pool": [
+   {
+    "id": "scout-1",
+    "name": "Brian Smith",
+    "nationality": "Canada",
+    "experience": 2,
+    "judgement": 1,
+    "price": 270000
+   },
+   {
+    "id": "scout-2",
+    "name": "Daniel Perez",
+    "nationality": "Spain",
+    "experience": 4,
+    "judgement": 1,
+    "price": 520000
+   },
+   {
+    "id": "scout-3",
+    "name": "Donald Wood",
+    "nationality": "United States",
+    "experience": 4,
+    "judgement": 1,
+    "price": 520000
+   },
+   {
+    "id": "scout-4",
+    "name": "Frank Cooper",
+    "nationality": "Canada",
+    "experience": 5,
+    "judgement": 3,
+    "price": 1035000
+   },
+   {
+    "id": "scout-5",
+    "name": "Yago Acuña",
+    "nationality": "Mexico",
+    "experience": 5,
+    "judgement": 2,
+    "price": 935000
+   },
+   {
+    "id": "scout-6",
+    "name": "Juan Guerra",
+    "nationality": "Spain",
+    "experience": 4,
+    "judgement": 4,
+    "price": 1025000
+   },
+   {
+    "id": "scout-7",
+    "name": "Telmo Jurado",
+    "nationality": "Spain",
+    "experience": 5,
+    "judgement": 1,
+    "price": 840000
+   },
+   {
+    "id": "scout-8",
+    "name": "Antonio Rizzo",
+    "nationality": "Italy",
+    "experience": 4,
+    "judgement": 2,
+    "price": 620000
+   },
+   {
+    "id": "scout-9",
+    "name": "Andre Domingues",
+    "nationality": "Portugal",
+    "experience": 4,
+    "judgement": 4,
+    "price": 1075000
+   },
+   {
+    "id": "scout-10",
+    "name": "Celik Asker",
+    "nationality": "Türkiye",
+    "experience": 1,
+    "judgement": 1,
+    "price": 175000
+   },
+   {
+    "id": "scout-11",
+    "name": "Marek Nowak",
+    "nationality": "Poland",
+    "experience": 5,
+    "judgement": 5,
+    "price": 1535000
+   },
+   {
+    "id": "scout-12",
+    "name": "Lukas Berg",
+    "nationality": "Sweden",
+    "experience": 4,
+    "judgement": 1,
+    "price": 510000
+   }
+  ],
+  "initial": {
+   "scouts": [
+    {
+     "id": "scout-1",
+     "name": "Brian Smith",
+     "nationality": "Canada",
+     "nationality_id": "80",
+     "flag": "Canada",
+     "experience": 2,
+     "judgement": 1,
+     "price": 270000,
+     "hired_at": "2026-07-01",
+     "hired": true,
+     "free": true,
+     "busy": false,
+     "current_task": "",
+     "task": null,
+     "report": null
+    },
+    {
+     "id": "scout-2",
+     "name": "Daniel Perez",
+     "nationality": "Spain",
+     "nationality_id": "157",
+     "flag": "Spain",
+     "experience": 4,
+     "judgement": 1,
+     "price": 520000,
+     "hired_at": "2026-07-01",
+     "hired": true,
+     "free": true,
+     "busy": false,
+     "current_task": "",
+     "task": null,
+     "report": null
+    }
+   ],
+   "candidates": [
+    {
+     "id": "scout-3",
+     "name": "Donald Wood",
+     "nationality": "United States",
+     "nationality_id": "184",
+     "experience": 4,
+     "judgement": 1,
+     "price": 520000,
+     "affordable": true,
+     "flag": "United States"
+    },
+    {
+     "id": "scout-4",
+     "name": "Frank Cooper",
+     "nationality": "Canada",
+     "nationality_id": "80",
+     "experience": 5,
+     "judgement": 3,
+     "price": 1035000,
+     "affordable": true,
+     "flag": "Canada"
+    },
+    {
+     "id": "scout-5",
+     "name": "Yago Acuña",
+     "nationality": "Mexico",
+     "nationality_id": "110",
+     "experience": 5,
+     "judgement": 2,
+     "price": 935000,
+     "affordable": true,
+     "flag": "Mexico"
+    },
+    {
+     "id": "scout-6",
+     "name": "Juan Guerra",
+     "nationality": "Spain",
+     "nationality_id": "157",
+     "experience": 4,
+     "judgement": 4,
+     "price": 1025000,
+     "affordable": true,
+     "flag": "Spain"
+    },
+    {
+     "id": "scout-7",
+     "name": "Telmo Jurado",
+     "nationality": "Spain",
+     "nationality_id": "157",
+     "experience": 5,
+     "judgement": 1,
+     "price": 840000,
+     "affordable": true,
+     "flag": "Spain"
+    }
+   ],
+   "counts": {
+    "new": 0.0,
+    "updates": 0.0,
+    "total": 0.0
+   },
+   "max_scouts": 6.0,
+   "age_min": 16.0,
+   "age_max": 35.0,
+   "contract_min": 0.0,
+   "contract_max": 5.0,
+   "hired_at": [
+    "2026-07-01",
+    "2026-07-01"
+   ]
+  },
+  "regions": [
+   {
+    "id": "british-isles",
+    "name": "Британские острова",
+    "x": 45.0,
+    "y": 25.0,
+    "countries": [
+     "England",
+     "Scotland",
+     "Wales",
+     "Northern Ireland",
+     "Ireland"
+    ]
+   },
+   {
+    "id": "north-europe",
+    "name": "Северная Европа",
+    "x": 53.0,
+    "y": 18.0,
+    "countries": [
+     "Norway",
+     "Sweden",
+     "Denmark",
+     "Finland",
+     "Iceland",
+     "Faroe Islands"
+    ]
+   },
+   {
+    "id": "west-europe",
+    "name": "Западная Европа",
+    "x": 48.0,
+    "y": 34.0,
+    "countries": [
+     "France",
+     "Germany",
+     "Netherlands",
+     "Belgium",
+     "Austria",
+     "Switzerland",
+     "Luxembourg"
+    ]
+   },
+   {
+    "id": "south-europe",
+    "name": "Южная Европа",
+    "x": 53.0,
+    "y": 42.0,
+    "countries": [
+     "Spain",
+     "Italy",
+     "Portugal",
+     "Türkiye",
+     "Greece",
+     "Croatia",
+     "Serbia",
+     "Albania",
+     "North Macedonia",
+     "Montenegro",
+     "Kosovo",
+     "Slovenia",
+     "Malta",
+     "Cyprus",
+     "San Marino",
+     "Andorra",
+     "Gibraltar"
+    ]
+   },
+   {
+    "id": "east-europe",
+    "name": "Восточная Европа",
+    "x": 62.0,
+    "y": 29.0,
+    "countries": [
+     "Russia",
+     "Ukraine",
+     "Belarus",
+     "Poland",
+     "Czech Republic",
+     "Slovakia",
+     "Hungary",
+     "Romania",
+     "Bulgaria",
+     "Moldova",
+     "Estonia",
+     "Latvia",
+     "Lithuania",
+     "Armenia",
+     "Azerbaijan",
+     "Georgia",
+     "Kazakhstan"
+    ]
+   },
+   {
+    "id": "north-america",
+    "name": "Северная Америка",
+    "x": 19.0,
+    "y": 33.0,
+    "countries": [
+     "United States",
+     "Canada",
+     "Costa Rica",
+     "Panama",
+     "Nicaragua",
+     "Puerto Rico",
+     "Jamaica"
+    ]
+   },
+   {
+    "id": "latin-america",
+    "name": "Латинская Америка",
+    "x": 27.0,
+    "y": 66.0,
+    "countries": [
+     "Brazil",
+     "Argentina",
+     "Uruguay",
+     "Chile",
+     "Colombia",
+     "Peru",
+     "Ecuador",
+     "Paraguay",
+     "Bolivia",
+     "Venezuela",
+     "Mexico"
+    ]
+   },
+   {
+    "id": "africa",
+    "name": "Африка",
+    "x": 52.0,
+    "y": 62.0,
+    "countries": [
+     "Egypt",
+     "Algeria",
+     "Morocco",
+     "Tunisia",
+     "Senegal",
+     "Nigeria",
+     "Ghana",
+     "South Africa",
+     "Ethiopia",
+     "Libya",
+     "Uganda"
+    ]
+   },
+   {
+    "id": "asia-pacific",
+    "name": "Азия и Океания",
+    "x": 78.0,
+    "y": 47.0,
+    "countries": [
+     "Japan",
+     "China",
+     "Chinese Taipei",
+     "Hongkong",
+     "India",
+     "Indonesia",
+     "Iran",
+     "Iraq",
+     "Israel",
+     "Jordan",
+     "Lebanon",
+     "Malaysia",
+     "Myanmar",
+     "Oman",
+     "Philippines",
+     "Qatar",
+     "Saudi Arabia",
+     "Singapore",
+     "Thailand",
+     "United Arab Emirates",
+     "Uzbekistan",
+     "Vietnam",
+     "Australia",
+     "New Zealand",
+     "Cambodia"
+    ]
+   }
+  ]
+ },
+ "hire": {
+  "career": {
+   "club_id": "131",
+   "seed": 42.0,
+   "date": "2026-07-01",
+   "created_at": "2026-07-01T00:00:00.000000Z",
+   "manager_name": "Golden Manager",
+   "manager_nationality_id": "189",
+   "balance": 314885000.0
+  },
+  "hire": {
+   "candidate_id": "scout-3",
+   "price": 520000.0,
+   "balance_before": 318400000.0,
+   "balance_after": 317880000.0,
+   "scouts": [
+    {
+     "id": "scout-1",
+     "name": "Brian Smith",
+     "nationality": "Canada",
+     "nationality_id": "80",
+     "flag": "Canada",
+     "experience": 2,
+     "judgement": 1,
+     "price": 270000,
+     "hired_at": "2026-07-01",
+     "hired": true,
+     "free": true,
+     "busy": false,
+     "current_task": "",
+     "task": null,
+     "report": null
+    },
+    {
+     "id": "scout-2",
+     "name": "Daniel Perez",
+     "nationality": "Spain",
+     "nationality_id": "157",
+     "flag": "Spain",
+     "experience": 4,
+     "judgement": 1,
+     "price": 520000,
+     "hired_at": "2026-07-01",
+     "hired": true,
+     "free": true,
+     "busy": false,
+     "current_task": "",
+     "task": null,
+     "report": null
+    },
+    {
+     "id": "scout-3",
+     "name": "Donald Wood",
+     "nationality": "United States",
+     "nationality_id": "184",
+     "flag": "United States",
+     "experience": 4,
+     "judgement": 1,
+     "price": 520000,
+     "hired_at": "2026-07-01",
+     "hired": true,
+     "free": true,
+     "busy": false,
+     "current_task": "",
+     "task": null,
+     "report": null
+    }
+   ],
+   "candidate_ids": [
+    "scout-4",
+    "scout-5",
+    "scout-6",
+    "scout-7",
+    "scout-8"
+   ],
+   "journal_last": "scouting.hired"
+  },
+  "hire_twice": {
+   "status": 422,
+   "error": "scout is already hired"
+  },
+  "hire_cap": {
+   "status": 422.0,
+   "error": "all scout slots are occupied",
+   "scout_ids": [
+    "scout-1",
+    "scout-2",
+    "scout-3",
+    "scout-4",
+    "scout-5",
+    "scout-6"
+   ]
+  },
+  "dismiss": {
+   "scout_id": "scout-3",
+   "scout_ids": [
+    "scout-1",
+    "scout-2",
+    "scout-4",
+    "scout-5",
+    "scout-6"
+   ],
+   "candidate_ids": [
+    "scout-3",
+    "scout-7",
+    "scout-8",
+    "scout-9",
+    "scout-10"
+   ],
+   "journal_last": "scouting.dismissed"
+  },
+  "dismiss_unknown": {
+   "status": 422.0,
+   "error": "scout not found"
+  }
+ },
+ "report": {
+  "career": {
+   "club_id": "131",
+   "seed": 42.0,
+   "date": "2026-07-05",
+   "created_at": "2026-07-01T00:00:00.000000Z",
+   "manager_name": "Golden Manager",
+   "manager_nationality_id": "189",
+   "balance": 318400000.0
+  },
+  "report": {
+   "scout_id": "scout-1",
+   "player_id": "342229",
+   "scouted_before": false,
+   "started": {
+    "player_id": "342229",
+    "player_name": "Kylian Mbappé",
+    "player_photo": 342229,
+    "started_at": "2026-07-01",
+    "due_at": "2026-07-05",
+    "days_total": 4,
+    "days_left": 4,
+    "days_worked": 0,
+    "progress": 0.0
+   },
+   "progress": {
+    "player_id": "342229",
+    "player_name": "Kylian Mbappé",
+    "player_photo": 342229,
+    "started_at": "2026-07-01",
+    "due_at": "2026-07-05",
+    "days_total": 4,
+    "days_left": 3,
+    "days_worked": 1,
+    "progress": 0.25
+   },
+   "scout_after": {
+    "id": "scout-1",
+    "name": "Brian Smith",
+    "nationality": "Canada",
+    "nationality_id": "80",
+    "experience": 2.0,
+    "judgement": 1.0,
+    "price": 270000.0,
+    "task": null,
+    "report": null
+   },
+   "entries": [
+    {
+     "player": {
+      "player_id": "342229",
+      "name": "Kylian Mbappé",
+      "age": 27,
+      "position": "Centre-Forward",
+      "position_group": "FWD",
+      "club_id": "418",
+      "club_name": "Real Madrid",
+      "club_logo": "/raster/teams_emblems/418.png",
+      "league_id": "ES1",
+      "league_name": "LaLiga",
+      "country_id": "157",
+      "country_name": "Spain",
+      "citizenship": [
+       "France",
+       "Cameroon"
+      ],
+      "status": "contracted",
+      "release_clause": 284700000,
+      "contract_expires": "2030-06-01",
+      "scouted": true,
+      "overall": 91.0,
+      "pot": 91.0,
+      "market_value": 200000000,
+      "weekly_wage": 489000,
+      "foot": "right",
+      "height": 180,
+      "stats": {
+       "mental_calmness": 89.0,
+       "mental_defensivepositioning": 43.0,
+       "mental_offensivepositioning": 94.0,
+       "mental_resilience": 85.6,
+       "mental_vision": 85.0,
+       "mental_workrate": 83.0,
+       "physical_acceleration": 82.0,
+       "physical_agility": 77.0,
+       "physical_balance": 76.0,
+       "physical_reaction": 91.0,
+       "physical_shotpower": 93.0,
+       "physical_stamina": 84.0,
+       "physical_velocity": 80.0,
+       "technical_ballcontrol": 91.0,
+       "technical_dribble": 91.0,
+       "technical_header": 88.3,
+       "technical_highpass": 73.0,
+       "technical_shortpass": 87.0,
+       "technical_shot": 86.7,
+       "technical_slidingtackle": 37.0,
+       "technical_standingtackle": 46.0,
+       "technical_volley": 87.9
+      },
+      "photo": 342229,
+      "shortlisted": false,
+      "listed_for_transfer": false,
+      "first_name": "Kylian",
+      "last_name": "Mbappé",
+      "birth_date": "1998-12-20",
+      "role": "CF",
+      "weight": 76,
+      "shirt_number": 10,
+      "weak_foot": 3,
+      "skill_moves": 5
+     },
+     "kind": "report",
+     "scout_id": "scout-1",
+     "scout_name": "Brian Smith",
+     "date": "2026-07-05",
+     "acknowledged": false,
+     "duration": 4,
+     "player_id": "342229"
+    }
+   ],
+   "counts": {
+    "new": 1,
+    "updates": 0,
+    "total": 1,
+    "found": 0,
+    "scouts": 2
+   },
+   "card": {
+    "player_id": "342229",
+    "name": "Kylian Mbappé",
+    "age": 27,
+    "position": "Centre-Forward",
+    "position_group": "FWD",
+    "club_id": "418",
+    "club_name": "Real Madrid",
+    "club_logo": "/raster/teams_emblems/418.png",
+    "league_id": "ES1",
+    "league_name": "LaLiga",
+    "country_id": "157",
+    "country_name": "Spain",
+    "citizenship": [
+     "France",
+     "Cameroon"
+    ],
+    "status": "contracted",
+    "release_clause": 284700000,
+    "contract_expires": "2030-06-01",
+    "scouted": true,
+    "overall": 91.0,
+    "pot": 91.0,
+    "market_value": 200000000,
+    "weekly_wage": 489000,
+    "foot": "right",
+    "height": 180,
+    "stats": {
+     "mental_calmness": 89.0,
+     "mental_defensivepositioning": 43.0,
+     "mental_offensivepositioning": 94.0,
+     "mental_resilience": 85.6,
+     "mental_vision": 85.0,
+     "mental_workrate": 83.0,
+     "physical_acceleration": 82.0,
+     "physical_agility": 77.0,
+     "physical_balance": 76.0,
+     "physical_reaction": 91.0,
+     "physical_shotpower": 93.0,
+     "physical_stamina": 84.0,
+     "physical_velocity": 80.0,
+     "technical_ballcontrol": 91.0,
+     "technical_dribble": 91.0,
+     "technical_header": 88.3,
+     "technical_highpass": 73.0,
+     "technical_shortpass": 87.0,
+     "technical_shot": 86.7,
+     "technical_slidingtackle": 37.0,
+     "technical_standingtackle": 46.0,
+     "technical_volley": 87.9
+    },
+    "photo": 342229,
+    "shortlisted": false,
+    "listed_for_transfer": false,
+    "first_name": "Kylian",
+    "last_name": "Mbappé",
+    "birth_date": "1998-12-20",
+    "role": "CF",
+    "weight": 76,
+    "shirt_number": 10,
+    "weak_foot": 3,
+    "skill_moves": 5
+   },
+   "scouted_after": true,
+   "journal": [
+    "scouting.report_started",
+    "scouting.report_ready"
+   ]
+  },
+  "assign_busy": {
+   "status": 422,
+   "error": "this scout is already studying a player"
+  },
+  "assign_shared": {
+   "status": 422,
+   "error": "this player is already being studied"
+  },
+  "assign_own": {
+   "status": 422,
+   "error": "you cannot scout your own player"
+  },
+  "assign_unknown": {
+   "status": 422,
+   "error": "player not found"
+  }
+ },
+ "network": {
+  "career": {
+   "club_id": "131",
+   "seed": 42.0,
+   "date": "2026-07-01",
+   "created_at": "2026-07-01T00:00:00.000000Z",
+   "manager_name": "Golden Manager",
+   "manager_nationality_id": "189",
+   "balance": 318400000.0
+  },
+  "network": {
+   "scout_id": "scout-2",
+   "country_id": "157",
+   "region_id": "south-europe",
+   "task_start": {
+    "kind": "network",
+    "region_id": "south-europe",
+    "region_name": "Southern Europe",
+    "country_id": "157",
+    "country_name": "Spain",
+    "criteria": {
+     "role": "",
+     "age_min": null,
+     "age_max": null,
+     "contract_min": null,
+     "contract_max": null
+    },
+    "started_at": "2026-07-01",
+    "days_worked": 0,
+    "found_count": 0
+   },
+   "network": {
+    "region_id": "south-europe",
+    "region_name": "Southern Europe",
+    "country_id": "157",
+    "country_name": "Spain",
+    "created_at": "2026-07-01",
+    "scout_id": "scout-2"
+   },
+   "after_one": {
+    "task": {
+     "kind": "network",
+     "region_id": "south-europe",
+     "region_name": "Southern Europe",
+     "country_id": "157",
+     "country_name": "Spain",
+     "criteria": {
+      "role": "",
+      "age_min": null,
+      "age_max": null,
+      "contract_min": null,
+      "contract_max": null
+     },
+     "started_at": "2026-07-01",
+     "days_worked": 1,
+     "found_count": 1
+    },
+    "found": [
+     "724520"
+    ],
+    "entries": [
+     {
+      "player": {
+       "player_id": "724520",
+       "name": "Abde Ezzalzouli",
+       "age": 24,
+       "position": "Left Winger",
+       "position_group": "MID",
+       "club_id": "150",
+       "club_name": "Real Betis Balompié",
+       "club_logo": "/raster/teams_emblems/150.png",
+       "league_id": "ES1",
+       "league_name": "LaLiga",
+       "country_id": "157",
+       "country_name": "Spain",
+       "citizenship": [
+        "Morocco",
+        "Spain"
+       ],
+       "status": "contracted",
+       "release_clause": 56400000,
+       "contract_expires": "2028-03-01",
+       "scouted": true,
+       "overall": 80.2,
+       "pot": 85.0,
+       "market_value": 40000000,
+       "weekly_wage": 89900,
+       "foot": "right",
+       "height": 177,
+       "stats": {
+        "mental_calmness": 76.0,
+        "mental_defensivepositioning": 44.0,
+        "mental_offensivepositioning": 79.0,
+        "mental_resilience": 66.2,
+        "mental_vision": 78.0,
+        "mental_workrate": 68.0,
+        "physical_acceleration": 83.0,
+        "physical_agility": 82.0,
+        "physical_balance": 82.0,
+        "physical_reaction": 79.0,
+        "physical_shotpower": 79.0,
+        "physical_stamina": 77.0,
+        "physical_velocity": 81.0,
+        "technical_ballcontrol": 83.0,
+        "technical_dribble": 80.0,
+        "technical_header": 58.0,
+        "technical_highpass": 71.0,
+        "technical_shortpass": 74.0,
+        "technical_shot": 74.9,
+        "technical_slidingtackle": 44.0,
+        "technical_standingtackle": 44.0,
+        "technical_volley": 71.9
+       },
+       "photo": 724520,
+       "shortlisted": false,
+       "listed_for_transfer": false,
+       "first_name": "Abde",
+       "last_name": "Ezzalzouli",
+       "birth_date": "2001-12-17",
+       "role": "LM",
+       "weight": 71,
+       "shirt_number": -1,
+       "weak_foot": 3,
+       "skill_moves": 4
+      },
+      "kind": "recommendation",
+      "scout_id": "scout-2",
+      "scout_name": "Daniel Perez",
+      "date": "2026-07-02",
+      "acknowledged": false,
+      "duration": 0,
+      "player_id": "724520"
+     }
+    ],
+    "counts": {
+     "new": 1.0,
+     "updates": 0.0,
+     "total": 1.0
+    }
+   },
+   "task_edit": {
+    "kind": "network",
+    "region_id": "south-europe",
+    "region_name": "Southern Europe",
+    "country_id": "157",
+    "country_name": "Spain",
+    "criteria": {
+     "role": "GK",
+     "age_min": 20,
+     "age_max": 30,
+     "contract_min": null,
+     "contract_max": null
+    },
+    "started_at": "2026-07-01",
+    "days_worked": 1,
+    "found_count": 1
+   },
+   "task_reset": {
+    "kind": "network",
+    "region_id": "south-europe",
+    "region_name": "Southern Europe",
+    "country_id": "157",
+    "country_name": "Spain",
+    "criteria": {
+     "role": "",
+     "age_min": null,
+     "age_max": null,
+     "contract_min": null,
+     "contract_max": null
+    },
+    "started_at": "2026-07-01",
+    "days_worked": 1,
+    "found_count": 1
+   },
+   "after_more": {
+    "task": {
+     "kind": "network",
+     "region_id": "south-europe",
+     "region_name": "Southern Europe",
+     "country_id": "157",
+     "country_name": "Spain",
+     "criteria": {
+      "role": "",
+      "age_min": null,
+      "age_max": null,
+      "contract_min": null,
+      "contract_max": null
+     },
+     "started_at": "2026-07-01",
+     "days_worked": 4,
+     "found_count": 4
+    },
+    "found": [
+     "724520",
+     "225122",
+     "366930",
+     "284430"
+    ],
+    "counts": {
+     "new": 4.0,
+     "updates": 0.0,
+     "total": 4.0
+    }
+   }
+  },
+  "bad_region": {
+   "status": 422,
+   "error": "region not found"
+  },
+  "bad_country": {
+   "status": 422,
+   "error": "country is not in this region"
+  },
+  "coexist": {
+   "player_id": "418560",
+   "report": {
+    "player_id": "418560",
+    "player_name": "Erling Haaland",
+    "player_photo": 418560,
+    "started_at": "2026-07-05",
+    "due_at": "2026-07-07",
+    "days_total": 2,
+    "days_left": 2,
+    "days_worked": 0,
+    "progress": 0.0
+   },
+   "task_present": true
+  },
+  "ack": {
+   "status": 200.0,
+   "counts": {
+    "new": 0,
+    "updates": 4,
+    "total": 4,
+    "found": 4,
+    "scouts": 2
+   },
+   "entries": [
+    {
+     "player": {
+      "player_id": "284430",
+      "name": "Aarón Escandell",
+      "age": 30,
+      "position": "Goalkeeper",
+      "position_group": "GK",
+      "club_id": "2497",
+      "club_name": "Real Oviedo",
+      "club_logo": "/raster/teams_emblems/2497.png",
+      "league_id": "ES2",
+      "league_name": "LaLiga2",
+      "country_id": "157",
+      "country_name": "Spain",
+      "citizenship": [
+       "Spain"
+      ],
+      "status": "contracted",
+      "release_clause": 3600000,
+      "contract_expires": "2030-10-01",
+      "scouted": true,
+      "overall": 75.7,
+      "pot": 76.0,
+      "market_value": 3000000,
+      "weekly_wage": 6200,
+      "foot": "right",
+      "height": 186,
+      "stats": {
+       "mental_calmness": 46.0,
+       "mental_defensivepositioning": 43.5,
+       "mental_offensivepositioning": 15.0,
+       "mental_resilience": 44.1,
+       "mental_vision": 47.0,
+       "mental_workrate": 29.5,
+       "physical_acceleration": 44.0,
+       "physical_agility": 43.0,
+       "physical_balance": 57.0,
+       "physical_reaction": 75.8,
+       "physical_shotpower": 55.0,
+       "physical_stamina": 32.0,
+       "physical_velocity": 40.0,
+       "technical_ballcontrol": 21.0,
+       "technical_dribble": 15.0,
+       "technical_header": 31.4,
+       "technical_highpass": 55.5,
+       "technical_shortpass": 54.5,
+       "technical_shot": 16.1,
+       "technical_slidingtackle": 15.0,
+       "technical_standingtackle": 17.0,
+       "technical_volley": 15.0
+      },
+      "photo": 284430,
+      "shortlisted": false,
+      "listed_for_transfer": false,
+      "first_name": "Aarón",
+      "last_name": "Escandell",
+      "birth_date": "1995-09-27",
+      "role": "GK",
+      "weight": 80,
+      "shirt_number": -1,
+      "weak_foot": 3,
+      "skill_moves": 1
+     },
+     "kind": "recommendation",
+     "scout_id": "scout-2",
+     "scout_name": "Daniel Perez",
+     "date": "2026-07-05",
+     "acknowledged": true,
+     "duration": 0,
+     "player_id": "284430"
+    },
+    {
+     "player": {
+      "player_id": "366930",
+      "name": "Sergio Gómez",
+      "age": 26,
+      "position": "Left-Back",
+      "position_group": "DEF",
+      "club_id": "681",
+      "club_name": "Real Sociedad",
+      "club_logo": "/raster/teams_emblems/681.png",
+      "league_id": "ES1",
+      "league_name": "LaLiga",
+      "country_id": "157",
+      "country_name": "Spain",
+      "citizenship": [
+       "Spain"
+      ],
+      "status": "contracted",
+      "release_clause": 18200000,
+      "contract_expires": "2031-04-01",
+      "scouted": true,
+      "overall": 77.8,
+      "pot": 80.0,
+      "market_value": 15000000,
+      "weekly_wage": 32100,
+      "foot": "left",
+      "height": 173,
+      "stats": {
+       "mental_calmness": 72.0,
+       "mental_defensivepositioning": 74.0,
+       "mental_offensivepositioning": 72.0,
+       "mental_resilience": 73.1,
+       "mental_vision": 68.0,
+       "mental_workrate": 78.5,
+       "physical_acceleration": 79.0,
+       "physical_agility": 75.0,
+       "physical_balance": 76.0,
+       "physical_reaction": 75.0,
+       "physical_shotpower": 71.0,
+       "physical_stamina": 83.0,
+       "physical_velocity": 80.0,
+       "technical_ballcontrol": 73.0,
+       "technical_dribble": 74.0,
+       "technical_header": 70.5,
+       "technical_highpass": 71.1,
+       "technical_shortpass": 73.0,
+       "technical_shot": 56.1,
+       "technical_slidingtackle": 75.0,
+       "technical_standingtackle": 78.0,
+       "technical_volley": 57.3
+      },
+      "photo": 366930,
+      "shortlisted": false,
+      "listed_for_transfer": false,
+      "first_name": "Sergio",
+      "last_name": "Gómez",
+      "birth_date": "2000-04-09",
+      "role": "LB",
+      "weight": 69,
+      "shirt_number": -1,
+      "weak_foot": 3,
+      "skill_moves": 3
+     },
+     "kind": "recommendation",
+     "scout_id": "scout-2",
+     "scout_name": "Daniel Perez",
+     "date": "2026-07-04",
+     "acknowledged": true,
+     "duration": 0,
+     "player_id": "366930"
+    },
+    {
+     "player": {
+      "player_id": "225122",
+      "name": "Gonçalo Guedes",
+      "age": 29,
+      "position": "Left Winger",
+      "position_group": "MID",
+      "club_id": "681",
+      "club_name": "Real Sociedad",
+      "club_logo": "/raster/teams_emblems/681.png",
+      "league_id": "ES1",
+      "league_name": "LaLiga",
+      "country_id": "157",
+      "country_name": "Spain",
+      "citizenship": [
+       "Portugal"
+      ],
+      "status": "contracted",
+      "release_clause": 10800000,
+      "contract_expires": "2027-10-01",
+      "scouted": true,
+      "overall": 79.2,
+      "pot": 79.0,
+      "market_value": 6000000,
+      "weekly_wage": 13600,
+      "foot": "right",
+      "height": 179,
+      "stats": {
+       "mental_calmness": 76.0,
+       "mental_defensivepositioning": 46.0,
+       "mental_offensivepositioning": 74.0,
+       "mental_resilience": 65.2,
+       "mental_vision": 79.0,
+       "mental_workrate": 68.5,
+       "physical_acceleration": 86.0,
+       "physical_agility": 86.0,
+       "physical_balance": 80.0,
+       "physical_reaction": 75.0,
+       "physical_shotpower": 74.0,
+       "physical_stamina": 79.0,
+       "physical_velocity": 81.0,
+       "technical_ballcontrol": 82.0,
+       "technical_dribble": 84.0,
+       "technical_header": 60.1,
+       "technical_highpass": 71.8,
+       "technical_shortpass": 79.0,
+       "technical_shot": 72.6,
+       "technical_slidingtackle": 39.0,
+       "technical_standingtackle": 43.0,
+       "technical_volley": 70.1
+      },
+      "photo": 225122,
+      "shortlisted": false,
+      "listed_for_transfer": false,
+      "first_name": "Gonçalo",
+      "last_name": "Guedes",
+      "birth_date": "1996-11-29",
+      "role": "LM",
+      "weight": 72,
+      "shirt_number": 19,
+      "weak_foot": 3,
+      "skill_moves": 4
+     },
+     "kind": "recommendation",
+     "scout_id": "scout-2",
+     "scout_name": "Daniel Perez",
+     "date": "2026-07-03",
+     "acknowledged": true,
+     "duration": 0,
+     "player_id": "225122"
+    },
+    {
+     "player": {
+      "player_id": "724520",
+      "name": "Abde Ezzalzouli",
+      "age": 24,
+      "position": "Left Winger",
+      "position_group": "MID",
+      "club_id": "150",
+      "club_name": "Real Betis Balompié",
+      "club_logo": "/raster/teams_emblems/150.png",
+      "league_id": "ES1",
+      "league_name": "LaLiga",
+      "country_id": "157",
+      "country_name": "Spain",
+      "citizenship": [
+       "Morocco",
+       "Spain"
+      ],
+      "status": "contracted",
+      "release_clause": 56400000,
+      "contract_expires": "2028-03-01",
+      "scouted": true,
+      "overall": 80.2,
+      "pot": 85.0,
+      "market_value": 40000000,
+      "weekly_wage": 89900,
+      "foot": "right",
+      "height": 177,
+      "stats": {
+       "mental_calmness": 76.0,
+       "mental_defensivepositioning": 44.0,
+       "mental_offensivepositioning": 79.0,
+       "mental_resilience": 66.2,
+       "mental_vision": 78.0,
+       "mental_workrate": 68.0,
+       "physical_acceleration": 83.0,
+       "physical_agility": 82.0,
+       "physical_balance": 82.0,
+       "physical_reaction": 79.0,
+       "physical_shotpower": 79.0,
+       "physical_stamina": 77.0,
+       "physical_velocity": 81.0,
+       "technical_ballcontrol": 83.0,
+       "technical_dribble": 80.0,
+       "technical_header": 58.0,
+       "technical_highpass": 71.0,
+       "technical_shortpass": 74.0,
+       "technical_shot": 74.9,
+       "technical_slidingtackle": 44.0,
+       "technical_standingtackle": 44.0,
+       "technical_volley": 71.9
+      },
+      "photo": 724520,
+      "shortlisted": false,
+      "listed_for_transfer": false,
+      "first_name": "Abde",
+      "last_name": "Ezzalzouli",
+      "birth_date": "2001-12-17",
+      "role": "LM",
+      "weight": 71,
+      "shirt_number": -1,
+      "weak_foot": 3,
+      "skill_moves": 4
+     },
+     "kind": "recommendation",
+     "scout_id": "scout-2",
+     "scout_name": "Daniel Perez",
+     "date": "2026-07-02",
+     "acknowledged": true,
+     "duration": 0,
+     "player_id": "724520"
+    }
+   ]
+  },
+  "remove": {
+   "status": 200.0,
+   "player_id": "724520",
+   "candidate_ids": [
+    "284430",
+    "366930",
+    "225122"
+   ],
+   "task": {
+    "kind": "network",
+    "region_id": "south-europe",
+    "region_name": "Southern Europe",
+    "country_id": "157",
+    "country_name": "Spain",
+    "criteria": {
+     "role": "",
+     "age_min": null,
+     "age_max": null,
+     "contract_min": null,
+     "contract_max": null
+    },
+    "started_at": "2026-07-01",
+    "days_worked": 4,
+    "found_count": 3
+   },
+   "counts": {
+    "new": 0.0,
+    "updates": 3.0,
+    "total": 3.0
+   },
+   "journal_last": "scouting.removed",
+   "scouted": false
+  },
+  "remove_again": {
+   "status": 422,
+   "error": "player is not in any report"
+  },
+  "remove_studying": {
+   "status": 422,
+   "error": "report is still in progress"
+  },
+  "recall": {
+   "status": 200.0,
+   "task": null,
+   "report": null,
+   "journal_last": "scouting.recalled"
+  },
+  "recall_again": {
+   "status": 422,
+   "error": "this scout has no active task"
+  }
+ },
+ "old_save": {
+  "career": {
+   "club_id": "131",
+   "seed": 42.0,
+   "date": "2026-07-01",
+   "created_at": "2026-07-01T00:00:00.000000Z",
+   "manager_name": "Golden Manager",
+   "manager_nationality_id": "189",
+   "balance": 318400000.0
+  },
+  "old_save": {
+   "scouts": [
+    {
+     "id": "scout-1",
+     "name": "Brian Smith",
+     "nationality": "Canada",
+     "nationality_id": "80",
+     "flag": "Canada",
+     "experience": 2,
+     "judgement": 1,
+     "price": 270000,
+     "hired_at": "2026-07-01",
+     "hired": true,
+     "free": true,
+     "busy": false,
+     "current_task": "",
+     "task": null,
+     "report": null
+    },
+    {
+     "id": "scout-2",
+     "name": "Daniel Perez",
+     "nationality": "Spain",
+     "nationality_id": "157",
+     "flag": "Spain",
+     "experience": 4,
+     "judgement": 1,
+     "price": 520000,
+     "hired_at": "2026-07-01",
+     "hired": true,
+     "free": true,
+     "busy": false,
+     "current_task": "",
+     "task": null,
+     "report": null
+    }
+   ],
+   "hired_at": [
+    "2026-07-01",
+    "2026-07-01"
+   ],
+   "candidate_ids": [
+    "scout-3",
+    "scout-4",
+    "scout-5",
+    "scout-6",
+    "scout-7"
+   ]
+  }
+ }
+}

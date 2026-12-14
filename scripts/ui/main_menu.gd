@@ -5,12 +5,15 @@ extends UiScreen
 
 const CONTROLLER_SCENE := preload("res://scenes/controller_select.tscn")
 const NETWORK_SCENE := preload("res://scenes/network_menu.tscn")
+const CAREER_START_SCENE := "res://scenes/career_start.tscn"
+const CAREER_HUB_SCENE := "res://scenes/career_hub.tscn"
 # The runtime is process-wide and its owner lives in the match script; warm it
 # through that script instead of duplicating the acquisition here.
 const GpfSliceScript := preload("res://scripts/match/gpf_slice.gd")
 
 const PLAY_TAB := 0
 const SETTINGS_TAB := 1
+const FocusGrid := preload("res://scripts/ui/ui_focus_grid.gd")
 
 enum Zone { GRID, TABS }
 
@@ -35,6 +38,9 @@ var _zone := Zone.GRID
 var _last_tab := PLAY_TAB
 var _settings_open := false
 var _settings_opener: BentoTile
+var _latest_career: Career
+var _career_store: CareerSaveStore
+var _career_catalog: TeamCatalog
 
 
 func _ready() -> void:
@@ -47,6 +53,10 @@ func _ready() -> void:
 	# the hub's own edits live only in ShellState for that match.
 	ShellState.set_match_options(SettingsStore.match_options())
 
+	_refresh_career()
+	# The first career entry used to compile ~0.5 s of career screens on the
+	# Continue click; pay it here, one script per frame, while the menu is up.
+	CareerWarmup.start(self, CareerWarmup.ENTRY + CareerWarmup.TRANSFERS)
 	_setup_grids()
 	tab_bar.setup(["PLAY", "SETTINGS"])
 	tab_bar.tab_selected.connect(_on_tab_selected)
@@ -62,6 +72,8 @@ func _ready() -> void:
 
 	quick_tile.pressed.connect(_open_scene.bind(CONTROLLER_SCENE))
 	network_tile.pressed.connect(_open_scene.bind(NETWORK_SCENE))
+	career_tile.pressed.connect(_open_scene.bind(CAREER_START_SCENE))
+	continue_tile.pressed.connect(_continue_career)
 	gameplay_tile.pressed.connect(_open_settings_page.bind("gameplay", gameplay_tile))
 	controls_tile.pressed.connect(_open_settings_page.bind("controls", controls_tile))
 	graphics_tile.pressed.connect(_open_settings_page.bind("graphics", graphics_tile))
@@ -117,6 +129,9 @@ func _layout() -> void:
 	if layout_canvas() <= 0.0:
 		return
 	_apply_view_state()
+	# Only a real layout change re-measures the tabs; doing it on every tab
+	# switch snapped the sliding marker instead of animating it.
+	tab_bar.refresh_layout()
 
 
 func _apply_view_state() -> void:
@@ -135,7 +150,6 @@ func _apply_view_state() -> void:
 
 	tab_bar.position = Vector2.ZERO
 	tab_bar.size = Vector2(UiTokens.PANEL_W, UiTokens.TAB_H)
-	tab_bar.refresh_layout()
 
 	var grid_position := Vector2(0.0, UiTokens.TAB_H + UiTokens.GAP)
 	var grid_size := Vector2(UiTokens.PANEL_W, UiTokens.GRID_H)
@@ -146,7 +160,6 @@ func _apply_view_state() -> void:
 
 	hints.position = Vector2(0.0, grid_position.y + UiTokens.GRID_H + UiTokens.HINTS_GAP)
 	hints.size = Vector2(UiTokens.PANEL_W, hints_height)
-	_update_focus_chain()
 
 
 func _focus_initial() -> void:
@@ -155,53 +168,6 @@ func _focus_initial() -> void:
 	quick_tile.grab_focus()
 	_zone = Zone.GRID
 
-
-func _settings_tiles() -> Array:
-	return [gameplay_tile, controls_tile, graphics_tile,
-		audio_tile, camera_tile, options_tile]
-
-
-func _update_focus_chain() -> void:
-	var tab_play := tab_bar.get_tab_button(PLAY_TAB)
-	var tab_settings := tab_bar.get_tab_button(SETTINGS_TAB)
-	if tab_play == null or tab_settings == null:
-		return
-
-	tab_play.focus_next = tab_play.get_path_to(tab_settings)
-	tab_play.focus_neighbor_right = tab_play.get_path_to(tab_settings)
-	tab_settings.focus_neighbor_left = tab_settings.get_path_to(tab_play)
-
-	if tab_bar.get_active_tab() == PLAY_TAB:
-		tab_settings.focus_next = tab_settings.get_path_to(quick_tile)
-		tab_play.focus_neighbor_bottom = tab_play.get_path_to(quick_tile)
-		tab_settings.focus_neighbor_bottom = tab_settings.get_path_to(quick_tile)
-		quick_tile.focus_next = quick_tile.get_path_to(network_tile)
-		quick_tile.focus_neighbor_right = quick_tile.get_path_to(network_tile)
-		quick_tile.focus_neighbor_top = quick_tile.get_path_to(tab_play)
-		network_tile.focus_next = network_tile.get_path_to(tab_play)
-		network_tile.focus_neighbor_left = network_tile.get_path_to(quick_tile)
-		network_tile.focus_neighbor_top = network_tile.get_path_to(tab_play)
-		return
-
-	var tiles := _settings_tiles()
-	tab_settings.focus_next = tab_settings.get_path_to(tiles[0])
-	tab_play.focus_neighbor_bottom = tab_play.get_path_to(tiles[0])
-	tab_settings.focus_neighbor_bottom = tab_settings.get_path_to(tiles[0])
-	for index in tiles.size():
-		var tile: BentoTile = tiles[index]
-		tile.focus_next = tile.get_path_to(tiles[index + 1]
-			if index + 1 < tiles.size() else tab_play)
-		var column := index % 3
-		if column > 0:
-			tile.focus_neighbor_left = tile.get_path_to(tiles[index - 1])
-		if column < 2:
-			tile.focus_neighbor_right = tile.get_path_to(tiles[index + 1])
-		if index >= 3:
-			tile.focus_neighbor_top = tile.get_path_to(tiles[index - 3])
-		else:
-			tile.focus_neighbor_top = tile.get_path_to(tab_settings)
-		if index < 3:
-			tile.focus_neighbor_bottom = tile.get_path_to(tiles[index + 3])
 
 
 func _on_nav_moved(direction: Vector2i) -> void:
@@ -226,39 +192,37 @@ func _focus_active_tab() -> void:
 
 
 func _move_in_grid(direction: Vector2i) -> void:
-	var focus := get_viewport().gui_get_focus_owner()
-	if tab_bar.get_active_tab() == PLAY_TAB:
-		if focus == quick_tile:
-			if direction == Vector2i.UP:
-				_focus_active_tab()
-			elif direction == Vector2i.RIGHT or direction == Vector2i.DOWN:
-				network_tile.grab_focus()
-		elif focus == network_tile:
-			if direction == Vector2i.UP or direction == Vector2i.LEFT:
-				quick_tile.grab_focus()
-		else:
-			quick_tile.grab_focus()
+	var neighbour := _focus_grid_neighbour(direction)
+	if neighbour != null:
+		neighbour.grab_focus()
 		return
-
-	var tiles := _settings_tiles()
-	var index := tiles.find(focus)
-	if index == -1:
-		tiles[0].grab_focus()
-		return
-	var target := index
-	if direction == Vector2i.LEFT and index % 3 > 0:
-		target = index - 1
-	elif direction == Vector2i.RIGHT and index % 3 < 2:
-		target = index + 1
-	elif direction == Vector2i.UP and index >= 3:
-		target = index - 3
-	elif direction == Vector2i.UP:
+	if direction == Vector2i.UP:
 		_focus_active_tab()
-		return
-	elif direction == Vector2i.DOWN and index < 3:
-		target = index + 3
-	if target != index:
-		tiles[target].grab_focus()
+	elif direction == Vector2i.LEFT or direction == Vector2i.RIGHT:
+		# Focus was on a tile, so the new page opens on its top-left tile.
+		_switch_tab(-1 if direction == Vector2i.LEFT else 1)
+
+
+# Nearest focusable tile in the pushed direction, measured on the real rects:
+# the hero spans two rows, so a row/column map would send Down to the wrong
+# neighbour (e.g. Quick Match -> Continue Career instead of Career).
+func _focus_grid_neighbour(direction: Vector2i) -> Control:
+	var current := get_viewport().gui_get_focus_owner() as Control
+	var grid := play_grid if tab_bar.get_active_tab() == PLAY_TAB else settings_grid
+	if current == null or not grid.is_ancestor_of(current):
+		return null
+	var tiles: Array[Control] = []
+	var rects: Array[Rect2] = []
+	for child in grid.get_children():
+		var tile := child as Control
+		if tile == null or not tile.is_visible_in_tree() \
+				or tile.focus_mode == Control.FOCUS_NONE:
+			continue
+		tiles.append(tile)
+		rects.append(tile.get_global_rect())
+	var index := FocusGrid.neighbour(rects, current.get_global_rect(), direction,
+		UiTokens.SELECTED_PUSH * 2.0)
+	return tiles[index] if index >= 0 else null
 
 
 func _on_nav_confirmed() -> void:
@@ -326,6 +290,71 @@ func _on_tile_focused() -> void:
 	_zone = Zone.GRID
 
 
+func _refresh_career() -> void:
+	_career_store = CareerSaveStore.new()
+	_career_catalog = null
+	_latest_career = null
+	var entries := _career_store.scan()
+	if entries.is_empty() and _career_store.last_error.is_empty():
+		continue_tile.set_copy("CONTINUE CAREER", "Create a new career first", "NO SAVES")
+		continue_tile.set_art(null)
+		continue_tile.set_enabled(false)
+		return
+	if entries.is_empty():
+		continue_tile.set_copy("CONTINUE CAREER", "Save folder is unavailable", "ERROR")
+		continue_tile.set_art(null)
+		continue_tile.set_enabled(false)
+		return
+	_career_catalog = TeamCatalog.new()
+	if not _career_catalog.load_data_root():
+		continue_tile.set_copy("CONTINUE CAREER", "Career database is unavailable", "ERROR")
+		continue_tile.set_art(null)
+		continue_tile.set_enabled(false)
+		return
+	# The club map behind the pickers and result cards takes a moment to read;
+	# start it while the player is still in the menu.
+	var club := {}
+	for entry in entries:
+		var career = entry.get("career")
+		if career == null:
+			continue
+		var candidate := _career_catalog.career_club(int(career.club_id))
+		if not candidate.is_empty():
+			_latest_career = career
+			club = candidate
+			break
+	if _latest_career == null:
+		continue_tile.set_copy("CONTINUE CAREER", "No compatible saves", "CHECK LOAD")
+		continue_tile.set_art(null)
+		continue_tile.set_enabled(false)
+		return
+	# The club map behind the pickers and result cards takes a moment to read;
+	# start it while the player is still in the menu.
+	_career_catalog.warm_clubs()
+	var team := _career_catalog.team_by_id(int(_latest_career.club_id))
+	continue_tile.set_copy(
+		"CONTINUE CAREER",
+		"%s · %s" % [str(club.get("name", "")), _latest_career.manager.name],
+		"LATEST SAVE · %s" % _timestamp(_latest_career.updated_at)
+	)
+	continue_tile.set_art(UiAssets.usable_texture(UiAssets.team_logo(team)))
+	continue_tile.set_enabled(true)
+
+
+func _continue_career() -> void:
+	if _latest_career == null or _career_catalog == null:
+		_open_scene(CAREER_START_SCENE)
+		return
+	CareerSession.career = _latest_career
+	CareerSession.store = _career_store
+	CareerSession.catalog = _career_catalog
+	UiTransition.change_scene(CAREER_HUB_SCENE)
+
+
+func _timestamp(iso: String) -> String:
+	return iso.substr(0, 16).replace("T", " ") if iso.length() >= 16 else iso
+
+
 func _open_settings_page(page: String, tile: BentoTile) -> void:
 	if _settings_open:
 		return
@@ -383,22 +412,38 @@ func _on_match_option_changed(field: String, value: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not _settings_open or not settings_screen.is_capturing():
+	if _settings_open:
+		if not settings_screen.is_capturing():
+			return
+		var captured := false
+		if event is InputEventKey:
+			captured = settings_screen.handle_key(event as InputEventKey)
+		elif event is InputEventJoypadButton:
+			captured = settings_screen.handle_joy(event as InputEventJoypadButton)
+		elif event is InputEventJoypadMotion:
+			captured = settings_screen.handle_motion(event as InputEventJoypadMotion)
+		if captured:
+			get_viewport().set_input_as_handled()
 		return
-	var captured := false
-	if event is InputEventKey:
-		captured = settings_screen.handle_key(event as InputEventKey)
-	elif event is InputEventJoypadButton:
-		captured = settings_screen.handle_joy(event as InputEventJoypadButton)
-	elif event is InputEventJoypadMotion:
-		captured = settings_screen.handle_motion(event as InputEventJoypadMotion)
-	if captured:
+	if _is_key(event, KEY_Q):
 		get_viewport().set_input_as_handled()
+		_on_nav_tab_previous()
+	elif _is_key(event, KEY_E):
+		get_viewport().set_input_as_handled()
+		_on_nav_tab_next()
 
 
 func _on_device_changed(gamepad: bool) -> void:
 	hints.setup(_gamepad_hints() if gamepad else _keyboard_hints())
 	_apply_view_state()
+
+
+func _is_key(event: InputEvent, code: Key) -> bool:
+	if not (event is InputEventKey):
+		return false
+	var key := event as InputEventKey
+	return key.pressed and not key.echo \
+		and (key.keycode == code or key.physical_keycode == code)
 
 
 func _keyboard_hints() -> Array:
@@ -418,5 +463,8 @@ func _gamepad_hints() -> Array:
 	]
 
 
-func _open_scene(scene: PackedScene) -> void:
-	UiTransition.change_scene_packed(scene)
+func _open_scene(scene: Variant) -> void:
+	if scene is PackedScene:
+		UiTransition.change_scene_packed(scene as PackedScene)
+	else:
+		UiTransition.change_scene(str(scene))

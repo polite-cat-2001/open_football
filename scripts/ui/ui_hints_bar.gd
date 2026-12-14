@@ -7,6 +7,8 @@ extends VBoxContainer
 var status_label: Label
 var legend: UiLegend
 
+var _show_status := true
+
 
 func _ready() -> void:
 	_bind()
@@ -38,6 +40,11 @@ func set_status(text: String, error := false) -> void:
 	status_label.theme_type_variation = &"SideStatusError" if error else &"SideStatus"
 
 
+func set_status_visible(value: bool) -> void:
+	_show_status = value
+	status_label.visible = value
+
+
 func status_text() -> String:
 	_bind()
 	return status_label.text
@@ -46,4 +53,6 @@ func status_text() -> String:
 func height() -> float:
 	_bind()
 	var legend_height := maxf(UiTokens.HINTS_LEGEND_H, legend.get_combined_minimum_size().y)
+	if not _show_status:
+		return legend_height
 	return UiTokens.HINTS_STATUS_H + UiTokens.HINTS_STATUS_GAP + legend_height

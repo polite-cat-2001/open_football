@@ -1,5 +1,5 @@
 ﻿class_name UiModal
-extends Control
+extends UiModalShell
 # Confirmation modal ported from the prototype's warning plate: a full-viewport
 # dark scrim, a light message block and full-width action rows (navy + lime for
 # the focused row, white for the rest, with its shortcut key shown on the left).
@@ -9,6 +9,7 @@ extends Control
 # {id, label, key}; key is drawn as a keycap only on the focused row.
 
 signal action_chosen(id: String)
+signal closed
 
 const PANEL_W := 900.0
 const PAD := 44.0
@@ -87,10 +88,16 @@ class ModalAction extends Button:
 		_bg.size = size
 		var focused := has_focus()
 		_cap.visible = focused and not key.is_empty()
-		var cap_size := Vector2(30.0, 22.0)
+		var cap_width := 30.0
+		if _cap.visible:
+			var font := _cap_label.get_theme_font(&"font")
+			var font_size := _cap_label.get_theme_font_size(&"font_size")
+			cap_width = maxf(cap_width, font.get_string_size(
+				_cap_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 12.0)
+		var cap_size := Vector2(cap_width, 22.0)
 		_cap.position = Vector2(18.0, (size.y - cap_size.y) * 0.5)
 		_cap.size = cap_size
-		var text_x := 58.0 if _cap.visible else 20.0
+		var text_x := 18.0 + cap_width + 8.0 if _cap.visible else 20.0
 		_label.position = Vector2(text_x, 0.0)
 		_label.size = Vector2(size.x - text_x - 20.0, size.y)
 
@@ -111,6 +118,7 @@ var _divider: ColorRect
 var _actions: VBoxContainer
 var _rows: Array[ModalAction] = []
 var _panel_style: StyleBoxFlat
+var _open := false
 
 
 func _ready() -> void:
@@ -125,6 +133,7 @@ func _build() -> void:
 	_scrim = ColorRect.new()
 	_scrim.color = SCRIM
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_scrim.gui_input.connect(_on_scrim_input)
 	add_child(_scrim)
 
 	_panel = PanelContainer.new()
@@ -181,22 +190,31 @@ func open(message: String, actions: Array) -> void:
 			String(action.get("key", "")))
 		_rows.append(row)
 	_message.text = message
+	_open = true
 	visible = true
 	move_to_front()
 	_layout()
 	focus_first()
 	call_deferred("_layout")
+	present(_panel, _scrim)
 
 
 func close() -> void:
-	visible = false
+	if not _open:
+		release_modal_scrim()
+		visible = false
+		return
+	_open = false
 	var focus := get_viewport().gui_get_focus_owner() if get_viewport() != null else null
 	if focus != null:
 		focus.release_focus()
+	closed.emit()
+	_panel.pivot_offset = _panel.size * 0.5
+	dismiss_modal(_panel, _scrim, func() -> void: visible = false)
 
 
 func is_open() -> bool:
-	return visible
+	return _open
 
 
 func focus_first() -> void:
@@ -227,6 +245,15 @@ func _on_row_pressed(id: String) -> void:
 	action_chosen.emit(id)
 
 
+# A click on the dark backdrop cancels; the plate itself stops the mouse.
+func _on_scrim_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton):
+		return
+	var mouse := event as InputEventMouseButton
+	if mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT:
+		close()
+
+
 func _layout() -> void:
 	if _scrim == null:
 		return
@@ -239,3 +266,4 @@ func _layout() -> void:
 	var panel_height := maxf(_panel.get_combined_minimum_size().y, ROW_H * 2.0)
 	_panel.size = Vector2(PANEL_W, panel_height)
 	_panel.position = ((size - _panel.size) * 0.5).round()
+	_panel.pivot_offset = _panel.size * 0.5
