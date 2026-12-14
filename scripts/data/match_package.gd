@@ -106,7 +106,7 @@ func _kit_for_side(kits: Dictionary, side: String, team: Dictionary, index: int,
 
 
 func _league_name(catalog: TeamCatalog, team: Dictionary) -> String:
-	var league := catalog.league_by_id(int(team.get("league_id", 0)))
+	var league := catalog.league_by_id(str(team.get("league_id", "")))
 	return str(league.get("name", ""))
 
 

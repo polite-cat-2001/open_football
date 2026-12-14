@@ -52,11 +52,11 @@ func _run() -> void:
 	screen.handle_nav(Vector2i.RIGHT)
 	var after := float(SettingsStore.gameplay()["shortpass_direction"])
 	_check(after > before, "Right raises the focused slider")
-	for i in 11:
+	for i in 12:
 		screen.handle_nav(Vector2i.DOWN)
 	_check(screen.scroll_offset() > 0.0,
 		"the one-column slider list scrolls to reach the last row")
-	_check(str(screen.focused_row()["caption"].text).begins_with("8-WAY"),
+	_check(str(screen.focused_row()["caption"].text) == "GOALKEEPER SKILL",
 		"the last gameplay row is reachable")
 	screen.handle_cancel()
 	_check(screen.mode_name() == "menu", "Esc returns to the grid")
@@ -130,6 +130,8 @@ func _run() -> void:
 		0.3 * SettingsStore.CURL_SPIN_MAX), "curl spin reaches C++ scaled 0..300")
 	_check(is_equal_approx(float(runtime_values["gameplay_shot_curlaimout"]),
 		0.3333 * SettingsStore.CURL_AIM_MAX), "curl aim reaches C++ in radians")
+	_check(is_equal_approx(float(runtime_values["gameplay_goalkeeperskill"]), 0.5),
+		"goalkeeper skill reaches C++ at default 0.5")
 
 	# A config written before the movement half existed keeps its actions and
 	# gains the fixed movement entries in front.

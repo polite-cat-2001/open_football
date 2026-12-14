@@ -63,6 +63,9 @@ append-only `log.md` в корне репозитория.
 | Страница | О чём |
 |---|---|
 | [[team-catalog]] | `SqliteReader`/`TeamCatalog`/`ShellState`, экран выбора лиг и команд из базы |
+| [[регламенты-и-пирамиды]] | `LeagueRegulations`/`league_pyramids.json`: сезонные окна, фазы, границы дивизионов, дыры в данных |
+| [[пайплайн-данных]] | TM → канон → генераторы → импорт → единая БД; добавление лиги, картинки, пост-импортные слияния |
+| [[карьера]] | вход в карьеру: `Career`/`CareerSaveStore`, создание/загрузка, экраны Start/New/Load |
 | [[stats-formation]] | `PlayerStats`/`Formation`, нормализация схемы, экран состава, эталон C++ |
 | [[match-package]] | `MatchPackage`, прематч, `set_match_package` в C++, статы/позиции без чтения базы |
 | [[game-plan]] | `GpfGamePlan`: вкладки, bench/reserve, READY, фото/радар, сетевые правки состава |

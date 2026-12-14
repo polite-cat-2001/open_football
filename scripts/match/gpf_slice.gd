@@ -339,11 +339,14 @@ static func acquire_runtime(tree: SceneTree, package: Dictionary = {}) -> Node:
 		return null
 	var existing := tree.get_first_node_in_group(RUNTIME_GROUP)
 	if existing != null:
+		if str(existing.get_data_root()).is_empty():
+			existing.set("data_root", TeamCatalog.new().resolve_data_root())
 		# A live LAN host match keeps the package it was started with.
 		if not package.is_empty() and existing.get_snapshot().is_empty():
 			existing.set_match_package(package)
 		return existing
 	var node: Node = RUNTIME_SCENE.instantiate()
+	node.set("data_root", TeamCatalog.new().resolve_data_root())
 	if not package.is_empty() and not node.set_match_package(package):
 		push_error("GpfRuntime rejected the match package: " + str(node.get_last_error()))
 	# The shell builds exactly one match per scene load: initialising the runtime

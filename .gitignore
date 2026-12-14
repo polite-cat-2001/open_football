@@ -36,3 +36,10 @@ assets/music/*.mp3.import
 .scratch/
 scratch_*.png
 scratch_*.png.import
+
+# Local game data root: databases, images, kits, media (copied from the
+# GameplayFootball data tree). Rebuild the career DB with
+# tools/build_open_football_db.py.
+/data/
+
+gdextension/build-sql/

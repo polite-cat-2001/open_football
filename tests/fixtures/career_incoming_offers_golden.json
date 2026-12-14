@@ -1,0 +1,63 @@
+{
+ "career": {
+  "club_id": "131",
+  "seed": 42,
+  "date": "2026-07-07",
+  "created_at": "2026-07-01T00:00:00.000000Z",
+  "manager_name": "Golden Manager",
+  "manager_nationality_id": "189"
+ },
+ "outside_window": {
+  "career": {
+   "club_id": "131",
+   "seed": 42,
+   "date": "2026-09-14",
+   "created_at": "2026-07-01T00:00:00.000000Z",
+   "manager_name": "Golden Manager",
+   "manager_nationality_id": "189"
+  }
+ },
+ "accept_inside": {
+  "career": {
+   "club_id": "131",
+   "seed": 42,
+   "date": "2026-07-07",
+   "created_at": "2026-07-01T00:00:00.000000Z",
+   "manager_name": "Golden Manager",
+   "manager_nationality_id": "189"
+  }
+ },
+ "accept_outside": {
+  "career": {
+   "club_id": "131",
+   "seed": 42,
+   "date": "2026-09-15",
+   "created_at": "2026-07-01T00:00:00.000000Z",
+   "manager_name": "Golden Manager",
+   "manager_nationality_id": "189"
+  }
+ },
+ "counter": {
+  "career": {
+   "club_id": "131",
+   "seed": 42,
+   "date": "2026-07-07",
+   "created_at": "2026-07-01T00:00:00.000000Z",
+   "manager_name": "Golden Manager",
+   "manager_nationality_id": "189"
+  },
+  "counter_amount": 146780000
+ },
+ "burst": {
+  "count": 3,
+  "created": [
+   "2026-08-31"
+  ],
+  "clubs": [
+   "domestic",
+   "domestic",
+   "domestic"
+  ],
+  "expired_status": "expired"
+ }
+}

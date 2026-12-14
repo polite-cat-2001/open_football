@@ -8,24 +8,37 @@ extends RefCounted
 # only validates the database, countries/leagues/teams are fetched per screen
 # demand and cached, and squads/ratings only for the selected teams.
 
-const DEFAULT_DATA_ROOT := "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data"
-const DATABASE_RELATIVE_PATH := "databases/default/database.sqlite"
-const ELIGIBILITY_RELATIVE_PATH := "databases/default/team_eligibility.json"
-const MANIFEST_RELATIVE_PATH := "databases/default/manifest.json"
+const DEFAULT_DATA_ROOT := "res://data"
+const DATABASE_RELATIVE_PATH := "databases/default/open_football.sqlite"
+const ELIGIBILITY_RELATIVE_PATH := "databases/default/open_football_eligibility.json"
+const MANIFEST_RELATIVE_PATH := "databases/default/open_football_manifest.json"
 const NATIONAL_LEAGUE_NAME := "National Teams"
 const MIN_MATCH_PLAYERS := 11
 const FAST_FILTER_LIMIT := 32
 const SQUAD_PLAYER_COLUMNS := [
 	"id", "team_id", "nationalteam_id", "firstname", "lastname", "role", "age",
 	"base_stat", "profile_xml", "formationorder", "nationalteamformationorder",
-	"skincolor", "hairstyle", "haircolor", "height", "strong_foot", "tm_id",
+	"skincolor", "hairstyle", "haircolor", "height", "strong_foot",
 ]
-const COUNTRY_COLUMNS := ["id", "name", "tm_id"]
-const LEAGUE_COLUMNS := ["id", "name", "country_id", "tier", "logo_url"]
+const COUNTRY_COLUMNS := ["id", "name"]
+const LEAGUE_COLUMNS := [
+	"id", "legacy_id", "name", "country_id", "tier", "tier_rank", "tier_name",
+	"logo_url",
+]
 const TEAM_COLUMNS := [
-	"id", "league_id", "name", "shortname", "color1", "color2",
-	"logo_url", "kit_url", "tm_id",
+	"id", "league_id", "country_id", "name", "shortname", "color1", "color2",
+	"colors", "logo_url", "career_logo", "kit_url", "stadium_name", "stadium_seats",
+	"founded_on",
 ]
+const CAREER_PLAYER_COLUMNS := [
+	"id", "team_id", "name", "firstname", "lastname", "birth_date", "age", "role",
+	"career_role", "position", "position_other", "height", "height_cm", "weight", "foot",
+	"weak_foot", "skill_moves", "citizenship", "shirt_number", "market_value", "overall", "pot",
+]
+const CAREER_ROLE_ORDER := {
+	"GK": 0, "CB": 1, "LB": 2, "RB": 3, "DM": 4, "CM": 5,
+	"LM": 6, "RM": 7, "AM": 8, "CF": 9,
+}
 
 signal rating_ready(team_id: int)
 
@@ -46,7 +59,10 @@ var _leagues_by_country := {}
 var _league_rows := {}
 var _teams_by_league := {}
 var _team_rows := {}
-var _national_league_id := -1
+var _career_club_rows := {}
+var _sql: RefCounted
+var _names_ready := false
+var _national_league_id := ""
 var _national_league_loaded := false
 var _ratings := {}
 var _squads := {}
@@ -54,6 +70,11 @@ var _fieldable := {}
 var _player_counts := {}
 var _eligibility := {}
 var _eligibility_loaded := false
+var _career_leagues: Array = []
+var _career_leagues_loaded := false
+var _career_clubs: Array = []
+var _career_clubs_loaded := false
+var _career_clubs_job: CareerJob
 
 # Team select asks for the current league's ratings on a worker: the players
 # index walk behind one rating costs 8-19 ms, which a keypress used to wait for.
@@ -118,6 +139,12 @@ func is_loaded() -> bool:
 
 
 func close() -> void:
+	if _sql != null:
+		_sql.call("close")
+		_sql = null
+	if _career_clubs_job != null:
+		_career_clubs_job.take()
+		_career_clubs_job = null
 	if _reader != null:
 		_reader.close()
 		_reader = null
@@ -125,12 +152,14 @@ func close() -> void:
 
 
 func resolve_data_root(root: String = "") -> String:
-	if not root.is_empty():
-		return root
-	var environment := OS.get_environment("GPF_DATA_ROOT")
-	if not environment.is_empty():
-		return environment
-	return DEFAULT_DATA_ROOT
+	var resolved := root
+	if resolved.is_empty():
+		var environment := OS.get_environment("GPF_DATA_ROOT")
+		resolved = environment if not environment.is_empty() else DEFAULT_DATA_ROOT
+	# The C++ runtime uses std::filesystem, so hand it a real path.
+	if resolved.begins_with("res://"):
+		resolved = ProjectSettings.globalize_path(resolved)
+	return resolved
 
 
 func database_path(root: String = "") -> String:
@@ -156,7 +185,11 @@ func countries() -> Array:
 			with_leagues[country_id] = true
 	for row in country_rows:
 		var id := _int(row.get("id"))
-		var entry := {"id": id, "name": _text(row.get("name")), "tm_id": _text(row.get("tm_id"))}
+		var entry := {
+			"id": id,
+			"name": _text(row.get("name")),
+			"tm_id": str(id),
+		}
 		_country_rows[id] = entry
 		if with_leagues.has(id):
 			_countries.append(entry)
@@ -179,14 +212,14 @@ func leagues_for_country(country_id: int) -> Array:
 	var result: Array = []
 	for row in rows:
 		var league := _league_from_row(row)
-		_league_rows[int(league["id"])] = league
+		_league_rows[str(league["id"])] = league
 		result.append(league)
 	result.sort_custom(_compare_leagues)
 	_leagues_by_country[country_id] = result
 	return result
 
 
-func teams_for_league(league_id: int) -> Array:
+func teams_for_league(league_id: String) -> Array:
 	if _teams_by_league.has(league_id):
 		return _teams_by_league[league_id]
 	var reader := _require_reader("teams")
@@ -233,6 +266,322 @@ func teams_for_league(league_id: int) -> Array:
 	return result
 
 
+func all_teams_for_league(league_id: String) -> Array:
+	# Career schedules need every club, including one that is temporarily
+	# unable to field eleven players (the match picker filters those out).
+	var reader := _require_reader("teams")
+	if reader == null:
+		return []
+	var rows := reader.select_indexed("teams", "league_id", league_id,
+		PackedStringArray(TEAM_COLUMNS))
+	if not _query_ok("teams"):
+		return []
+	var result: Array = []
+	for row in rows:
+		var team := _team_from_row(row)
+		_team_rows[int(team["id"])] = team
+		result.append(team)
+	result.sort_custom(_compare_teams)
+	return result
+
+
+func career_squad(team_id: int, with_stats := false) -> Array:
+	var reader := _require_reader("players")
+	if reader == null:
+		return []
+	var columns := CAREER_PLAYER_COLUMNS.duplicate()
+	if with_stats:
+		columns.append("stats")
+	var rows := reader.select_indexed("players", "team_id", team_id,
+		PackedStringArray(columns))
+	if not _query_ok("players"):
+		return []
+	var players: Array = []
+	for row in rows:
+		players.append(_career_player_from_row(row, with_stats))
+	players.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var role_a := int(CAREER_ROLE_ORDER.get(str(a.get("role", "")), 99))
+		var role_b := int(CAREER_ROLE_ORDER.get(str(b.get("role", "")), 99))
+		if role_a != role_b:
+			return role_a < role_b
+		if not is_equal_approx(float(a.get("overall", 0.0)),
+				float(b.get("overall", 0.0))):
+			return float(a.get("overall", 0.0)) > float(b.get("overall", 0.0))
+		if str(a.get("name", "")) != str(b.get("name", "")):
+			return str(a.get("name", "")) < str(b.get("name", ""))
+		return int(a.get("id", 0)) < int(b.get("id", 0)))
+	return players
+
+
+func career_player(player_id: int, with_stats := true) -> Dictionary:
+	# One player by transfermarkt id, in the same shape as career_squad rows.
+	var reader := _require_reader("players")
+	if reader == null or player_id <= 0:
+		return {}
+	var columns := CAREER_PLAYER_COLUMNS.duplicate()
+	if with_stats:
+		columns.append("stats")
+	var rows := reader.select_indexed("players", "id", player_id,
+		PackedStringArray(columns))
+	if not _query_ok("players") or rows.is_empty():
+		return {}
+	return _career_player_from_row(rows[0], with_stats)
+
+
+func career_players_by_ids(player_ids: Array, with_stats := true) -> Array:
+	var players: Array = []
+	for raw_id in player_ids:
+		var player_id := str(raw_id)
+		if not player_id.is_valid_int():
+			continue
+		var player := career_player(int(player_id), with_stats)
+		if not player.is_empty():
+			players.append(player)
+	return players
+
+
+func career_player_facts(player_ids: Array, today: String) -> Dictionary:
+	# The sort keys of a whole feed in one statement: role, age and height. The
+	# history orders by them and must not read a player per row. The age follows
+	# the birth date relative to the career date, like the search's own sort.
+	var facts := {}
+	var ids: Array = []
+	for raw_id in player_ids:
+		var key := str(raw_id)
+		if not key.is_valid_int() or facts.has(int(key)):
+			continue
+		facts[int(key)] = {"role": "", "age": 0, "height": 0}
+		ids.append(int(key))
+	if ids.is_empty():
+		return facts
+	var db := sql_query()
+	if db == null:
+		return facts
+	var placeholders := PackedStringArray()
+	for _index in ids.size():
+		placeholders.append("?")
+	var age_expr := "CASE WHEN p.birth_date IS NULL OR p.birth_date = '' THEN p.age"
+	age_expr += " ELSE CAST((julianday(?) - julianday(p.birth_date)) / 365.2425 AS INTEGER) END"
+	var params: Array = [today]
+	params.append_array(ids)
+	var rows: Array = db.call("select",
+		"SELECT p.id AS id, p.career_role AS career_role, p.role AS role,"
+		+ " %s AS age, p.height_cm AS height_cm, p.height AS height" % age_expr
+		+ " FROM players p WHERE p.id IN (%s)" % ", ".join(placeholders), params)
+	for raw_row in rows:
+		var row := raw_row as Dictionary
+		var role := _text(row.get("career_role"))
+		if role.is_empty():
+			role = _text(row.get("role"))
+		facts[int(row.get("id", 0))] = {
+			"role": role,
+			"age": _int(row.get("age")),
+			"height": _int(row.get("height_cm")) if _int(row.get("height_cm")) > 0 \
+				else int(round(_float(row.get("height"), 1.8) * 100.0)),
+		}
+	return facts
+
+
+func sql_query() -> RefCounted:
+	# Native SQLite connection (GDExtension `SqliteQuery`) for the queries the
+	# hand-written reader is too slow for, like the transfer search.
+	if _sql != null:
+		return _sql
+	if not ClassDB.class_exists("SqliteQuery"):
+		error = "SQLite bridge is missing: rebuild the GDExtension."
+		return null
+	_sql = ClassDB.instantiate("SqliteQuery")
+	if _sql == null:
+		error = "SQLite bridge cannot be created."
+		return null
+	if not bool(_sql.call("open", database_path())):
+		error = "cannot open the database for SQL: %s" % str(_sql.call("last_error_message"))
+		_sql = null
+		return null
+	_names_ready = false
+	return _sql
+
+
+func prepare_sql_names() -> bool:
+	# One sorted lowercase name per player, built once per connection: SQLite's
+	# own lower() is ASCII-only, and calling the Unicode one 121k times per page
+	# would cost ~0.2 s. With this index the name-sorted page is an index walk.
+	var db := sql_query()
+	if db == null:
+		return false
+	if _names_ready:
+		return true
+	if not bool(db.call("exec",
+			"CREATE TEMP TABLE IF NOT EXISTS of_names(id INTEGER PRIMARY KEY, low TEXT)")):
+		return false
+	# OR IGNORE: a retry after a partial build must not fail on duplicate ids.
+	if not bool(db.call("exec",
+			"INSERT OR IGNORE INTO of_names(id, low) SELECT id, of_lower(name) FROM players")):
+		return false
+	if not bool(db.call("exec",
+			"CREATE INDEX IF NOT EXISTS of_names_low ON of_names(low, CAST(id AS TEXT))")):
+		return false
+	_names_ready = true
+	return true
+
+
+
+func career_leagues() -> Array:
+	if _career_leagues_loaded:
+		return _career_leagues
+	var reader := _require_reader("leagues")
+	if reader == null:
+		return []
+	countries()
+	var rows := reader.select_all("leagues", PackedStringArray(LEAGUE_COLUMNS))
+	if not _query_ok("leagues"):
+		return []
+	for row in rows:
+		if _text(row.get("name")) == NATIONAL_LEAGUE_NAME:
+			# The unified database adds a synthetic national-team competition;
+			# the prototype's career pickers only know real leagues.
+			continue
+		_league_rows[str(row.get("id", ""))] = _league_from_row(row)
+		_career_leagues.append(_league_rows[str(row.get("id", ""))])
+	_career_leagues.sort_custom(_compare_leagues)
+	_career_leagues_loaded = true
+	return _career_leagues
+
+
+func career_clubs() -> Array:
+	# Every club for the transfer filter pickers, sorted by name. The synthetic
+	# national-team competition is not a club league. Cached for the lifetime of
+	# the loaded catalog, together with the full club dicts the result items
+	# read: a teams walk costs ~0.25 s and used to run on every search open.
+	if _career_clubs_loaded:
+		return _career_clubs
+	if _career_clubs_job != null:
+		var warmed = _career_clubs_job.take()
+		_career_clubs_job = null
+		_take_clubs(warmed)
+		if _career_clubs_loaded:
+			return _career_clubs
+	var reader := _require_reader("clubs")
+	if reader == null:
+		return []
+	var teams := reader.select_all("teams", PackedStringArray(TEAM_COLUMNS))
+	var leagues := reader.select_all("leagues", PackedStringArray(LEAGUE_COLUMNS))
+	var countries := reader.select_all("countries", PackedStringArray(COUNTRY_COLUMNS))
+	if not _query_ok("teams"):
+		return []
+	_take_clubs(_clubs_from_tables(teams, leagues, countries, national_league_id()))
+	return _career_clubs
+
+
+func warm_clubs() -> void:
+	# The search screen needs every club both as a picker list and as the full
+	# dict each result card reads; assemble both on a worker while the player is
+	# still on the dashboard instead of one SQL read per new club per page.
+	if _career_clubs_loaded or _career_clubs_job != null or not _loaded:
+		return
+	var database := database_path()
+	var national := national_league_id()
+	_career_clubs_job = CareerJob.new()
+	_career_clubs_job.start(func() -> Dictionary:
+		var reader := SqliteReader.new()
+		if not reader.open(database):
+			return {}
+		var teams := reader.select_all("teams", PackedStringArray(TEAM_COLUMNS))
+		var leagues := reader.select_all("leagues", PackedStringArray(LEAGUE_COLUMNS))
+		var countries := reader.select_all("countries", PackedStringArray(COUNTRY_COLUMNS))
+		reader.close()
+		return _clubs_from_tables(teams, leagues, countries, national))
+
+
+func _take_clubs(warmed) -> void:
+	if not (warmed is Dictionary) or not (warmed as Dictionary).has("rows"):
+		return
+	if (warmed.get("clubs", []) as Array).is_empty():
+		# A failed read must not be cached as success: the pickers and the market
+		# would stay clubless for the whole session.
+		return
+	_career_club_rows = warmed["rows"]
+	_career_clubs = warmed.get("clubs", [])
+	_career_clubs_loaded = true
+
+
+# Runs on the worker too: reads only its arguments.
+func _clubs_from_tables(teams: Array, leagues: Array, countries: Array,
+		national: String) -> Dictionary:
+	var country_names := {}
+	for row in countries:
+		country_names[str(_int(row.get("id")))] = _text(row.get("name"))
+	var league_rows := {}
+	for row in leagues:
+		league_rows[str(row.get("id", ""))] = row
+	var rows := {}
+	var clubs: Array = []
+	for row in teams:
+		var team := _team_from_row(row)
+		var team_id := int(team.get("id", 0))
+		var league_id := str(team.get("league_id", ""))
+		var league: Dictionary = league_rows.get(league_id, {})
+		var club := _club_from_tables(team, league,
+			str(country_names.get(str(team.get("country_id", "")), "")))
+		rows[team_id] = club
+		if not national.is_empty() and league_id == national:
+			continue
+		var logo := str(team.get("career_logo", ""))
+		clubs.append({
+			"id": str(team_id),
+			"name": str(team.get("name", "")),
+			"league_id": league_id,
+			"logo": logo,
+			"career_logo": logo,
+		})
+	clubs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return str(a.get("name", "")) < str(b.get("name", "")))
+	return {"rows": rows, "clubs": clubs}
+
+
+func _club_from_tables(team: Dictionary, league: Dictionary, country_name: String) -> Dictionary:
+	return {
+		"id": str(team.get("id", "")),
+		"tm_id": str(team.get("id", "")),
+		"color1": str(team.get("color1", "")),
+		"color2": str(team.get("color2", "")),
+		"name": str(team.get("name", "")),
+		"league_id": str(team.get("league_id", "")),
+		"league_name": str(league.get("name", "")),
+		"tier": int(league.get("tier", 0)),
+		"tier_rank": int(league.get("tier_rank", 0)),
+		"tier_name": str(league.get("tier_name", "")),
+		"country_id": str(team.get("country_id", "")),
+		"country_name": country_name,
+		"logo": str(team.get("logo_url", "")),
+		"career_logo": str(team.get("career_logo", "")),
+		"colors": _json_array(team.get("colors")),
+		"stadium": {
+			"name": str(team.get("stadium_name", "")),
+			"seats": int(team.get("stadium_seats", 0)),
+		},
+		"founded_on": str(team.get("founded_on", "")),
+	}
+
+
+func career_club(team_id: int) -> Dictionary:
+	# The search results build one item per card, and every card asks for its
+	# club: the assembled dict is cached so a page costs lookups, not SQL.
+	if _career_clubs_job != null and _career_clubs_job.done():
+		_take_clubs(_career_clubs_job.take())
+		_career_clubs_job = null
+	if _career_club_rows.has(team_id):
+		return _career_club_rows[team_id]
+	var team := team_by_id(team_id)
+	if team.is_empty():
+		return {}
+	var league := league_by_id(str(team.get("league_id", "")))
+	var country := country_by_id(int(team.get("country_id", 0)))
+	var club := _club_from_tables(team, league, str(country.get("name", "")))
+	_career_club_rows[team_id] = club
+	return club
+
+
 func country_by_id(country_id: int) -> Dictionary:
 	if _country_rows.has(country_id):
 		return _country_rows[country_id]
@@ -246,26 +595,26 @@ func country_by_id(country_id: int) -> Dictionary:
 	var country := {
 		"id": _int(rows[0].get("id")),
 		"name": _text(rows[0].get("name")),
-		"tm_id": _text(rows[0].get("tm_id")),
+		"tm_id": str(_int(rows[0].get("id"))),
 	}
 	_country_rows[int(country["id"])] = country
 	return country
 
 
-func national_league_id() -> int:
+func national_league_id() -> String:
 	if _national_league_loaded:
 		return _national_league_id
 	var reader := _require_reader("leagues")
 	if reader == null:
-		return -1
+		return ""
 	var rows := reader.select_any("leagues", [{"column": "name", "value": NATIONAL_LEAGUE_NAME}],
 		PackedStringArray(["id"]))
 	if not _query_ok("leagues") or rows.is_empty():
 		_national_league_loaded = true
-		_national_league_id = -1
+		_national_league_id = ""
 		return _national_league_id
 	_national_league_loaded = true
-	_national_league_id = _int(rows[0].get("id"))
+	_national_league_id = _text(rows[0].get("id"))
 	return _national_league_id
 
 
@@ -284,7 +633,7 @@ func team_by_id(team_id: int) -> Dictionary:
 	return team
 
 
-func league_by_id(league_id: int) -> Dictionary:
+func league_by_id(league_id: String) -> Dictionary:
 	if _league_rows.has(league_id):
 		return _league_rows[league_id]
 	var reader := _require_reader("leagues")
@@ -327,7 +676,7 @@ func load_squad(team_id: int) -> Dictionary:
 	var reader := _require_reader("players")
 	if reader == null:
 		return {}
-	var league := league_by_id(_int(team.get("league_id")))
+	var league := league_by_id(str(team.get("league_id", "")))
 	var national := str(league.get("name", "")) == NATIONAL_LEAGUE_NAME
 
 	var team_rows := reader.select_indexed("teams", "id", team_id,
@@ -387,7 +736,7 @@ func load_team_rating(team_id: int) -> Dictionary:
 	var team := team_by_id(team_id)
 	if team.is_empty():
 		return {}
-	var league := league_by_id(_int(team.get("league_id")))
+	var league := league_by_id(str(team.get("league_id", "")))
 	var national := str(league.get("name", "")) == NATIONAL_LEAGUE_NAME
 	var reader := _require_reader("players")
 	if reader == null:
@@ -487,7 +836,7 @@ func can_field_eleven(team_id: int) -> bool:
 	var team := team_by_id(team_id)
 	if team.is_empty():
 		return false
-	var league := league_by_id(_int(team.get("league_id")))
+	var league := league_by_id(str(team.get("league_id", "")))
 	var national := str(league.get("name", "")) == NATIONAL_LEAGUE_NAME
 	var result := false
 	if _eligibility_loaded:
@@ -526,18 +875,53 @@ func _player_from_row(row: Dictionary, order_column: String) -> Dictionary:
 		"hair_color": _text(row.get("haircolor")),
 		"height": _float(row.get("height"), 1.8),
 		"strong_foot": _int(row.get("strong_foot"), 0),
-		"tm_id": _int(row.get("tm_id"), 0),
+		"tm_id": _int(row.get("id"), 0),
 	}
+
+
+func _career_player_from_row(row: Dictionary, with_stats := false) -> Dictionary:
+	var first_name := _text(row.get("firstname"))
+	var last_name := _text(row.get("lastname"))
+	var player := {
+		"id": str(_int(row.get("id"))),
+		"team_id": str(_int(row.get("team_id"))),
+		"firstname": first_name,
+		"lastname": last_name,
+		"name": _text(row.get("name")),
+		"birth_date": _text(row.get("birth_date")),
+		"age": _int(row.get("age")),
+		"role": _text(row.get("career_role")) if not _text(
+			row.get("career_role")).is_empty() else _text(row.get("role")),
+		"position": _text(row.get("position")),
+		"position_other": _json_array(row.get("position_other")),
+		"height": _int(row.get("height_cm")) if _int(row.get("height_cm")) > 0 \
+			else int(round(_float(row.get("height"), 1.8) * 100.0)),
+		"weight": _int(row.get("weight")),
+		"foot": _text(row.get("foot")),
+		"weak_foot": _int(row.get("weak_foot")),
+		"skill_moves": _int(row.get("skill_moves")),
+		"citizenship": _json_array(row.get("citizenship")),
+		"shirt_number": _int(row.get("shirt_number"), -1),
+		"market_value": _int(row.get("market_value")),
+		"overall": _float(row.get("overall")),
+		"pot": _float(row.get("pot")),
+	}
+	if with_stats:
+		player["stats"] = _json_dict(row.get("stats"))
+	return player
 
 
 func _league_from_row(row: Dictionary) -> Dictionary:
 	var country_id := _int(row.get("country_id"))
 	return {
-		"id": _int(row.get("id")),
+		"id": _text(row.get("id")),
+		"legacy_id": _int(row.get("legacy_id")),
 		"name": _text(row.get("name")),
 		"country_id": country_id,
 		"country": _text(_country_rows.get(country_id, {}).get("name", "")),
 		"tier": _int(row.get("tier")),
+		"tier_rank": _int(row.get("tier_rank")),
+		"tier_name": _text(row.get("tier_name")),
 		"logo_url": _text(row.get("logo_url")),
 	}
 
@@ -545,14 +929,20 @@ func _league_from_row(row: Dictionary) -> Dictionary:
 func _team_from_row(row: Dictionary) -> Dictionary:
 	return {
 		"id": _int(row.get("id")),
-		"league_id": _int(row.get("league_id")),
+		"league_id": _text(row.get("league_id")),
+		"country_id": _int(row.get("country_id")),
 		"name": _text(row.get("name")),
 		"shortname": _text(row.get("shortname")),
 		"color1": _text(row.get("color1")),
 		"color2": _text(row.get("color2")),
+		"colors": _json_array(row.get("colors")),
 		"logo_url": _text(row.get("logo_url")),
+		"career_logo": _text(row.get("career_logo")),
 		"kit_url": _text(row.get("kit_url")),
-		"tm_id": _text(row.get("tm_id")),
+		"stadium_name": _text(row.get("stadium_name")),
+		"stadium_seats": _int(row.get("stadium_seats")),
+		"founded_on": _text(row.get("founded_on")),
+		"tm_id": str(_int(row.get("id"))),
 	}
 
 
@@ -607,6 +997,24 @@ func _float(value, fallback: float = 0.0) -> float:
 	return float(value)
 
 
+func _json_array(value) -> Array:
+	if value is Array:
+		return value
+	if not (value is String) or String(value).is_empty():
+		return []
+	var parsed = JSON.parse_string(value)
+	return parsed if parsed is Array else []
+
+
+func _json_dict(value) -> Dictionary:
+	if value is Dictionary:
+		return value
+	if not (value is String) or String(value).is_empty():
+		return {}
+	var parsed = JSON.parse_string(value)
+	return parsed if parsed is Dictionary else {}
+
+
 func _load_eligibility(root: String) -> void:
 	_eligibility.clear()
 	_eligibility_loaded = false
@@ -633,6 +1041,10 @@ func _load_eligibility(root: String) -> void:
 
 func _reset() -> void:
 	error = ""
+	if _sql != null:
+		_sql.call("close")
+		_sql = null
+	_names_ready = false
 	_countries.clear()
 	_countries_loaded = false
 	_country_rows.clear()
@@ -640,7 +1052,7 @@ func _reset() -> void:
 	_league_rows.clear()
 	_teams_by_league.clear()
 	_team_rows.clear()
-	_national_league_id = -1
+	_national_league_id = ""
 	_national_league_loaded = false
 	_loaded_root = ""
 	_ratings.clear()
@@ -649,3 +1061,8 @@ func _reset() -> void:
 	_player_counts.clear()
 	_eligibility.clear()
 	_eligibility_loaded = false
+	_career_leagues.clear()
+	_career_leagues_loaded = false
+	_career_clubs.clear()
+	_career_clubs_loaded = false
+	_career_club_rows.clear()

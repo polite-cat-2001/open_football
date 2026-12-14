@@ -58,6 +58,7 @@ const GAMEPLAY_DEFAULTS := {
 	"agility": 0.5,
 	"acceleration": 0.5,
 	"quantization": 0.0,
+	"goalkeeper_skill": 0.5,
 }
 const GAMEPLAY_KEYS := {
 	"shortpass_direction": "gameplay_shortpass_autodirection",
@@ -72,6 +73,7 @@ const GAMEPLAY_KEYS := {
 	"agility": "gameplay_agilityfactor",
 	"acceleration": "gameplay_accelerationfactor",
 	"quantization": "gameplay_quantizeddirectionbias",
+	"goalkeeper_skill": "gameplay_goalkeeperskill",
 }
 # Slider range: curl values are stored as 0..1 in the file and scaled here.
 const CURL_SPIN_MAX := 300.0

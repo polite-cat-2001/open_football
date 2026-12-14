@@ -142,17 +142,21 @@ StyleBox-варианты: `KbdBox`, `SoonChip`, `PanelNoteBox`, `SideHead`. Ф�
 Настройки — отдельный полноэкранный `SettingsScreen` под `Design`; на время его показа
 `PanelWrap` скрыт.
 
-- `Play`: hero `QuickMatchTile` 2×2 (Controller Select), `ContinueCareerTile` 2×1 disabled,
-  `CareerTile` 1×1 disabled, `NetworkTile` 1×1 (NetworkMenu). Disabled-тайлы приглушены, с чипом
-  `SOON`, `focus_mode = NONE`, мышь их игнорирует.
+- `Play`: hero `QuickMatchTile` 2×2 (Controller Select), `ContinueCareerTile` 2×1 (последнее
+  сохранение карьеры, disabled без сейвов), `CareerTile` 1×1 (Career Start), `NetworkTile` 1×1
+  (NetworkMenu). Disabled-тайлы приглушены, `focus_mode = NONE`, мышь их игнорирует.
 - `Settings`: 6 плиток 2×1 (2 ряда × 3 колонки) — GAMEPLAY, CONTROLS, GRAPHICS, AUDIO, CAMERA,
   MATCH OPTIONS. Каждая сразу открывает свою страницу общего `SettingsScreen`; SIDE SELECTION
   в меню нет (он про конкретный матч), старых `Breadcrumb`/`MenuPanel` и `SECTION IN PROGRESS`
   тоже нет.
 - Экран настроек открывается с fade/scale, `B/Esc` закрывает его и возвращает фокус на
   тайл-источник; на подстранице Controls → Keyboard Esc сначала возвращает на Controls.
-- Навигация по сетке настроек: 3 колонки, `Up` с верхнего ряда → таб-бар, `Down` с табов →
-  первый тайл активной вкладки. В Play `Up` с `Network` идёт на hero, `Up` с hero — в табы.
+- Навигация по сетке геометрическая (`ui_focus_grid.gd`): сосед берётся по реальным
+  прямоугольникам, поэтому перемещение тайла не ломает стрелки. `Up` с верхнего ряда
+  (hero/Continue, верхний ряд настроек) → таб-бар, с нижнего — тайл над ним. `Down` с табов →
+  первый тайл активной вкладки; `Down` с hero → `Career` (hero занимает два ряда). `Left/Right`
+  с края страницы листают Play/Settings; фокус остаётся на полосе, если он уже был там, иначе
+  новая страница получает верхний левый тайл. `Q/E` листают так же, как `LB/RB`.
 
 ## Выбор сторон
 
@@ -578,6 +582,23 @@ CanvasLayer 7) поверх замороженного матча; открыт�
   забирают ввод, а экран под ними проверяет `event_was_modal()` — иначе Esc, закрывший OSK,
   тем же событием вызвал бы Back, а Enter на Apply переоткрыл бы клавиатуру.
 
+## Модальные карточки (UiModalShell)
+
+`scripts/ui/ui_modal_shell.gd` — общая база модалок (`class_name UiModalShell`). На ней
+`UiModal` (подтверждения), OSK, `CareerAmountModal`, `CareerScoutingModal`,
+`CareerPlayerActions`, `CareerSortModal`, `CareerScoutPicker` и `CareerTournamentIntro`.
+Экран сам строит карточку и скрим (клик по скриму остаётся локальным), а появление и
+исчезновение отдаёт базе: `present(card, scrim)` и `dismiss_modal(card, scrim, finished)`.
+
+- Один scrim на всё окно (`UiModalWindowScrim` на корне сцены, `z_index` 90): дизайн-канвас
+  1920×1080 letterboxed, поэтому скрим внутри него оставляет поля по краям и подсказки
+  яркими. Вложенные модалки делят этот слой по счётчику и не затемняют дважды.
+- Собственный скрим карточки на время открытия прозрачный, пока оконный слой закрывает ту
+  же площадь; цвет и клики возвращаются при закрытии.
+- Карточка: fade + scale 0.96 → 1 за 240 мс, закрытие за 150 мс; в headless мгновенно.
+- `UiModalShell.host_overlay(overlay)` переносит карточку на дизайн-канвас, если её открыли
+  внутри маленькой панели.
+
 ## Переходы (UiTransition)
 
 Фон отделён от контента файлами: `scenes/ui/ui_stage.tscn` (Photo + Scrim + Overlay) и
@@ -623,7 +644,13 @@ fallback дождётся её после fade-out. Тяжёлое греетс�
 
 Смена таба **не** гасит весь экран: сетка проигрывает вход тайлов
 (`BentoGrid.play_entrance(direction)`) — 380 мс, стаггер 28 мс, сдвиг 64 px со стороны
-направления таба; выбранный тайл приезжает сразу с инверсией.
+направления таба; выбранный тайл приезжает сразу с инверсией. Если фокус переезжает во время
+этого входа, `BentoTile._animate_selection` забирает анимацию у входа и доигрывает fade сам
+(120 мс) — иначе тайл навсегда оставался полупрозрачным.
+
+Счётчик обновлений на тайле — `BentoTile.set_badge("1 NEW")`: лаймовая пилюля с тёмным текстом в
+левом нижнем углу (хаб ставит её на TRANSFER CENTRE по числу непрочитанных офферов). `tags` из
+`set_copy` — по-прежнему мелкая подпись в правом верхнем углу.
 
 ## Как перевести следующий экран
 
@@ -737,7 +764,7 @@ godot --headless --path . -s res://tests/check_gpf_pause.gd
   pre-match `MatchData`; `start_match` использует её, поэтому LAN-пакет стартует с
   согласованными составами. EXIT закрывает LAN-сессию и возвращает в главное меню.
 - Команды с <11 игроками не попадают в список Team Select (`can_field_eleven` через
-  `players.team_id`/`nationalteam_id` индексы или готовый `team_eligibility.json`); хаб получает
+  `players.team_id`/`nationalteam_id` индексы или готовый `open_football_eligibility.json`); хаб получает
   только валидные составы и не имеет
   собственного error-состояния.
 - 3D-превью форм — статичный диорама-снимок без стадиона и без симуляции; это не полноценный
