@@ -98,6 +98,15 @@ static func country_flag(country: Dictionary) -> Texture2D:
 
 
 static func league_logo(league: Dictionary) -> Texture2D:
+	# The legacy league files are the old prototype set: several are federation
+	# crests or retired competition logos. The Transfermarkt raster is the
+	# current competition logo, so prefer it when the league has one.
+	var public_id := str(league.get("id", ""))
+	if not public_id.is_empty():
+		var current := load_texture_mipmapped(
+			"raster/tournaments/%s.png" % public_id)
+		if current != null:
+			return current
 	# Legacy media names stay keyed by the old numeric league id; the league's
 	# public id is its transfermarkt code.
 	var legacy_id := int(league.get("legacy_id", 0))
@@ -119,8 +128,15 @@ static func league_logo(league: Dictionary) -> Texture2D:
 	return orange_fallback()
 
 
-static func team_logo(team: Dictionary) -> Texture2D:
-	# National teams have no club emblem. Use the country flag when the row
+static func tournament_logo(competition_id: String) -> Texture2D:
+	# Downloaded from Transfermarkt into the data root (gitignored); a missing
+	# file is a monogram in the UI, not a placeholder picture.
+	if competition_id.is_empty():
+		return null
+	return load_texture_mipmapped("raster/tournaments/%s.png" % competition_id)
+
+
+static func team_logo(team: Dictionary) -> Texture2D:	# National teams have no club emblem. Use the country flag when the row
 	# carries one, otherwise their own logo file from `logo_url`
 	# (databases/default/images_teams/national/<name>_logo.png).
 	if str(team.get("league_id", "")) == "NAT" and int(team.get("country_id", 0)) > 0:

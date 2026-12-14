@@ -459,6 +459,23 @@ InputMap не задет (кроме resume-оверлея, который жи�
   забирают ввод, а экран под ними проверяет `event_was_modal()` — иначе Esc, закрывший OSK,
   тем же событием вызвал бы Back, а Enter на Apply переоткрыл бы клавиатуру.
 
+## Модальные карточки (UiModalShell)
+
+`scripts/ui/ui_modal_shell.gd` — общая база модалок (`class_name UiModalShell`). На ней
+`UiModal` (подтверждения), OSK, `CareerAmountModal`, `CareerScoutingModal`,
+`CareerPlayerActions`, `CareerSortModal`, `CareerScoutPicker` и `CareerTournamentIntro`.
+Экран сам строит карточку и скрим (клик по скриму остаётся локальным), а появление и
+исчезновение отдаёт базе: `present(card, scrim)` и `dismiss_modal(card, scrim, finished)`.
+
+- Один scrim на всё окно (`UiModalWindowScrim` на корне сцены, `z_index` 90): дизайн-канвас
+  1920×1080 letterboxed, поэтому скрим внутри него оставляет поля по краям и подсказки
+  яркими. Вложенные модалки делят этот слой по счётчику и не затемняют дважды.
+- Собственный скрим карточки на время открытия прозрачный, пока оконный слой закрывает ту
+  же площадь; цвет и клики возвращаются при закрытии.
+- Карточка: fade + scale 0.96 → 1 за 240 мс, закрытие за 150 мс; в headless мгновенно.
+- `UiModalShell.host_overlay(overlay)` переносит карточку на дизайн-канвас, если её открыли
+  внутри маленькой панели.
+
 ## Переходы (UiTransition)
 
 Фон отделён от контента файлами: `scenes/ui/ui_stage.tscn` (Photo + Scrim + Overlay) и

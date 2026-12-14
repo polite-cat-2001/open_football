@@ -4,7 +4,7 @@ extends RefCounted
 # Career.to_save/from_save) as its storage, so a prototype save loads without
 # conversion and unknown fields survive a save round-trip.
 
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
 const START_DATE := "2026-07-01"
 const DEFAULT_FORMATION := "4-3-3"
 
@@ -401,25 +401,122 @@ static func from_save(raw: Dictionary) -> Career:
 		for item in payload["schedule"]:
 			if not (item is Dictionary):
 				continue
-			fixtures.append({
+			var fixture := {
 				"id": str(item.get("id", "")),
 				"round": _as_int(item.get("round"), 0),
 				"date": str(item.get("date", "")),
 				"home": str(item.get("home", "")),
 				"away": str(item.get("away", "")),
-			})
+			}
+			if item.has("stage_round"):
+				fixture["stage_round"] = _as_int(item.get("stage_round"), 0)
+			if item.has("stage"):
+				fixture["stage"] = str(item.get("stage", ""))
+			if item.has("competition"):
+				fixture["competition"] = str(item.get("competition", ""))
+			if item.has("group"):
+				fixture["group"] = _as_int(item.get("group"), -1)
+			if item.has("tie"):
+				fixture["tie"] = str(item.get("tie", ""))
+			if item.has("leg"):
+				fixture["leg"] = _as_int(item.get("leg"), 0)
+			fixtures.append(fixture)
 		payload["schedule"] = fixtures
 		payload["schedule_version"] = _as_int(payload.get("schedule_version"), 0)
+
+	if payload.has("seasons_completed"):
+		payload["seasons_completed"] = _as_int(payload["seasons_completed"], 0)
+
+	if payload.has("competitions") and payload["competitions"] is Array:
+		var competitions: Array = []
+		for item in payload["competitions"]:
+			if not (item is Dictionary):
+				continue
+			var entry: Dictionary = item.duplicate(true)
+			entry["id"] = str(entry.get("id", ""))
+			entry["kind"] = str(entry.get("kind", ""))
+			entry["label"] = str(entry.get("label", ""))
+			if entry.has("country"):
+				entry["country"] = str(entry.get("country", ""))
+			if entry.has("entrants"):
+				entry["entrants"] = _string_array(entry.get("entrants"))
+			if entry.has("dates"):
+				entry["dates"] = _string_array(entry.get("dates"))
+			if entry.get("rounds") is Array:
+				for spec in entry["rounds"]:
+					if spec is Dictionary:
+						spec["name"] = str(spec.get("name", ""))
+						spec["legs"] = _as_int(spec.get("legs"), 1)
+			if entry.get("winner") != null:
+				entry["winner"] = str(entry["winner"])
+			competitions.append(entry)
+		payload["competitions"] = competitions
+
+	if payload.has("world_seasons") and payload["world_seasons"] is Dictionary:
+		var worlds := {}
+		for season in payload["world_seasons"]:
+			var tables = payload["world_seasons"][season]
+			if not (tables is Dictionary):
+				continue
+			var league_tables := {}
+			for league_id in tables:
+				var rows: Array = []
+				for row in tables[league_id]:
+					if not (row is Dictionary):
+						continue
+					rows.append({
+						"club_id": str(row.get("club_id", "")),
+						"position": _as_int(row.get("position"), 0),
+						"points": _as_int(row.get("points"), 0),
+						"played": _as_int(row.get("played"), 0),
+					})
+				league_tables[str(league_id)] = rows
+			worlds[str(season)] = league_tables
+		payload["world_seasons"] = worlds
+
+	if payload.has("berths") and payload["berths"] is Dictionary:
+		var berths := {}
+		for season in payload["berths"]:
+			var block = payload["berths"][season]
+			if not (block is Dictionary):
+				continue
+			var by_country := {}
+			if block.has("association"):
+				by_country[str(block.get("association", ""))] = _berth_block(block)
+			else:
+				for name in block:
+					by_country[str(name)] = _berth_block(block[name])
+			berths[str(season)] = by_country
+		payload["berths"] = berths
+
+	if payload.has("continental") and payload["continental"] is Dictionary:
+		var continental := {}
+		for season in payload["continental"]:
+			continental[str(season)] = _continental_block(payload["continental"][season])
+		payload["continental"] = continental
 
 	if payload.has("results") and payload["results"] is Dictionary:
 		var normalized := {}
 		for fixture_id in payload["results"]:
 			var score = payload["results"][fixture_id]
 			if score is Dictionary:
-				normalized[str(fixture_id)] = {
+				var result := {
 					"home": _as_int(score.get("home"), 0),
 					"away": _as_int(score.get("away"), 0),
 				}
+				if score.get("pens") is Dictionary:
+					result["pens"] = {
+						"home": _as_int(score["pens"].get("home"), 0),
+						"away": _as_int(score["pens"].get("away"), 0),
+					}
+				if score.get("et") is Dictionary:
+					result["et"] = {
+						"home": _as_int(score["et"].get("home"), 0),
+						"away": _as_int(score["et"].get("away"), 0),
+					}
+				if score.has("decided_by"):
+					result["decided_by"] = str(score.get("decided_by", ""))
+				normalized[str(fixture_id)] = result
 		payload["results"] = normalized
 
 	return Career.new(payload)
@@ -533,6 +630,68 @@ static func _negotiation_map(value) -> Dictionary:
 			_int_fields(copy, ["counter_offers", "rounds"])
 			out[str(player_id)] = copy
 	return out
+
+
+static func _continental_block(value) -> Dictionary:
+	if not (value is Dictionary):
+		return {}
+	var copy: Dictionary = (value as Dictionary).duplicate(true)
+	var competitions := {}
+	var source_competitions = copy.get("competitions", {})
+	if source_competitions is Dictionary:
+		for comp in source_competitions:
+			var entry = source_competitions[comp]
+			if not (entry is Dictionary):
+				continue
+			var rounds := {}
+			var source_rounds = entry.get("rounds", {})
+			if source_rounds is Dictionary:
+				for round in source_rounds:
+					var paths := {}
+					for path in source_rounds[round]:
+						var item = source_rounds[round][path]
+						if not (item is Dictionary):
+							continue
+						paths[str(path)] = {
+							"entrants": _string_array(item.get("entrants")),
+							"winners": _string_array(item.get("winners")),
+							"losers": _string_array(item.get("losers")),
+						}
+					rounds[str(round)] = paths
+			var normalized: Dictionary = (entry as Dictionary).duplicate(true)
+			normalized["league_phase"] = _string_array(entry.get("league_phase"))
+			normalized["rounds"] = rounds
+			competitions[str(comp)] = normalized
+	var rebalanced := {}
+	var source_rebalanced = copy.get("rebalanced", {})
+	if source_rebalanced is Dictionary:
+		for comp in source_rebalanced:
+			rebalanced[str(comp)] = _as_int(source_rebalanced[comp], 0)
+	copy["competitions"] = competitions
+	copy["rebalanced"] = rebalanced
+	return copy
+
+
+static func _berth_block(value) -> Dictionary:
+	if not (value is Dictionary):
+		return {}
+	var copy: Dictionary = (value as Dictionary).duplicate(true)
+	copy["association"] = str(copy.get("association", ""))
+	copy["rank"] = _as_int(copy.get("rank"), 0)
+	copy["eps"] = bool(copy.get("eps", false))
+	var entries: Array = []
+	for entry in copy.get("berths", []):
+		if not (entry is Dictionary):
+			continue
+		entries.append({
+			"competition": str(entry.get("competition", "")),
+			"entry": str(entry.get("entry", "")),
+			"path": str(entry.get("path", "")),
+			"club_id": str(entry.get("club_id", "")),
+			"source": str(entry.get("source", "")),
+		})
+	copy["berths"] = entries
+	return copy
 
 
 static func _delta_map(value) -> Dictionary:
