@@ -95,7 +95,7 @@ func _run() -> void:
 	var player_id := str(golden["player_id"])
 	_check(_same(career.player_contracts[player_id], golden["contract"]),
 		"the starting contract matches the prototype")
-	_check(int(career.balance) == int(golden["balance"]), "the starting balance matches")
+	_check(CareerFinances.total_pool(career) == int(golden["balance"]), "the starting balance matches")
 	var player := catalog.career_player(int(player_id), false)
 	_check(_same(CareerSquadActions.demand(catalog, career, player), golden["demand"]),
 		"the renewal demand matches the prototype")
@@ -295,7 +295,7 @@ func _run() -> void:
 	CareerSquadActions.process_due(poor, catalog, poor.date)
 	_check(str(poor.negotiations[poor_id].get("status", "")) == "counter",
 		"the poor club still gets a counter")
-	poor.balance = 0
+	poor.data["finances"]["wage_budget"] = 0
 	_check(CareerSquadActions.negotiation_state(poor, catalog, poor_id).get("affordable")
 		== false, "a counter above the wage fund is not affordable")
 	_check(str(CareerSquadActions.accept_counter(poor, catalog, poor_id).get("error", ""))

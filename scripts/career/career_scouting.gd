@@ -148,11 +148,11 @@ static func hire(career: Career, scout_id) -> Dictionary:
 		if str(scout.get("id", "")) == key:
 			return _error("scout is already hired")
 	var price := int(candidate.get("price", 0))
-	var balance = career.balance
-	if balance != null and int(balance) < price:
-		return _error("not enough money to hire this scout")
-	if balance != null:
-		career.balance = int(balance) - price
+	if not CareerFinances.can_afford_transfer(career, price):
+		return _error("not enough transfer budget to hire this scout")
+	CareerFinances.spend_transfer(career, price, "scout_hire", {
+		"scout_name": str(candidate.get("name", "Scout")),
+	})
 	var hired := candidate.duplicate(true)
 	hired["hired_at"] = career.date
 	scouts.append(hired)
@@ -530,8 +530,8 @@ static func snapshot(career: Career, catalog: TeamCatalog) -> Dictionary:
 		var country: Dictionary = countries.get(str(candidate.get("nationality", "")), {})
 		candidate["nationality_id"] = str(country.get("id", ""))
 		candidate["flag"] = str(country.get("name", ""))
-		candidate["affordable"] = career.balance == null \
-			or int(career.balance) >= int(candidate.get("price", 0))
+		candidate["affordable"] = CareerFinances.can_afford_transfer(
+			career, int(candidate.get("price", 0)))
 		candidates.append(candidate)
 	var reports: Array = []
 	var report_store := _map(career, "scout_reports")

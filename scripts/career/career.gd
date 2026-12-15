@@ -377,7 +377,7 @@ static func from_save(raw: Dictionary) -> Career:
 	if payload.has("pending_departures"):
 		payload["pending_departures"] = _dict_list(payload["pending_departures"])
 	if payload.has("world_transfers"):
-		payload["world_transfers"] = _dict_list(payload["world_transfers"])
+		payload["world_transfers"] = _history_list(payload["world_transfers"])
 	if payload.has("transfer_history"):
 		payload["transfer_history"] = _history_list(payload["transfer_history"])
 	if payload.has("pending_transfers"):
@@ -395,6 +395,105 @@ static func from_save(raw: Dictionary) -> Career:
 			payload[key] = "" if payload[key] == null else str(payload[key])
 	if payload.has("balance") and payload["balance"] != null:
 		payload["balance"] = _as_int(payload["balance"], 0)
+	if payload.has("finances") and payload["finances"] is Dictionary:
+		var fin: Dictionary = (payload["finances"] as Dictionary).duplicate(true)
+		_int_fields(fin, ["transfer_budget", "wage_budget", "starting_transfer_budget",
+			"starting_wage_budget", "revenue", "expenses", "next_ledger_id"])
+		fin["last_payroll_date"] = str(fin.get("last_payroll_date", ""))
+		fin["last_tv_month"] = str(fin.get("last_tv_month", ""))
+		if fin.get("ledger") is Array:
+			var ledger_out: Array = []
+			for item in fin["ledger"]:
+				if not (item is Dictionary):
+					continue
+				var copy: Dictionary = (item as Dictionary).duplicate(true)
+				_int_fields(copy, ["amount", "weekly_wage"])
+				ledger_out.append(copy)
+			fin["ledger"] = ledger_out
+		if fin.get("monthly_rollups") is Dictionary:
+			var roll_out := {}
+			for key in fin["monthly_rollups"]:
+				var entry = fin["monthly_rollups"][key]
+				if not (entry is Dictionary):
+					continue
+				var copy: Dictionary = (entry as Dictionary).duplicate(true)
+				_int_fields(copy, ["amount", "count"])
+				roll_out[str(key)] = copy
+			fin["monthly_rollups"] = roll_out
+		payload["finances"] = fin
+	if payload.has("manager_salary") and payload["manager_salary"] != null:
+		payload["manager_salary"] = _as_int(payload["manager_salary"], 0)
+	if payload.has("manager_authority") and payload["manager_authority"] != null:
+		payload["manager_authority"] = _as_int(payload["manager_authority"], 50)
+	if payload.has("board") and payload["board"] is Dictionary:
+		var bd: Dictionary = (payload["board"] as Dictionary).duplicate(true)
+		_int_fields(bd, ["trust", "starting_weekly_wage", "auth_bonus_this_season",
+			"unbeaten_streak", "best_unbeaten_streak", "home_wins", "top4_wins",
+			"youth_signed", "youth_promoted", "youth_appearances"])
+		var objs_out: Array = []
+		if bd.get("objectives") is Array:
+			for o in bd["objectives"]:
+				if not (o is Dictionary):
+					continue
+				var copy: Dictionary = (o as Dictionary).duplicate(true)
+				_int_fields(copy, ["target", "progress"])
+				objs_out.append(copy)
+		bd["objectives"] = objs_out
+		payload["board"] = bd
+	if payload.has("unemployed"):
+		payload["unemployed"] = bool(payload.get("unemployed", false))
+	if payload.has("last_club_id"):
+		payload["last_club_id"] = str(payload.get("last_club_id", ""))
+	if payload.has("last_league_id"):
+		payload["last_league_id"] = str(payload.get("last_league_id", ""))
+	if payload.has("jobs") and payload["jobs"] is Dictionary:
+		var jb: Dictionary = (payload["jobs"] as Dictionary).duplicate(true)
+		_int_fields(jb, ["next_offer_id", "next_app_id", "unsolicited_this_season"])
+		var offers_out: Array = []
+		if jb.get("offers") is Array:
+			for o in jb["offers"]:
+				if not (o is Dictionary):
+					continue
+				var copy: Dictionary = (o as Dictionary).duplicate(true)
+				_int_fields(copy, ["prestige", "salary", "transfer_budget"])
+				offers_out.append(copy)
+		jb["offers"] = offers_out
+		var apps_out: Array = []
+		if jb.get("applications") is Array:
+			for a in jb["applications"]:
+				if not (a is Dictionary):
+					continue
+				var copy: Dictionary = (a as Dictionary).duplicate(true)
+				_int_fields(copy, ["prestige"])
+				apps_out.append(copy)
+		jb["applications"] = apps_out
+		if jb.get("rejected_clubs") is Dictionary:
+			var rej := {}
+			for k in jb["rejected_clubs"]:
+				rej[str(k)] = str(jb["rejected_clubs"][k])
+			jb["rejected_clubs"] = rej
+		payload["jobs"] = jb
+	if payload.has("career_summary") and payload["career_summary"] is Dictionary:
+		var cs: Dictionary = (payload["career_summary"] as Dictionary).duplicate(true)
+		cs["clubs"] = _dict_list(cs.get("clubs"))
+		var seasons_out: Array = []
+		if cs.get("seasons") is Array:
+			for s in cs["seasons"]:
+				if not (s is Dictionary):
+					continue
+				var copy: Dictionary = (s as Dictionary).duplicate(true)
+				_int_fields(copy, ["final_position", "played", "won", "drawn", "lost",
+					"gf", "ga", "league_titles", "domestic_cups", "continental_cups",
+					"total_spent", "total_earned"])
+				for rk in ["biggest_win", "biggest_defeat"]:
+					if copy.get(rk) is Dictionary:
+						_int_fields(copy[rk], ["diff", "gf", "ga"])
+				for fk in ["record_fee_paid", "record_fee_received"]:
+					if copy.get(fk) is Dictionary:
+						_int_fields(copy[fk], ["amount"])
+				seasons_out.append(copy)
+		cs["seasons"] = seasons_out
+		payload["career_summary"] = cs
 	if payload.has("inbox") and payload["inbox"] is Dictionary:
 		var inbox_raw: Dictionary = payload["inbox"]
 		inbox_raw["next_id"] = _as_int(inbox_raw.get("next_id"), 1)

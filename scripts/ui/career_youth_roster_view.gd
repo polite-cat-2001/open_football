@@ -27,6 +27,7 @@ var _status := ""
 var _status_error := false
 var _pending_release_id := ""
 var _opening_confirm := false
+var _confirm_armed := false
 
 var _left: Panel
 var _head_title: Label
@@ -56,6 +57,8 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_set_music_blocked(false)
+	if _confirm != null and is_instance_valid(_confirm) and _confirm.is_open():
+		_confirm.close()
 
 
 func open(next_career: Career, next_catalog: TeamCatalog, payload := {}) -> void:
@@ -231,6 +234,7 @@ func _build() -> void:
 	_confirm = UI_MODAL.new()
 	_confirm.name = "ReleaseConfirm"
 	add_child(_confirm)
+	_confirm.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_confirm.action_chosen.connect(_on_confirm_action)
 	_confirm.closed.connect(_on_confirm_closed)
 
@@ -446,20 +450,28 @@ func _on_action_chosen(action_id: String) -> void:
 		if _action_modal != null and _action_modal.is_open():
 			_action_modal.close()
 		_opening_confirm = false
+		UiModalShell.host_overlay(_confirm)
+		var nav := _ui_nav()
+		var gp: bool = nav != null and bool(nav.call("using_gamepad"))
+		_confirm_armed = false
 		_confirm.open(
 			"Release %s from the Youth Academy?\nHe will leave the club permanently." % str(p.get("name", "this player")),
 			[
-				{"id": "confirm", "label": "RELEASE PLAYER", "key": "ENTER"},
-				{"id": "cancel", "label": "CANCEL", "key": "ESC"},
+				{"id": "confirm", "label": "RELEASE PLAYER", "key": "A" if gp else "ENTER"},
+				{"id": "cancel", "label": "CANCEL", "key": "B" if gp else "ESC"},
 			])
+		if nav != null:
+			nav.push_modal(_confirm)
+		call_deferred("_arm_confirm")
 		state_changed.emit()
 
 
 func _on_confirm_action(id: String) -> void:
+	var target_id := _pending_release_id
+	_pending_release_id = ""
 	_confirm.close()
-	if id == "confirm" and not _pending_release_id.is_empty():
-		var res := CareerYouthAcademy.release_from_academy(career, _pending_release_id)
-		_pending_release_id = ""
+	if id == "confirm" and not target_id.is_empty():
+		var res := CareerYouthAcademy.release_from_academy(career, target_id)
 		if not bool(res.get("ok", false)):
 			_set_status(str(res.get("error", "Cannot release player.")), true)
 		else:
@@ -467,14 +479,22 @@ func _on_confirm_action(id: String) -> void:
 			_selected_id = ""
 			_refresh()
 			changed.emit()
-	else:
-		_pending_release_id = ""
 	focus_initial()
 
 
 func _on_confirm_closed() -> void:
+	_confirm_armed = false
+	var nav := _ui_nav()
+	if nav != null:
+		nav.pop_modal(_confirm)
 	_pending_release_id = ""
 	focus_initial()
+	state_changed.emit()
+
+
+func _arm_confirm() -> void:
+	if _confirm != null and _confirm.is_open():
+		_confirm_armed = true
 
 
 func _modal_open() -> bool:
@@ -494,6 +514,10 @@ func _connect_nav() -> void:
 
 
 func _on_nav_moved(direction: Vector2i) -> void:
+	if _confirm != null and _confirm.is_open():
+		if _confirm_armed:
+			_confirm.move_focus(direction)
+		return
 	if not _open or not is_visible_in_tree() or _modal_open():
 		return
 	if _cards.is_empty():
@@ -525,6 +549,10 @@ func _on_nav_moved(direction: Vector2i) -> void:
 
 
 func _on_nav_confirmed() -> void:
+	if _confirm != null and _confirm.is_open():
+		if _confirm_armed:
+			_confirm.activate_focused()
+		return
 	if not _open or not is_visible_in_tree() or _modal_open():
 		return
 	if not _selected_id.is_empty():
@@ -532,6 +560,10 @@ func _on_nav_confirmed() -> void:
 
 
 func _on_nav_cancelled() -> void:
+	if _confirm != null and _confirm.is_open():
+		if _confirm_armed:
+			_confirm.close()
+		return
 	if not _open or not is_visible_in_tree() or _modal_open():
 		return
 	closed.emit()

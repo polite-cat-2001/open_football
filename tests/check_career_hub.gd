@@ -279,9 +279,9 @@ func _run() -> void:
 	# Q/E used to be dead on the Transfers landing; from the strip they page.
 	hub._input(e_key)
 	await _frames(4)
-	var academy_view = hub.get_node("Design/PanelWrap/Body/AcademyView")
-	_check(tab_bar.get_active_tab() == 3 and academy_view.visible and not placeholder.visible,
-		"E on the transfers strip pages to Academy")
+	var office_view = hub.get_node("Design/PanelWrap/Body/OfficeView")
+	_check(tab_bar.get_active_tab() == 3 and office_view.visible and not placeholder.visible,
+		"E on the transfers strip pages to Office")
 	var q_key := InputEventKey.new()
 	q_key.keycode = KEY_Q
 	q_key.physical_keycode = KEY_Q
@@ -329,14 +329,8 @@ func _run() -> void:
 	await _frames(5)
 	_check(tab_bar.get_active_tab() == 3,
 		"Right from the last transfers card opens the next section")
-	_check(academy_view.visible and not placeholder.visible,
-		"ACADEMY shows the built academy section")
-	nav.moved.emit(Vector2i.RIGHT)
-	await _frames(3)
-	nav.moved.emit(Vector2i.RIGHT)
-	await _frames(5)
-	_check(tab_bar.get_active_tab() == 4 and placeholder.visible,
-		"OFFICE is the last placeholder section")
+	_check(office_view.visible and not placeholder.visible,
+		"OFFICE shows the built office section without placeholder")
 	for step in CareerHubModel.TABS.size():
 		if tab_bar.get_active_tab() == 0:
 			break

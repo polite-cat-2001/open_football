@@ -303,7 +303,7 @@ func _build() -> void:
 	_sub = _make_label(_left, "Sub", UiTheme.inter(500), 14, UiTokens.INK_2)
 	_block_head = _make_label(_left, "BlockHead", UiTheme.inter(600), 14, UiTokens.INK_2)
 	_block_head.text = "DEAL TERMS"
-	for caption in ["FEE", "BALANCE AFTER", "WAGE", "WAGE SHARE", "CLUB"]:
+	for caption in ["FEE", "BUDGET AFTER", "WAGE", "WAGE SHARE", "CLUB"]:
 		_info_rows.append(_make_info(_left, caption))
 	_free_note = _make_label(_left, "FreeNote", UiTheme.inter(500), 13, UiTokens.INK_2)
 	_free_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -527,13 +527,13 @@ func _refresh_info(is_loan: bool) -> void:
 			wage_share = int(offer.get("wage_share", wage_share))
 	var balance_after = _state.get("balance_after")
 	if balance_after == null and _career != null:
-		balance_after = int(_career.balance) - fee
+		balance_after = CareerFinances.transfer_budget(_career) - fee
 	var club_name := str(_player.get("club_name", ""))
 	var rows := [
 		{"caption": "LOAN FEE" if is_loan else "AGREED FEE",
 			"value": CareerPlayerPane.money(fee) if fee > 0 else "No compensation",
 			"visible": true},
-		{"caption": "BALANCE AFTER",
+		{"caption": "BUDGET AFTER",
 			"value": CareerPlayerPane.money(int(balance_after)) if balance_after != null
 				else "—",
 			"visible": true},

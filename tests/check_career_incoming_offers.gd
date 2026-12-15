@@ -87,7 +87,7 @@ func _run() -> void:
 	if career == null:
 		_finish()
 		return
-	_check(int(career.balance) == 318400000, "the starting balance matches the prototype")
+	_check(CareerFinances.total_pool(career) == 318400000, "the starting balance matches the prototype")
 	career.incoming_market_date = "2026-07-01"
 	var events := CareerIncomingOffers.process_days(career, catalog, "2026-07-01", "2026-07-07")
 	_check(career.incoming_offers.size() >= 1, "the window week creates offers")

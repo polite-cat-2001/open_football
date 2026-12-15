@@ -453,16 +453,28 @@ static func _execute_departure(career: Career, item: Dictionary) -> void:
 	var player_id := str(item.get("player_id", ""))
 	if not career.player_ids.has(player_id):
 		return
+	var old_contract = career.player_contracts.get(player_id)
+	var old_wage := int((old_contract as Dictionary).get("weekly_wage", 0)) \
+		if old_contract is Dictionary else 0
+	var offer := find_offer(career, item.get("offer_id"))
+	var player_name := str(item.get("player_name", offer.get("player_name", "")))
+	var deal_kind := str(item.get("kind", offer.get("kind", "transfer")))
 	_remove_player(career, player_id)
 	CareerWorldMarket.apply_delta(career, career.club_id, player_id, false)
 	var club_id := str(item.get("club_id", ""))
 	if not club_id.is_empty():
 		CareerWorldMarket.apply_delta(career, club_id, player_id, true)
 	var fee := int(item.get("fee", 0))
-	if career.balance != null:
-		career.balance = int(career.balance) + fee
+	var tx_kind := "loan_out" if deal_kind == "loan" else "transfer_out"
+	CareerFinances.credit_transfer(career, fee, tx_kind, {
+		"player_id": player_id,
+		"player_name": player_name,
+		"club_id": club_id,
+		"weekly_wage": old_wage,
+	})
+	CareerSummary.on_transfer(career, "out", fee, player_name, career.date)
+	CareerFinances.adjust_wage_budget(career, -old_wage)
 	item["executed_at"] = career.date
-	var offer := find_offer(career, item.get("offer_id"))
 	if not offer.is_empty():
 		offer["executed_at"] = career.date
 	_journal(career, "transfer.departure", {

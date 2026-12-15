@@ -204,7 +204,7 @@ func _build() -> void:
 		(cell["caption"] as Label).text = caption
 		_fact_cells.append(cell)
 
-	for caption in ["CLUB BALANCE", "RELEASE CLAUSE", "BALANCE AFTER"]:
+	for caption in ["TRANSFER BUDGET", "RELEASE CLAUSE", "BUDGET AFTER"]:
 		_stats.append(_make_stat(_left, caption))
 
 	for id in ["amount", "buyout", "loan_fee", "wage_share"]:

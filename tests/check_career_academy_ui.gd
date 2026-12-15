@@ -80,28 +80,32 @@ func _run() -> void:
 		return
 
 	var tab_bar = hub.get_node("Design/PanelWrap/Body/TabBar")
-	var academy_view = hub.get_node("Design/PanelWrap/Body/AcademyView")
+	var office_view = hub.get_node("Design/PanelWrap/Body/OfficeView")
 	var placeholder = hub.get_node("Design/PanelWrap/Body/Placeholder")
 	var inbox_tile = hub.get_node("Design/PanelWrap/Body/Grid/NewsTile")
 	var inbox_view = hub.get_node("Design/PanelWrap/Body/InboxView")
 
-	# 1. Switch to ACADEMY tab -> 2 big tiles (YOUTH ACADEMY, YOUTH SCOUTS), no placeholder.
-	hub.call("_set_section", 3, 1)
+	# 1. Switch to OFFICE tab -> Youth tile toggles YOUTH ACADEMY / YOUTH SCOUTS, no placeholder.
+	var office_idx := CareerHubModel.TAB_IDS.find("office")
+	hub.call("_set_section", office_idx, 1)
 	await _frames(6)
-	_check(tab_bar.get_active_tab() == 3 and academy_view.visible and not placeholder.visible,
-		"ACADEMY tab shows CareerAcademyView instead of placeholder")
-	var ya_tile = academy_view.academy_tile()
-	var ys_tile = academy_view.scouts_tile()
-	_check(ya_tile.title == "YOUTH ACADEMY" and ys_tile.title == "YOUTH SCOUTS",
-		"ACADEMY landing displays YOUTH ACADEMY and YOUTH SCOUTS tiles")
-	_check(str((ya_tile.get("_badge_label") as Label).text) == "ULTIMATUM",
+	_check(tab_bar.get_active_tab() == office_idx and office_view.visible and not placeholder.visible,
+		"OFFICE tab shows CareerOfficeView instead of placeholder")
+	var youth_tile = office_view.youth_tile()
+	_check(youth_tile.title == "YOUTH ACADEMY",
+		"OFFICE youth tile starts on YOUTH ACADEMY mode")
+	_check(str((youth_tile.get("_badge_label") as Label).text) == "ULTIMATUM",
 		"YOUTH ACADEMY tile displays ULTIMATUM badge when 18 y.o. awaits decision")
+	office_view.toggle_youth_mode(1)
+	await _frames(2)
+	_check(youth_tile.title == "YOUTH SCOUTS",
+		"toggling youth tile switches to YOUTH SCOUTS mode")
 
 	# 2. Enter YOUTH SCOUTS -> hire a youth scout, assign mission via Map -> Mission panel.
-	ys_tile.pressed.emit()
+	youth_tile.pressed.emit()
 	await _frames(5)
-	_check(academy_view.current_view() == "scouts", "clicking YOUTH SCOUTS opens scouts view")
-	var scouts_view = academy_view.scouts_view()
+	_check(office_view.current_view() == "youth_scouts", "clicking YOUTH SCOUTS opens scouts view")
+	var scouts_view = office_view.scouts_view()
 	_check(scouts_view.mode() == "scouts", "scouts view opens on SCOUTS tab")
 	scouts_view.switch_top_tab("reports")
 	await _frames(3)
@@ -156,9 +160,9 @@ func _run() -> void:
 		"Inbox opens directly on the monthly youth report email")
 	nav.confirmed.emit()
 	await _frames(6)
-	_check(tab_bar.get_active_tab() == 3 and academy_view.current_view() == "scouts"
+	_check(tab_bar.get_active_tab() == office_idx and office_view.current_view() == "youth_scouts"
 		and scouts_view.mode() == "reports" and scouts_view.scout_filter() == starter_scout_id,
-		"Inbox route opens ACADEMY > YOUTH SCOUTS > REPORTS pre-filtered by scout_id")
+		"Inbox route opens OFFICE > YOUTH SCOUTS > REPORTS pre-filtered by scout_id")
 	var rep_ids: Array = scouts_view.report_player_ids()
 	_check(rep_ids.size() >= 2, "REPORTS shows the scout's discovered prospects (%d)" % rep_ids.size())
 	var rep_cards: Array = scouts_view.get("_rep_cards")
@@ -182,11 +186,13 @@ func _run() -> void:
 	# 4. Open YOUTH ACADEMY roster -> sort with S, promote prom_pid, release signed_pid.
 	nav.cancelled.emit()
 	await _frames(4)
-	_check(academy_view.current_view() == "hub", "Back returns to ACADEMY landing")
-	ya_tile.pressed.emit()
+	_check(office_view.current_view() == "hub", "Back returns to OFFICE landing")
+	office_view.toggle_youth_mode(-1)
+	await _frames(2)
+	youth_tile.pressed.emit()
 	await _frames(4)
-	var roster_view = academy_view.roster_view()
-	_check(academy_view.current_view() == "roster", "YOUTH ACADEMY opens roster view")
+	var roster_view = office_view.roster_view()
+	_check(office_view.current_view() == "youth_roster", "YOUTH ACADEMY opens roster view")
 	var roster_cards: Array = roster_view.get("_cards")
 	var roster_pane: CareerPlayerPane = roster_view.get("_pane")
 	var roster_card_crest := roster_cards[0].get_node("Crest") as TextureRect if not roster_cards.is_empty() else null

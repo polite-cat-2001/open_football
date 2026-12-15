@@ -1,0 +1,795 @@
+class_name CareerOfficeView
+extends Control
+# OFFICE tab host: 5-tile asymmetric bento grid (BOARD EXPECTATIONS, FINANCES,
+# toggleable YOUTH ACADEMY / YOUTH SCOUTS, MY CAREER, BROWSE JOBS) plus smooth
+# fade+scale sub-screens for all Office views and embedded Youth views.
+
+signal changed
+signal view_changed
+signal view_opening(view: String)
+signal exit_requested
+signal tab_requested(delta: int)
+signal edge_requested(direction: Vector2i)
+signal club_switched
+signal retention_requested(context: Dictionary)
+
+const GAP := 10.0
+const TOP_ROW_H := 348.0
+const FocusGrid := preload("res://scripts/ui/ui_focus_grid.gd")
+const CRUMBS := {
+	"board": "BOARD EXPECTATIONS",
+	"finances": "FINANCES",
+	"youth_roster": "YOUTH ACADEMY",
+	"youth_scouts": "YOUTH SCOUTS",
+	"summary": "MY CAREER",
+	"jobs": "BROWSE JOBS",
+}
+const YOUTH_MODES := ["academy", "scouts"]
+
+var _career: Career
+var _catalog: TeamCatalog
+var _current := "hub"
+var _open := false
+var _busy := false
+var _shell_focused := false
+var _suppress_next := false
+var _view_tween: Tween
+
+var _youth_mode := 0 # 0 = YOUTH ACADEMY, 1 = YOUTH SCOUTS
+var _rstick_latched := false
+
+var _landing: Control
+var _board_tile: BentoTile
+var _finances_tile: BentoTile
+var _youth_tile: BentoTile
+var _youth_switcher: Control
+var _summary_tile: BentoTile
+var _jobs_tile: BentoTile
+
+var _roster_view: CareerYouthRosterView
+var _scouts_view: CareerYouthScoutsView
+var _finances_view: Control
+var _board_view: Control
+var _summary_view: Control
+var _jobs_view: Control
+var _placeholder: UiMenuPanel
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_PASS
+	_connect_nav()
+	_build()
+	resized.connect(_layout)
+	call_deferred("_layout")
+
+
+func open(career: Career, catalog: TeamCatalog, start := "hub",
+		payload: Dictionary = {}) -> void:
+	_career = career
+	_catalog = catalog
+	_open = true
+	visible = true
+	suppress_event()
+	_show(_normalize_view(start), payload)
+
+
+func open_route(career: Career, catalog: TeamCatalog, route: Dictionary) -> void:
+	var view := _normalize_view(str(route.get("view", "hub")))
+	open(career, catalog, view, route)
+
+
+func close() -> void:
+	_open = false
+	_busy = false
+	if _view_tween != null:
+		_view_tween.kill()
+		_view_tween = null
+	visible = false
+	for node in _all_screens():
+		if node != null:
+			node.modulate.a = 1.0
+			node.scale = Vector2.ONE
+			if node != _landing and node.has_method("close"):
+				node.call("close")
+			elif node != _landing:
+				node.visible = false
+
+
+func current_view() -> String:
+	return _current
+
+
+func is_overlay() -> bool:
+	return _current != "hub"
+
+
+func set_shell_focused(value: bool) -> void:
+	if value:
+		_shell_focused = true
+		return
+	set_deferred("_shell_focused", false)
+
+
+func suppress_event() -> void:
+	_suppress_next = true
+	call_deferred("_clear_suppress")
+
+
+func focus_initial() -> void:
+	if not _open or not is_inside_tree():
+		return
+	if _current == "hub":
+		var unemployed := CareerJobs.is_unemployed(_career)
+		if unemployed and _jobs_tile != null:
+			_jobs_tile.grab_focus()
+		elif _board_tile != null and not _board_tile.disabled:
+			_board_tile.grab_focus()
+		elif _jobs_tile != null:
+			_jobs_tile.grab_focus()
+		return
+	var active := _screen_for(_current)
+	if active != null and active.has_method("focus_initial"):
+		active.call("focus_initial")
+
+
+func breadcrumb(view := _current) -> Array[String]:
+	var norm := _normalize_view(view)
+	if norm == "hub":
+		return []
+	return ["CAREER", "OFFICE", str(CRUMBS.get(norm, norm.to_upper()))]
+
+
+func hints() -> Array:
+	var active := _screen_for(_current)
+	if _current != "hub" and active != null and active.has_method("hints"):
+		return active.call("hints")
+	var nav := _ui_nav()
+	var gamepad: bool = nav != null and bool(nav.call("using_gamepad"))
+	var out: Array = [
+		{"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": "tabs"},
+		{"keys": ["A"] if gamepad else ["ENTER"], "label": "open"},
+	]
+	if get_viewport() != null and get_viewport().gui_get_focus_owner() == _youth_tile:
+		out.append({"keys": ["RS"] if gamepad else ["Z", "X"], "label": "switch youth"})
+	out.append({"keys": ["B"] if gamepad else ["ESC"], "label": "centre"})
+	return out
+
+
+func status() -> String:
+	var active := _screen_for(_current)
+	if _current != "hub" and active != null and active.has_method("status"):
+		return str(active.call("status"))
+	return ""
+
+
+func status_error() -> bool:
+	var active := _screen_for(_current)
+	if _current != "hub" and active != null and active.has_method("status_error"):
+		return bool(active.call("status_error"))
+	return false
+
+
+func refresh() -> void:
+	_refresh_landing()
+	if _current != "hub":
+		var active := _screen_for(_current)
+		if active != null and active.has_method("refresh"):
+			active.call("refresh")
+
+
+func youth_mode() -> String:
+	return YOUTH_MODES[_youth_mode]
+
+
+func toggle_youth_mode(delta := 1) -> void:
+	if _career != null and CareerJobs.is_unemployed(_career):
+		return
+	_youth_mode = posmod(_youth_mode + delta, YOUTH_MODES.size())
+	_refresh_youth_tile()
+	view_changed.emit()
+
+
+func board_tile() -> BentoTile:
+	return _board_tile
+
+
+func finances_tile() -> BentoTile:
+	return _finances_tile
+
+
+func youth_tile() -> BentoTile:
+	return _youth_tile
+
+
+func summary_tile() -> BentoTile:
+	return _summary_tile
+
+
+func jobs_tile() -> BentoTile:
+	return _jobs_tile
+
+
+func roster_view() -> CareerYouthRosterView:
+	return _roster_view
+
+
+func scouts_view() -> CareerYouthScoutsView:
+	return _scouts_view
+
+
+func subview(id: String) -> Control:
+	return _screen_for(_normalize_view(id))
+
+
+# Build ----------------------------------------------------------------------
+
+func _build() -> void:
+	_landing = Control.new()
+	_landing.name = "Hub"
+	add_child(_landing)
+
+	_board_tile = BentoTile.new()
+	_board_tile.name = "BoardTile"
+	_board_tile.title = "BOARD EXPECTATIONS"
+	_board_tile.subtitle = "Club objectives & confidence"
+	_board_tile.glyph_name = "tactics"
+	_board_tile.hero = true
+	_board_tile.wide = true
+	_board_tile.pressed.connect(func() -> void: _show("board", {}))
+	_board_tile.focus_entered.connect(_on_tile_focused)
+	_landing.add_child(_board_tile)
+
+	_finances_tile = BentoTile.new()
+	_finances_tile.name = "FinancesTile"
+	_finances_tile.title = "FINANCES"
+	_finances_tile.subtitle = "Budgets, revenue & expenses"
+	_finances_tile.glyph_name = "sliders"
+	_finances_tile.wide = true
+	_finances_tile.pressed.connect(func() -> void: _show("finances", {}))
+	_finances_tile.focus_entered.connect(_on_tile_focused)
+	_landing.add_child(_finances_tile)
+
+	_youth_tile = BentoTile.new()
+	_youth_tile.name = "YouthTile"
+	_youth_tile.title = "YOUTH ACADEMY"
+	_youth_tile.subtitle = "Signed youth prospects"
+	_youth_tile.glyph_name = "layers"
+	_youth_tile.pressed.connect(_open_active_youth_mode)
+	_youth_tile.focus_entered.connect(_on_tile_focused)
+	_youth_tile.gui_input.connect(_on_youth_tile_gui_input)
+	_landing.add_child(_youth_tile)
+
+	_youth_switcher = _YouthModeBar.new()
+	_youth_switcher.name = "YouthModeBar"
+	_youth_switcher.switched.connect(toggle_youth_mode)
+	_youth_tile.add_child(_youth_switcher)
+
+	_summary_tile = BentoTile.new()
+	_summary_tile.name = "MyCareerTile"
+	_summary_tile.title = "MY CAREER"
+	_summary_tile.subtitle = "Honours, records & history"
+	_summary_tile.glyph_name = "trophy"
+	_summary_tile.pressed.connect(func() -> void: _show("summary", {}))
+	_summary_tile.focus_entered.connect(_on_tile_focused)
+	_landing.add_child(_summary_tile)
+
+	_jobs_tile = BentoTile.new()
+	_jobs_tile.name = "BrowseJobsTile"
+	_jobs_tile.title = "BROWSE JOBS"
+	_jobs_tile.subtitle = "Offers, applications & resign"
+	_jobs_tile.glyph_name = "globe"
+	_jobs_tile.pressed.connect(func() -> void: _show("jobs", {}))
+	_jobs_tile.focus_entered.connect(_on_tile_focused)
+	_landing.add_child(_jobs_tile)
+
+	# Embedded Youth views (reused directly without duplication)
+	_roster_view = CareerYouthRosterView.new()
+	_roster_view.name = "YouthRosterView"
+	_roster_view.visible = false
+	_roster_view.closed.connect(_on_sub_closed)
+	_roster_view.changed.connect(_on_sub_changed)
+	_roster_view.state_changed.connect(func() -> void: view_changed.emit())
+	add_child(_roster_view)
+
+	_scouts_view = CareerYouthScoutsView.new()
+	_scouts_view.name = "YouthScoutsView"
+	_scouts_view.visible = false
+	_scouts_view.closed.connect(_on_sub_closed)
+	_scouts_view.changed.connect(_on_sub_changed)
+	_scouts_view.state_changed.connect(func() -> void: view_changed.emit())
+	add_child(_scouts_view)
+
+	# Optional Office subviews (loaded dynamically if implemented by Tickets 07 & 08)
+	_finances_view = _try_build_subview("res://scripts/ui/career_finances_view.gd", "FinancesView")
+	_board_view = _try_build_subview("res://scripts/ui/career_board_view.gd", "BoardView")
+	_summary_view = _try_build_subview("res://scripts/ui/career_summary_view.gd", "SummaryView")
+	_jobs_view = _try_build_subview("res://scripts/ui/career_jobs_view.gd", "JobsView")
+
+	_placeholder = UiMenuPanel.new()
+	_placeholder.name = "OfficePlaceholder"
+	_placeholder.visible = false
+	add_child(_placeholder)
+
+
+func _try_build_subview(path: String, node_name: String) -> Control:
+	if not ResourceLoader.exists(path):
+		return null
+	var script := load(path) as Script
+	if script == null:
+		return null
+	var inst := script.new() as Control
+	if inst == null:
+		return null
+	inst.name = node_name
+	inst.visible = false
+	if inst.has_signal("closed"):
+		inst.connect("closed", _on_sub_closed)
+	if inst.has_signal("changed"):
+		inst.connect("changed", _on_sub_changed)
+	if inst.has_signal("state_changed"):
+		inst.connect("state_changed", func() -> void: view_changed.emit())
+	if inst.has_signal("club_switched"):
+		inst.connect("club_switched", func() -> void:
+			_refresh_landing()
+			club_switched.emit())
+	if inst.has_signal("retention_requested"):
+		inst.connect("retention_requested", func(ctx: Dictionary) -> void:
+			retention_requested.emit(ctx))
+	add_child(inst)
+	return inst
+
+
+func _layout() -> void:
+	if _landing == null or size.x <= 0.0 or size.y <= 0.0:
+		return
+	_landing.position = Vector2.ZERO
+	_landing.size = size
+
+	var top_h := clampf(TOP_ROW_H, 200.0, size.y * 0.56)
+	var bot_y := top_h + GAP
+	var bot_h := maxf(160.0, size.y - bot_y)
+
+	# Top row: BOARD EXPECTATIONS (~880) + FINANCES (~590)
+	var board_w := floorf((size.x - GAP) * (880.0 / 1470.0))
+	var fin_w := size.x - board_w - GAP
+	_board_tile.set_base_rect(Rect2(0.0, 0.0, board_w, top_h), Vector2(0.0, -UiTokens.SELECTED_PUSH))
+	_finances_tile.set_base_rect(Rect2(board_w + GAP, 0.0, fin_w, top_h), Vector2(0.0, -UiTokens.SELECTED_PUSH))
+
+	# Bottom row: YOUTH (~580) + MY CAREER (~440) + BROWSE JOBS (~440)
+	var youth_w := floorf((size.x - GAP * 2.0) * (580.0 / 1460.0))
+	var side_w := floorf((size.x - GAP * 2.0 - youth_w) * 0.5)
+	var jobs_w := size.x - GAP * 2.0 - youth_w - side_w
+	_youth_tile.set_base_rect(Rect2(0.0, bot_y, youth_w, bot_h), Vector2(0.0, UiTokens.SELECTED_PUSH))
+	_summary_tile.set_base_rect(Rect2(youth_w + GAP, bot_y, side_w, bot_h), Vector2(0.0, UiTokens.SELECTED_PUSH))
+	_jobs_tile.set_base_rect(Rect2(youth_w + GAP + side_w + GAP, bot_y, jobs_w, bot_h), Vector2(0.0, UiTokens.SELECTED_PUSH))
+
+	if _youth_switcher != null:
+		var sw_w := 148.0
+		var sw_h := 30.0
+		_youth_switcher.position = Vector2(_youth_tile.size.x - sw_w - 16.0, _youth_tile.size.y - sw_h - 14.0)
+		_youth_switcher.size = Vector2(sw_w, sw_h)
+
+	for node in _all_screens():
+		if node != null and node != _landing:
+			node.position = Vector2.ZERO
+			node.size = size
+
+
+func _refresh_landing() -> void:
+	if _career == null or _catalog == null or _board_tile == null:
+		return
+	var unemployed := CareerJobs.is_unemployed(_career)
+
+	# 1. Board Expectations tile
+	if unemployed:
+		_board_tile.set_copy("BOARD EXPECTATIONS", "UNAVAILABLE WHILE UNEMPLOYED",
+			"Join a club to receive seasonal expectations")
+		_board_tile.set_badge("")
+		_board_tile.set_tile_disabled(true)
+	else:
+		_board_tile.set_tile_disabled(false)
+		var bsnap := CareerBoard.snapshot(_career, _catalog)
+		var t := int(bsnap.get("trust", 75))
+		var verdict := str(bsnap.get("verdict", "ON TRACK"))
+		var featured: Array = bsnap.get("featured_objectives", [])
+		var lines: Array[String] = []
+		for i in range(mini(2, featured.size())):
+			var obj: Dictionary = featured[i]
+			lines.append("%s [%s]" % [str(obj.get("title", "")),
+				str(obj.get("status", "on_track")).replace("_", " ").to_upper()])
+		_board_tile.set_copy("BOARD EXPECTATIONS",
+			"TRUST %d · %s" % [t, verdict],
+			"  ·  ".join(lines) if not lines.is_empty() else "Review seasonal targets")
+		_board_tile.set_badge(verdict)
+
+	# 2. Finances tile
+	if unemployed:
+		_finances_tile.set_copy("FINANCES", "UNAVAILABLE WHILE UNEMPLOYED",
+			"Join a club to manage transfer & wage budgets")
+		_finances_tile.set_badge("")
+		_finances_tile.set_tile_disabled(true)
+	else:
+		_finances_tile.set_tile_disabled(false)
+		var fsnap := CareerFinances.snapshot(_career, _catalog)
+		var profit := int(fsnap.get("profit", 0))
+		var arrow := "▲" if profit >= 0 else "▼"
+		var tb := int(fsnap.get("transfer_budget", 0))
+		var wb := int(fsnap.get("wage_budget", 0))
+		_finances_tile.set_copy("FINANCES",
+			"PROFIT %s %s" % [arrow, _money(abs(profit))],
+			"TRANSFER %s  ·  WAGE %s/wk" % [_money(tb), _money(wb)])
+		_finances_tile.set_badge("PROFIT" if profit >= 0 else "DEFICIT")
+
+	# 3. Youth toggle tile
+	_refresh_youth_tile()
+
+	# 4. My Career tile (always active)
+	var ov := CareerSummary.overall_view(_career, _catalog)
+	var sal := int(ov.get("manager_salary", 0))
+	var sal_text := "%s/wk" % _money(sal) if sal > 0 else "FREE AGENT"
+	_summary_tile.set_tile_disabled(false)
+	_summary_tile.set_copy("MY CAREER",
+		"%d CLUBS · %d TROPHIES" % [int(ov.get("clubs_count", 0)), int(ov.get("total_trophies", 0))],
+		"SALARY %s  ·  AUTH %d" % [sal_text, int(ov.get("authority", 50))])
+	_summary_tile.set_badge("")
+
+	# 5. Browse Jobs tile (always active)
+	var jsnap := CareerJobs.snapshot(_career, _catalog)
+	var off_cnt := int(jsnap.get("offers_count", 0))
+	var app_cnt := int(jsnap.get("applications_count", 0))
+	_jobs_tile.set_tile_disabled(false)
+	var j_sub := "%d INCOMING OFFER%s" % [off_cnt, "" if off_cnt == 1 else "S"] if off_cnt > 0 \
+		else ("FREE AGENT · APPLY WORLDWIDE" if unemployed else "APPLY TO ANY CLUB WORLDWIDE")
+	var j_meta := "%d PENDING APPLICATION%s" % [app_cnt, "" if app_cnt == 1 else "S"] if app_cnt > 0 \
+		else ("Next offers %s" % str(jsnap.get("next_window_date", "")) if unemployed else "No active applications")
+	_jobs_tile.set_copy("BROWSE JOBS", j_sub, j_meta)
+	_jobs_tile.set_badge("%d OFFERS" % off_cnt if off_cnt > 0 else ("%d PENDING" % app_cnt if app_cnt > 0 else ""))
+
+
+func _refresh_youth_tile() -> void:
+	if _youth_tile == null or _career == null or _catalog == null:
+		return
+	var unemployed := CareerJobs.is_unemployed(_career)
+	if unemployed:
+		_youth_tile.set_copy("YOUTH ACADEMY", "UNAVAILABLE WHILE UNEMPLOYED",
+			"Join a club to manage academy & youth scouts")
+		_youth_tile.set_badge("")
+		_youth_tile.set_tile_disabled(true)
+		if _youth_switcher != null:
+			_youth_switcher.visible = false
+		return
+	_youth_tile.set_tile_disabled(false)
+	if _youth_switcher != null:
+		_youth_switcher.visible = true
+		var nav := _ui_nav()
+		var gp := nav != null and bool(nav.call("using_gamepad"))
+		_youth_switcher.call("setup", _youth_mode, 2, "RS" if gp else "Z / X")
+	if _youth_mode == 0:
+		var ya := CareerYouthAcademy.summary(_career, _catalog)
+		var ready := int(ya.get("ready", 0))
+		_youth_tile.set_copy("YOUTH ACADEMY",
+			"%d / %d PLAYERS" % [int(ya.get("count", 0)), int(ya.get("max", 16))],
+			"%d READY TO PROMOTE (16+)" % ready if ready > 0 else "Promote prospects at age 16")
+		_youth_tile.set_badge("ULTIMATUM" if bool(ya.get("has_ultimatum", false)) else "")
+	else:
+		var ys := CareerYouthScouting.summary(_career)
+		var active := int(ys.get("active_missions", 0))
+		var unread := int(ys.get("unread", 0))
+		_youth_tile.set_copy("YOUTH SCOUTS",
+			"%d / %d SCOUTS" % [int(ys.get("scouts", 0)), int(ys.get("max_scouts", 3))],
+			"%d ACTIVE MISSION%s" % [active, "" if active == 1 else "S"] if active > 0 else "Send scouts worldwide")
+		_youth_tile.set_badge("%d NEW" % unread if unread > 0 else "")
+
+
+func _open_active_youth_mode() -> void:
+	if _career != null and CareerJobs.is_unemployed(_career):
+		return
+	_show("youth_roster" if _youth_mode == 0 else "youth_scouts", {})
+
+
+func _normalize_view(view: String) -> String:
+	match view:
+		"roster", "youth_roster", "academy":
+			return "youth_roster"
+		"scouts", "youth_scouts":
+			return "youth_scouts"
+		"board", "finances", "summary", "jobs":
+			return view
+	return "hub"
+
+
+func _all_screens() -> Array:
+	return [_landing, _roster_view, _scouts_view, _finances_view,
+		_board_view, _summary_view, _jobs_view, _placeholder]
+
+
+func _screen_for(view: String) -> Control:
+	match view:
+		"youth_roster":
+			return _roster_view
+		"youth_scouts":
+			return _scouts_view
+		"finances":
+			return _finances_view if _finances_view != null else _placeholder
+		"board":
+			return _board_view if _board_view != null else _placeholder
+		"summary":
+			return _summary_view if _summary_view != null else _placeholder
+		"jobs":
+			return _jobs_view if _jobs_view != null else _placeholder
+	return _landing
+
+
+func _is_instant() -> bool:
+	var tr := get_node_or_null("/root/UiTransition")
+	return tr != null and bool(tr.get("instant"))
+
+
+func _show(view: String, payload: Dictionary) -> void:
+	if not _open or _busy:
+		return
+	var target := _normalize_view(view)
+	if CareerJobs.is_unemployed(_career) and target in ["board", "finances", "youth_roster", "youth_scouts"]:
+		target = "hub"
+	if target == "youth_roster":
+		_youth_mode = 0
+	elif target == "youth_scouts":
+		_youth_mode = 1
+	var next := _screen_for(target)
+	var previous := _screen_for(_current)
+	if previous != null and not previous.visible:
+		previous = null
+	if previous == next and next != null and next.visible:
+		_open_screen(target, next, payload)
+		_layout()
+		view_changed.emit()
+		call_deferred("focus_initial")
+		return
+
+	_busy = true
+	view_opening.emit(target)
+	var swap := func() -> void:
+		for s in _all_screens():
+			if s != null and s != next:
+				s.visible = false
+				s.modulate.a = 1.0
+				s.scale = Vector2.ONE
+				if s != _landing and s.has_method("close"):
+					s.call("close")
+		_current = target
+		_open_screen(target, next, payload)
+		_layout()
+		if next != null:
+			next.visible = true
+			next.modulate.a = 1.0
+			next.scale = Vector2.ONE
+
+	if _is_instant() or previous == null or next == null or not is_inside_tree():
+		swap.call()
+		_busy = false
+		view_changed.emit()
+		call_deferred("focus_initial")
+		return
+
+	if _view_tween != null:
+		_view_tween.kill()
+	previous.pivot_offset = previous.size * 0.5
+	var out := create_tween().set_parallel(true)
+	out.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	out.tween_property(previous, "modulate:a", 0.0, UiTokens.SCREEN_OUT)
+	out.tween_property(previous, "scale", Vector2(0.96, 0.96), UiTokens.SCREEN_OUT)
+	_view_tween = out
+	out.finished.connect(func() -> void:
+		if not _open:
+			_busy = false
+			return
+		swap.call()
+		if not _shell_focused:
+			focus_initial()
+		next.pivot_offset = next.size * 0.5
+		next.modulate.a = 0.0
+		next.scale = Vector2(0.96, 0.96)
+		var enter := create_tween().set_parallel(true)
+		enter.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		enter.tween_property(next, "modulate:a", 1.0, UiTokens.SCREEN_IN)
+		enter.tween_property(next, "scale", Vector2.ONE, UiTokens.SCREEN_IN)
+		_view_tween = enter
+		enter.finished.connect(func() -> void:
+			_busy = false
+			if _open:
+				view_changed.emit()))
+
+
+func _open_screen(target: String, node: Control, payload: Dictionary) -> void:
+	if target == "hub":
+		_refresh_landing()
+		return
+	if node == _placeholder:
+		_placeholder.setup(str(CRUMBS.get(target, target.to_upper())), [])
+		return
+	if node != null and node.has_method("open"):
+		node.call("open", _career, _catalog, payload)
+
+
+func _on_sub_closed() -> void:
+	_suppress_next = true
+	_show("hub", {})
+	call_deferred("_clear_suppress")
+
+
+func _clear_suppress() -> void:
+	_suppress_next = false
+
+
+func _on_sub_changed() -> void:
+	_refresh_landing()
+	changed.emit()
+
+
+func _on_tile_focused() -> void:
+	set_deferred("_shell_focused", false)
+	view_changed.emit()
+
+
+# Landing input (grid navigation + youth tile Z/X / right stick / wheel) ----
+
+func _connect_nav() -> void:
+	var nav := _ui_nav()
+	if nav == null:
+		return
+	nav.moved.connect(_on_nav_moved)
+	nav.confirmed.connect(_on_nav_confirmed)
+	nav.cancelled.connect(_on_nav_cancelled)
+
+
+func _input(event: InputEvent) -> void:
+	if not _open or not is_visible_in_tree() or _current != "hub" or _shell_focused:
+		return
+	var owner := get_viewport().gui_get_focus_owner()
+	if owner != _youth_tile:
+		_rstick_latched = false
+		return
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo:
+			if ke.keycode == KEY_Z or ke.keycode == KEY_BRACKETLEFT:
+				get_viewport().set_input_as_handled()
+				toggle_youth_mode(-1)
+			elif ke.keycode == KEY_X or ke.keycode == KEY_BRACKETRIGHT:
+				get_viewport().set_input_as_handled()
+				toggle_youth_mode(1)
+	elif event is InputEventJoypadMotion:
+		var jm := event as InputEventJoypadMotion
+		if jm.axis == JOY_AXIS_RIGHT_X:
+			if absf(jm.axis_value) >= 0.55:
+				if not _rstick_latched:
+					_rstick_latched = true
+					get_viewport().set_input_as_handled()
+					toggle_youth_mode(1 if jm.axis_value > 0.0 else -1)
+			elif absf(jm.axis_value) < 0.25:
+				_rstick_latched = false
+
+
+func _on_youth_tile_gui_input(event: InputEvent) -> void:
+	if not _open or _current != "hub":
+		return
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed:
+			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				get_viewport().set_input_as_handled()
+				toggle_youth_mode(-1)
+			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				get_viewport().set_input_as_handled()
+				toggle_youth_mode(1)
+
+
+func _focusable_tiles() -> Array[Control]:
+	var list: Array[Control] = []
+	for tile in [_board_tile, _finances_tile, _youth_tile, _summary_tile, _jobs_tile]:
+		if tile != null and tile.visible and not tile.disabled and tile.focus_mode != Control.FOCUS_NONE:
+			list.append(tile)
+	return list
+
+
+func _on_nav_moved(direction: Vector2i) -> void:
+	if not _open or not is_visible_in_tree() or _current != "hub" or _shell_focused:
+		return
+	if _suppress_next:
+		_suppress_next = false
+		return
+	var tiles := _focusable_tiles()
+	if tiles.is_empty():
+		return
+	var owner := get_viewport().gui_get_focus_owner() as Control
+	if owner == null or not tiles.has(owner):
+		focus_initial()
+		return
+	var rects: Array[Rect2] = []
+	for t in tiles:
+		rects.append(t.get_global_rect())
+	var idx := FocusGrid.neighbour(rects, owner.get_global_rect(), direction,
+		UiTokens.SELECTED_PUSH * 2.0)
+	if idx >= 0:
+		tiles[idx].grab_focus()
+		return
+	if direction == Vector2i.UP or direction == Vector2i.LEFT or direction == Vector2i.RIGHT:
+		edge_requested.emit(direction)
+
+
+func _on_nav_confirmed() -> void:
+	if not _open or not is_visible_in_tree() or _current != "hub" or _shell_focused:
+		return
+	if _suppress_next:
+		_suppress_next = false
+		return
+	var owner := get_viewport().gui_get_focus_owner()
+	if owner is BaseButton and not (owner as BaseButton).disabled:
+		(owner as BaseButton).pressed.emit()
+
+
+func _on_nav_cancelled() -> void:
+	if not _open or not is_visible_in_tree() or _shell_focused:
+		return
+	if _suppress_next:
+		_suppress_next = false
+		return
+	if _current != "hub":
+		if _screen_for(_current) == _placeholder:
+			_on_sub_closed()
+		return
+	exit_requested.emit()
+
+
+func _ui_nav() -> Node:
+	return get_node_or_null("/root/UiNav")
+
+
+static func _money(amount: int) -> String:
+	if amount >= 1_000_000_000:
+		return "€%.1fB" % (float(amount) / 1_000_000_000.0)
+	if amount >= 1_000_000:
+		var m := float(amount) / 1_000_000.0
+		return "€%.1fM" % m if absf(m - roundf(m)) >= 0.05 else "€%dM" % int(roundf(m))
+	if amount >= 1_000:
+		return "€%dK" % int(round(float(amount) / 1_000.0))
+	return "€%d" % amount
+
+
+class _YouthModeBar extends Control:
+	signal switched(delta: int)
+
+	var _index := 0
+	var _count := 2
+	var _hint := "Z / X"
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		focus_mode = Control.FOCUS_NONE
+
+	func setup(index: int, count: int, hint_text: String) -> void:
+		_index = index
+		_count = count
+		_hint = hint_text
+		queue_redraw()
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton:
+			var mb := event as InputEventMouseButton
+			if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+				accept_event()
+				switched.emit(-1 if mb.position.x < size.x * 0.35 else 1)
+
+	func _draw() -> void:
+		if size.x <= 0.0 or size.y <= 0.0:
+			return
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.0, 0.0, 0.0, 0.32), true)
+		var font := UiTheme.inter(600)
+		draw_string(font, Vector2(8.0, 20.0), "<", HORIZONTAL_ALIGNMENT_LEFT, 16.0, 14, Color.WHITE)
+		draw_string(font, Vector2(size.x - 20.0, 20.0), ">", HORIZONTAL_ALIGNMENT_LEFT, 16.0, 14, Color.WHITE)
+		var dots_x := 30.0
+		for i in range(_count):
+			var c := Color.WHITE if i == _index else Color(1.0, 1.0, 1.0, 0.35)
+			draw_circle(Vector2(dots_x + float(i) * 14.0, size.y * 0.5), 4.0, c)
+		draw_string(font, Vector2(62.0, 20.0), _hint, HORIZONTAL_ALIGNMENT_LEFT, 64.0, 12,
+			Color(1.0, 1.0, 1.0, 0.85))

@@ -41,6 +41,7 @@ func _finish() -> void:
 func _career(catalog: TeamCatalog) -> Career:
 	var career := CareerFactory.create(catalog, 131, "Golden Manager", 189, 42)
 	career.data["date"] = "2026-07-01"
+	CareerFinances.allocate(career, 1.0)
 	return career
 
 
@@ -114,7 +115,7 @@ func _run() -> void:
 	_check(screen.focused_id() == "submit", "down reaches the submit action")
 	nav.confirmed.emit()
 	await _frames(1)
-	_check(screen.status() == "offer amount is above the club balance",
+	_check(screen.status() == "offer amount is above the transfer budget",
 		"an unaffordable offer reports the English error")
 	_check(screen.status_error(), "the error is flagged to the host")
 	_check(_changed == 0 and _closed == 0, "a failed submit changes nothing")

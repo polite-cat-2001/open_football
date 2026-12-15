@@ -98,6 +98,7 @@ func _run() -> void:
 		return
 	career.data["created_at"] = str(header["created_at"])
 	career.data["date"] = str(header["date"])
+	CareerFinances.allocate(career, 1.0)
 
 	var proposal := CareerTransferOffers.proposal(career, catalog, target, "transfer")
 	_compare("proposal", proposal, steps["proposal"])
@@ -241,7 +242,7 @@ func _run() -> void:
 	_check(str(negative.get("error", "")) == "offer amount cannot be negative",
 		"a negative fee is rejected")
 	var huge := CareerTransferOffers.submit(career, catalog, target, "transfer", 999999999)
-	_check(str(huge.get("error", "")) == "offer amount is above the club balance",
+	_check(str(huge.get("error", "")) == "offer amount is above the transfer budget",
 		"an offer above the balance is rejected")
 	var bad_share := CareerTransferOffers.submit(career, catalog, str(players["pending"]),
 		"loan", 1000, 1000, 120)

@@ -55,6 +55,13 @@ const YOUTH_SCOUT_NAMES := [
 
 # --- initialization & pool -------------------------------------------------
 
+static func reset_for_club(career: Career, catalog: TeamCatalog = null) -> void:
+	if career == null:
+		return
+	career.data.erase("youth_scouting")
+	ensure_initialized(career, catalog)
+
+
 static func ensure_initialized(career: Career, _catalog: TeamCatalog = null) -> void:
 	if career == null:
 		return
@@ -143,10 +150,11 @@ static func hire(career: Career, candidate_id: String) -> Dictionary:
 		return _fail("youth scout candidate is not available")
 	var candidate: Dictionary = pool[found_idx]
 	var price := int(candidate.get("price", 0))
-	if career.balance != null and int(career.balance) < price:
-		return _fail("not enough money to hire this scout")
-	if career.balance != null:
-		career.balance = int(career.balance) - price
+	if not CareerFinances.can_afford_transfer(career, price):
+		return _fail("not enough transfer budget to hire this scout")
+	CareerFinances.spend_transfer(career, price, "scout_hire", {
+		"scout_name": str(candidate.get("name", "Youth Scout")),
+	})
 	var seq := int(store.get("next_scout_seq", scouts.size() + 1))
 	store["next_scout_seq"] = seq + 1
 	var hired := {
@@ -621,8 +629,8 @@ static func snapshot(career: Career, catalog: TeamCatalog) -> Dictionary:
 		var c: Dictionary = countries.get(nat, {})
 		copy["nationality_id"] = str(c.get("id", ""))
 		copy["flag"] = str(c.get("name", nat))
-		copy["affordable"] = career.balance == null \
-			or int(career.balance) >= int(copy.get("price", 0))
+		copy["affordable"] = CareerFinances.can_afford_transfer(
+			career, int(copy.get("price", 0)))
 		candidates.append(copy)
 
 	var reports: Array = []
@@ -650,7 +658,7 @@ static func snapshot(career: Career, catalog: TeamCatalog) -> Dictionary:
 		"regions": _regions_view(catalog, countries),
 		"unread": unread_count(career),
 		"max_scouts": MAX_YOUTH_SCOUTS,
-		"balance": career.balance,
+		"balance": CareerFinances.transfer_budget(career),
 	}
 
 

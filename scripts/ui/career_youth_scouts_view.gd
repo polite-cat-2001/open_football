@@ -361,6 +361,7 @@ var _status := ""
 var _status_error := false
 var _pending_dismiss_id := ""
 var _opening_confirm := false
+var _confirm_armed := false
 var _last_badge := -1
 var _body_tween: Tween
 var _transitioning := false
@@ -410,6 +411,8 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_set_music_blocked(false)
+	if _confirm != null and is_instance_valid(_confirm) and _confirm.is_open():
+		_confirm.close()
 
 
 func open(next_career: Career, next_catalog: TeamCatalog, payload := {}) -> void:
@@ -604,7 +607,7 @@ func open_hire_modal() -> void:
 	if _hire_modal == null or career == null:
 		return
 	var candidates: Array = _snapshot.get("candidates", [])
-	var bal := 0 if career.balance == null else int(career.balance)
+	var bal := CareerFinances.transfer_budget(career)
 	_hire_modal.setup_candidates(candidates, bal, "Hire a youth scout")
 	_hire_modal.open()
 	state_changed.emit()
@@ -770,10 +773,9 @@ func _build() -> void:
 	_confirm = UI_MODAL.new()
 	_confirm.name = "DismissConfirm"
 	add_child(_confirm)
+	_confirm.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_confirm.action_chosen.connect(_on_confirm_action)
-	_confirm.closed.connect(func() -> void:
-		_pending_dismiss_id = ""
-		focus_initial())
+	_confirm.closed.connect(_on_confirm_closed)
 
 
 func _make_tile_panel(panel_name: String) -> Panel:
@@ -1261,12 +1263,19 @@ func _on_scout_action(action_id: String) -> void:
 			if _scout_action_modal != null and _scout_action_modal.is_open():
 				_scout_action_modal.close()
 			_opening_confirm = false
+			UiModalShell.host_overlay(_confirm)
+			var nav := _ui_nav()
+			var gp: bool = nav != null and bool(nav.call("using_gamepad"))
+			_confirm_armed = false
 			_confirm.open(
 				"Dismiss %s?\nExisting scout reports will remain available until they expire." % str(scout.get("name", "this scout")),
 				[
-					{"id": "confirm", "label": "DISMISS SCOUT", "key": "ENTER"},
-					{"id": "cancel", "label": "CANCEL", "key": "ESC"},
+					{"id": "confirm", "label": "DISMISS SCOUT", "key": "A" if gp else "ENTER"},
+					{"id": "cancel", "label": "CANCEL", "key": "B" if gp else "ESC"},
 				])
+			if nav != null:
+				nav.push_modal(_confirm)
+			call_deferred("_arm_confirm")
 			state_changed.emit()
 
 
@@ -1284,10 +1293,11 @@ func _on_hire_selected(candidate_id: String) -> void:
 
 
 func _on_confirm_action(id: String) -> void:
+	var target_id := _pending_dismiss_id
+	_pending_dismiss_id = ""
 	_confirm.close()
-	if id == "confirm" and not _pending_dismiss_id.is_empty():
-		var res := CareerYouthScouting.dismiss(career, _pending_dismiss_id)
-		_pending_dismiss_id = ""
+	if id == "confirm" and not target_id.is_empty():
+		var res := CareerYouthScouting.dismiss(career, target_id)
 		if not bool(res.get("ok", false)):
 			_set_status(str(res.get("error", "")), true)
 		else:
@@ -1295,9 +1305,22 @@ func _on_confirm_action(id: String) -> void:
 			_selected_slot = maxi(0, _selected_slot - 1)
 			_refresh_all(false)
 			changed.emit()
-	else:
-		_pending_dismiss_id = ""
 	focus_initial()
+
+
+func _on_confirm_closed() -> void:
+	_confirm_armed = false
+	var nav := _ui_nav()
+	if nav != null:
+		nav.pop_modal(_confirm)
+	_pending_dismiss_id = ""
+	focus_initial()
+	state_changed.emit()
+
+
+func _arm_confirm() -> void:
+	if _confirm != null and _confirm.is_open():
+		_confirm_armed = true
 
 
 func _on_mission_confirmed(archetype: String, duration_months: int) -> void:
@@ -1367,6 +1390,10 @@ func _on_tab_step(delta: int) -> void:
 
 
 func _on_nav_moved(direction: Vector2i) -> void:
+	if _confirm != null and _confirm.is_open():
+		if _confirm_armed:
+			_confirm.move_focus(direction)
+		return
 	if not _open or not is_visible_in_tree() or _modal_open():
 		return
 	if _mode == "mission":
@@ -1469,6 +1496,10 @@ func _handle_map_move(direction: Vector2i) -> void:
 
 
 func _on_nav_confirmed() -> void:
+	if _confirm != null and _confirm.is_open():
+		if _confirm_armed:
+			_confirm.activate_focused()
+		return
 	if not _open or not is_visible_in_tree() or _modal_open():
 		return
 	if _mode == "mission":
@@ -1493,6 +1524,10 @@ func _on_nav_confirmed() -> void:
 
 
 func _on_nav_cancelled() -> void:
+	if _confirm != null and _confirm.is_open():
+		if _confirm_armed:
+			_confirm.close()
+		return
 	if not _open or not is_visible_in_tree() or _modal_open():
 		return
 	if _mode == "mission":

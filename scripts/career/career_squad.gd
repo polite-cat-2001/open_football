@@ -156,24 +156,18 @@ static func snapshot(catalog: TeamCatalog, career: Career) -> Dictionary:
 
 
 static func wage_fund_ok(career: Career, replace_id := "", weekly_wage := -1) -> bool:
-	# One rule for both doors: a renewal and a transfer contract must fit four
-	# weeks of the resulting bill into the balance. `replace_id`/`weekly_wage`
-	# swap one contract out for the terms being negotiated, so a renewal does not
-	# count the old wage twice; with no replace id the wage is an addition.
-	if career == null or career.balance == null:
+	# Checks whether adding or replacing a contract fits into CareerFinances.wage_budget.
+	if career == null:
 		return true
-	var total := CareerYouthAcademy.total_weekly_wages(career)
-	for player_id in career.player_ids:
-		var contract = career.player_contracts.get(str(player_id))
-		if contract is Dictionary:
-			total += int(contract.get("weekly_wage", 0))
-	if not str(replace_id).is_empty() and career.player_ids.has(str(replace_id)):
-		var current = career.player_contracts.get(str(replace_id))
+	if weekly_wage < 0:
+		return true
+	var old_wage := 0
+	var key := str(replace_id)
+	if not key.is_empty() and career.player_ids.has(key):
+		var current = career.player_contracts.get(key)
 		if current is Dictionary:
-			total -= int(current.get("weekly_wage", 0))
-	if weekly_wage >= 0:
-		total += int(weekly_wage)
-	return total * WAGE_COVER_WEEKS <= int(career.balance)
+			old_wage = int(current.get("weekly_wage", 0))
+	return CareerFinances.can_afford_wage(career, int(weekly_wage) - old_wage)
 
 
 static func ensure_finances(career: Career, players: Array) -> void:
@@ -196,14 +190,13 @@ static func ensure_finances(career: Career, players: Array) -> void:
 		player["age"] = int(ages[player_id])
 	career.player_values = values
 	career.player_ages = ages
-	if career.balance == null:
-		var total := 0
-		for player in players:
-			total += int(player.get("market_value", 0))
-		career.balance = maxi(STARTING_BALANCE_MIN,
-			_round_money(float(total) * STARTING_BALANCE_RATIO))
 	_ensure_contracts(career, players)
 	_ensure_shirt_numbers(career, players)
+	if not (career.data.get("finances") is Dictionary):
+		if career.balance == null:
+			CareerFinances.init_for_club(career, null, players)
+		else:
+			CareerFinances.ensure_initialized(career)
 
 
 static func rollover_values(career: Career, players: Array) -> void:
@@ -843,8 +836,12 @@ static func finance_view(career: Career, players: Array) -> Dictionary:
 		total_value += int(player.get("market_value", 0))
 		var contract: Dictionary = _dict(contracts.get(str(player.get("id", ""))))
 		weekly += int(contract.get("weekly_wage", 0))
+	var tb := CareerFinances.transfer_budget(career)
+	var wb := CareerFinances.wage_budget(career)
 	return {
-		"balance": int(career.data.get("balance", 0)),
+		"balance": tb,
+		"transfer_budget": tb,
+		"wage_budget": wb,
 		"total_market_value": total_value,
 		"weekly_wage_bill": weekly,
 	}

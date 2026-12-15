@@ -226,7 +226,7 @@ func _build() -> void:
 	_sub = _make_label(_left, "Sub", UiTheme.inter(500), 14, UiTokens.INK_2)
 	_block_head = _make_label(_left, "BlockHead", UiTheme.inter(600), 14, UiTokens.INK_2)
 	_block_head.text = "CURRENT CONTRACT"
-	for caption in ["SQUAD ROLE", "YEARS", "WEEKLY WAGE", "RELEASE CLAUSE"]:
+	for caption in ["SQUAD ROLE", "YEARS", "WEEKLY WAGE", "RELEASE CLAUSE", "WAGE BUDGET"]:
 		_info_rows.append(_make_info(_left, caption))
 
 	_head_eyebrow = _make_label(_right, "HeadEyebrow", UiTheme.inter(600), 14,
@@ -433,6 +433,8 @@ func _refresh_info() -> void:
 		"%d %s" % [years, "YEAR" if years == 1 else "YEARS"],
 		CareerPlayerPane.money(int(contract.get("weekly_wage", 0))) + " / WEEK",
 		CareerPlayerPane.money(int(contract.get("release_clause", 0))),
+		CareerPlayerPane.money(CareerFinances.wage_budget(_career)) + " / WEEK" \
+			if _career != null else "—",
 	]
 	for index in _info_rows.size():
 		var row: Dictionary = _info_rows[index]
@@ -551,9 +553,9 @@ func _refresh_warning(status: String) -> void:
 	var note := ""
 	if not bool(_state.get("affordable", true)):
 		if status == "accepted":
-			note = "Not enough money to complete this contract."
+			note = "Not enough wage budget to complete this contract."
 		elif _state.get("counter") is Dictionary:
-			note = "Not enough money to accept these terms."
+			note = "Not enough wage budget to accept these terms."
 	_warning.text = note
 	_warning.visible = not note.is_empty()
 

@@ -4,10 +4,10 @@ extends RefCounted
 # (centre tiles, overview window, tournament overlay). Pure: takes the career
 # snapshot and returns plain dictionaries, so headless tests can snapshot it.
 
-const TABS: Array[String] = ["CENTRE", "SQUAD", "TRANSFERS", "ACADEMY", "OFFICE"]
-const TAB_IDS: Array[String] = ["centre", "squad", "transfers", "academy", "office"]
+const TABS: Array[String] = ["CENTRE", "SQUAD", "TRANSFERS", "OFFICE"]
+const TAB_IDS: Array[String] = ["centre", "squad", "transfers", "office"]
 # Tabs whose section is not built yet: the hub shows the shared placeholder.
-const PLACEHOLDER_TABS: Array[String] = ["office"]
+const PLACEHOLDER_TABS: Array[String] = []
 const OVERVIEW_SECTIONS: Array[String] = [
 	"TABLE", "SCORERS", "FIXTURES", "TOP TRANSFERS", "NEW TRANSFERS",
 ]
@@ -22,6 +22,26 @@ static func next_tile(snapshot: Dictionary, display_date := "", track_start := "
 	var season: Dictionary = snapshot.get("season", {})
 	var today := display_date if not display_date.is_empty() else str(snapshot.get("date", ""))
 	var simulating := not track_start.is_empty()
+	if bool(snapshot.get("unemployed", false)):
+		var next_win := CareerJobs.next_offer_window_date(today)
+		var u_start := track_start if simulating else today
+		var u_offset := days_between(u_start, today) if simulating else 0
+		var u_count := maxi(14, days_between(u_start, next_win) + 4) if simulating else 7
+		return {
+			"match_day": false,
+			"eyebrow": "SIMULATING" if simulating else "FREE AGENT",
+			"title": "STOP" if simulating else "SIMULATE",
+			"month": month_label(today),
+			"home_name": "", "away_name": "",
+			"home_logo": "", "away_logo": "", "opponent_logo": "",
+			"meta": "FREE AGENT · NEXT OFFERS %s" % short_date(next_win),
+			"form": [],
+			"days": week_strip(u_start, next_win, u_count, today),
+			"day_offset": u_offset,
+			"simulating": simulating,
+			"season_complete": false,
+			"unemployed": true,
+		}
 	var next = season.get("next")
 	if not (next is Dictionary):
 		var own := own_row(snapshot)
@@ -113,6 +133,15 @@ static func next_tile(snapshot: Dictionary, display_date := "", track_start := "
 
 
 static func table_tile(snapshot: Dictionary) -> Dictionary:
+	if bool(snapshot.get("unemployed", false)):
+		return {
+			"title": "FREE AGENT",
+			"competition": "UNEMPLOYED · BROWSE JOBS",
+			"round": 0,
+			"rows": [],
+			"sections": [],
+			"unemployed": true,
+		}
 	var club: Dictionary = snapshot.get("club", {})
 	var season: Dictionary = snapshot.get("season", {})
 	var standings: Array = season.get("standings", [])

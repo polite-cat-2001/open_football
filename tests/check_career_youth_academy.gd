@@ -54,15 +54,13 @@ func _run() -> void:
 	_check(int(snap0.get("wage_total", 0)) == starters.size() * CareerYouthAcademy.YOUTH_WEEKLY_WAGE,
 		"academy weekly wage total equals count * €500")
 
-	# 2. Youth wages are counted in CareerSquad.wage_fund_ok.
-	var current_wages := CareerYouthAcademy.total_weekly_wages(career)
-	for pid in career.player_ids:
-		current_wages += int((career.player_contracts.get(str(pid), {}) as Dictionary).get("weekly_wage", 0))
-	career.balance = current_wages * CareerSquad.WAGE_COVER_WEEKS
+	# 2. Youth wages are validated against CareerFinances.wage_budget via wage_fund_ok.
+	var saved_wb := CareerFinances.wage_budget(career)
+	career.data["finances"]["wage_budget"] = 0
 	_check(CareerSquad.wage_fund_ok(career, "", 0), "exact balance fits current senior + youth wages")
 	_check(not CareerSquad.wage_fund_ok(career, "", CareerYouthAcademy.YOUTH_WEEKLY_WAGE),
 		"insufficient balance blocks signing a new €500/wk academy prospect")
-	career.balance = 50_000_000
+	career.data["finances"]["wage_budget"] = maxi(saved_wb, 200_000)
 
 	# 3. Sign from scout report, enforce 16-player cap, reject if full.
 	var starter_pid := str(starters[0]["player_id"])
@@ -77,13 +75,13 @@ func _run() -> void:
 	career.data["date"] = "2026-10-15"
 	gen0["birth_date"] = "2010-10-15" # Exactly 16 today
 	# Check budget gate on promotion first!
-	career.balance = 100
+	career.data["finances"]["wage_budget"] = 0
 	var block_budget := CareerYouthAcademy.promote_to_first_team(career, catalog, starter_pid)
 	_check(not bool(block_budget.get("ok", true))
 		and str(CareerYouthAcademy.can_promote(career, catalog, starter_pid).get("reason_code", "")) == "INSUFFICIENT BUDGET",
 		"promotion enforces wage_fund_ok budget check")
 
-	career.balance = 50_000_000
+	career.data["finances"]["wage_budget"] = 200_000
 	var prom := CareerYouthAcademy.promote_to_first_team(career, catalog, starter_pid)
 	_check(bool(prom.get("ok", false)), "16 y.o. prospect promotes outside transfer window")
 	_check(career.player_ids.has(starter_pid), "promoted player is in career.player_ids")
@@ -116,12 +114,12 @@ func _run() -> void:
 	var ult_id := str(ult_msg["id"])
 
 	# Dynamic budget validation disables PROMOTE when club is broke.
-	career.balance = 100
+	career.data["finances"]["wage_budget"] = 0
 	var opts_broke := CareerInbox.refresh_options(career, catalog, ult_msg)
 	_check(not bool((opts_broke[0] as Dictionary).get("enabled", true))
 		and str((opts_broke[0] as Dictionary).get("reason", "")) == "INSUFFICIENT BUDGET",
 		"ultimatum dynamically disables PROMOTE TO FIRST TEAM on low budget")
-	career.balance = 50_000_000
+	career.data["finances"]["wage_budget"] = 200_000
 
 	# Choose ASK TO WAIT -> delays 45 days.
 	var wait_res := CareerInbox.resolve_choice(career, catalog, ult_id, "wait")
