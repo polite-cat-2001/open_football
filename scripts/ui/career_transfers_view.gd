@@ -49,27 +49,43 @@ var _back_view := ""
 var _busy := false
 var _open := false
 var _shell_focused := false
+var _view_tween: Tween
 # Result of the last scout assignment; the host shows it in its hints bar.
 var _notice := ""
 var _notice_error := false
 
 
-func open(career: Career, catalog: TeamCatalog, start := "hub") -> void:
+func open(career: Career, catalog: TeamCatalog, start := "hub",
+		payload: Dictionary = {}) -> void:
 	_career = career
 	_catalog = catalog
 	if _filters.is_empty():
 		_filters = CareerSearch.filters_default()
 	_open = true
 	visible = true
-	_show(start, {})
+	var translated := payload.duplicate(true)
+	var subtab := str(translated.get("subtab", ""))
+	if not subtab.is_empty():
+		if start == "centre" and not translated.has("tab"):
+			translated["tab"] = subtab
+		elif start == "network" and not translated.has("mode"):
+			translated["mode"] = subtab
+	_show(start, translated)
 
 
 func close() -> void:
 	_open = false
+	_busy = false
+	if _view_tween != null:
+		_view_tween.kill()
+		_view_tween = null
 	visible = false
 	var screen := _screens.get(_current) as Control
-	if screen != null and screen.has_method("close"):
-		screen.close()
+	if screen != null:
+		screen.modulate.a = 1.0
+		screen.scale = Vector2.ONE
+		if screen.has_method("close"):
+			screen.close()
 
 
 func current_view() -> String:
@@ -224,26 +240,36 @@ func _show(view: String, payload: Dictionary) -> void:
 		screen.visible = true
 		screen.modulate.a = 1.0
 		screen.scale = Vector2.ONE
+		if not _shell_focused and screen.has_method("focus_initial"):
+			screen.focus_initial()
 	if _instant() or previous == null or not is_inside_tree():
 		swap.call()
 		_busy = false
 		view_changed.emit()
 		return
+	if _view_tween != null:
+		_view_tween.kill()
 	pivot_offset = size * 0.5
 	screen.pivot_offset = size * 0.5
 	var out := create_tween().set_parallel(true)
 	out.tween_property(previous, "modulate:a", 0.0, UiTransition.OUT_TIME)
 	out.tween_property(previous, "scale", Vector2(0.96, 0.96), UiTransition.OUT_TIME)
+	_view_tween = out
 	out.finished.connect(func() -> void:
+		if not _open:
+			_busy = false
+			return
 		swap.call()
 		screen.modulate.a = 0.0
 		screen.scale = Vector2(0.96, 0.96)
 		var enter := create_tween().set_parallel(true)
 		enter.tween_property(screen, "modulate:a", 1.0, UiTransition.IN_TIME)
 		enter.tween_property(screen, "scale", Vector2.ONE, UiTransition.IN_TIME)
+		_view_tween = enter
 		enter.finished.connect(func() -> void:
 			_busy = false
-			view_changed.emit()))
+			if _open:
+				view_changed.emit()))
 
 
 func _configure(screen: Control, view: String, payload: Dictionary) -> void:

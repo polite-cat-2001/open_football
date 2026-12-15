@@ -154,8 +154,8 @@ class ReportsCard extends Control:
 		_foot = _label(UiTheme.inter(500), 15, UiTokens.INK_2)
 		_prev = _pager_label("‹")
 		_next = _pager_label("›")
-		_normal_box = _make_box(UiTokens.TILE)
-		_focus_box = _make_box(UiTokens.FOCUS_FILL)
+		_normal_box = _make_box(UiTokens.TILE, false)
+		_focus_box = _make_box(UiTokens.FOCUS_FILL, true)
 		resized.connect(_layout)
 		focus_entered.connect(_apply_state)
 		focus_exited.connect(_apply_state)
@@ -183,12 +183,12 @@ class ReportsCard extends Control:
 		return label
 
 
-	func _make_box(fill: Color) -> StyleBoxFlat:
+	func _make_box(fill: Color, selected := false) -> StyleBoxFlat:
 		var box := StyleBoxFlat.new()
 		box.bg_color = fill
-		box.shadow_color = UiTokens.SHADOW
-		box.shadow_size = 32
-		box.shadow_offset = Vector2(0.0, 24.0)
+		box.shadow_color = UiTokens.SHADOW_SELECTED if selected else UiTokens.SHADOW
+		box.shadow_size = 32 if selected else 22
+		box.shadow_offset = Vector2(0.0, 28.0) if selected else Vector2(0.0, 18.0)
 		box.anti_aliasing = true
 		return box
 
@@ -305,6 +305,7 @@ class ReportsCard extends Control:
 			UiTokens.FOCUS_INK if focused else UiTokens.INK)
 		for slot in _slots:
 			slot.call("set_inverted", focused)
+		UiTileMotion.apply_focus(self, focused)
 
 
 	func play_page_shift(direction: int) -> void:
@@ -384,8 +385,8 @@ class Card extends Control:
 		_icon.modulate = Color(UiTokens.INK_2, 0.4)
 		_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_icon)
-		_normal_box = _make_box(UiTokens.TILE)
-		_focus_box = _make_box(UiTokens.FOCUS_FILL)
+		_normal_box = _make_box(UiTokens.TILE, false)
+		_focus_box = _make_box(UiTokens.FOCUS_FILL, true)
 		resized.connect(_layout)
 		focus_entered.connect(_apply_state)
 		focus_exited.connect(_apply_state)
@@ -405,12 +406,12 @@ class Card extends Control:
 		return label
 
 
-	func _make_box(fill: Color) -> StyleBoxFlat:
+	func _make_box(fill: Color, selected := false) -> StyleBoxFlat:
 		var box := StyleBoxFlat.new()
 		box.bg_color = fill
-		box.shadow_color = UiTokens.SHADOW
-		box.shadow_size = 28
-		box.shadow_offset = Vector2(0.0, 20.0)
+		box.shadow_color = UiTokens.SHADOW_SELECTED if selected else UiTokens.SHADOW
+		box.shadow_size = 32 if selected else 22
+		box.shadow_offset = Vector2(0.0, 28.0) if selected else Vector2(0.0, 18.0)
 		box.anti_aliasing = true
 		return box
 
@@ -456,6 +457,7 @@ class Card extends Control:
 			UiTokens.FOCUS_INK_2 if focused else UiTokens.INK_2)
 		_icon.modulate = (UiTokens.FOCUS_INK if focused
 			else Color(UiTokens.INK_2, 0.4))
+		UiTileMotion.apply_focus(self, focused)
 
 
 	func _gui_input(event: InputEvent) -> void:
@@ -607,15 +609,17 @@ func _layout() -> void:
 		return
 	var cell_w := (size.x - GAP * 3.0) / 4.0
 	var cell_h := (size.y - GAP) * 0.5
-	_reports.position = Vector2.ZERO
-	_reports.size = Vector2(cell_w * 2.0 + GAP, size.y)
+	var reports_rect := Rect2(Vector2.ZERO, Vector2(cell_w * 2.0 + GAP, size.y))
+	UiTileMotion.set_base_rect(_reports, reports_rect,
+		UiTileMotion.grid_push(reports_rect, size), _reports.has_focus())
 	for index in _cards.size():
 		var column := 2 + index % 2
 		var row := index / 2
 		var card := _cards[index]
-		card.position = Vector2(float(column) * (cell_w + GAP),
-			float(row) * (cell_h + GAP))
-		card.size = Vector2(cell_w, cell_h)
+		var card_rect := Rect2(Vector2(float(column) * (cell_w + GAP),
+			float(row) * (cell_h + GAP)), Vector2(cell_w, cell_h))
+		UiTileMotion.set_base_rect(card, card_rect,
+			UiTileMotion.grid_push(card_rect, size), card.has_focus())
 
 
 func _call_layout() -> void:
@@ -654,6 +658,7 @@ func _on_card_activated(index: int) -> void:
 
 func _on_focus(index: int) -> void:
 	_focus = index
+	set_deferred("_shell_focused", false)
 
 
 # Input ----------------------------------------------------------------------

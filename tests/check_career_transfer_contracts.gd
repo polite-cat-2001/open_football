@@ -203,7 +203,7 @@ func _run() -> void:
 	var loan_career := CareerFactory.create(catalog, int(header["club_id"]),
 		str(header["manager_name"]), int(header["manager_nationality_id"]),
 		int(header["seed"]))
-	var bill := 0
+	var bill := CareerYouthAcademy.total_weekly_wages(loan_career)
 	for player_id in loan_career.player_ids:
 		var contract = loan_career.player_contracts.get(str(player_id))
 		if contract is Dictionary:

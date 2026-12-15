@@ -49,13 +49,13 @@ const REGION_SPECS := [
 	},
 	{
 		"id": "north-america", "name": "North America", "x": 19, "y": 33,
-		"countries": ["United States", "Canada", "Costa Rica", "Panama", "Nicaragua",
-			"Puerto Rico", "Jamaica"],
+		"countries": ["United States", "Canada", "Mexico", "Costa Rica", "Panama",
+			"Nicaragua", "Puerto Rico", "Jamaica"],
 	},
 	{
-		"id": "latin-america", "name": "Latin America", "x": 27, "y": 66,
+		"id": "latin-america", "name": "South America", "x": 27, "y": 66,
 		"countries": ["Brazil", "Argentina", "Uruguay", "Chile", "Colombia", "Peru",
-			"Ecuador", "Paraguay", "Bolivia", "Venezuela", "Mexico"],
+			"Ecuador", "Paraguay", "Bolivia", "Venezuela"],
 	},
 	{
 		"id": "africa", "name": "Africa", "x": 52, "y": 62,
@@ -214,7 +214,7 @@ static func assign(career: Career, catalog: TeamCatalog, scout_id, player_id) ->
 	if career.player_ids.has(key):
 		return _error("you cannot scout your own player")
 	if catalog == null or not key.is_valid_int() \
-			or catalog.career_player(int(key), false).is_empty():
+			or CareerPlayers.by_id(career, catalog, key, false).is_empty():
 		return _error("player not found")
 	ensure_scouts(career)
 	var scout := _scout(career, str(scout_id))
@@ -433,7 +433,7 @@ static func process_days(career: Career, catalog: TeamCatalog, from_date: String
 			"acknowledged": false,
 		}
 		assignments.erase(scout_id)
-		var player_name := _player_name(catalog, player_id)
+		var player_name := _player_name(catalog, player_id, career)
 		events.append({
 			"type": "scouting.report.ready",
 			"message": "%s completed the scouting report on %s." % [
@@ -488,7 +488,7 @@ static func process_days(career: Career, catalog: TeamCatalog, from_date: String
 						"found_at": day,
 						"acknowledged": false,
 					}
-					var player_name := _player_name(catalog, player_id)
+					var player_name := _player_name(catalog, player_id, career)
 					events.append({
 						"type": "scouting.found",
 						"message": "%s found %s in %s." % [
@@ -837,10 +837,11 @@ static func _scout_name(career: Career, scout_id: String) -> String:
 	return ""
 
 
-static func _player_name(catalog: TeamCatalog, player_id: String) -> String:
+static func _player_name(catalog: TeamCatalog, player_id: String,
+		career: Career = null) -> String:
 	if catalog == null or not player_id.is_valid_int():
 		return player_id
-	var player := catalog.career_player(int(player_id), false)
+	var player := CareerPlayers.by_id(career, catalog, player_id, false)
 	if player.is_empty():
 		return player_id
 	return str(player.get("name", player_id))

@@ -9,10 +9,16 @@ const PAD := 24.0
 const CREST := 42.0
 const TABLE_ROW := 28.0
 const HEAD_ROW := 26.0
-# Event mark colours, the prototype's --mark-win/loss/warn.
+# Event mark colours, the prototype's --mark-win/loss/warn, plus deeper ink for
+# the filled Telstar ball so goal scorers stand out next to text and cards.
+const MARK_BALL := Color("0d1021")
 const MARK_WIN := Color("2f7d4f")
 const MARK_LOSS := Color("b23a48")
 const MARK_WARN := Color("a66a00")
+const LINEUP_MARK_PX := 14.0
+const LINEUP_BALL_PX := 18.0
+const FEED_MARK_PX := 16.0
+const FEED_BALL_PX := 19.0
 
 var _card: Panel
 var _content: Control
@@ -130,25 +136,27 @@ func scroll_step(direction: int) -> void:
 
 
 # Event marker drawn in code, the prototype's EventGlyph (ball, card, sub arrow,
-# injury cross). Colour comes from the mark type; the size is 14 in the lineups
-# and 16 in the event feed.
+# injury cross). Goals and penalties draw a filled high-contrast Telstar ball
+# slightly larger than cards/arrows so scorers read at a glance.
 class EventMark extends Control:
 	var kind := "goal"
 	var tint := Color.WHITE
+	var glyph_size := 16.0
 
-	func setup(mark: String, color: Color, pixels: float) -> void:
+	func setup(mark: String, color: Color, pixels: float, slot_width := 0.0) -> void:
 		kind = mark
 		tint = color
-		custom_minimum_size = Vector2(pixels, pixels)
+		glyph_size = pixels
+		custom_minimum_size = Vector2(maxf(pixels, slot_width), pixels)
 		size = custom_minimum_size
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		queue_redraw()
 
 	func _draw() -> void:
-		var s := size.x
+		var s := glyph_size
 		var c := size * 0.5
-		var line := maxf(1.0, s * 0.09)
-		var radius := s * 0.34
+		var line := maxf(1.2, s * 0.095)
 		match kind:
 			"yellow", "red":
 				draw_rect(Rect2(c - Vector2(s * 0.21, s * 0.33),
@@ -157,28 +165,60 @@ class EventMark extends Control:
 				var up := kind == "sub-in"
 				var tip := c + Vector2(0.0, -s * 0.34 if up else s * 0.34)
 				var tail := c + Vector2(0.0, s * 0.34 if up else -s * 0.34)
-				draw_line(tail, tip, tint, line)
+				draw_line(tail, tip, tint, line, true)
 				var wing := s * 0.20
 				var wing_y := tip.y + (wing if up else -wing)
 				draw_polyline(PackedVector2Array([
 					Vector2(tip.x - wing, wing_y),
 					tip,
 					Vector2(tip.x + wing, wing_y),
-				]), tint, line)
+				]), tint, line, true)
 			"injury":
-				draw_line(c - Vector2(s * 0.28, 0.0), c + Vector2(s * 0.28, 0.0), tint, line)
-				draw_line(c - Vector2(0.0, s * 0.28), c + Vector2(0.0, s * 0.28), tint, line)
+				draw_line(c - Vector2(s * 0.28, 0.0), c + Vector2(s * 0.28, 0.0), tint, line, true)
+				draw_line(c - Vector2(0.0, s * 0.28), c + Vector2(0.0, s * 0.28), tint, line, true)
 			"penalty":
-				draw_arc(c, radius, 0.0, TAU, 24, tint, line)
-				draw_line(c + Vector2(-s * 0.10, -s * 0.16),
-					c + Vector2(-s * 0.10, s * 0.20), tint, line)
-				draw_line(c + Vector2(-s * 0.10, -s * 0.16),
-					c + Vector2(s * 0.15, -s * 0.16), tint, line)
-				draw_line(c + Vector2(s * 0.15, -s * 0.16),
-					c + Vector2(s * 0.15, s * 0.03), tint, line)
+				_draw_ball(c, s * 0.46, true)
 			_:
-				draw_arc(c, radius, 0.0, TAU, 24, tint, line)
-				draw_circle(c, s * 0.09, tint)
+				_draw_ball(c, s * 0.46, false)
+
+	func _draw_ball(c: Vector2, r: float, penalty: bool) -> void:
+		draw_circle(c, r + 0.6, Color(1.0, 1.0, 1.0, 0.9), true, -1.0, true)
+		draw_circle(c, r, tint, true, -1.0, true)
+		var rim := maxf(1.45, r * 0.21)
+		var inner_r := r - rim
+		draw_circle(c, inner_r, Color.WHITE, true, -1.0, true)
+
+		var pent_r := r * 0.37
+		var pent := PackedVector2Array()
+		for i in range(5):
+			var angle := -PI * 0.5 + float(i) * TAU / 5.0
+			pent.append(c + Vector2(cos(angle), sin(angle)) * pent_r)
+		draw_colored_polygon(pent, tint)
+		var pent_outline := pent.duplicate()
+		pent_outline.append(pent[0])
+		draw_polyline(pent_outline, tint, 0.9, true)
+
+		var seam_w := maxf(1.15, r * 0.155)
+		var spoke_end_r := inner_r * 0.80
+		var cap_r := inner_r + rim * 0.35
+		for i in range(5):
+			var angle := -PI * 0.5 + float(i) * TAU / 5.0
+			var dir := Vector2(cos(angle), sin(angle))
+			draw_line(c + dir * (pent_r * 0.92), c + dir * spoke_end_r, tint, seam_w, true)
+			var spread := 0.34
+			var cap := PackedVector2Array([
+				c + Vector2(cos(angle - spread), sin(angle - spread)) * cap_r,
+				c + dir * (inner_r * 0.72),
+				c + Vector2(cos(angle + spread), sin(angle + spread)) * cap_r,
+				c + dir * cap_r,
+			])
+			draw_colored_polygon(cap, tint)
+
+		if penalty:
+			var badge_r := r * 0.43
+			var badge_c := c + Vector2(r * 0.60, r * 0.60)
+			draw_circle(badge_c, badge_r + 1.0, Color.WHITE, true, -1.0, true)
+			draw_circle(badge_c, badge_r, MARK_WIN, true, -1.0, true)
 
 
 func _style_card(kind: String) -> void:
@@ -386,7 +426,7 @@ func _player_line(player: Dictionary, side: String, events: Array,
 	row.add_theme_constant_override(&"separation", 8)
 	row.alignment = BoxContainer.ALIGNMENT_END if side == "away" \
 		else BoxContainer.ALIGNMENT_BEGIN
-	var marks := _marks_box(str(player.get("id", "")), side, events, 14.0)
+	var marks := _marks_box(str(player.get("id", "")), side, events)
 	var name := _label(16, UiTheme.inter(500), _ink_2 if bench else _ink)
 	name.text = _display_name(player)
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if side == "away" \
@@ -401,14 +441,14 @@ func _player_line(player: Dictionary, side: String, events: Array,
 	return panel
 
 
-func _marks_box(player_id: String, side: String, events: Array,
-		pixels: float) -> Control:
+func _marks_box(player_id: String, side: String, events: Array) -> Control:
 	var box := HBoxContainer.new()
 	box.add_theme_constant_override(&"separation", 4)
-	box.custom_minimum_size.x = 16.0
+	box.custom_minimum_size.x = LINEUP_BALL_PX
 	for mark in _marks_for(player_id, side, events):
 		var glyph := EventMark.new()
-		glyph.setup(mark, _mark_color(mark), pixels)
+		var px := LINEUP_BALL_PX if _is_goal_mark(mark) else LINEUP_MARK_PX
+		glyph.setup(mark, _mark_color(mark), px)
 		box.add_child(glyph)
 	return box
 
@@ -588,7 +628,8 @@ func _feed_event_row(event: Dictionary, data: Dictionary) -> Control:
 	if mark == "sub":
 		mark = "sub-in"
 	var glyph := EventMark.new()
-	glyph.setup(mark, _mark_color(mark), 16.0)
+	var px := FEED_BALL_PX if _is_goal_mark(mark) else FEED_MARK_PX
+	glyph.setup(mark, _mark_color(mark), px, FEED_BALL_PX)
 	row.add_child(glyph)
 	var text := _label(16, UiTheme.inter(500), _ink)
 	text.text = _event_text(event)
@@ -1198,10 +1239,14 @@ func _visible_events() -> Array:
 	return events
 
 
+func _is_goal_mark(mark: String) -> bool:
+	return mark == "goal" or mark == "penalty"
+
+
 func _mark_color(mark: String) -> Color:
 	match mark:
 		"goal", "penalty":
-			return _ink
+			return MARK_BALL
 		"yellow":
 			return MARK_WARN
 		"red", "injury":

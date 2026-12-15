@@ -7,7 +7,7 @@ extends RefCounted
 const TABS: Array[String] = ["CENTRE", "SQUAD", "TRANSFERS", "ACADEMY", "OFFICE"]
 const TAB_IDS: Array[String] = ["centre", "squad", "transfers", "academy", "office"]
 # Tabs whose section is not built yet: the hub shows the shared placeholder.
-const PLACEHOLDER_TABS: Array[String] = ["academy", "office"]
+const PLACEHOLDER_TABS: Array[String] = ["office"]
 const OVERVIEW_SECTIONS: Array[String] = [
 	"TABLE", "SCORERS", "FIXTURES", "TOP TRANSFERS", "NEW TRANSFERS",
 ]

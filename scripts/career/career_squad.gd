@@ -122,7 +122,7 @@ static func roster(catalog: TeamCatalog, career: Career, club_id, with_stats := 
 		return base
 	return CareerWorldMarket.effective_players(career, club_id, base,
 		func(ids: Array) -> Array:
-			return catalog.career_players_by_ids(ids, with_stats))
+			return CareerPlayers.by_ids(career, catalog, ids, with_stats))
 
 
 static func snapshot(catalog: TeamCatalog, career: Career) -> Dictionary:
@@ -162,7 +162,7 @@ static func wage_fund_ok(career: Career, replace_id := "", weekly_wage := -1) ->
 	# count the old wage twice; with no replace id the wage is an addition.
 	if career == null or career.balance == null:
 		return true
-	var total := 0
+	var total := CareerYouthAcademy.total_weekly_wages(career)
 	for player_id in career.player_ids:
 		var contract = career.player_contracts.get(str(player_id))
 		if contract is Dictionary:
@@ -184,9 +184,13 @@ static func ensure_finances(career: Career, players: Array) -> void:
 	var ages: Dictionary = career.player_ages
 	for player in players:
 		var player_id := str(player.get("id", ""))
+		var is_gen := bool(player.get("generated", false))
 		var value := maxi(MIN_MARKET_VALUE, int(player.get("market_value", 0)))
 		values[player_id] = value
-		if not ages.has(player_id):
+		if is_gen:
+			ages[player_id] = CareerSearch.age_from_birth_date(
+				str(player.get("birth_date", "")), career.date)
+		elif not ages.has(player_id):
 			ages[player_id] = _player_age(player)
 		player["market_value"] = value
 		player["age"] = int(ages[player_id])
@@ -211,6 +215,16 @@ static func rollover_values(career: Career, players: Array) -> void:
 	var states: Dictionary = career.data.get("player_state", {})
 	for player in players:
 		var player_id := str(player.get("id", ""))
+		if bool(player.get("generated", false)):
+			var gen_age := CareerSearch.age_from_birth_date(
+				str(player.get("birth_date", "")), career.date)
+			var gen_val := CareerYouthGenerator.market_value(
+				float(player.get("overall", 52.0)), gen_age)
+			values[player_id] = gen_val
+			ages[player_id] = gen_age
+			player["market_value"] = gen_val
+			player["age"] = gen_age
+			continue
 		var age := int(ages.get(player_id, _player_age(player))) + 1
 		var value := maxi(MIN_MARKET_VALUE, int(values.get(player_id,
 			player.get("market_value", 0))))

@@ -9,7 +9,7 @@ extends RefCounted
 
 static func tick(career: Career, catalog: TeamCatalog, today := "") -> Dictionary:
 	if career == null or catalog == null:
-		return {"events": [], "changed": false}
+		return {"events": [], "changed": false, "inbox_stop_id": ""}
 	var reference := str(today).substr(0, 10) if not str(today).is_empty() else career.date
 	# The hub runs the tick every time it opens; a day that was already ticked
 	# must cost nothing. Without this a career (or an older save, which has no
@@ -19,8 +19,9 @@ static func tick(career: Career, catalog: TeamCatalog, today := "") -> Dictionar
 	if marker.is_empty():
 		marker = career.date
 	if marker == reference:
-		return {"events": [], "changed": false}
+		return {"events": [], "changed": false, "inbox_stop_id": ""}
 	var before := _signature(career)
+	var before_inbox_id := _next_inbox_id(career)
 	var events: Array = []
 
 	# The tick is the calendar step, so every sub-step sees the same day.
@@ -47,6 +48,15 @@ static func tick(career: Career, catalog: TeamCatalog, today := "") -> Dictionar
 		reference))
 	events.append_array(CareerScouting.process_days(career, catalog, previous_incoming,
 		reference))
+	events.append_array(CareerYouthScouting.process_due(career, catalog, reference))
+	events.append_array(CareerYouthAcademy.process_due(career, catalog, reference))
+	CareerYouthGrowth.process_due(career, reference)
+
+	CareerInbox.ingest_events(career, catalog, events, reference)
+	CareerInbox.check_expiring_contracts(career, catalog, reference)
+	CareerInbox.process_due(career, catalog, reference)
+
+	var inbox_stop_id := _first_stop_since(career, before_inbox_id)
 
 	for event in events:
 		if event is Dictionary and str(event.get("message", "")).is_empty():
@@ -55,12 +65,46 @@ static func tick(career: Career, catalog: TeamCatalog, today := "") -> Dictionar
 	return {
 		"events": events,
 		"changed": before != _signature(career) or not events.is_empty(),
+		"inbox_stop_id": inbox_stop_id,
 	}
 
 
 static func _signature(career: Career) -> String:
 	# Cheap change probe: sizes and the balance cover every list the tick grows.
-	return "%d|%d|%d|%d|%d|%d|%d|%d|%s" % [
+	var inbox_total := 0
+	var inbox_unread := 0
+	var inbox_unresolved := 0
+	var inbox_raw = career.data.get("inbox")
+	if inbox_raw is Dictionary and inbox_raw.get("messages") is Array:
+		var msgs: Array = inbox_raw["messages"]
+		inbox_total = msgs.size()
+		for item in msgs:
+			if not (item is Dictionary):
+				continue
+			if not bool(item.get("read", false)):
+				inbox_unread += 1
+			if CareerInbox.has_unresolved_choice(item):
+				inbox_unresolved += 1
+	var ys = career.data.get("youth_scouting")
+	var ys_sig := "0|0|0"
+	if ys is Dictionary:
+		ys_sig = "%d|%d|%s" % [
+			(ys.get("reports", []) as Array).size() if ys.get("reports") is Array else 0,
+			(ys.get("missions", {}) as Dictionary).size() if ys.get("missions") is Dictionary else 0,
+			str(ys.get("pool_month", "")),
+		]
+	var ya = career.data.get("youth_academy")
+	var ya_count := (ya.get("players", []) as Array).size() \
+		if ya is Dictionary and ya.get("players") is Array else 0
+	var gen = career.data.get("generated_players")
+	var gen_count := 0
+	var gen_ovr_sum := 0
+	if gen is Dictionary:
+		gen_count = (gen as Dictionary).size()
+		for item in (gen as Dictionary).values():
+			if item is Dictionary:
+				gen_ovr_sum += int(roundf(float(item.get("overall", 0.0)) * 10.0))
+	return "%d|%d|%d|%d|%d|%d|%d|%d|%s|%d|%d|%d|%s|%d|%d|%d" % [
 		career.incoming_offers.size(),
 		career.world_transfers.size(),
 		career.transfer_offers.size(),
@@ -70,6 +114,13 @@ static func _signature(career: Career) -> String:
 		career.negotiations.size(),
 		career.player_ids.size(),
 		str(career.balance),
+		inbox_total,
+		inbox_unread,
+		inbox_unresolved,
+		ys_sig,
+		ya_count,
+		gen_count,
+		gen_ovr_sum,
 	]
 
 
@@ -78,3 +129,22 @@ static func _fallback_message(event: Dictionary) -> String:
 	if not player_name.is_empty():
 		return "%s: %s" % [str(event.get("type", "")), player_name]
 	return str(event.get("type", ""))
+
+
+static func _next_inbox_id(career: Career) -> int:
+	var raw = career.data.get("inbox")
+	if raw is Dictionary:
+		return maxi(1, int(raw.get("next_id", 1)))
+	return 1
+
+
+static func _first_stop_since(career: Career, min_id: int) -> String:
+	var raw = career.data.get("inbox")
+	if not (raw is Dictionary) or not (raw.get("messages") is Array):
+		return ""
+	for item in raw["messages"]:
+		if not (item is Dictionary) or not bool(item.get("stops_sim", false)):
+			continue
+		if CareerInbox._id_number(str(item.get("id", ""))) >= min_id:
+			return str(item.get("id", ""))
+	return ""

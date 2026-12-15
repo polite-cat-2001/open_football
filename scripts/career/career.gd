@@ -395,6 +395,64 @@ static func from_save(raw: Dictionary) -> Career:
 			payload[key] = "" if payload[key] == null else str(payload[key])
 	if payload.has("balance") and payload["balance"] != null:
 		payload["balance"] = _as_int(payload["balance"], 0)
+	if payload.has("inbox") and payload["inbox"] is Dictionary:
+		var inbox_raw: Dictionary = payload["inbox"]
+		inbox_raw["next_id"] = _as_int(inbox_raw.get("next_id"), 1)
+		if inbox_raw.has("emitted_keys"):
+			inbox_raw["emitted_keys"] = _string_array(inbox_raw.get("emitted_keys"))
+		if inbox_raw.has("messages"):
+			inbox_raw["messages"] = _dict_list(inbox_raw.get("messages"))
+		payload["inbox"] = inbox_raw
+	if payload.has("next_generated_player_id"):
+		payload["next_generated_player_id"] = _as_int(payload.get("next_generated_player_id"),
+			900_000_001)
+	if payload.has("generated_players") and payload["generated_players"] is Dictionary:
+		var gen_out := {}
+		for pid in payload["generated_players"]:
+			var item = payload["generated_players"][pid]
+			if not (item is Dictionary):
+				continue
+			var copy: Dictionary = (item as Dictionary).duplicate(true)
+			_int_fields(copy, ["height", "height_cm", "weight", "strong_foot",
+				"weak_foot", "skill_moves", "skin_color", "photo", "market_value"])
+			copy["citizenship"] = _string_array(copy.get("citizenship"))
+			copy["position_other"] = _string_array(copy.get("position_other"))
+			gen_out[str(pid)] = copy
+		payload["generated_players"] = gen_out
+	if payload.has("youth_scouting") and payload["youth_scouting"] is Dictionary:
+		var ys: Dictionary = (payload["youth_scouting"] as Dictionary).duplicate(true)
+		_int_fields(ys, ["next_scout_seq"])
+		for list_key in ["scouts", "pool"]:
+			if ys.get(list_key) is Array:
+				for s in ys[list_key]:
+					if s is Dictionary:
+						_int_fields(s, ["experience", "judgement", "price"])
+		if ys.get("missions") is Dictionary:
+			for sid in ys["missions"]:
+				var m = ys["missions"][sid]
+				if m is Dictionary:
+					_int_fields(m, ["duration_months", "reports_sent"])
+		if ys.get("reports") is Array:
+			for rep in ys["reports"]:
+				if not (rep is Dictionary):
+					continue
+				_int_fields(rep, ["months_observed"])
+				var est = rep.get("estimate")
+				if est is Dictionary:
+					_int_fields(est, ["ovr_min", "ovr_max", "pot_min", "pot_max"])
+					if est.get("stats") is Dictionary:
+						for sk in est["stats"]:
+							var pair = est["stats"][sk]
+							if pair is Array and pair.size() >= 2:
+								est["stats"][sk] = [_as_int(pair[0], 1), _as_int(pair[1], 1)]
+		payload["youth_scouting"] = ys
+	if payload.has("youth_academy") and payload["youth_academy"] is Dictionary:
+		var ya: Dictionary = (payload["youth_academy"] as Dictionary).duplicate(true)
+		if ya.get("players") is Array:
+			for entry in ya["players"]:
+				if entry is Dictionary:
+					_int_fields(entry, ["weekly_wage", "pot_min", "pot_max", "months_in_academy"])
+		payload["youth_academy"] = ya
 
 	if payload.has("schedule") and payload["schedule"] is Array:
 		var fixtures: Array = []

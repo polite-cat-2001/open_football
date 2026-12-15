@@ -333,9 +333,21 @@ func _check_hub_review(catalog: TeamCatalog, career: Career) -> void:
 	_check(career.date < season_end, "the hub opens before the season end")
 	_check(str(next_tile.get("_headline").text) == "SIMULATE",
 		"the hero offers the off-season advance")
-	next_tile.pressed.emit()
-	for _index in range(8):
-		await process_frame
+	var inbox_view = hub.get_node_or_null("Design/PanelWrap/Body/InboxView")
+	for _roll in range(12):
+		if career.date >= season_end:
+			break
+		if inbox_view != null and inbox_view.is_open():
+			hub.call("_close_inbox")
+			for _index in range(4):
+				await process_frame
+		next_tile.pressed.emit()
+		for _index in range(8):
+			await process_frame
+	if inbox_view != null and inbox_view.is_open():
+		hub.call("_close_inbox")
+		for _index in range(4):
+			await process_frame
 	_check(career.date == season_end,
 		"the hero rolls the calendar to the season end: " + career.date)
 	_check(str(next_tile.get("_headline").text) == "SEASON COMPLETE",

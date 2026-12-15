@@ -239,12 +239,16 @@ static func process_due(career: Career, catalog: TeamCatalog, today := "") -> Ar
 		_resolve_one(career, offer)
 		var player_id := str(offer.get("player_id", ""))
 		var player: Dictionary = {} if catalog == null \
-			else catalog.career_player(int(player_id), false)
+			else CareerPlayers.by_id(career, catalog, player_id, false)
+		var raw_team := str(player.get("team_id", ""))
+		var seller_club_id := CareerWorldMarket.current_club_id(career, player_id,
+			"" if raw_team == "0" else raw_team)
 		events.append({
 			"type": "transfer.offer.%s" % str(offer.get("status", "")),
 			"offer_id": str(offer.get("id", "")),
 			"player_id": player_id,
 			"player_name": str(player.get("name", "")),
+			"club_id": seller_club_id,
 			"kind": str(offer.get("kind", "transfer")),
 			"status": str(offer.get("status", "")),
 			"message": str(offer.get("message", "")),
@@ -368,7 +372,7 @@ static func _player(catalog: TeamCatalog, career: Career, player_id) -> Dictiona
 	var key := str(player_id)
 	if catalog == null or not key.is_valid_int():
 		return {}
-	var player := catalog.career_player(int(key), false)
+	var player := CareerPlayers.by_id(career, catalog, key, false)
 	if player.is_empty():
 		return {}
 	var team_id := int(player.get("team_id", 0))

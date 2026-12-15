@@ -53,6 +53,12 @@ var _rail_idle := true
 # The host draws this card on its dark, focused tile (the transfers landing):
 # the card then paints the slot palette instead of inverting itself on focus.
 var _inverted := false
+var _ovr_text := ""
+var _pot_text := ""
+var _custom_chips: Array = []
+var _has_custom_chips := false
+var _dimmed := false
+var _show_flag := false
 
 var _bg: Panel
 var _rail: ColorRect
@@ -154,6 +160,17 @@ static func crest_texture(player: Dictionary) -> Texture2D:
 		UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
 
 
+static func flag_texture(player: Dictionary) -> Texture2D:
+	var nat_id := str(player.get("nationality_id", player.get("country_id", "")))
+	var iso2 := str(player.get("nationality_iso2", player.get("iso2", "")))
+	if nat_id.is_empty() and iso2.is_empty():
+		return null
+	return UiAssets.usable_texture(UiAssets.country_flag({
+		"tm_id": nat_id,
+		"iso2": iso2,
+	}))
+
+
 # Lifecycle ------------------------------------------------------------------
 
 func _ready() -> void:
@@ -185,6 +202,14 @@ func setup(player: Dictionary, options := {}) -> void:
 		_rail_idle = bool(options["rail"])
 	if options.has("width"):
 		custom_minimum_size.x = float(options["width"])
+	_ovr_text = str(options.get("ovr_text", player.get("ovr_text", "")))
+	_pot_text = str(options.get("pot_text", player.get("pot_text", "")))
+	_has_custom_chips = options.has("custom_chips") or player.has("custom_chips")
+	var raw_chips = options.get("custom_chips", player.get("custom_chips", []))
+	_custom_chips = raw_chips if raw_chips is Array else []
+	_dimmed = bool(options.get("dimmed", false))
+	_show_flag = bool(options.get("show_flag", false))
+	modulate.a = 0.55 if _dimmed else 1.0
 	if _name == null:
 		return
 	_refresh()
@@ -346,14 +371,22 @@ func _tile_box(tone: Color) -> StyleBoxFlat:
 func _refresh() -> void:
 	_name.text = str(_player.get("name", "")).to_upper()
 	_photo.show_texture(face_texture(_player))
-	var tile := shows_overall_tile(_player)
+	var tile := not _ovr_text.is_empty() or shows_overall_tile(_player)
 	_ovr_tile.visible = tile
 	if tile:
-		var ovr := int(round(float(_player.get("overall", 0))))
-		_ovr_tile_label.text = str(ovr)
-	_crest.texture = crest_texture(_player)
+		if not _ovr_text.is_empty():
+			_ovr_tile_label.text = _ovr_text
+		else:
+			var ovr := int(round(float(_player.get("overall", 0))))
+			_ovr_tile_label.text = str(ovr)
+	if _show_flag:
+		_crest.texture = flag_texture(_player)
+		_crest.stretch_mode = TextureRect.STRETCH_SCALE
+	else:
+		_crest.texture = crest_texture(_player)
+		_crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_crest.visible = _crest.texture != null
-	_age.text = age_text(_player)
+	_age.text = age_text(_player) + ("" if _pot_text.is_empty() else " · POT %s" % _pot_text)
 	var group := str(_player.get("position_group", ""))
 	_pos.text = position_code(str(_player.get("position", "")), group)
 	var dot_box := _pos_dot.get_theme_stylebox(&"panel") as StyleBoxFlat
@@ -364,13 +397,19 @@ func _refresh() -> void:
 
 
 func _refresh_chips() -> void:
-	# A free agent is obvious from the missing crest, the transfer list from the
-	# player actions, and the shortlist likewise — the card only carries the
-	# states that change how a club can move for him.
 	var labels: Array[String] = []
-	var status := str(_player.get("status", ""))
-	if status == "loan" or status == "blocked":
-		labels.append(status_label(status))
+	if _has_custom_chips:
+		for item in _custom_chips:
+			var s := str(item).strip_edges()
+			if not s.is_empty():
+				labels.append(s)
+	else:
+		# A free agent is obvious from the missing crest, the transfer list from the
+		# player actions, and the shortlist likewise — the card only carries the
+		# states that change how a club can move for him.
+		var status := str(_player.get("status", ""))
+		if status == "loan" or status == "blocked":
+			labels.append(status_label(status))
 	for index in _chip_panels.size():
 		var used := index < labels.size()
 		_chip_panels[index].visible = used
@@ -391,12 +430,22 @@ func _layout_content() -> void:
 
 	_photo.position = Vector2(PAD, maxf(0.0, size.y - PHOTO_H))
 	_photo.size = Vector2(PHOTO_W, PHOTO_H)
+	var badge_w := 0.0
 	if _crest.visible:
-		_crest.position = Vector2(size.x - 10.0 - CREST, 10.0)
-		_crest.size = Vector2(CREST, CREST)
+		if _show_flag and _crest.texture != null:
+			var tex_sz := Vector2(_crest.texture.get_size())
+			var fh := 18.0
+			var fw := clampf(roundf(fh * (tex_sz.x / maxf(1.0, tex_sz.y))), 20.0, 30.0)
+			_crest.position = Vector2(size.x - 10.0 - fw, 10.0)
+			_crest.size = Vector2(fw, fh)
+			badge_w = fw + 6.0
+		else:
+			_crest.position = Vector2(size.x - 10.0 - CREST, 10.0)
+			_crest.size = Vector2(CREST, CREST)
+			badge_w = CREST + 6.0
 
 	var text_x := PAD + PHOTO_W + MAIN_GAP
-	var text_w := maxf(60.0, size.x - text_x - PAD - (CREST + 6.0 if _crest.visible else 0.0))
+	var text_w := maxf(60.0, size.x - text_x - PAD - badge_w)
 	# The prototype centres the name / meta / state block against the portrait.
 	# The name is one line (ellipsis): under 0.1% of the database names wrap.
 	var name_h := _name.get_theme_font(&"font").get_height(

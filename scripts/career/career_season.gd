@@ -668,6 +668,8 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 	CareerSquad.rollover_values(career, CareerSquad.roster(
 		catalog, career, int(career.club_id), false))
 	CareerCondition.reset_season_state(career)
+	CareerInbox.reset_season(career)
+	CareerYouthAcademy.on_season_reset(career)
 	# The gap between the last match and the new season start stays market-free.
 	career.incoming_market_date = new_start
 	career.world_market_date = new_start
@@ -1219,7 +1221,9 @@ static func play_next_match(career: Career, league_clubs: Array,
 			continue
 		results[fixture_id] = simulate(career.seed, match, strengths)
 
-	career.data["date"] = add_days(str(fixture.get("date", "")), 1)
+	var next_day := add_days(str(fixture.get("date", "")), 1)
+	if next_day > career.date:
+		career.data["date"] = next_day
 	var score: Dictionary = results.get(str(fixture.get("id", "")), {})
 	var journal: Array = career.data.get("journal", [])
 	journal.append({

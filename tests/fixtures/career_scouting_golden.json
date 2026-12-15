@@ -317,6 +317,7 @@
     "countries": [
      "United States",
      "Canada",
+     "Mexico",
      "Costa Rica",
      "Panama",
      "Nicaragua",
@@ -339,8 +340,7 @@
      "Ecuador",
      "Paraguay",
      "Bolivia",
-     "Venezuela",
-     "Mexico"
+     "Venezuela"
     ]
    },
    {

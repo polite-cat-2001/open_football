@@ -334,6 +334,7 @@ class Tile extends Control:
 				arrow.add_theme_stylebox_override(&"panel", arrow_box)
 				(row["%s_label" % arrow_key] as Label).add_theme_color_override(
 					&"font_color", UiTokens.FOCUS_MARK if _focused else UiTokens.INK_2)
+		UiTileMotion.apply_focus(self, _focused)
 
 
 	func _badge_box() -> StyleBoxFlat:
@@ -574,8 +575,9 @@ func _layout() -> void:
 		var column := index % GRID_COLUMNS
 		var row := floori(float(index) / GRID_COLUMNS)
 		var tile := _tiles[index] as Control
-		tile.position = Vector2(column * (cell_w + GAP), row * (cell_h + GAP))
-		tile.size = Vector2(cell_w, cell_h)
+		var tile_rect := Rect2(column * (cell_w + GAP), row * (cell_h + GAP), cell_w, cell_h)
+		UiTileMotion.set_base_rect(tile, tile_rect,
+			UiTileMotion.grid_push(tile_rect, Vector2(size.x, grid_h)), _focus == index)
 	var action_w := cell_w
 	_reset_rect = Rect2(size.x - action_w, grid_h + GAP, action_w, ACTION_H)
 	_search_rect = Rect2(_reset_rect.position.x - GAP - action_w, _reset_rect.position.y,
@@ -586,8 +588,8 @@ func _layout() -> void:
 
 func _place_action(index: int, rect: Rect2) -> void:
 	var panel := _actions[index]["panel"] as PanelContainer
-	panel.position = rect.position
-	panel.size = rect.size
+	UiTileMotion.set_base_rect(panel, rect,
+		UiTileMotion.grid_push(rect, size), _focus == SEARCH_ACTION + index)
 
 
 # Content --------------------------------------------------------------------
@@ -963,6 +965,7 @@ func _apply_action_state(index: int, focused: bool) -> void:
 	elif index == 0:
 		color = UiTokens.RAIL
 	label.add_theme_color_override(&"font_color", color)
+	UiTileMotion.apply_focus(action["panel"] as Control, focused)
 
 
 # Input ----------------------------------------------------------------------

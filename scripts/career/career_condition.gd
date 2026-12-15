@@ -136,7 +136,7 @@ static func blocked_player_ids(career: Career) -> Array:
 
 
 static func apply_match_outcome(career: Career, fixture: Dictionary, setup: Dictionary,
-		match: Dictionary, competition_id: String = "") -> void:
+		match: Dictionary, competition_id: String = "") -> Array:
 	var side := "home" if bool(setup.get("home", false)) else "away"
 	var competition := competition_id if not competition_id.is_empty() \
 		else competition_key(career)
@@ -152,20 +152,35 @@ static func apply_match_outcome(career: Career, fixture: Dictionary, setup: Dict
 
 	var states: Dictionary = career.data.get("player_state", {})
 	var suspended_before := {}
+	var injured_before := {}
 	for player_id in states:
 		var state = states[player_id]
-		if state is Dictionary and int(_dict(state.get("suspension")).get("matches", 0)) > 0:
+		if not (state is Dictionary):
+			continue
+		if int(_dict(state.get("suspension")).get("matches", 0)) > 0:
 			suspended_before[str(player_id)] = true
+		if state.get("injury"):
+			injured_before[str(player_id)] = true
+	for raw_pid in career.player_ids:
+		var pid := str(raw_pid)
+		if suspended_before.has(pid) or injured_before.has(pid):
+			continue
+		var pstate := _player_state(career, pid)
+		pstate["available_matches"] = int(pstate.get("available_matches", 0)) + 1
 
 	var minutes := {}
 	for player in starters:
 		minutes[str(player["id"])] = 90
 	var blocks := {}
+	var player_names := {}
 	for player in starters + bench:
+		var pid := str(player["id"])
 		var state := _player_state(career, player["id"])
-		blocks[str(player["id"])] = [
+		blocks[pid] = [
 			state["stats"], competition_stats(state, competition),
 		]
+		player_names[pid] = str(player.get("name", ""))
+	var outcome_events: Array = []
 
 	for event in events:
 		var minute := int(event.get("minute", 0))
@@ -197,18 +212,39 @@ static func apply_match_outcome(career: Career, fixture: Dictionary, setup: Dict
 				_bump(by_competition, "yellow")
 				if int(total.get("yellow", 0)) % YELLOW_SUSPENSION_THRESHOLD == 0:
 					_add_suspension(_player_state(career, player_id), "yellow")
+					outcome_events.append({
+						"type": "squad.suspension",
+						"player_id": player_id,
+						"player_name": str(player_names.get(player_id, "")),
+						"detail": "yellow",
+					})
 			"red":
 				_bump(total, "red")
 				_bump(by_competition, "red")
 				minutes[player_id] = mini(int(minutes.get(player_id, 90)), minute)
 				_add_suspension(_player_state(career, player_id), "red")
+				outcome_events.append({
+					"type": "squad.suspension",
+					"player_id": player_id,
+					"player_name": str(player_names.get(player_id, "")),
+					"detail": "red",
+				})
 			"injury":
 				var state := _player_state(career, player_id)
 				var fallback := _injury_for(career, fixture, player_id)
+				var injury_type := str(event.get("injury_type", fallback["type"]))
+				var injury_until := str(event.get("injury_until", fallback["until"]))
 				state["injury"] = {
-					"type": str(event.get("injury_type", fallback["type"])),
-					"until": str(event.get("injury_until", fallback["until"])),
+					"type": injury_type,
+					"until": injury_until,
 				}
+				outcome_events.append({
+					"type": "squad.injury",
+					"player_id": player_id,
+					"player_name": str(player_names.get(player_id, "")),
+					"detail": injury_type,
+					"until": injury_until,
+				})
 
 	for player in starters:
 		var total: Dictionary = blocks[str(player["id"])][0]
@@ -258,6 +294,7 @@ static func apply_match_outcome(career: Career, fixture: Dictionary, setup: Dict
 			state["suspension"] = next
 		else:
 			state["suspension"] = null
+	return outcome_events
 
 
 static func _player_state(career: Career, player_id) -> Dictionary:

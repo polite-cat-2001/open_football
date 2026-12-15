@@ -205,9 +205,12 @@ func _check_hub_advance(catalog: TeamCatalog) -> void:
 	if hub == null or hub.name != "CareerHub":
 		return
 	var next_tile = hub.get_node("Design/PanelWrap/Body/Grid/NextTile")
-	next_tile.pressed.emit()
-	for _index in range(6):
-		await process_frame
+	for _attempt in range(10):
+		if ui_career.date >= "2026-08-15":
+			break
+		next_tile.pressed.emit()
+		for _index in range(6):
+			await process_frame
 	_check(ui_career.date == "2026-08-15", "NEXT advances the career to the match day")
 	var hints = hub.get_node("Design/PanelWrap/Hints")
 	_check(hints.status_text().begins_with("Advanced to"),

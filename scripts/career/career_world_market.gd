@@ -376,11 +376,15 @@ static func club_market_stats(catalog: TeamCatalog) -> Dictionary:
 	return _market_stats
 
 
-static func player_by_id(catalog: TeamCatalog, player_id) -> Dictionary:
+static func player_by_id(catalog: TeamCatalog, player_id,
+		career: Career = null) -> Dictionary:
+	var key := str(player_id)
+	if career != null and CareerPlayers.is_generated(career, key):
+		var gen := CareerPlayers.by_id(career, catalog, key, false)
+		return CareerSearch._row_from_player(gen) if not gen.is_empty() else {}
 	if catalog == null:
 		return {}
 	_ensure_cache(catalog)
-	var key := str(player_id)
 	if not key.is_valid_int():
 		return {}
 	var cached = _by_id.get(key)
@@ -492,7 +496,7 @@ static func _load_squads(career: Career, catalog: TeamCatalog, club_ids: Array) 
 	var lookup := func(player_ids: Array) -> Array:
 		var players: Array = []
 		for player_id in player_ids:
-			var row := player_by_id(catalog, player_id)
+			var row := player_by_id(catalog, player_id, career)
 			if not row.is_empty():
 				players.append(row)
 		return players

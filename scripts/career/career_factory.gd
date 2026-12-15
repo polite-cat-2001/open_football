@@ -126,6 +126,8 @@ static func create(
 		"last_tick_date": season_start,
 	})
 	CareerSquad.ensure_finances(career, squad)
+	CareerYouthScouting.ensure_initialized(career, catalog)
+	CareerYouthAcademy.ensure_initialized(career, catalog)
 	if not confederation_block.is_empty():
 		CareerConfederation.ensure(career, catalog)
 	return career
