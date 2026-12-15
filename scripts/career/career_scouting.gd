@@ -121,9 +121,9 @@ static func scout_pool(career: Career) -> Array:
 
 
 static func ensure_scouts(career: Career) -> void:
-	var scouts := _scouts(career)
-	if not scouts.is_empty():
+	if career.data.get("scouts") is Array:
 		return
+	var scouts := _scouts(career)
 	var pool := scout_pool(career)
 	for index in range(INITIAL_SCOUTS):
 		var scout: Dictionary = (pool[index] as Dictionary).duplicate(true)
@@ -737,7 +737,7 @@ static func _duration(career: Career, kind: String, scout_id: String,
 		player_id: String) -> int:
 	if kind != "report":
 		return 0
-	for scout in _scouts(career) + scout_pool(career):
+	for scout in _scouts_read(career) + scout_pool(career):
 		if str(scout.get("id", "")) == scout_id:
 			return report_days(int(scout.get("experience", 1)))
 	return 0
@@ -821,7 +821,7 @@ static func _report_progress(career: Career, report: Dictionary) -> Dictionary:
 
 static func _scout(career: Career, scout_id) -> Dictionary:
 	var key := str(scout_id)
-	for scout in _scouts(career):
+	for scout in _scouts_read(career):
 		if str(scout.get("id", "")) == key:
 			return scout
 	return {}
@@ -856,6 +856,11 @@ static func _country_index(catalog: TeamCatalog) -> Dictionary:
 		if not name.is_empty():
 			result[name] = country
 	return result
+
+
+static func _scouts_read(career: Career) -> Array:
+	var scouts = career.data.get("scouts")
+	return scouts if scouts is Array else []
 
 
 static func _scouts(career: Career) -> Array:

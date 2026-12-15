@@ -142,6 +142,8 @@ func _run() -> void:
 		"same-league switch preserves existing league_id, schedule and results")
 	_check(CareerBoard.trust(career, catalog) == 75 and int(career.data["manager_salary"]) == 65_000,
 		"switch_club resets TRUST to 75 and applies offer salary")
+	_check((CareerScouting.snapshot(career, catalog).get("scouts", []) as Array).size() == 2,
+		"switch_club grants the new club its two starting scouts")
 
 	# 5. Cross-country mid-season club switch rebuilds & catch-up simulates new league up to career.date
 	career.data["date"] = "2026-11-15"
