@@ -286,6 +286,7 @@ func _demo_order_entries(first_id := 100, names: Array = []) -> Array:
 
 func _demo_taker_candidates() -> Array:
 	var captions: Array = DEMO_NAMES
+	var roles := ["GK", "CB", "CB", "LB", "RB", "DM", "CM", "CM", "LM", "RM", "ST"]
 	var entries: Array = []
 	for index in captions.size():
 		entries.append({
@@ -293,6 +294,15 @@ func _demo_taker_candidates() -> Array:
 			"team": 0,
 			"name": captions[index],
 			"role": "goalkeeper" if index == 0 else "player",
+			"pos": roles[index] if index < roles.size() else "CM",
+			"ovr": 68 + (index * 7) % 22,
+			"stats": {
+				"technical_shot": (52 + (index * 11) % 38) / 100.0,
+				"physical_shotpower": (58 + (index * 9) % 34) / 100.0,
+				"technical_highpass": (55 + (index * 13) % 36) / 100.0,
+				"technical_shortpass": (60 + (index * 7) % 30) / 100.0,
+				"mental_calmness": (56 + (index * 5) % 36) / 100.0,
+			},
 			"current": index == 4,
 		})
 	return entries
@@ -381,7 +391,11 @@ func set_state(index: int) -> void:
 	hud.apply_snapshot(baseline, int(snap.get("display_player", -1)), 0, false,
 		"Afternoon")
 	if state_name == "SET-PIECE TAKER":
-		hud.show_taker_menu_demo(_demo_taker_candidates(), 4)
+		hud.show_taker_menu_demo(_demo_taker_candidates(), 4, {
+			"piece_type": 3,
+			"team_name": "TIGRES",
+			"crest": UiAssets.package_crest({"database_id": 1}),
+		})
 	hud.apply_snapshot(snap, int(snap.get("display_player", -1)), 0, false,
 		"Afternoon")
 	shootout.update(snap, 0.0)

@@ -338,7 +338,9 @@ func toggle_taker_menu(owner_kind: String = "keyboard", owner_device: int = 0) -
 	if candidates.is_empty():
 		_runtime.close_set_piece_taker_menu()
 		return false
-	return taker_menu.open(candidates, owner_kind, owner_device)
+	var enriched := _enrich_taker_candidates(candidates, snap)
+	var context := _taker_menu_context(enriched, snap)
+	return taker_menu.open(enriched, owner_kind, owner_device, -1, context)
 
 
 func handle_taker_menu_key(event: InputEventKey) -> bool:
@@ -364,10 +366,91 @@ func close_taker_menu(apply_choice: bool) -> void:
 		taker_menu.close(apply_choice)
 
 
-func show_taker_menu_demo(candidates: Array, current_index: int = -1) -> void:
+func show_taker_menu_demo(candidates: Array, current_index: int = -1,
+		context: Dictionary = {}) -> void:
 	if taker_menu == null:
 		return
-	taker_menu.open(candidates, "keyboard", 0, current_index)
+	taker_menu.open(candidates, "keyboard", 0, current_index, context)
+
+
+func _enrich_taker_candidates(candidates: Array, snap: Dictionary) -> Array:
+	var result: Array = []
+	var team := _taker_team_index(candidates, snap)
+	var squad_by_id: Dictionary = {}
+	if team >= 0 and _runtime != null and _runtime.has_method("get_squad"):
+		var squad: Dictionary = _runtime.get_squad(team)
+		for raw_player in squad.get("players", []):
+			if raw_player is Dictionary:
+				squad_by_id[int(raw_player.get("id", -1))] = raw_player
+	var side := "home" if team == 0 else ("away" if team == 1 else "")
+	var pkg_by_db: Dictionary = {}
+	var pkg_by_name: Dictionary = {}
+	if not side.is_empty():
+		for raw_pkg in _package.get(side, {}).get("players", []):
+			if not (raw_pkg is Dictionary):
+				continue
+			var db_id := int(raw_pkg.get("database_id", -1))
+			if db_id > 0:
+				pkg_by_db[db_id] = raw_pkg
+			var last_name := str(raw_pkg.get("last_name", "")).strip_edges().to_lower()
+			if not last_name.is_empty():
+				pkg_by_name[last_name] = raw_pkg
+	for raw in candidates:
+		if not (raw is Dictionary):
+			continue
+		var entry: Dictionary = (raw as Dictionary).duplicate(true)
+		var pid := int(entry.get("id", -1))
+		var squad_entry: Dictionary = squad_by_id.get(pid, {})
+		var pos := str(squad_entry.get("role", "")).strip_edges().to_upper()
+		if pos.is_empty() and str(entry.get("role", "")) == "goalkeeper":
+			pos = "GK"
+		if not pos.is_empty():
+			entry["pos"] = pos
+		var pkg_player: Dictionary = {}
+		var db_id := int(squad_entry.get("database_id", -1))
+		if db_id > 0 and pkg_by_db.has(db_id):
+			pkg_player = pkg_by_db[db_id]
+		else:
+			var key_name := str(entry.get("name", "")).strip_edges().to_lower()
+			if pkg_by_name.has(key_name):
+				pkg_player = pkg_by_name[key_name]
+		if not pkg_player.is_empty():
+			var stats: Dictionary = pkg_player.get("stats", {})
+			if not stats.is_empty():
+				entry["stats"] = stats.duplicate()
+			var ovr := int(round(float(pkg_player.get("base_stat", 0.0)) * 100.0))
+			if ovr <= 0 and not stats.is_empty():
+				ovr = int(round(PlayerStats.average(stats) * 100.0))
+			if ovr > 0:
+				entry["ovr"] = ovr
+		result.append(entry)
+	return result
+
+
+func _taker_menu_context(candidates: Array, snap: Dictionary) -> Dictionary:
+	var piece := int(snap.get("referee_set_piece", 0))
+	if piece == 0:
+		piece = int(snap.get("set_piece_type", 0))
+	var team := _taker_team_index(candidates, snap)
+	var side := "home" if team == 0 else ("away" if team == 1 else "")
+	var team_pkg: Dictionary = _package.get(side, {}) if not side.is_empty() else {}
+	var team_name := str(team_pkg.get("name", "")).strip_edges()
+	if team_name.is_empty() and team >= 0:
+		team_name = str(snap.get("team%d_name" % team, "")).strip_edges()
+	return {
+		"piece_type": piece,
+		"team_name": team_name,
+		"crest": UiAssets.package_crest(team_pkg) if not team_pkg.is_empty() else null,
+	}
+
+
+func _taker_team_index(candidates: Array, snap: Dictionary) -> int:
+	if not candidates.is_empty() and candidates[0] is Dictionary:
+		var team := int((candidates[0] as Dictionary).get("team", -1))
+		if team in [0, 1]:
+			return team
+	var ref_team := int(snap.get("referee_team", -1))
+	return ref_team if ref_team in [0, 1] else -1
 
 
 func _owns_taker_menu(kind: String, device: int, snap: Dictionary = {}) -> bool:
@@ -446,7 +529,8 @@ func _sync_taker_ui(snap: Dictionary, display_player_id: int) -> void:
 	if bool(snap.get("in_set_piece", false)) \
 			and piece in [2, 3, 4, 6] \
 			and not bool(snap.get("shootout_active", false)) \
-			and not paused and not _replay_mode:
+			and not paused and not _replay_mode \
+			and not is_taker_menu_open():
 		var role := int(snap.get("set_piece_role", 0))
 		if bool(snap.get("set_piece_local_taker", false)) \
 				and (taker_menu == null or not taker_menu.is_open()):
