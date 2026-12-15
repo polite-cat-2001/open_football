@@ -220,6 +220,9 @@ func _normalize_kit(kit: Dictionary) -> Dictionary:
 		id = "main"
 	var shirt := _color_string(kit.get("shirt"), FALLBACK_PALETTE[0])
 	var shorts := _color_string(kit.get("shorts"), FALLBACK_PALETTE[1])
+	var socks_raw = kit.get("socks", null)
+	var socks := _color_string(socks_raw, _parse_color(shirt, FALLBACK_PALETTE[0])) \
+		if socks_raw != null and not str(socks_raw).strip_edges().is_empty() else shirt
 	var pattern := str(kit.get("pattern", "plain"))
 	if not ["plain", "stripes", "halves", "hoops", "sash"].has(pattern):
 		pattern = "plain"
@@ -233,18 +236,21 @@ func _normalize_kit(kit: Dictionary) -> Dictionary:
 		"label": str(KIT_LABELS.get(id, id.to_upper())),
 		"shirt": shirt,
 		"shorts": shorts,
+		"socks": socks,
 		"pattern": pattern,
 		"pattern_color": pattern_color,
 	}
 
 
 func _kit(id: String, shirt: Color, shorts: Color, pattern: String,
-		pattern_color) -> Dictionary:
+		pattern_color, socks = null) -> Dictionary:
+	var socks_color: Color = socks if socks is Color else shirt
 	return {
 		"id": id,
 		"label": str(KIT_LABELS.get(id, id.to_upper())),
 		"shirt": shirt.to_html(false),
 		"shorts": shorts.to_html(false),
+		"socks": socks_color.to_html(false),
 		"pattern": pattern,
 		"pattern_color": pattern_color,
 	}

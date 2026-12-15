@@ -13,7 +13,7 @@ The output is a compact ``databases/default/kits.json`` consumed by
 
     { "version": 1,
       "teams": { "<tm_id>": { "name": "...", "kits": [
-          {"id": "main", "shirt": "#...", "shorts": "#...",
+          {"id": "main", "shirt": "#...", "shorts": "#...", "socks": "#...",
            "pattern": "plain", "pattern_color": null}, ... ] } } }
 
 Only the four outfield kits are exported; the goalkeeper kits are not part of
@@ -41,10 +41,10 @@ KIT_IDS = ("main", "white", "black", "reserve")
 KIT_PATTERNS = {"plain", "stripes", "halves", "hoops", "sash"}
 FALLBACK_PALETTE = ["#F5F7FA", "#171B3F", "#5A5F78", "#1D2138"]
 FALLBACK_KITS = {
-    "main": {"shirt": 0, "shorts": 1, "pattern": "plain", "pattern_color": None},
-    "white": {"shirt": 0, "shorts": 0, "pattern": "plain", "pattern_color": None},
-    "black": {"shirt": 1, "shorts": 1, "pattern": "plain", "pattern_color": None},
-    "reserve": {"shirt": 2, "shorts": 1, "pattern": "plain", "pattern_color": None},
+    "main": {"shirt": 0, "shorts": 1, "socks": 0, "pattern": "plain", "pattern_color": None},
+    "white": {"shirt": 0, "shorts": 0, "socks": 0, "pattern": "plain", "pattern_color": None},
+    "black": {"shirt": 1, "shorts": 1, "socks": 1, "pattern": "plain", "pattern_color": None},
+    "reserve": {"shirt": 2, "shorts": 1, "socks": 2, "pattern": "plain", "pattern_color": None},
 }
 
 
@@ -69,10 +69,14 @@ def kit_colors(palette: list[str], spec: dict | None) -> dict:
     pattern = spec.get("pattern")
     if pattern not in KIT_PATTERNS:
         pattern = "plain"
+    shirt = palette_color(palette, spec.get("shirt"), FALLBACK_PALETTE[0])
+    shorts = palette_color(palette, spec.get("shorts"), FALLBACK_PALETTE[0])
+    socks = palette_color(palette, spec.get("socks"), shirt)
     pattern_color = palette_color(palette, spec.get("pattern_color"), "#000000")
     return {
-        "shirt": palette_color(palette, spec.get("shirt"), FALLBACK_PALETTE[0]),
-        "shorts": palette_color(palette, spec.get("shorts"), FALLBACK_PALETTE[0]),
+        "shirt": shirt,
+        "shorts": shorts,
+        "socks": socks,
         "pattern": pattern,
         "pattern_color": pattern_color if pattern != "plain" else None,
     }

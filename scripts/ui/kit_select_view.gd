@@ -27,6 +27,7 @@ var _error := false
 var _status_text := ""
 var _status_error := false
 var _back_label := "back"
+var _pending_move_delta := {0: 0, 1: 0}
 
 
 func _ready() -> void:
@@ -137,6 +138,8 @@ func _apply_panel(side: int) -> void:
 		return
 	var data := side_state.duplicate(true)
 	data["focus"] = _visible_focus(side)
+	data["move_delta"] = int(_pending_move_delta.get(side, 0))
+	_pending_move_delta[side] = 0
 	panel.setup(data)
 
 
@@ -267,8 +270,10 @@ func _handle_move(direction: Vector2i, input: Dictionary) -> void:
 	if side < 0 or not _is_live(side):
 		return
 	if direction == Vector2i.LEFT:
+		_pending_move_delta[side] = -1
 		side_move_requested.emit(side, -1, input)
 	elif direction == Vector2i.RIGHT:
+		_pending_move_delta[side] = 1
 		side_move_requested.emit(side, 1, input)
 
 
