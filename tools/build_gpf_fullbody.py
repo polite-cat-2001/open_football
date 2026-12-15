@@ -72,6 +72,15 @@ MATERIALS = {
 # (humanoidbase.cpp:145-167,425-427). Текстуру цвета волос рантайм подменяет.
 HAIR_STYLES = ("bald", "short01", "short02", "medium01", "medium02", "long01")
 HAIR_TEXTURE = "objects/players/textures/hair/darkblonde.png"
+# В масштабе 1:1 (базовый рост 1.92 м) тесные причёски пересекают череп
+# (лоб до +6.9 мм, затылок за ушами до +4.6 мм): в оригинале это маскировалось
+# тем, что fullbody сжимался zMultiplier = height/1.92 (~0.94), а причёска не
+# масштабировалась (humanoidbase.cpp:312-314,425-427). Поскольку у нас тело и
+# волосы масштабируются вместе, равномерно разводим тесные стили от их пивота
+# сферы (*TM_ROW3 в .ase): ≥2.2 мм зазора везде без искажения нормалей.
+HAIR_FIT_STYLES = ("short01", "short02", "medium01", "medium02")
+HAIR_FIT_PIVOT = Vector((0.0, -0.009, 0.176))
+HAIR_FIT_SCALE = 1.08
 
 # Плоский двухцветный кит. Цвета нейтральные: ничей клуб не угадывается.
 KIT_SIZE = 512
@@ -348,7 +357,14 @@ def build_hair(data_dir, arm_obj):
             print("!! нет причёски %s" % src)
             continue
         for obj in (o for o in ase.parse_ase(src) if o["verts"]):
-            verts = [rest @ Vector(co) for co in obj["verts"]]
+            if style in HAIR_FIT_STYLES:
+                local_verts = [
+                    HAIR_FIT_PIVOT + (Vector(co) - HAIR_FIT_PIVOT) * HAIR_FIT_SCALE
+                    for co in obj["verts"]
+                ]
+            else:
+                local_verts = [Vector(co) for co in obj["verts"]]
+            verts = [rest @ v for v in local_verts]
             rows = normalized_rows(obj["tm"])
             loop_normals = None
             if obj["normals"]:
