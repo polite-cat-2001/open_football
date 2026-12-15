@@ -126,6 +126,9 @@ static func create(
 		"last_tick_date": season_start,
 	})
 	CareerSquad.ensure_finances(career, squad)
+	CareerFinances.init_for_club(career, catalog, squad)
+	CareerBoard.init_for_club(career, catalog, 1.0)
+	CareerSummary.ensure_initialized(career, catalog)
 	CareerYouthScouting.ensure_initialized(career, catalog)
 	CareerYouthAcademy.ensure_initialized(career, catalog)
 	if not confederation_block.is_empty():
@@ -751,6 +754,27 @@ static func ensure_schedule(career: Career, league_club_ids: Array) -> void:
 
 
 static func snapshot(catalog: TeamCatalog, career: Career) -> Dictionary:
+	if bool(career.data.get("unemployed", false)) or career.club_id.is_empty():
+		return {
+			"version": career.version,
+			"id": career.id,
+			"seed": career.seed,
+			"date": career.date,
+			"created_at": career.created_at,
+			"updated_at": career.updated_at,
+			"unemployed": true,
+			"manager": career.manager.to_save(),
+			"club": {},
+			"squad": {},
+			"season": {
+				"season_end": CareerJobs.next_offer_window_date(career.date),
+				"next": null,
+				"standings": [],
+				"rounds_played": 0,
+				"rounds_total": 0,
+				"complete": false,
+			},
+		}
 	var club := catalog.career_club(int(career.club_id))
 	if club.is_empty():
 		return {}
@@ -791,6 +815,27 @@ static func list_entries(store: CareerSaveStore, catalog: TeamCatalog) -> Array:
 	for entry in store.scan():
 		var career = entry.get("career")
 		if career != null:
+			if bool(career.data.get("unemployed", false)) or career.club_id.is_empty():
+				items.append({
+					"id": career.id,
+					"version": career.version,
+					"seed": career.seed,
+					"date": career.date,
+					"created_at": career.created_at,
+					"updated_at": career.updated_at,
+					"manager_name": career.manager.name,
+					"unemployed": true,
+					"club_id": "",
+					"club_name": "UNEMPLOYED",
+					"club_logo": "",
+					"league_name": "FREE AGENT",
+					"country_name": "",
+					"club": {},
+					"league": {},
+					"compatible": true,
+					"problem": "",
+				})
+				continue
 			var club := catalog.career_club(int(career.club_id))
 			if club.is_empty():
 				items.append(_raw_entry(

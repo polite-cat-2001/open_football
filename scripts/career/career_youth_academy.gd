@@ -15,6 +15,13 @@ const NARROW_INTERVAL_DAYS := 30
 
 # --- initialization --------------------------------------------------------
 
+static func reset_for_club(career: Career, catalog: TeamCatalog) -> void:
+	if career == null:
+		return
+	career.data.erase("youth_academy")
+	ensure_initialized(career, catalog)
+
+
 static func ensure_initialized(career: Career, catalog: TeamCatalog) -> void:
 	if career == null or catalog == null:
 		return
@@ -219,7 +226,7 @@ static func sign_to_academy(career: Career, catalog: TeamCatalog,
 	var players: Array = store["players"]
 	if players.size() >= MAX_ACADEMY_PLAYERS:
 		return _fail("youth academy is full (16 / 16)")
-	if not CareerSquad.wage_fund_ok(career, "", YOUTH_WEEKLY_WAGE):
+	if not CareerFinances.can_afford_wage(career, YOUTH_WEEKLY_WAGE):
 		return _fail("not enough wage budget to sign this prospect")
 
 	var player := CareerPlayers.raw_generated(career, player_id)
@@ -244,6 +251,8 @@ static func sign_to_academy(career: Career, catalog: TeamCatalog,
 		"wait_until": "",
 	}
 	players.append(entry)
+	CareerFinances.adjust_wage_budget(career, YOUTH_WEEKLY_WAGE)
+	CareerBoard.on_youth_event(career, catalog, "signed")
 	player["last_growth_date"] = career.date
 	_journal(career, "youth.signed", {"player_id": player_id, "weekly_wage": YOUTH_WEEKLY_WAGE})
 	return {"ok": true, "error": "", "entry": entry}
@@ -262,8 +271,10 @@ static func release_from_academy(career: Career, player_id: String) -> Dictionar
 	if idx < 0:
 		return _fail("player is not in the youth academy")
 	var entry: Dictionary = players[idx]
+	var youth_wage := int(entry.get("weekly_wage", YOUTH_WEEKLY_WAGE))
 	var msg_id := str(entry.get("ultimatum_msg_id", ""))
 	players.remove_at(idx)
+	CareerFinances.adjust_wage_budget(career, -youth_wage)
 	CareerPlayers.erase_generated(career, player_id)
 	if not msg_id.is_empty():
 		CareerInbox.resolve_external(career, msg_id, "release",
@@ -308,6 +319,7 @@ static func promote_to_first_team(career: Career, catalog: TeamCatalog,
 	CareerWorldMarket.apply_delta(career, career.club_id, player_id, true)
 
 	var senior_wage := int(check.get("senior_wage", CareerSquad.MIN_WEEKLY_WAGE))
+	var youth_wage := int(entry.get("weekly_wage", YOUTH_WEEKLY_WAGE))
 	var hydrated := CareerPlayers.by_id(career, catalog, player_id, true)
 	var contracts: Dictionary = career.player_contracts
 	contracts[player_id] = {
@@ -317,6 +329,8 @@ static func promote_to_first_team(career: Career, catalog: TeamCatalog,
 		"release_clause": CareerSearch.release_clause(career, hydrated, player_id),
 	}
 	career.player_contracts = contracts
+	CareerFinances.adjust_wage_budget(career, senior_wage - youth_wage)
+	CareerBoard.on_youth_event(career, catalog, "promoted")
 
 	var values: Dictionary = career.player_values
 	values[player_id] = market_val

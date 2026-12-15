@@ -150,6 +150,22 @@ static func season_end(career: Career) -> String:
 	return add_days(next_season_start(career), -1)
 
 
+static func advance_unemployed(career: Career, target: String) -> bool:
+	# Unemployed calendar step: advances across year boundaries without season_end cap.
+	last_error = ""
+	if career == null:
+		last_error = "career is missing"
+		return false
+	if not _is_iso_date(target):
+		last_error = "date must be ISO YYYY-MM-DD"
+		return false
+	if target < career.date:
+		last_error = "cannot move time backwards"
+		return false
+	career.data["date"] = target
+	return true
+
+
 static func advance_days(career: Career, target: String) -> bool:
 	# Off-season calendar step: no fixtures left, so only the date moves. The
 	# hub then runs the normal daily tick for the span.
@@ -449,6 +465,8 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 		"movement": review.get("movement"),
 		"league": next_block.get("league"),
 	})
+	CareerSummary.on_season_complete(career, catalog, review)
+	CareerBoard.evaluate_season(career, catalog, review)
 
 	var new_start := next_season_start(career)
 	var next_ids: Array = []
@@ -667,6 +685,9 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 	career.data["results"] = {}
 	CareerSquad.rollover_values(career, CareerSquad.roster(
 		catalog, career, int(career.club_id), false))
+	CareerFinances.on_season_rollover(career, catalog, review)
+	CareerBoard.init_for_club(career, catalog, 1.0)
+	CareerSummary.open_season(career, catalog)
 	CareerCondition.reset_season_state(career)
 	CareerInbox.reset_season(career)
 	CareerYouthAcademy.on_season_reset(career)

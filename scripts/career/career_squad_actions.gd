@@ -347,6 +347,7 @@ static func release_player(career: Career, catalog: TeamCatalog, player_id) -> D
 	if career.player_ids.size() <= MIN_SQUAD_SIZE:
 		return _fail("the squad cannot drop below 11 players")
 	var preview := release_preview(career, catalog, key)
+	var old_wage := int(preview.get("weekly_wage", 0))
 	var ids: Array = career.player_ids
 	ids.erase(key)
 	career.data["player_ids"] = ids
@@ -361,6 +362,7 @@ static func release_player(career: Career, catalog: TeamCatalog, player_id) -> D
 		var store = career.data.get(field)
 		if store is Dictionary:
 			(store as Dictionary).erase(key)
+	CareerFinances.adjust_wage_budget(career, -old_wage)
 	var roles: Dictionary = career.role_assignments
 	var kept := {}
 	for role in roles:
@@ -466,12 +468,15 @@ static func _apply_contract(career: Career, player_id: String,
 	var contracts: Dictionary = career.player_contracts
 	var contract: Dictionary = contracts.get(player_id) \
 		if contracts.get(player_id) is Dictionary else {}
+	var old_wage := int(contract.get("weekly_wage", 0))
+	var new_wage := int(terms.get("weekly_wage", 0))
 	contract["years"] = int(terms.get("years", 1))
-	contract["weekly_wage"] = int(terms.get("weekly_wage", 0))
+	contract["weekly_wage"] = new_wage
 	contract["squad_role"] = str(terms.get("squad_role", CareerSquad.DEFAULT_ROLE))
 	contract["release_clause"] = int(terms.get("release_clause", 0))
 	contracts[player_id] = contract
 	career.player_contracts = contracts
+	CareerFinances.adjust_wage_budget(career, new_wage - old_wage)
 	return contract
 
 

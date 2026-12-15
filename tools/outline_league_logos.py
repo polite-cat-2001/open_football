@@ -25,30 +25,24 @@ from pathlib import Path
 
 from PIL import Image, ImageFilter
 
-DEFAULT_DATA = Path("C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data")
-SOURCE = "databases/default/images_leagues"
-OUTPUT = "databases/default/images_leagues_outline"
+DEFAULT_DATA = Path("data") if Path("data").is_dir() else Path("C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data")
+PAIRS = [
+    ("databases/default/images_leagues", "databases/default/images_leagues_outline"),
+    ("raster/tournaments", "raster/tournaments_outline"),
+]
 PADDING = 10
 DILATE_RADIUS = 3
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-root", type=Path,
-                        default=Path(os.environ.get("GPF_DATA_ROOT", DEFAULT_DATA)))
-    parser.add_argument("--force", action="store_true")
-    args = parser.parse_args()
-    source_dir = args.data_root / SOURCE
-    output_dir = args.data_root / OUTPUT
+def _outline_dir(source_dir: Path, output_dir: Path, force: bool) -> tuple[int, int]:
     if not source_dir.is_dir():
-        print(f"source directory not found: {source_dir}")
-        return 1
+        return (0, 0)
     output_dir.mkdir(parents=True, exist_ok=True)
     copied = 0
     skipped = 0
     for source_path in sorted(source_dir.glob("*.png")):
         output_path = output_dir / source_path.name
-        if output_path.is_file() and not args.force:
+        if output_path.is_file() and not force:
             skipped += 1
             continue
         source = Image.open(source_path).convert("RGBA")
@@ -67,7 +61,25 @@ def main() -> int:
         outlined = Image.alpha_composite(white, canvas)
         outlined.save(output_path, "PNG", optimize=True)
         copied += 1
-    print(f"league logos: outlined={copied} skipped={skipped} -> {output_dir}")
+    print(f"league logos ({source_dir.name}): outlined={copied} skipped={skipped} -> {output_dir}")
+    return (copied, skipped)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-root", type=Path,
+                        default=Path(os.environ.get("GPF_DATA_ROOT", DEFAULT_DATA)))
+    parser.add_argument("--force", action="store_true")
+    args = parser.parse_args()
+    found_any = False
+    for src_rel, dst_rel in PAIRS:
+        src_dir = args.data_root / src_rel
+        if src_dir.is_dir():
+            found_any = True
+            _outline_dir(src_dir, args.data_root / dst_rel, args.force)
+    if not found_any:
+        print(f"no source directories found under: {args.data_root}")
+        return 1
     return 0
 
 

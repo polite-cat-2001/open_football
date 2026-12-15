@@ -3534,3 +3534,22 @@ fade+12px, а подсказки обновляются после открыт�
 где правила его задают; в фазе таблицы одновременных групп стоят рядом, узкие колонки отдают
 ширину имени клуба. Попап правил/знакомства получает фазу и логотип лиги. Тесты —
 `check_career_tournament`, `check_career_tournament_scroll`, `check_career_tournament_intro`.
+
+## [2026-12-15] feat | Career Office: финансы 52:1, совет директоров, MY CAREER, работа и UNEMPLOYED
+
+- Реализован полный контур `OFFICE` по спеке `docs/superpowers/specs/2026-12-15-career-office.md`
+  при сохранении `Career.SAVE_VERSION = 2` (ленивая миграция старых сейвов).
+- Доменные модули: `CareerFinances` (раздельный трансферный и недельный зарплатный бюджет `52:1`,
+  P&L, `club_worth`/forecast, `ledger` + `monthly_rollups`, перевод трансферов/скаутинга/академии),
+  `CareerSummary` (статистика `OVERALL`/`BY SEASON`, трофеи, рекорды, история клубов), `CareerBoard`
+  (независимые `TRUST`/`AUTH`, 5 категорий целей со скрытием `CONTINENTAL` без участия, предупреждения
+  в `Inbox`, увольнение), `CareerJobs` (офферы, заявки в любой клуб мира, быстрый отказ <6 мес.,
+  `Board Counter-Offer` при `TRUST >= 85`, атомарная смена клуба и цикл `UNEMPLOYED`).
+- Хаб и UI: сквозная шапка `CareerHeaderBar`, 4 вкладки с роутингом строго по `tab_id`
+  (`CENTRE · SQUAD · TRANSFERS · OFFICE`), `CareerOfficeView` с переносом молодёжки и
+  переключаемой плиткой `YOUTH ACADEMY / YOUTH SCOUTS`, подэкраны `CareerFinancesView`,
+  `CareerBoardView`, `CareerSummaryView`, `CareerJobsView`, модалка `Board Counter-Offer` (из
+  `BROWSE JOBS` и `CareerInboxView`) и полный режим `UNEMPLOYED` в хабе.
+- Тесты: `check_career_finances`, `check_career_summary`, `check_career_board`, `check_career_jobs`,
+  `check_career_office_landing_ui`, `check_career_finances_board_ui`, `check_career_jobs_ui`,
+  миграция `career_save_prototype.json` и визуальная проверка скриншотов `1920×1080` и `1280×720`.

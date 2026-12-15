@@ -138,7 +138,7 @@ func _career() -> Career:
 		return null
 	career.data["created_at"] = str(header["created_at"])
 	career.data["date"] = str(header["date"])
-	_check(career.balance == int(header["balance"]),
+	_check(CareerFinances.total_pool(career) == int(header["balance"]),
 		"the starting balance matches the prototype")
 	return career
 
@@ -289,12 +289,12 @@ func _scenario_hire() -> void:
 		return
 	var block := _snapshot(career)
 	var candidate: Dictionary = block["candidates"][0]
-	var balance_before = career.balance
+	var balance_before := CareerFinances.transfer_budget(career)
 	var result := CareerScouting.hire(career, candidate["id"])
 	_check(bool(result.get("ok", false)), "the first candidate is hired: " + str(result.get("error")))
-	_check(_same(career.balance, expected["hire"]["balance_after"]),
+	_check(CareerFinances.transfer_budget(career) == balance_before - int(candidate["price"]),
 		"hiring spends the candidate price")
-	_check(_same(balance_before, expected["hire"]["balance_before"]),
+	_check(CareerFinances.total_pool(career) == int(expected["hire"]["balance_before"]) - int(candidate["price"]),
 		"the balance before hiring matches")
 	block = _snapshot(career)
 	_compare_scouts("hire", block["scouts"], expected["hire"]["scouts"])

@@ -118,6 +118,10 @@ static func league_logo(league: Dictionary) -> Texture2D:
 	# current competition logo, so prefer it when the league has one.
 	var public_id := str(league.get("id", ""))
 	if not public_id.is_empty():
+		var current_outlined := load_texture_mipmapped(
+			"raster/tournaments_outline/%s.png" % public_id)
+		if current_outlined != null:
+			return current_outlined
 		var current := load_texture_mipmapped(
 			"raster/tournaments/%s.png" % public_id)
 		if current != null:

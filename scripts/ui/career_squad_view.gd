@@ -70,8 +70,6 @@ const OVERVIEW_TILES := [
 		"note": "Manage your national team", "icon": "globe", "disabled": true},
 	{"id": "main-squads", "label": "MAIN SQUADS",
 		"note": "Development squads — #4", "icon": "layers", "disabled": true},
-	{"id": "change", "label": "CHANGE CLUB", "note": "Choose another club",
-		"icon": "lock", "disabled": true},
 ]
 
 enum View { OVERVIEW, PLAN, DETAILS, CENTRE }
@@ -1068,14 +1066,15 @@ func _draw_morale_face(rect: Rect2, player: Dictionary) -> void:
 
 func _draw_finance_summary(rect: Rect2) -> void:
 	var finance: Dictionary = squad.get("finance", {})
-	var labels := ["CLUB BALANCE", "SQUAD VALUE", "WEEKLY WAGES"]
+	var labels := ["TRANSFER BUDGET", "WAGE BUDGET", "SQUAD VALUE", "WEEKLY WAGES"]
 	var values := [
-		_format_value(int(finance.get("balance", 0))),
+		_format_value(int(finance.get("transfer_budget", finance.get("balance", 0)))),
+		_format_value(int(finance.get("wage_budget", 0))) + " / WEEK",
 		_format_value(int(finance.get("total_market_value", 0))),
 		_format_value(int(finance.get("weekly_wage_bill", 0))) + " / WEEK",
 	]
-	var card_w := (rect.size.x - GAP * 2.0) / 3.0
-	for index in range(3):
+	var card_w := (rect.size.x - GAP * 3.0) / 4.0
+	for index in range(4):
 		var card := Rect2(rect.position.x + index * (card_w + GAP), rect.position.y,
 			card_w, rect.size.y)
 		draw_rect(card, UiTokens.TILE, true)
@@ -1083,7 +1082,7 @@ func _draw_finance_summary(rect: Rect2) -> void:
 			card.size.x - 40.0, 20.0), labels[index], UiTheme.inter(600), 15,
 			UiTokens.INK_2)
 		_draw_text(Rect2(card.position.x + 20.0, card.position.y + 32.0,
-			card.size.x - 40.0, 32.0), values[index], UiTheme.barlow(700), 28,
+			card.size.x - 40.0, 32.0), values[index], UiTheme.barlow(700), 26,
 			UiTokens.INK)
 
 
@@ -1460,11 +1459,14 @@ func _overview_metrics() -> Dictionary:
 	var tile_w := (right - GAP) * 0.5
 	var tile_h := (size.y - GAP * 2.0) / 3.0
 	var tiles: Array = []
-	for index in range(6):
+	var count := OVERVIEW_TILES.size()
+	for index in range(count):
 		var col := index % 2
 		var row := int(index / 2)
+		var is_last_odd := index == count - 1 and count % 2 == 1
+		var w := right if is_last_odd else tile_w
 		tiles.append(Rect2(right_x + col * (tile_w + GAP), row * (tile_h + GAP),
-			tile_w, tile_h))
+			w, tile_h))
 	return {"team": team, "tiles": tiles}
 
 

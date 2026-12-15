@@ -89,7 +89,7 @@ func _run() -> void:
 		return
 	career.data["created_at"] = str(header["created_at"])
 	career.data["date"] = str(header["date"])
-	_check(career.balance == 318400000, "the starting balance matches the prototype")
+	_check(CareerFinances.total_pool(career) == 318400000, "the starting balance matches the prototype")
 
 	var reference := CareerSearch.filter_reference(catalog, str(golden["reference"]["es1"]["id"]))
 	var expected_reference: Dictionary = golden["reference"]

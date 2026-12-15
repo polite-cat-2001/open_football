@@ -47,6 +47,8 @@ static func _dispatch_handler(handler: String, career: Career, catalog: TeamCata
 				return result
 	if handler == "youth.ultimatum":
 		return CareerYouthAcademy.handle_ultimatum(career, catalog, payload, option_id)
+	if handler == "jobs.offer":
+		return CareerJobs.handle_offer_choice(career, catalog, payload, option_id)
 	return {"ok": false, "error": "action handler unavailable", "note": ""}
 
 
@@ -60,6 +62,8 @@ static func _dispatch_validator(handler: String, career: Career, catalog: TeamCa
 				return result
 	if handler == "youth.ultimatum":
 		return CareerYouthAcademy.validate_ultimatum(career, catalog, payload, options)
+	if handler == "jobs.offer":
+		return CareerJobs.validate_offer_choice(career, catalog, payload, options)
 	return options
 
 
@@ -330,17 +334,24 @@ static func resolve_choice(career: Career, catalog: TeamCatalog, msg_id: String,
 			"error": str(result.get("error", "action failed")),
 			"note": str(result.get("note", "")),
 		}
+	if bool(result.get("needs_retention_confirm", false)):
+		return result
 	action["resolved"] = true
 	action["chosen_id"] = option_id
 	action["chosen_label"] = str(matched.get("label", option_id))
 	action["resolved_at"] = career.date
 	action["resolution_note"] = str(result.get("note", ""))
 	msg["read"] = true
-	return {
+	var out := {
 		"ok": true,
 		"error": "",
 		"note": str(result.get("note", "")),
 	}
+	if bool(result.get("switched_club", false)):
+		out["switched_club"] = true
+		out["club_id"] = str(result.get("club_id", ""))
+		out["club_name"] = str(result.get("club_name", ""))
+	return out
 
 
 static func resolve_external(career: Career, msg_id: String, chosen_id: String,

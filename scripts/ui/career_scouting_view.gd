@@ -1434,9 +1434,9 @@ func _on_hire_requested(scout_id: String) -> void:
 
 
 func _balance() -> int:
-	if career == null or career.balance == null:
+	if career == null:
 		return 0
-	return int(career.balance)
+	return CareerFinances.transfer_budget(career)
 
 
 # Network --------------------------------------------------------------------

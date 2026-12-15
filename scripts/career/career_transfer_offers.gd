@@ -39,12 +39,11 @@ static func proposal(career: Career, catalog: TeamCatalog, player_id,
 	if bool(career.player_ids.has(str(player_id))):
 		can_submit = false
 		reason = "you cannot make an offer for your own player"
-	elif career.balance != null:
-		var compared := loan_fee if str(kind) == "loan" else fee
-		if compared > int(career.balance):
-			can_submit = false
-			reason = "loan fee is above the club balance" if str(kind) == "loan" \
-				else "offer amount is above the club balance"
+	elif not CareerFinances.can_afford_transfer(career,
+			loan_fee if str(kind) == "loan" else fee):
+		can_submit = false
+		reason = "loan fee is above the transfer budget" if str(kind) == "loan" \
+			else "offer amount is above the transfer budget"
 	return {
 		"fee": fee,
 		"loan_fee": loan_fee,
@@ -382,7 +381,7 @@ static func _player(catalog: TeamCatalog, career: Career, player_id) -> Dictiona
 
 
 static func _balance(career: Career) -> int:
-	return 0 if career.balance == null else int(career.balance)
+	return CareerFinances.transfer_budget(career)
 
 
 static func _player_value(player: Dictionary) -> int:
@@ -467,8 +466,8 @@ static func _clean_transfer(career: Career, player: Dictionary, amount,
 		if str(player.get("club_id", "")).is_empty() or release_clause <= 0:
 			return {"ok": false, "error": "release clause is not available for this player"}
 		value = release_clause
-	if career.balance != null and value > int(career.balance):
-		return {"ok": false, "error": "offer amount is above the club balance"}
+	if not CareerFinances.can_afford_transfer(career, value):
+		return {"ok": false, "error": "offer amount is above the transfer budget"}
 	return {"ok": true, "error": "", "amount": value, "buyout": buyout}
 
 
@@ -484,8 +483,8 @@ static func _clean_loan(career: Career, player: Dictionary, amount, loan_fee,
 		fee = int(amount)
 	if fee < 0:
 		return {"ok": false, "error": "loan fee cannot be negative"}
-	if career.balance != null and fee > int(career.balance):
-		return {"ok": false, "error": "loan fee is above the club balance"}
+	if not CareerFinances.can_afford_transfer(career, fee):
+		return {"ok": false, "error": "loan fee is above the transfer budget"}
 	var share := 0 if wage_share == null else int(wage_share)
 	if share < 0 or share > 100:
 		return {"ok": false, "error": "wage share must be between 0 and 100"}
@@ -495,10 +494,8 @@ static func _clean_loan(career: Career, player: Dictionary, amount, loan_fee,
 static func _counter_affordable(career: Career, offer: Dictionary) -> bool:
 	if not (offer.get("counter") is Dictionary):
 		return true
-	if career.balance == null:
-		return true
 	var counter: Dictionary = offer["counter"]
-	return int(counter.get("amount", 0)) <= int(career.balance)
+	return CareerFinances.can_afford_transfer(career, int(counter.get("amount", 0)))
 
 
 static func _counter_view(offer: Dictionary) -> Dictionary:

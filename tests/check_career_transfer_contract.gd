@@ -178,6 +178,7 @@ func _run() -> void:
 	# contract goes pending -> counter -> accepted -> signed.
 	_navigate.clear()
 	var other := _career(catalog)
+	CareerFinances.grant_board_bonus(other, 100_000_000)
 	var bought := CareerTransferOffers.submit(other, catalog, TARGET, "transfer",
 		null, null, null, true)
 	_check(bool(bought.get("ok", false)), "the buyout offer is accepted by the club: "

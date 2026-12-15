@@ -315,18 +315,19 @@ static func sign(career: Career, catalog: TeamCatalog, player_id) -> Dictionary:
 	var fee := int(state_value.get("fee", 0))
 	var payable_wage := contract_wage(str(state_value.get("kind", "transfer")),
 		int(terms.get("weekly_wage", 0)), int(state_value.get("wage_share", 100)))
-	if not CareerSquad.wage_fund_ok(career, key, payable_wage):
-		return {"ok": false, "error": "not enough money to fit this wage into the wage fund",
+	if not CareerFinances.can_afford_wage(career, payable_wage):
+		return {"ok": false, "error": "not enough wage budget for this contract",
 			"item": {}}
-	if not _affordable(career, fee):
-		return {"ok": false, "error": "not enough money to complete this transfer", "item": {}}
+	if not CareerFinances.can_afford_transfer(career, fee):
+		return {"ok": false, "error": "not enough transfer budget to complete this transfer", "item": {}}
 	var execute_on := execution_date(career.date)
+	var deal_kind := str(state_value.get("kind", "transfer"))
 	var item := {
 		"player_id": key,
 		"from_club_id": CareerSearch.current_club_id(career, key,
 			str(player.get("club_id", ""))),
 		"offer_id": state_value.get("offer_id"),
-		"kind": str(state_value.get("kind", "transfer")),
+		"kind": deal_kind,
 		"fee": fee,
 		"loan_fee": int(state_value.get("loan_fee", 0)),
 		"wage_share": int(state_value.get("wage_share", 100)),
@@ -335,9 +336,18 @@ static func sign(career: Career, catalog: TeamCatalog, player_id) -> Dictionary:
 		"age": CareerSearch.player_age(player),
 		"agreed_at": career.date,
 		"execute_on": execute_on,
+		"wage_reserved": true,
 	}
-	if career.balance != null:
-		career.balance = int(career.balance) - fee
+	var tx_kind := "loan_in" if deal_kind == "loan" else "transfer_in"
+	CareerFinances.spend_transfer(career, fee, tx_kind, {
+		"player_id": key,
+		"player_name": str(player.get("name", "")),
+		"club_id": str(item.get("from_club_id", "")),
+		"weekly_wage": payable_wage,
+	})
+	CareerSummary.on_transfer(career, "in", fee, str(player.get("name", "")), career.date)
+	CareerBoard.on_transfer_signed(career, catalog, float(player.get("overall", 0.0)))
+	CareerFinances.adjust_wage_budget(career, payable_wage)
 	if execute_on == str(career.date).substr(0, 10):
 		_join_squad(career, catalog, key, terms, item)
 		item["executed_at"] = career.date
@@ -494,7 +504,7 @@ static func transfer_contract_view(career: Career, player_id) -> Dictionary:
 		"counter_offers": int(state_value.get("counter_offers", 0)),
 		"message": str(state_value.get("message", "")),
 		"affordable": _affordable(career, fee),
-		"balance_after": null if career.balance == null else int(career.balance) - fee,
+		"balance_after": CareerFinances.transfer_budget(career) - fee,
 		"can_sign": status == "accepted" and _affordable(career, fee) and wage_ok,
 	}
 
@@ -697,9 +707,7 @@ static func _delta(career: Career, club_id: String) -> Dictionary:
 
 
 static func _affordable(career: Career, fee: int) -> bool:
-	if career.balance == null:
-		return true
-	return fee <= int(career.balance)
+	return CareerFinances.can_afford_transfer(career, fee)
 
 
 static func _remove_offer(career: Career, offer_id) -> void:

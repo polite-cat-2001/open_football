@@ -408,6 +408,10 @@ func _layout_content() -> void:
 	if _badge.visible:
 		_badge.size = _badge.get_combined_minimum_size()
 		_badge.position = Vector2(pad_left, size.y - pad_bottom - _badge.size.y)
+		if _meta_label.visible:
+			var meta_x := pad_left + _badge.size.x + 12.0
+			_meta_label.position = Vector2(meta_x, size.y - pad_bottom - 20.0)
+			_meta_label.size = Vector2(maxf(40.0, size.x - meta_x - pad_left), 20.0)
 
 
 func _on_mouse_entered() -> void:

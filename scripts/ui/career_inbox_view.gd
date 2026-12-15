@@ -10,6 +10,8 @@ signal closed
 signal changed
 signal route_requested(route: Dictionary)
 signal state_changed
+signal club_switched
+signal retention_requested(context: Dictionary)
 
 const TABS := ["EMAIL", "PLAYER CHAT", "ARCHIVE"]
 const TAB_IDS := [CareerInbox.TAB_EMAIL, CareerInbox.TAB_PLAYER_CHAT, CareerInbox.TAB_ARCHIVE]
@@ -972,11 +974,23 @@ func _on_choice_pressed(option_id: String) -> void:
 	if not bool(res.get("ok", false)):
 		_set_status(str(res.get("error", "Option unavailable.")), true)
 		return
+	if bool(res.get("needs_retention_confirm", false)):
+		retention_requested.emit({
+			"kind": "inbox_offer",
+			"msg_id": _selected_id,
+			"offer_id": str(res.get("offer_id", "")),
+			"club_id": str(res.get("club_id", "")),
+			"club_name": str(res.get("club_name", "")),
+			"retention": res.get("retention", {}),
+		})
+		return
 	var note := str(res.get("note", ""))
 	_set_status(note if not note.is_empty() else "Decision recorded.", false)
 	_zone = "list"
 	_refresh_all()
 	focus_initial()
+	if bool(res.get("switched_club", false)):
+		club_switched.emit()
 	changed.emit()
 
 

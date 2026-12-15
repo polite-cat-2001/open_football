@@ -150,6 +150,9 @@ func _run() -> void:
 		return
 	career.data["created_at"] = str(header["created_at"])
 	career.data["date"] = str(header["date"])
+	var proto_pool := CareerFinances.total_pool(career)
+	career.data["finances"]["transfer_budget"] = proto_pool
+	career.balance = proto_pool
 
 	# Window helpers.
 	_check(CareerTransferContracts.window_open("2026-07-01"), "July is inside a window")
@@ -186,7 +189,7 @@ func _run() -> void:
 	var wage_career := CareerFactory.create(catalog, int(header["club_id"]),
 		str(header["manager_name"]), int(header["manager_nationality_id"]),
 		int(header["seed"]))
-	wage_career.balance = 0
+	wage_career.data["finances"]["wage_budget"] = 0
 	wage_career.transfer_contracts = {target: {
 		"player_id": target, "value": 1000, "status": "accepted", "fee": 0,
 		"kind": "free",
@@ -195,7 +198,7 @@ func _run() -> void:
 	}}
 	var wage_refused := CareerTransferContracts.sign(wage_career, catalog, target)
 	_check(str(wage_refused.get("error", ""))
-		== "not enough money to fit this wage into the wage fund",
+		== "not enough wage budget for this contract",
 		"a signing whose wage overflows the fund is refused")
 	_check(_sorted_ids(career.player_ids) == _roster_ids(career, catalog),
 		"player_ids and the roster list the same squad after a signing")
@@ -203,12 +206,7 @@ func _run() -> void:
 	var loan_career := CareerFactory.create(catalog, int(header["club_id"]),
 		str(header["manager_name"]), int(header["manager_nationality_id"]),
 		int(header["seed"]))
-	var bill := CareerYouthAcademy.total_weekly_wages(loan_career)
-	for player_id in loan_career.player_ids:
-		var contract = loan_career.player_contracts.get(str(player_id))
-		if contract is Dictionary:
-			bill += int(contract.get("weekly_wage", 0))
-	loan_career.balance = (bill + 50000) * CareerSquad.WAGE_COVER_WEEKS
+	loan_career.data["finances"]["wage_budget"] = 50000
 	loan_career.transfer_contracts = {target: {
 		"player_id": target, "value": 1000, "status": "accepted", "fee": 0,
 		"kind": "loan", "wage_share": 50,
@@ -260,7 +258,10 @@ func _run() -> void:
 		"it is scheduled for the January window")
 
 	career.data["date"] = "2027-01-02"
+	var wb_before_exec := CareerFinances.wage_budget(career)
 	var executed := CareerTransferContracts.execute_pending(career, catalog, career.date)
+	_check(CareerFinances.wage_budget(career) == wb_before_exec,
+		"executing a pending transfer does not deduct reserved wage a second time")
 	_check(executed.size() == 1, "one pending transfer executes")
 	_check(str(executed[0].get("type", "")) == "transfer.completed",
 		"the execution is reported as an event")

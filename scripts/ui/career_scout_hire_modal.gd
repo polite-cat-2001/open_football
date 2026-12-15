@@ -164,7 +164,7 @@ func setup_candidates(candidates: Array, balance: int,
 		empty.add_theme_color_override(&"font_color", UiTokens.INK_2)
 		column.add_child(empty)
 	set_focusables(_hire_rows)
-	setup(title_text, "Budget %s" % CareerPlayerPane.money(balance), [])
+	setup(title_text, "Transfer Budget %s" % CareerPlayerPane.money(balance), [])
 
 
 func candidate_ids() -> Array:

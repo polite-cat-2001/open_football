@@ -408,8 +408,8 @@ func _run() -> void:
 		"the counter can be accepted")
 
 	# The wage fund blocks the counter.
-	var balance = career.balance
-	career.balance = 0
+	var saved_wage_budget := CareerFinances.wage_budget(career)
+	career.data["finances"]["wage_budget"] = 0
 	_negotiation.open(career, catalog, {"player_id": player_id})
 	await _frames(1)
 	_check((_negotiation.state().get("affordable") == false),
@@ -418,7 +418,7 @@ func _run() -> void:
 		"an unaffordable counter cannot be accepted")
 	_check(bool((_negotiation.get("_warning") as Control).visible),
 		"the affordability warning is shown")
-	career.balance = balance
+	career.data["finances"]["wage_budget"] = saved_wage_budget
 	_negotiation.open(career, catalog, {"player_id": player_id})
 	await _frames(1)
 	_changed = 0

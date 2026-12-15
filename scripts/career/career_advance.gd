@@ -26,6 +26,19 @@ static func tick(career: Career, catalog: TeamCatalog, today := "") -> Dictionar
 
 	# The tick is the calendar step, so every sub-step sees the same day.
 	career.data["date"] = reference
+	if CareerJobs.is_unemployed(career):
+		var previous_world_u := career.world_market_date
+		events.append_array(CareerWorldMarket.process_days(career, catalog, previous_world_u,
+			reference))
+		events.append_array(CareerJobs.process_due(career, catalog, reference))
+		CareerInbox.process_due(career, catalog, reference)
+		var inbox_stop_u := _first_stop_since(career, before_inbox_id)
+		career.data["last_tick_date"] = reference
+		return {
+			"events": events,
+			"changed": before != _signature(career) or not events.is_empty(),
+			"inbox_stop_id": inbox_stop_u,
+		}
 	CareerEurope.simulate_due(career, catalog, reference)
 	CareerEurope.ensure_qualifying(career, catalog)
 	CareerConfederation.ensure(career, catalog)
@@ -51,6 +64,9 @@ static func tick(career: Career, catalog: TeamCatalog, today := "") -> Dictionar
 	events.append_array(CareerYouthScouting.process_due(career, catalog, reference))
 	events.append_array(CareerYouthAcademy.process_due(career, catalog, reference))
 	CareerYouthGrowth.process_due(career, reference)
+	CareerFinances.process_due(career, catalog, reference)
+	CareerBoard.process_due(career, catalog, reference)
+	events.append_array(CareerJobs.process_due(career, catalog, reference))
 
 	CareerInbox.ingest_events(career, catalog, events, reference)
 	CareerInbox.check_expiring_contracts(career, catalog, reference)
@@ -104,7 +120,28 @@ static func _signature(career: Career) -> String:
 		for item in (gen as Dictionary).values():
 			if item is Dictionary:
 				gen_ovr_sum += int(roundf(float(item.get("overall", 0.0)) * 10.0))
-	return "%d|%d|%d|%d|%d|%d|%d|%d|%s|%d|%d|%d|%s|%d|%d|%d" % [
+	var fin = career.data.get("finances")
+	var fin_sig := "0|0|0|0|0"
+	if fin is Dictionary:
+		fin_sig = "%d|%d|%d|%d|%d" % [
+			int(fin.get("transfer_budget", 0)),
+			int(fin.get("wage_budget", 0)),
+			int(fin.get("revenue", 0)),
+			int(fin.get("expenses", 0)),
+			(fin.get("ledger", []) as Array).size() if fin.get("ledger") is Array else 0,
+		]
+	var bd = career.data.get("board")
+	var bd_sig := "%d|%d" % [
+		int((bd as Dictionary).get("trust", 0)) if bd is Dictionary else 0,
+		int(career.data.get("manager_authority", 0)),
+	]
+	var jobs = career.data.get("jobs")
+	var jobs_sig := "%s|%d|%d" % [
+		str(bool(career.data.get("unemployed", false))),
+		(jobs.get("offers", []) as Array).size() if jobs is Dictionary and jobs.get("offers") is Array else 0,
+		(jobs.get("applications", []) as Array).size() if jobs is Dictionary and jobs.get("applications") is Array else 0,
+	]
+	return "%d|%d|%d|%d|%d|%d|%d|%d|%s|%d|%d|%d|%s|%d|%d|%d|%s|%s|%s" % [
 		career.incoming_offers.size(),
 		career.world_transfers.size(),
 		career.transfer_offers.size(),
@@ -121,6 +158,9 @@ static func _signature(career: Career) -> String:
 		ya_count,
 		gen_count,
 		gen_ovr_sum,
+		fin_sig,
+		bd_sig,
+		jobs_sig,
 	]
 
 
