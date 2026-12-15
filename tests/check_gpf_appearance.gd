@@ -134,6 +134,7 @@ func _run() -> void:
 		styles.sort()
 		_check(styles == ["bald", "long01", "medium01", "medium02", "short01", "short02"],
 			"the glb ships all six hairstyles: " + str(styles))
+		_check_hair_clearance(model)
 		model.queue_free()
 
 	actors.queue_free()
@@ -151,3 +152,58 @@ func _body_kit(actors: GpfActors, id: int) -> Material:
 		return null
 	var mesh := body.find_child("part_body", true, false) as MeshInstance3D
 	return mesh.get_surface_override_material(0) if mesh != null else null
+
+
+# Every non-bald hairstyle must clear part_head on its outer shell so the skull
+# never pokes through the hair (back/sides/forehead). Outward hair triangles are
+# tested with rays from the hair sphere centre in rest pose.
+func _check_hair_clearance(model: Node3D) -> void:
+	var head_node := model.find_child("part_head", true, false) as MeshInstance3D
+	if head_node == null or head_node.mesh == null:
+		_check(false, "part_head missing for hair clearance check")
+		return
+	var head_verts: PackedVector3Array = head_node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var center := Vector3(0.0, -0.039, 1.786)
+	for style in ["short01", "short02", "medium01", "medium02", "long01"]:
+		var hair_node := model.find_child("part_hair_" + style, true, false) as MeshInstance3D
+		if hair_node == null or hair_node.mesh == null:
+			continue
+		var arr := hair_node.mesh.surface_get_arrays(0)
+		var hverts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var hidx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		var out_tris: Array = []
+		for i in range(0, hidx.size(), 3):
+			var v0 := hverts[hidx[i]]
+			var v1 := hverts[hidx[i + 1]]
+			var v2 := hverts[hidx[i + 2]]
+			var tri_center := (v0 + v1 + v2) / 3.0
+			# Godot reverses glTF triangle winding (CW front faces), so
+			# (v2 - v0) x (v1 - v0) points outward from the head centre.
+			if (v2 - v0).cross(v1 - v0).dot(tri_center - center) > 0.0:
+				out_tris.append([v0, v1, v2])
+		var worst_pen := 0.0
+		var covered := 0
+		for hv in head_verts:
+			# Check the cranium covered by hair (back, sides, crown and upper
+			# forehead); the face below the brow lies in front of the open rim.
+			if hv.y < -0.12 and hv.z < 1.85:
+				continue
+			var vec := hv - center
+			var dist := vec.length()
+			if dist < 0.001:
+				continue
+			var dir := vec / dist
+			var outer_t := -1.0
+			for tri in out_tris:
+				var hit = Geometry3D.ray_intersects_triangle(center, dir, tri[0], tri[1], tri[2])
+				if hit != null:
+					var t: float = (hit as Vector3 - center).dot(dir)
+					if t > 0.07 and t > outer_t:
+						outer_t = t
+			if outer_t > 0.0:
+				covered += 1
+				if dist > outer_t:
+					worst_pen = maxf(worst_pen, dist - outer_t)
+		_check(covered >= 15 and worst_pen <= 0.0001,
+			"part_hair_%s clears part_head (%d verts checked, max protrusion %.2f mm)"
+				% [style, covered, worst_pen * 1000.0])
