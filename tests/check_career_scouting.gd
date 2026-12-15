@@ -122,6 +122,7 @@ func _run() -> void:
 	_scenario_report()
 	_scenario_network()
 	_scenario_old_save()
+	_scenario_dismiss_all()
 	if regen:
 		var fh := FileAccess.open(GOLDEN, FileAccess.WRITE)
 		fh.store_string(JSON.stringify(golden, " ", false))
@@ -580,3 +581,47 @@ func _scenario_old_save() -> void:
 		"an unknown role group is dropped")
 	_check(CareerScouting.report_days(1) == 5 and CareerScouting.report_days(9) == 1,
 		"report days are clamped to 1..5")
+
+
+func _scenario_dismiss_all() -> void:
+	print("dismiss all")
+	var career := _career()
+	if career == null:
+		return
+	var block := _snapshot(career)
+	var scouts: Array = block["scouts"]
+	_check(scouts.size() == 2, "dismiss all starts with two scouts")
+	if scouts.size() < 2:
+		return
+	var first_id := str((scouts[0] as Dictionary).get("id", ""))
+	var second_id := str((scouts[1] as Dictionary).get("id", ""))
+
+	var r1 := CareerScouting.dismiss(career, first_id)
+	_check(bool(r1.get("ok", false)), "dismissing first scout succeeds")
+	block = _snapshot(career)
+	_check((block["scouts"] as Array).size() == 1, "one scout remains after first dismissal")
+
+	var r2 := CareerScouting.dismiss(career, second_id)
+	_check(bool(r2.get("ok", false)), "dismissing last scout succeeds")
+	block = _snapshot(career)
+	_check((block["scouts"] as Array).size() == 0,
+		"dismissing the last scout leaves zero scouts instead of respawning starters")
+	_check(CareerScouting.assignable_scouts(career).is_empty(),
+		"assignable_scouts is empty with zero scouts")
+	_check(int(CareerScouting.counts(career).get("scouts", -1)) == 0,
+		"counts reports zero scouts")
+	_advance(career, 3)
+	_check((_snapshot(career)["scouts"] as Array).size() == 0,
+		"advancing days does not respawn dismissed scouts")
+
+	var reloaded := Career.from_save(JSON.parse_string(JSON.stringify(career.to_save())))
+	_check(reloaded != null, "zero-scout career save round-trips: " + Career.last_error)
+	if reloaded != null:
+		_check((_snapshot(reloaded)["scouts"] as Array).size() == 0,
+			"reloading a zero-scout save keeps zero scouts")
+
+	var cand_id := str((block["candidates"][0] as Dictionary).get("id", ""))
+	var rehired := CareerScouting.hire(career, cand_id)
+	_check(bool(rehired.get("ok", false)), "hiring from zero scouts succeeds")
+	_check((_snapshot(career)["scouts"] as Array).size() == 1,
+		"hiring from zero scouts yields one scout")

@@ -858,8 +858,9 @@ static func _remove_offer(career: Career, offer_id: String) -> void:
 
 static func _clear_club_ephemeral_state(career: Career) -> void:
 	for arr_key in ["transfer_offers", "incoming_offers", "pending_transfers",
-			"pending_departures", "shortlist", "scouts"]:
+			"pending_departures", "shortlist"]:
 		career.data[arr_key] = []
+	career.data.erase("scouts")
 	for dict_key in ["transfer_contracts", "negotiations", "player_transfers",
 			"scout_assignments", "scout_tasks", "scout_reports", "scout_found"]:
 		career.data[dict_key] = {}

@@ -467,6 +467,37 @@ func _run() -> void:
 		"the feed scrolls the focused card into view")
 	probe_host.queue_free()
 
+	# Dismiss all scouts down to zero through the UI --------------------------
+	_screen.open(career, catalog, {"mode": "scouts"})
+	await _frames(2)
+	var remaining: Array = _screen.get("snapshot").get("scouts", [])
+	_check(remaining.size() == 2, "two scouts remain before dismissing all")
+	for step in range(2):
+		var cur: Array = _screen.get("snapshot").get("scouts", [])
+		if cur.is_empty():
+			break
+		var target_id := str((cur[0] as Dictionary).get("id", ""))
+		_screen.call("_open_scout_actions", target_id)
+		await _frames(2)
+		var dismiss_idx: int = actions.row_ids().find("dismiss")
+		for _idx in dismiss_idx:
+			_nav.moved.emit(Vector2i.DOWN)
+		await _frames(1)
+		_nav.confirmed.emit()
+		await _frames(2)
+		var confirm_panel: Control = confirm.get("_panel")
+		_check(is_equal_approx(confirm_panel.size.y, confirm_panel.get_combined_minimum_size().y),
+			"reopened confirmation modal has no leftover empty bottom space (step %d)" % step)
+		_nav.confirmed.emit()
+		await _frames(2)
+	var after_all: Array = _screen.get("snapshot").get("scouts", [])
+	_check(after_all.size() == 0, "dismissing all scouts leaves zero scouts in UI snapshot")
+	_check((_screen.get("_scout_cards") as Array).size() == 0, "zero scout cards remain in grid")
+	_check((_screen.get("_scout_tiles") as Array).size() == 6, "all six slots are hire tiles")
+	var tiles_after: Array = _screen.get("_scout_tiles")
+	_check(not tiles_after.is_empty() and (tiles_after[0] as Control).has_focus(),
+		"focus moves to the first hire tile after dismissing the last scout")
+
 	_screen.queue_free()
 	await _frames(2)
 	_finish()

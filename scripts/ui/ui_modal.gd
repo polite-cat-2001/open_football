@@ -178,6 +178,8 @@ func _build() -> void:
 
 func open(message: String, actions: Array) -> void:
 	for row in _rows:
+		if row.get_parent() == _actions:
+			_actions.remove_child(row)
 		row.queue_free()
 	_rows.clear()
 	for action in actions:
