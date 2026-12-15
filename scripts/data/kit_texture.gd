@@ -1,13 +1,18 @@
 class_name KitTexture
 extends RefCounted
-# The model ships one neutral atlas (gpf_fullbody_gpf_kit.png): blue =
-# shirt/sleeves/socks, white = shorts, black = unused. The runtime path applies
-# kit_uv.gdshader to the gpf_kit surfaces: the shader recolours that mask and
-# paints the pattern in UV space, so opening the menu does not run a per-pixel
-# GDScript loop. texture_for() is the CPU fallback used by tests/tools.
+# The model ships one neutral UV mask atlas (gpf_fullbody_gpf_kit.png) whose
+# non-black islands cover shirt (UV.y < 419/1024), shorts (419/1024..583/1024)
+# and socks (UV.y >= 583/1024), matching kit-generator / template_kit.png.
+# The runtime path applies kit_uv.gdshader to gpf_kit surfaces with separate
+# shirt/shorts/socks colours, shirt-only patterns, and the original cloth
+# normal map. texture_for() is the CPU fallback used by tests/tools.
 
 const BASE_PATH := "res://assets/models/gpf_fullbody_gpf_kit.png"
+const NORMAL_PATH := "res://assets/models/gpf_fullbody_kit_UVWnormal.png"
 const SHADER_PATH := "res://shaders/kit_uv.gdshader"
+const SHIRT_Y_END := 419.0 / 1024.0
+const SHORTS_Y_END := 583.0 / 1024.0
+const SLEEVE_HALF_U := 0.145
 const PATTERNS := ["plain", "stripes", "halves", "hoops", "sash"]
 const PATTERN_IDS := {
 	"plain": 0,
@@ -19,9 +24,12 @@ const PATTERN_IDS := {
 
 static var _cache := {}
 static var _materials := {}
+static var _inner_materials := {}
 static var _base_image: Image = null
 static var _base_loaded := false
 static var _base_texture: Texture2D = null
+static var _normal_texture: Texture2D = null
+static var _normal_loaded := false
 static var _shader: Shader = null
 static var _shader_loaded := false
 
@@ -42,29 +50,38 @@ static func texture_for(kit: Dictionary) -> Texture2D:
 	return texture
 
 
-static func material_for(kit: Dictionary) -> ShaderMaterial:
+static func material_for(kit: Dictionary, shade: float = 1.0) -> ShaderMaterial:
 	if kit.is_empty():
 		return null
-	var key := _key(kit)
-	if _materials.has(key):
-		return _materials[key]
+	var is_inner := shade < 0.999
+	var bucket := _inner_materials if is_inner else _materials
+	var key := _key(kit) if not is_inner else "%s|%.2f" % [_key(kit), shade]
+	if bucket.has(key):
+		return bucket[key]
 	var shader := _load_shader()
 	var base := _load_base_texture()
 	if shader == null or base == null:
-		_materials[key] = null
+		bucket[key] = null
 		return null
 	var material := ShaderMaterial.new()
 	material.shader = shader
 	material.set_shader_parameter("base_mask", base)
-	material.set_shader_parameter("shirt_color",
-		_color(kit.get("shirt"), Color.WHITE))
+	var normal_map := _load_normal_texture()
+	if normal_map != null:
+		material.set_shader_parameter("normal_map", normal_map)
+		material.set_shader_parameter("has_normal_map", true)
+	var shirt_color := _color(kit.get("shirt"), Color.WHITE)
+	material.set_shader_parameter("shirt_color", shirt_color)
 	material.set_shader_parameter("shorts_color",
 		_color(kit.get("shorts"), Color(0.96, 0.97, 0.98)))
+	material.set_shader_parameter("socks_color",
+		_color(kit.get("socks"), shirt_color))
 	var pattern := str(kit.get("pattern", "plain"))
 	material.set_shader_parameter("pattern", int(PATTERN_IDS.get(pattern, 0)))
 	material.set_shader_parameter("pattern_color",
-		_color(kit.get("pattern_color"), _color(kit.get("shirt"), Color.WHITE)))
-	_materials[key] = material
+		_color(kit.get("pattern_color"), shirt_color))
+	material.set_shader_parameter("shade_multiplier", shade)
+	bucket[key] = material
 	return material
 
 
@@ -72,6 +89,7 @@ static func apply_to_body(body: Node3D, kit: Dictionary) -> bool:
 	var material := material_for(kit)
 	if material == null:
 		return apply_color_to_body(body, _color(kit.get("shirt"), Color.WHITE))
+	var inner_material: ShaderMaterial = null
 	var applied := false
 	for mesh in body.find_children("*", "MeshInstance3D", true, false):
 		var mesh_instance := mesh as MeshInstance3D
@@ -79,10 +97,16 @@ static func apply_to_body(body: Node3D, kit: Dictionary) -> bool:
 			continue
 		for surface in mesh_instance.mesh.get_surface_count():
 			var source := mesh_instance.mesh.surface_get_material(surface)
-			if source == null or source.resource_name != "gpf_kit":
+			if source == null:
 				continue
-			mesh_instance.set_surface_override_material(surface, material)
-			applied = true
+			if source.resource_name == "gpf_kit":
+				mesh_instance.set_surface_override_material(surface, material)
+				applied = true
+			elif source.resource_name == "gpf_kit_inner":
+				if inner_material == null:
+					inner_material = material_for(kit, 0.38)
+				mesh_instance.set_surface_override_material(surface, inner_material)
+				applied = true
 	return applied
 
 
@@ -109,6 +133,7 @@ static func apply_color_to_body(body: Node3D, color: Color) -> bool:
 static func clear_cache() -> void:
 	_cache.clear()
 	_materials.clear()
+	_inner_materials.clear()
 
 
 static func _load_shader() -> Shader:
@@ -128,6 +153,15 @@ static func _load_base_texture() -> Texture2D:
 	if _base_texture == null:
 		push_warning("KitTexture: could not load " + BASE_PATH)
 	return _base_texture
+
+
+static func _load_normal_texture() -> Texture2D:
+	if _normal_loaded:
+		return _normal_texture
+	_normal_loaded = true
+	if ResourceLoader.exists(NORMAL_PATH):
+		_normal_texture = load(NORMAL_PATH) as Texture2D
+	return _normal_texture
 
 
 static func _load_base() -> Image:
@@ -151,45 +185,50 @@ static func _generate(base: Image, kit: Dictionary) -> Image:
 	var height := base.get_height()
 	var shirt := _color(kit.get("shirt"), Color.WHITE)
 	var shorts := _color(kit.get("shorts"), Color(0.96, 0.97, 0.98))
+	var socks := _color(kit.get("socks"), shirt)
 	var pattern := str(kit.get("pattern", "plain"))
 	if not PATTERNS.has(pattern):
 		pattern = "plain"
 	var pattern_color := _color(kit.get("pattern_color"), shirt)
 	var image := Image.create(width, height, false, Image.FORMAT_RGBA8)
+	var inv_w := 1.0 / maxf(1.0, float(width))
+	var inv_h := 1.0 / maxf(1.0, float(height))
 	for y in height:
+		var v := (float(y) + 0.5) * inv_h
 		for x in width:
 			var source := base.get_pixel(x, y)
-			if _is_shirt(source):
+			if not _is_inside(source):
+				image.set_pixel(x, y, Color(0.0, 0.0, 0.0, 1.0))
+				continue
+			if v < SHIRT_Y_END:
+				var u := (float(x) + 0.5) * inv_w
 				var color := shirt
-				if pattern != "plain" and _pattern_on(x, y, width, height, pattern):
+				if pattern != "plain" and _pattern_on(u, v, pattern):
 					color = pattern_color
 				image.set_pixel(x, y, color)
-			elif _is_shorts(source):
+			elif v < SHORTS_Y_END:
 				image.set_pixel(x, y, shorts)
 			else:
-				image.set_pixel(x, y, Color(0.02, 0.02, 0.03, 1.0))
+				image.set_pixel(x, y, socks)
 	image.generate_mipmaps()
 	return image
 
 
-static func _is_shirt(color: Color) -> bool:
-	return color.b > 0.35 and color.b > color.r * 1.3 and color.b > color.g * 1.15
+static func _is_inside(color: Color) -> bool:
+	return maxf(color.r, maxf(color.g, color.b)) > 0.15
 
 
-static func _is_shorts(color: Color) -> bool:
-	return color.r > 0.7 and color.g > 0.7 and color.b > 0.7
-
-
-static func _pattern_on(x: int, y: int, width: int, height: int, pattern: String) -> bool:
+static func _pattern_on(u: float, v: float, pattern: String) -> bool:
 	match pattern:
 		"stripes":
-			return int(float(x) / maxf(1.0, float(width) / 10.0)) % 2 == 0
+			var d := absf(fposmod(u, 0.5) - 0.25)
+			return d < SLEEVE_HALF_U and int(floor(d * 28.0 + 0.5)) % 2 == 1
 		"halves":
-			return float(x % int(width / 2)) < float(width) / 4.0
+			return fposmod(u, 0.5) >= 0.25
 		"hoops":
-			return int(float(y) / maxf(1.0, float(height) / 14.0)) % 2 == 0
+			return int(floor(v * (1024.0 / 48.0))) % 2 == 0
 		"sash":
-			return absf(float(x) + float(y) * 0.65 - float(width) * 0.62) < float(width) * 0.07
+			return fposmod((u - v) * (1024.0 / 80.0), 1.0) < 0.5
 	return false
 
 
@@ -205,9 +244,10 @@ static func _color(value, fallback: Color) -> Color:
 
 
 static func _key(kit: Dictionary) -> String:
-	return "%s|%s|%s|%s" % [
+	return "%s|%s|%s|%s|%s" % [
 		str(kit.get("shirt", "")),
 		str(kit.get("shorts", "")),
+		str(kit.get("socks", "")),
 		str(kit.get("pattern", "plain")),
 		str(kit.get("pattern_color", "")),
 	]

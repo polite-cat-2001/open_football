@@ -55,15 +55,17 @@ ase = _load("import_gpf_fullbody")
 # (humanoidbase.cpp: humanoidNode->GetNodes собирает потомков), отсюда сдвиг.
 JOINT_BONES = [name for name, _parent, _off in rig_mod.BONES if name != "player"]
 
-# Материал ASE (*MATERIAL_REF) → чем красим. Имена материалов внутри файла:
-# 0 front, 1 side — подложки моделлера (не используются), дальше настоящие.
+# Материал ASE (*MATERIAL_REF) → (имя, диффузная текстура, карта нормалей).
+# Имена материалов внутри файла: 0 front, 1 side — подложки моделлера (не
+# используются), дальше настоящие. Карты нормалей соответствуют *MAP_BUMP в
+# fullbody.ase (aseloader.cpp:67,356-359).
 MATERIALS = {
-    2: ("shoe",      "objects/players/textures/shoe.jpg"),
-    3: ("knee",      "objects/players/textures/skin.jpg"),
-    4: ("shoe_sole", "objects/players/textures/shoe_sole.jpg"),
-    5: ("arm",       "objects/players/textures/skin.jpg"),
-    6: ("skin",      "objects/players/textures/skin.jpg"),
-    7: ("kit",       None),      # None — рисуем сами, см. build_kit_image
+    2: ("shoe",      "objects/players/textures/shoe.jpg",      None),
+    3: ("knee",      "objects/players/textures/skin.jpg",      "objects/players/textures/knee_normal.png"),
+    4: ("shoe_sole", "objects/players/textures/shoe_sole.jpg", None),
+    5: ("arm",       "objects/players/textures/skin.jpg",      "objects/players/textures/arm_normal.png"),
+    6: ("skin",      "objects/players/textures/skin.jpg",      None),
+    7: ("kit",       None,                                     "objects/players/textures/kit_UVWnormal.png"),
 }
 
 # Причёски оригинала — отдельные объекты, которые original вешает на узел neck
@@ -75,12 +77,10 @@ HAIR_TEXTURE = "objects/players/textures/hair/darkblonde.png"
 KIT_SIZE = 512
 KIT_SHIRT = (0.16, 0.28, 0.62)      # рубашка и гетры
 KIT_SHORTS = (0.88, 0.88, 0.90)     # шорты
-# Границы зон по вертикали текстуры, СНЯТЫ С template_kit.png (не подобраны):
-# рубашка v≥0.589, шорты 0.434..0.589, ниже 0.427 — гетры. Тело раскатано
-# непрерывной полосой (v монотонен по высоте), поэтому цвет выбирается ПО ТЕКСЕЛЮ,
-# а не по грани: классификация граней даёт зубчатый пояс по рёбрам треугольников.
-KIT_SHIRT_BOTTOM_V = 0.589
-KIT_SHORTS_BOTTOM_V = 0.434
+# Границы зон по вертикали текстуры, совпадающие с kit-generator/kits/regions.py
+# (SHIRT_Y_END=419, SHORTS_Y_END=583 в 1024px сверху вниз): в Blender V идёт снизу.
+KIT_SHIRT_BOTTOM_V = 1.0 - 419.0 / 1024.0
+KIT_SHORTS_BOTTOM_V = 1.0 - 583.0 / 1024.0
 
 
 def unpose_matrices(arm_obj):
@@ -123,6 +123,41 @@ def unpose_vertex(co, bones, mats):
         m = mats[JOINT_BONES[joint]].inverted()
         result += (m @ Vector(co)) * (weight / total)
     return result
+
+
+def normalized_rows(tm):
+    """Три строки *TM_ROW0..2, нормированные (aseloader.cpp:225-239)."""
+    rows = []
+    for row in tm[:3]:
+        v = Vector(row)
+        rows.append(v.normalized() if v.length > 1e-9 else Vector((0.0, 0.0, 0.0)))
+    return rows if len(rows) == 3 else []
+
+
+def rotate_normal(n, rows):
+    """Нормаль из пространства узла в мировые (aseloader.cpp:253)."""
+    if not rows:
+        v = Vector(n)
+    else:
+        v = Vector((0.0, 0.0, 0.0))
+        for k in range(3):
+            v += rows[k] * n[k]
+    return v.normalized() if v.length > 1e-9 else Vector((0.0, 0.0, 1.0))
+
+
+def unpose_normal(n, bones, mats):
+    """Нормаль из базовой позы в рест: нормированная Σ wᵢ·(Mᵢ⁻¹_3x3 · n)."""
+    vec = Vector(n)
+    if not bones:
+        return vec.normalized() if vec.length > 1e-9 else Vector((0.0, 0.0, 1.0))
+    total = sum(weight for _joint, weight in bones)
+    if total <= 0.0:
+        return vec.normalized() if vec.length > 1e-9 else Vector((0.0, 0.0, 1.0))
+    result = Vector((0.0, 0.0, 0.0))
+    for joint, weight in bones:
+        m3 = mats[JOINT_BONES[joint]].inverted().to_3x3()
+        result += (m3 @ vec) * (weight / total)
+    return result.normalized() if result.length > 1e-9 else vec.normalized()
 
 
 def build_kit_image(objects):
@@ -172,40 +207,64 @@ def build_kit_image(objects):
     return image
 
 
-def make_material(name, image):
+def make_material(name, image, normal_image=None):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+    bsdf = nodes["Principled BSDF"]
     bsdf.inputs["Roughness"].default_value = 0.7
     bsdf.inputs["Specular IOR Level"].default_value = 0.25
-    tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    tex = nodes.new("ShaderNodeTexImage")
     tex.image = image
-    mat.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    if normal_image is not None:
+        normal_image.colorspace_settings.name = "Non-Color"
+        ntex = nodes.new("ShaderNodeTexImage")
+        ntex.image = normal_image
+        nmap = nodes.new("ShaderNodeNormalMap")
+        links.new(ntex.outputs["Color"], nmap.inputs["Color"])
+        links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
     return mat
 
 
+def _load_image(data_dir, rel):
+    if not rel:
+        return None
+    path = os.path.join(data_dir, "media", rel.replace("/", os.sep))
+    if not os.path.exists(path):
+        print("!! нет текстуры %s" % path)
+        return None
+    return bpy.data.images.load(path, check_existing=True)
+
+
 def load_materials(data_dir, objects):
-    """{MATERIAL_REF: bpy.Material}. Текстуры кожи и бутс — родные из оригинала."""
+    """{MATERIAL_REF: bpy.Material}. Текстуры кожи, бутс и normal maps — родные из оригинала."""
     kit_image = build_kit_image(objects)
     out = {}
-    for ref, (name, rel) in MATERIALS.items():
+    for ref, (name, rel, normal_rel) in MATERIALS.items():
+        normal_image = _load_image(data_dir, normal_rel)
         if rel is None:
-            out[ref] = make_material("gpf_" + name, kit_image)
+            out[ref] = make_material("gpf_" + name, kit_image, normal_image)
             continue
-        path = os.path.join(data_dir, "media", rel.replace("/", os.sep))
-        if not os.path.exists(path):
-            print("!! нет текстуры %s — материал %s останется серым" % (path, name))
+        diffuse_image = _load_image(data_dir, rel)
+        if diffuse_image is None:
+            print("!! нет текстуры %s — материал %s останется серым" % (rel, name))
             out[ref] = bpy.data.materials.new("gpf_" + name)
             continue
-        out[ref] = make_material("gpf_" + name, bpy.data.images.load(path))
+        out[ref] = make_material("gpf_" + name, diffuse_image, normal_image)
     return out
 
 
-def make_part_object(name, verts, obj, material):
-    """Меш из вершин/граней/UV одного объекта .ase — без весов."""
+def make_part_object(name, verts, obj, material, loop_normals=None):
+    """Меш из вершин/граней/UV/нормалей одного объекта .ase — без весов."""
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata([tuple(v) for v in verts], [], obj["faces"])
     mesh.validate()
+
+    if len(mesh.polygons) != len(obj["faces"]):
+        raise SystemExit("%s: validate() оставил %d граней из %d — поугловые данные разъехались"
+                         % (name, len(mesh.polygons), len(obj["faces"])))
 
     if obj["tfaces"] and obj["uvs"]:
         layer = mesh.uv_layers.new(name="UVMap")
@@ -213,6 +272,12 @@ def make_part_object(name, verts, obj, material):
             tface = obj["tfaces"][face_i]
             for corner, loop_i in enumerate(poly.loop_indices):
                 layer.data[loop_i].uv = obj["uvs"][tface[corner]]
+
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+
+    if loop_normals is not None:
+        mesh.normals_split_custom_set([tuple(n) for n in loop_normals])
 
     mesh.update()
     ob = bpy.data.objects.new(name, mesh)
@@ -223,14 +288,28 @@ def make_part_object(name, verts, obj, material):
 
 
 def build_part(obj, weights, mats, materials):
-    """Один объект оригинала → меш в нашем ресте, с UV, весами и материалом."""
+    """Один объект оригинала → меш в нашем ресте, с UV, сглаженными нормалями, весами и материалом."""
     verts = [unpose_vertex(co, weights.get(i, []), mats)
              for i, co in enumerate(obj["verts"])]
+
+    rows = normalized_rows(obj["tm"])
+    loop_normals = None
+    if obj["normals"]:
+        loop_normals = []
+        for face_i, face in enumerate(obj["faces"]):
+            normals = obj["normals"].get(face_i)
+            for corner in range(3):
+                if normals and len(normals) == 3:
+                    n_rot = rotate_normal(normals[corner], rows)
+                    loop_normals.append(unpose_normal(n_rot, weights.get(face[corner], []), mats))
+                else:
+                    loop_normals.append(Vector((0.0, 0.0, 1.0)))
 
     # Префикс обязателен: объект оригинала `body` называется как кость `body`,
     # и glTF в таком случае переименовывает КОСТЬ (в body_2) — контракт скелета
     # падает на ровном месте.
-    ob = make_part_object("part_" + obj["name"], verts, obj, materials.get(obj["material"]))
+    ob = make_part_object("part_" + obj["name"], verts, obj, materials.get(obj["material"]),
+                          loop_normals=loop_normals)
 
     groups = {}
     for vi, bones in weights.items():
@@ -253,6 +332,7 @@ def build_hair(data_dir, arm_obj):
     ровно та же жёсткая посадка.
     """
     rest = arm_obj.data.bones["neck"].matrix_local
+    rest3 = rest.to_3x3()
     path = os.path.join(data_dir, "media", HAIR_TEXTURE.replace("/", os.sep))
     if os.path.exists(path):
         material = make_material("gpf_hair", bpy.data.images.load(path))
@@ -269,7 +349,23 @@ def build_hair(data_dir, arm_obj):
             continue
         for obj in (o for o in ase.parse_ase(src) if o["verts"]):
             verts = [rest @ Vector(co) for co in obj["verts"]]
-            ob = make_part_object("part_hair_" + style, verts, obj, material)
+            rows = normalized_rows(obj["tm"])
+            loop_normals = None
+            if obj["normals"]:
+                loop_normals = []
+                for face_i in range(len(obj["faces"])):
+                    normals = obj["normals"].get(face_i)
+                    for corner in range(3):
+                        if normals and len(normals) == 3:
+                            n_rot = rotate_normal(normals[corner], rows)
+                            n_rest = rest3 @ n_rot
+                            loop_normals.append(
+                                n_rest.normalized() if n_rest.length > 1e-9 else Vector((0.0, 0.0, 1.0))
+                            )
+                        else:
+                            loop_normals.append(Vector((0.0, 0.0, 1.0)))
+            ob = make_part_object("part_hair_" + style, verts, obj, material,
+                                  loop_normals=loop_normals)
             ob.parent = arm_obj
             ob.modifiers.new("Armature", "ARMATURE").object = arm_obj
             ob.vertex_groups.new(name="neck").add(

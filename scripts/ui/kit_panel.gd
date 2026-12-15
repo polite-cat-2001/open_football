@@ -17,11 +17,10 @@ var _team: Label
 var _count: Label
 var _name: Label
 var _carousel: Control
+var _carousel_3d: KitCarousel3D
 var _left_arrow: KitArrow
 var _right_arrow: KitArrow
-var _prev_art: KitArt
-var _hero_art: KitArt
-var _next_art: KitArt
+var _hero_bounds := Rect2()
 var _foot: Control
 var _dots: HBoxContainer
 var _ready_label: Label
@@ -60,9 +59,7 @@ func setup(data: Dictionary) -> void:
 	_count.text = "%d / %d" % [_kit_index + 1, _kits.size()] if not _kits.is_empty() else "—"
 	var kit := _current_kit()
 	_name.text = str(kit.get("label", "—")).to_upper() if not kit.is_empty() else "—"
-	_hero_art.set_kit(kit)
-	_prev_art.set_kit(_neighbor(-1))
-	_next_art.set_kit(_neighbor(1))
+	_carousel_3d.set_kits(_kits, _kit_index, int(data.get("move_delta", 0)))
 	_build_dots()
 	_apply_mode()
 	_layout()
@@ -112,7 +109,11 @@ func carousel_rect() -> Rect2:
 
 
 func hero_rect() -> Rect2:
-	return Rect2(_hero_art.position, _hero_art.size)
+	return _hero_bounds
+
+
+func carousel_3d() -> KitCarousel3D:
+	return _carousel_3d
 
 
 func _ensure_built() -> void:
@@ -157,19 +158,13 @@ func _ensure_built() -> void:
 	_carousel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_carousel)
 
+	_carousel_3d = KitCarousel3D.new()
+	_carousel_3d.name = "KitRing3D"
+	_carousel.add_child(_carousel_3d)
 	_left_arrow = KitArrow.new()
 	_left_arrow.name = "LeftArrow"
 	_left_arrow.direction = -1
 	_carousel.add_child(_left_arrow)
-	_prev_art = KitArt.new()
-	_prev_art.name = "PreviousKit"
-	_carousel.add_child(_prev_art)
-	_hero_art = KitArt.new()
-	_hero_art.name = "HeroKit"
-	_carousel.add_child(_hero_art)
-	_next_art = KitArt.new()
-	_next_art.name = "NextKit"
-	_carousel.add_child(_next_art)
 	_right_arrow = KitArrow.new()
 	_right_arrow.name = "RightArrow"
 	_right_arrow.direction = 1
@@ -224,13 +219,6 @@ func _current_kit() -> Dictionary:
 	if _kits.is_empty():
 		return {}
 	return _kits[clampi(_kit_index, 0, _kits.size() - 1)]
-
-
-func _neighbor(delta: int) -> Dictionary:
-	if _kits.size() < 2:
-		return {}
-	var index := posmod(_kit_index + delta, _kits.size())
-	return _kits[index]
 
 
 func _build_dots() -> void:
@@ -288,8 +276,6 @@ func _apply_mode() -> void:
 	var arrow_color := UiTokens.KIT_ARROW_FOCUS if mode == Mode.FOCUS else UiTokens.KIT_ARROW_INK
 	_left_arrow.set_state(arrow_active, arrow_color)
 	_right_arrow.set_state(arrow_active, arrow_color)
-	_prev_art.visible = _kits.size() > 1
-	_next_art.visible = _kits.size() > 1
 	for index in _dots.get_child_count():
 		var dot := _dots.get_child(index) as ColorRect
 		if dot != null:
@@ -363,14 +349,13 @@ func _layout() -> void:
 	_left_arrow.size = Vector2(UiTokens.KIT_ARROW_W, carousel_height)
 	_right_arrow.position = Vector2(inner_width - UiTokens.KIT_ARROW_W, 0.0)
 	_right_arrow.size = Vector2(UiTokens.KIT_ARROW_W, carousel_height)
-	var neighbor_height := carousel_height * UiTokens.KIT_NEIGHBOR_H
-	var neighbor_y := (carousel_height - neighbor_height) * 0.5
-	_prev_art.position = Vector2(UiTokens.KIT_ARROW_W, neighbor_y)
-	_prev_art.size = Vector2(neighbor_width, neighbor_height)
-	_hero_art.position = Vector2(UiTokens.KIT_ARROW_W + neighbor_width, 0.0)
-	_hero_art.size = Vector2(hero_width, carousel_height)
-	_next_art.position = Vector2(UiTokens.KIT_ARROW_W + neighbor_width + hero_width, neighbor_y)
-	_next_art.size = Vector2(neighbor_width, neighbor_height)
+	var stage_overflow := 12.0
+	_carousel_3d.position = Vector2(-stage_overflow, 0.0)
+	_carousel_3d.size = Vector2(inner_width + stage_overflow * 2.0, carousel_height)
+	_hero_bounds = Rect2(
+		Vector2(UiTokens.KIT_ARROW_W + neighbor_width, 0.0),
+		Vector2(hero_width, carousel_height)
+	)
 	_left_arrow.queue_redraw()
 	_right_arrow.queue_redraw()
 

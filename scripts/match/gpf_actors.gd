@@ -559,18 +559,21 @@ func _apply_appearance(body: Node3D, entry: Dictionary) -> void:
 						_hair_material(String(look["hair_color"]), source))
 
 
-# The override keeps every property of the shipped glb material (double-sided,
-# filtering, flags) and swaps only the albedo texture, like the original swaps
-# the diffuse resource. Cached per skin index / hair colour, not per player.
+# The override keeps every property of the shipped glb material (normal map,
+# double-sided, filtering, flags) and swaps only the albedo texture, like the
+# original swaps the diffuse resource. Keyed by source material name + skin
+# index so gpf_arm (arm_normal) and gpf_knee (knee_normal) keep their own
+# normal maps separate from gpf_skin.
 func _skin_material(index: int, source: Material) -> Material:
 	index = clampi(index, 1, 4)
-	if not _skin_materials.has(index):
+	var key := "%s|%d" % [source.resource_name, index]
+	if not _skin_materials.has(key):
 		var material := source.duplicate() as StandardMaterial3D
 		if material == null:
 			return source
 		material.albedo_texture = load(SKIN_PATH % index) as Texture2D
-		_skin_materials[index] = material
-	return _skin_materials[index]
+		_skin_materials[key] = material
+	return _skin_materials[key]
 
 
 func _hair_material(color_name: String, source: Material) -> Material:

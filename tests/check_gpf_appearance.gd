@@ -71,6 +71,31 @@ func _run() -> void:
 	var head_material := head.get_surface_override_material(0) as StandardMaterial3D
 	_check(head_material != null and head_material.albedo_texture == skin_texture,
 		"the head surface gets the player's skin texture")
+	_check(head_material != null and not head_material.normal_enabled,
+		"the head skin material keeps no normal map")
+	var arm: MeshInstance3D = body.find_child("part_arm_left", true, false) as MeshInstance3D
+	var arm_material := arm.get_surface_override_material(0) as StandardMaterial3D
+	_check(arm_material != null and arm_material.albedo_texture == skin_texture
+		and arm_material.normal_enabled and arm_material.normal_texture != null,
+		"the arm gets the skin texture and keeps its arm normal map")
+	var knee: MeshInstance3D = body.find_child("part_knee_left", true, false) as MeshInstance3D
+	var knee_material := knee.get_surface_override_material(0) as StandardMaterial3D
+	_check(knee_material != null and knee_material.albedo_texture == skin_texture
+		and knee_material.normal_enabled and knee_material.normal_texture != null,
+		"the knee gets the skin texture and keeps its knee normal map")
+	var body_mesh := (body.find_child("part_body", true, false) as MeshInstance3D).mesh
+	var arrays := body_mesh.surface_get_arrays(0)
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var smooth_tris := 0
+	for i in range(0, indices.size(), 3):
+		var n0 := normals[indices[i]]
+		var n1 := normals[indices[i + 1]]
+		var n2 := normals[indices[i + 2]]
+		if not n0.is_equal_approx(n1) or not n1.is_equal_approx(n2):
+			smooth_tris += 1
+	_check(smooth_tris > 150,
+		"part_body ships with smooth per-vertex normals (%d/%d smooth tris)" % [smooth_tris, indices.size() / 3])
 	var visible_hair: Array = []
 	for mesh in body.find_children("part_hair_*", "MeshInstance3D", true, false):
 		if mesh.visible:

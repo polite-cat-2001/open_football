@@ -101,6 +101,16 @@ func _run() -> void:
 	_check(home.kit_name_text() == "HOME", "home kit label is HOME")
 	_check(home.arrows_visible(), "arrows show with more than one kit")
 	_check(home.dots_count() == 4 and home.dots_visible(), "four carousel dots")
+	_check(home.carousel_3d() != null and home.carousel_3d().slot_count() == 4,
+		"four-kit panel builds four 3D ring slots")
+	_check(KitCarousel3D._resolve_step(3, 0, 4, 0) == 1,
+		"circular wrap 3 -> 0 advances +1 along the ring")
+	_check(KitCarousel3D._resolve_step(0, 3, 4, 0) == -1,
+		"circular wrap 0 -> 3 steps -1 along the ring")
+	_check(KitCarousel3D._resolve_step(0, 1, 2, -1) == -1,
+		"two-kit ring honors explicit left move direction")
+	_check(KitCarousel3D._display_slot_count(2) == 4,
+		"two-kit team mirrors into four ring slots for symmetric neighbors")
 	_check(not home.ready_visible(), "a live panel is not ready")
 	_check(home.mode == KitPanel.Mode.FOCUS, "the live panel is inverted")
 	_check(away.mode == KitPanel.Mode.NORMAL, "the idle panel stays light")
@@ -164,6 +174,8 @@ func _run() -> void:
 	view.setup(FIXTURE.state_single_kit(), {"back_label": "back"})
 	await _frames(3)
 	_check(home.count_text() == "1 / 1", "a single kit still shows 1 / 1")
+	_check(home.carousel_3d() != null and home.carousel_3d().slot_count() == 1,
+		"a single kit renders one centered 3D slot")
 	_check(not home.arrows_visible(), "a single kit hides the arrows")
 	_check(not home.dots_visible(), "a single kit hides the dots")
 
