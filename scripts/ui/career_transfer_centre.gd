@@ -876,7 +876,42 @@ func open(next_career: Career, next_catalog: TeamCatalog, payload := {}) -> void
 		return
 	_refresh()
 	_layout()
+	var wanted_player := str(payload.get("player_id", ""))
+	if not wanted_player.is_empty() and _focus_player_row(wanted_player):
+		return
 	_focus_tab(_tab_index(_tab))
+
+
+func _focus_player_row(player_id: String) -> bool:
+	if _tab == "shortlist":
+		var idx := _shortlist_index(player_id)
+		if idx < 0:
+			return false
+		_short_selected = player_id
+		_refresh_pane()
+		if idx < _short_cards.size():
+			_zone = "rows"
+			_short_cards[idx].grab_focus()
+		return true
+	for i in range(_row_data.size()):
+		var row = _row_data[i]
+		if not (row is Dictionary):
+			continue
+		var pid := str(row.get("player_id", ""))
+		if pid.is_empty() and row.get("player") is Dictionary:
+			var p: Dictionary = row["player"]
+			pid = str(p.get("player_id", p.get("id", "")))
+		if pid == player_id and i < _row_nodes.size():
+			_selected_id = str(_row_nodes[i].offer_id())
+			_focus_row = i
+			_zone = "rows"
+			_refresh_detail()
+			if _row_nodes[i].has_method("focus_header"):
+				_row_nodes[i].focus_header()
+			else:
+				_row_nodes[i].grab_focus()
+			return true
+	return false
 
 
 func close() -> void:

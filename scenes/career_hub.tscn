@@ -1,4 +1,4 @@
-[gd_scene load_steps=14 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/career_hub.gd" id="1"]
 [ext_resource type="PackedScene" path="res://scenes/ui/ui_stage.tscn" id="2"]
@@ -15,6 +15,7 @@
 [ext_resource type="Script" path="res://scripts/ui/career_squad_view.gd" id="12"]
 [ext_resource type="Script" path="res://scripts/ui/career_transfers_view.gd" id="13"]
 [ext_resource type="Script" path="res://scripts/ui/ui_breadcrumb.gd" id="14"]
+[ext_resource type="Script" path="res://scripts/ui/career_academy_view.gd" id="16"]
 
 [node name="CareerHub" type="Control"]
 layout_mode = 3
@@ -114,10 +115,9 @@ offset_top = 318.2
 offset_right = 1107.5
 offset_bottom = 626.4
 script = ExtResource("7")
-title = "URGENT NEWS"
-subtitle = "News feed and match results — soon."
-glyph_name = "globe"
-chip = "SOON"
+title = "INBOX"
+subtitle = "No messages"
+glyph_name = "mail"
 
 [node name="TrainingTile" type="Button" parent="Design/PanelWrap/Body/Grid"]
 layout_mode = 0
@@ -146,6 +146,14 @@ offset_top = 62.0
 offset_right = 1480.0
 offset_bottom = 688.4
 script = ExtResource("13")
+
+[node name="AcademyView" type="Control" parent="Design/PanelWrap/Body"]
+visible = false
+layout_mode = 0
+offset_top = 62.0
+offset_right = 1480.0
+offset_bottom = 688.4
+script = ExtResource("16")
 
 [node name="Placeholder" type="Control" parent="Design/PanelWrap/Body"]
 visible = false

@@ -55,9 +55,15 @@ class Empty extends Button:
 			add_theme_stylebox_override(state, StyleBoxEmpty.new())
 		_normal_box = StyleBoxFlat.new()
 		_normal_box.bg_color = UiTokens.TILE
+		_normal_box.shadow_color = UiTokens.SHADOW
+		_normal_box.shadow_size = 22
+		_normal_box.shadow_offset = Vector2(0.0, 18.0)
 		_normal_box.anti_aliasing = true
 		_focus_box = StyleBoxFlat.new()
 		_focus_box.bg_color = UiTokens.FOCUS_FILL
+		_focus_box.shadow_color = UiTokens.SHADOW_SELECTED
+		_focus_box.shadow_size = 32
+		_focus_box.shadow_offset = Vector2(0.0, 28.0)
 		_focus_box.anti_aliasing = true
 		_bg = Panel.new()
 		_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -104,6 +110,7 @@ class Empty extends Button:
 			UiTokens.FOCUS_MARK if focused else UiTokens.INK_2)
 		_plus.add_theme_color_override(&"font_color",
 			UiTokens.FOCUS_INK_2 if focused else UiTokens.INK_2)
+		UiTileMotion.apply_focus(self, focused)
 
 
 # Shared helper statics ------------------------------------------------------
@@ -304,6 +311,7 @@ func _apply_state() -> void:
 	paint_stars(_stars, int(_scout.get("judgement", 0)),
 		UiTokens.FOCUS_INK if focused else UiTokens.INK,
 		Color(UiTokens.FOCUS_INK, 0.24) if focused else STAR_OFF)
+	UiTileMotion.apply_focus(self, focused)
 
 
 func _gui_input(event: InputEvent) -> void:

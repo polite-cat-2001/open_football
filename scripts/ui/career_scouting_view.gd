@@ -69,10 +69,10 @@ var _error_bar: Panel
 var _error_label: Label
 var _body: Control
 var _scouts_body: Control
-var _scout_grid: GridContainer
+var _scout_grid: Control
 var _scout_panel: CareerScoutPanel
 var _tasks_body: Control
-var _task_grid: GridContainer
+var _task_grid: Control
 var _task_panel: CareerScoutTaskPanel
 var _map: CareerScoutMapPanel
 var _task_editor: CareerScoutTaskEditor
@@ -92,7 +92,7 @@ var _report_actions: CareerPlayerActions
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	clip_contents = true
+	clip_contents = false
 	# Connect before building: the modals connect their own UiNav handlers when
 	# they enter the tree, and the screen must see the modal stack first so the
 	# very event a modal consumes does not also run the screen underneath.
@@ -279,10 +279,8 @@ func _build() -> void:
 	_scouts_body = Control.new()
 	_scouts_body.name = "Scouts"
 	_body.add_child(_scouts_body)
-	_scout_grid = GridContainer.new()
-	_scout_grid.columns = COLUMNS
-	_scout_grid.add_theme_constant_override(&"h_separation", int(GAP))
-	_scout_grid.add_theme_constant_override(&"v_separation", int(GAP))
+	_scout_grid = Control.new()
+	_scout_grid.name = "ScoutGrid"
 	_scouts_body.add_child(_scout_grid)
 	_scout_panel = CareerScoutPanel.new()
 	_scouts_body.add_child(_scout_panel)
@@ -290,10 +288,8 @@ func _build() -> void:
 	_tasks_body = Control.new()
 	_tasks_body.name = "Tasks"
 	_body.add_child(_tasks_body)
-	_task_grid = GridContainer.new()
-	_task_grid.columns = COLUMNS
-	_task_grid.add_theme_constant_override(&"h_separation", int(GAP))
-	_task_grid.add_theme_constant_override(&"v_separation", int(GAP))
+	_task_grid = Control.new()
+	_task_grid.name = "TaskGrid"
 	_tasks_body.add_child(_task_grid)
 	_task_panel = CareerScoutTaskPanel.new()
 	_tasks_body.add_child(_task_panel)
@@ -417,8 +413,15 @@ func _layout_scouts() -> void:
 	_scout_panel.size = Vector2(maxf(0.0, body.x - left_w - GAP), body.y)
 	var card_w := floorf((left_w - float(COLUMNS - 1) * GAP) / float(COLUMNS))
 	var card_h := floorf((body.y - GAP) * 0.5)
-	for card in _scout_cards + _scout_tiles:
-		card.custom_minimum_size = Vector2(card_w, card_h)
+	var all_tiles := _scout_cards + _scout_tiles
+	for i in range(all_tiles.size()):
+		var col := i % COLUMNS
+		var row := i / COLUMNS
+		var rect := Rect2(float(col) * (card_w + GAP), float(row) * (card_h + GAP),
+			card_w, card_h)
+		var tile := all_tiles[i]
+		UiTileMotion.set_base_rect(tile, rect,
+			UiTileMotion.grid_push(rect, _scout_grid.size), tile.has_focus())
 
 
 func _layout_tasks() -> void:
@@ -432,8 +435,15 @@ func _layout_tasks() -> void:
 	_task_panel.size = Vector2(maxf(0.0, body.x - left_w - GAP), body.y)
 	var card_w := floorf((left_w - float(COLUMNS - 1) * GAP) / float(COLUMNS))
 	var card_h := floorf((body.y - GAP) * 0.5)
-	for card in _task_cards + _task_tiles:
-		card.custom_minimum_size = Vector2(card_w, card_h)
+	var all_tiles := _task_cards + _task_tiles
+	for i in range(all_tiles.size()):
+		var col := i % COLUMNS
+		var row := i / COLUMNS
+		var rect := Rect2(float(col) * (card_w + GAP), float(row) * (card_h + GAP),
+			card_w, card_h)
+		var tile := all_tiles[i]
+		UiTileMotion.set_base_rect(tile, rect,
+			UiTileMotion.grid_push(rect, _task_grid.size), tile.has_focus())
 
 
 # Snapshot helpers -----------------------------------------------------------
@@ -978,11 +988,54 @@ func _on_nav_moved(direction: Vector2i) -> void:
 			else:
 				_move_tasks(direction)
 		"region", "country":
-			_focus_linear(_focusables(), direction)
+			_move_map(direction)
 		"task":
 			_move_task(direction)
 		"reports":
 			_move_reports(direction)
+
+
+func _move_map(direction: Vector2i) -> void:
+	var nodes := _map.map_nodes()
+	var rows := _map.side_rows()
+	var next_btn := _map.next_button()
+	var owner := _focus_owner()
+	if owner == next_btn:
+		if direction == Vector2i.UP and not rows.is_empty():
+			_focus(rows[-1])
+		elif direction == Vector2i.LEFT or direction == Vector2i.UP:
+			var back := _map.node_for_id(_region_id if view == "region" else _country_id)
+			if back != null:
+				_focus(back)
+		return
+	var ridx := rows.find(owner)
+	if ridx >= 0:
+		if direction == Vector2i.UP and ridx > 0:
+			_focus(rows[ridx - 1])
+		elif direction == Vector2i.DOWN:
+			if ridx + 1 < rows.size():
+				_focus(rows[ridx + 1])
+			elif next_btn != null:
+				_focus(next_btn)
+		elif direction == Vector2i.LEFT:
+			var back := _map.node_for_id(_region_id if view == "region" else _country_id)
+			if back != null:
+				_focus(back)
+		return
+	if nodes.is_empty():
+		return
+	if not nodes.has(owner):
+		_focus(nodes[0])
+		return
+	var target := _map.nearest_node(owner, direction)
+	if target != null:
+		_focus(target)
+		return
+	if direction == Vector2i.RIGHT:
+		if not rows.is_empty():
+			_focus(rows[0])
+		elif next_btn != null:
+			_focus(next_btn)
 
 
 func _move_tasks(direction: Vector2i) -> void:

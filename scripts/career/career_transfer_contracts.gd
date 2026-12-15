@@ -145,7 +145,7 @@ static func state(career: Career, catalog: TeamCatalog, key) -> Dictionary:
 	var player_id: String = resolved[0]
 	var offer: Dictionary = resolved[1]
 	var player: Dictionary = {} if catalog == null \
-		else catalog.career_player(int(player_id), false)
+		else CareerPlayers.by_id(career, catalog, str(player_id), false)
 	if player.is_empty():
 		return {"error": "player not found"}
 	var team_id := int(player.get("team_id", 0))
@@ -194,7 +194,7 @@ static func open(career: Career, catalog: TeamCatalog, player_id, terms: Diction
 		offer_id := "") -> Dictionary:
 	var key := str(player_id)
 	var player: Dictionary = {} if catalog == null \
-		else catalog.career_player(int(key) if key.is_valid_int() else 0, false)
+		else CareerPlayers.by_id(career, catalog, key, false)
 	if player.is_empty():
 		return {"ok": false, "error": "player not found", "state": {}}
 	var team_id := int(player.get("team_id", 0))
@@ -300,7 +300,7 @@ static func sign(career: Career, catalog: TeamCatalog, player_id) -> Dictionary:
 	if state_value.is_empty() or str(state_value.get("status", "")) != "accepted":
 		return {"ok": false, "error": "the contract is not agreed yet", "item": {}}
 	var player: Dictionary = {} if catalog == null \
-		else catalog.career_player(int(key) if key.is_valid_int() else 0, false)
+		else CareerPlayers.by_id(career, catalog, key, false)
 	if player.is_empty():
 		return {"ok": false, "error": "player not found", "item": {}}
 	var team_id := int(player.get("team_id", 0))
@@ -393,7 +393,7 @@ static func process_due(career: Career, catalog: TeamCatalog, today := "") -> Ar
 			if not offer.is_empty():
 				offer["contract_status"] = state_value.get("status")
 		var player: Dictionary = {} if catalog == null \
-			else catalog.career_player(int(player_id), false)
+			else CareerPlayers.by_id(career, catalog, str(player_id), false)
 		events.append({
 			"type": "transfer.contract.%s" % str(state_value.get("status", "")),
 			"player_id": str(player_id),
@@ -412,10 +412,11 @@ static func pending(career: Career, catalog: TeamCatalog = null) -> Array:
 			continue
 		var copy: Dictionary = item.duplicate(true)
 		if catalog != null:
-			var player := catalog.career_player(int(str(copy.get("player_id", "0"))), false)
+			var player := CareerPlayers.by_id(career, catalog, str(copy.get("player_id", "0")), false)
 			copy["player_name"] = str(player.get("name", ""))
-			copy["photo"] = int(str(copy.get("player_id", "0"))) \
-				if str(copy.get("player_id", "")).is_valid_int() else 0
+			copy["photo"] = 0 if CareerPlayers.is_generated(career, copy.get("player_id", "")) \
+				else (int(str(copy.get("player_id", "0"))) \
+					if str(copy.get("player_id", "")).is_valid_int() else 0)
 			var from_id := str(copy.get("from_club_id", ""))
 			if not from_id.is_empty() and from_id.is_valid_int():
 				copy["from_club_name"] = str(catalog.career_club(int(from_id)).get("name", ""))
@@ -444,7 +445,7 @@ static func execute_pending(career: Career, catalog: TeamCatalog, today := "") -
 			executed.append({
 				"type": "transfer.completed",
 				"player_id": player_id,
-				"player_name": _player_name(catalog, player_id),
+				"player_name": _player_name(catalog, player_id, career),
 				"date": reference,
 			})
 			_journal(career, "transfer.completed", {
@@ -654,8 +655,8 @@ static func _join_squad(career: Career, catalog: TeamCatalog, player_id: String,
 	if career.data.get("negotiations") is Dictionary:
 		(career.data["negotiations"] as Dictionary).erase(player_id)
 	if catalog != null:
-		var squad := catalog.career_squad(int(career.club_id))
-		var player := catalog.career_player(int(player_id), false)
+		var squad := CareerSquad.roster(catalog, career, int(career.club_id), false)
+		var player := CareerPlayers.by_id(career, catalog, player_id, false)
 		if not player.is_empty():
 			squad.append(player)
 		CareerSquad.ensure_shirt_numbers(career, squad)
@@ -721,10 +722,11 @@ static func _think_delay(career: Career, player_id: String, rounds: int) -> int:
 	return int(rng.choice(THINK_DAYS))
 
 
-static func _player_name(catalog: TeamCatalog, player_id) -> String:
+static func _player_name(catalog: TeamCatalog, player_id,
+		career: Career = null) -> String:
 	if catalog == null or not str(player_id).is_valid_int():
 		return ""
-	return str(catalog.career_player(int(player_id), false).get("name", ""))
+	return str(CareerPlayers.by_id(career, catalog, str(player_id), false).get("name", ""))
 
 
 static func _without_key(source: Dictionary, key: String) -> Dictionary:
@@ -738,7 +740,7 @@ static func _without_key(source: Dictionary, key: String) -> Dictionary:
 static func _squad_players(catalog: TeamCatalog, career: Career) -> Array:
 	if catalog == null:
 		return []
-	return catalog.career_players_by_ids(career.player_ids, false)
+	return CareerPlayers.by_ids(career, catalog, career.player_ids, false)
 
 
 static func _with_club(player: Dictionary) -> Dictionary:

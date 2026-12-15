@@ -17,7 +17,7 @@ const REGION_NAMES := {
 	"south-europe": "Southern Europe",
 	"east-europe": "Eastern Europe",
 	"north-america": "North America",
-	"latin-america": "Latin America",
+	"latin-america": "South America",
 	"africa": "Africa",
 	"asia-pacific": "Asia and Oceania",
 }

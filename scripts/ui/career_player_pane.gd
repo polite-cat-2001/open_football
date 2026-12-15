@@ -144,6 +144,7 @@ var _fact_values: Array[Label] = []
 var _club_photo: CareerPlayerCard.Photo
 var _club_name: Label
 var _chips: VBoxContainer
+var _metric_labels: Array[Label] = []
 var _metric_values: Array[Label] = []
 var _stat_values: Array[Label] = []
 # One page per attribute group (MENTAL / PHYSICAL / TECHNICAL): the full list no
@@ -339,6 +340,7 @@ func _build() -> void:
 	for key in ["AGE", "HEIGHT", "POSITION", "FOOT"]:
 		var fact := VBoxContainer.new()
 		fact.name = key
+		fact.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		fact.add_theme_constant_override(&"separation", 0)
 		facts.add_child(fact)
 		var label := Label.new()
@@ -411,6 +413,7 @@ func _build() -> void:
 				var row := _make_block(label_text, label_text, value, 5, 12, METRIC_ROW_H)
 				row.name = label_text
 				box.add_child(row)
+				_metric_labels.append(row.get_node("Line").get_child(0) as Label)
 				_metric_values.append(value)
 			var chip_wrap := MarginContainer.new()
 			chip_wrap.name = "ChipWrap"
@@ -633,7 +636,9 @@ func _make_block(row_name: String, label_text: String, value: Label,
 # Content --------------------------------------------------------------------
 
 func _refresh() -> void:
-	var revealed := bool(_player.get("scouted", false))
+	var mode := str(_options.get("mode", ""))
+	var is_youth := mode == "youth" or mode == "youth_report"
+	var revealed := true if is_youth else bool(_player.get("scouted", false))
 	var group := str(_player.get("position_group", ""))
 	_photo.show_texture(CareerPlayerCard.face_texture(_player))
 	_name.text = str(_player.get("name", "")).to_upper()
@@ -643,39 +648,85 @@ func _refresh() -> void:
 	_fact_values[2].text = CareerPlayerCard.position_code(
 		str(_player.get("position", "")), group)
 	_fact_values[3].text = _foot_label(str(_player.get("foot", ""))) if revealed else HIDDEN
-	var crest := CareerPlayerCard.crest_texture(_player)
-	_club_photo.show_texture(crest)
-	_club_photo.visible = crest != null
-	var club_name := str(_player.get("club_name", ""))
-	_club_name.text = club_name if not club_name.is_empty() else "Free agent"
-	_refresh_chips(revealed)
-	for index in _metric_values.size():
-		var key: String = ["overall", "price", "wage", "release_clause"][index]
-		var raw: Variant = _player.get(key, 0)
-		if key == "price":
-			raw = _player.get("market_value", _player.get("price", 0))
-		elif key == "wage":
-			raw = _player.get("wage", _player.get("weekly_wage", 0))
-		var text := HIDDEN
-		# The release clause is public knowledge even for an unscouted player.
-		if key == "release_clause":
-			text = money(int(raw))
-		elif revealed:
-			if key == "overall":
-				var overall := int(round(float(raw)))
-				text = str(overall) if overall > 0 else HIDDEN
-			elif key == "wage":
-				text = money(int(raw)) + " / WEEK"
+	if is_youth:
+		var flag := CareerPlayerCard.flag_texture(_player)
+		_club_photo.show_texture(flag)
+		_club_photo.visible = flag != null
+		if flag != null:
+			var fsz := Vector2(flag.get_size())
+			var fh := 22.0
+			var fw := clampf(roundf(fh * (fsz.x / maxf(1.0, fsz.y))), 22.0, 40.0)
+			_club_photo.custom_minimum_size = Vector2(fw, fh)
+		var nat := str(_player.get("nationality", ""))
+		if nat.is_empty():
+			var cit = _player.get("citizenship", [])
+			if cit is Array and not (cit as Array).is_empty():
+				nat = str((cit as Array)[0])
+		if mode == "youth":
+			_club_name.text = nat if not nat.is_empty() else "Youth Academy"
+		else:
+			var cn := str(_player.get("club_name", ""))
+			if str(_player.get("status", "")) == "poached" and not cn.is_empty():
+				_club_name.text = ("%s\nSigned by %s" % [nat, cn]) if not nat.is_empty() \
+					else ("Signed by %s" % cn)
 			else:
+				_club_name.text = nat if not nat.is_empty() else (cn if not cn.is_empty() else "Youth Prospect")
+	else:
+		_club_photo.custom_minimum_size = Vector2(CREST, CREST)
+		var crest := CareerPlayerCard.crest_texture(_player)
+		_club_photo.show_texture(crest)
+		_club_photo.visible = crest != null
+		var club_name := str(_player.get("club_name", ""))
+		_club_name.text = club_name if not club_name.is_empty() else "Free agent"
+	_refresh_chips(revealed)
+	if is_youth:
+		var captions := ["OVERALL", "POTENTIAL", "YOUTH WAGE", "ARCHETYPE"]
+		var vals := [
+			str(_player.get("ovr_text", str(int(round(float(_player.get("overall", 0))))))),
+			str(_player.get("pot_text", HIDDEN)),
+			money(int(_player.get("weekly_wage", CareerYouthAcademy.YOUTH_WEEKLY_WAGE))) + " / WEEK",
+			str(_player.get("archetype_label", "ANY")),
+		]
+		for index in _metric_values.size():
+			if index < _metric_labels.size():
+				_metric_labels[index].text = captions[index]
+			_metric_values[index].text = vals[index]
+			_metric_values[index].add_theme_color_override(&"font_color", UiTokens.INK)
+	else:
+		var default_captions := ["OVERALL", "PRICE", "WAGE", "RELEASE CLAUSE"]
+		for index in _metric_values.size():
+			if index < _metric_labels.size():
+				_metric_labels[index].text = default_captions[index]
+			var key: String = ["overall", "price", "wage", "release_clause"][index]
+			var raw: Variant = _player.get(key, 0)
+			if key == "price":
+				raw = _player.get("market_value", _player.get("price", 0))
+			elif key == "wage":
+				raw = _player.get("wage", _player.get("weekly_wage", 0))
+			var text := HIDDEN
+			# The release clause is public knowledge even for an unscouted player.
+			if key == "release_clause":
 				text = money(int(raw))
-		_metric_values[index].text = text
-		_metric_values[index].add_theme_color_override(&"font_color",
-			UiTokens.INK if revealed or key == "release_clause" else UiTokens.INK_2)
+			elif revealed:
+				if key == "overall":
+					var overall := int(round(float(raw)))
+					text = str(overall) if overall > 0 else HIDDEN
+				elif key == "wage":
+					text = money(int(raw)) + " / WEEK"
+				else:
+					text = money(int(raw))
+			_metric_values[index].text = text
+			_metric_values[index].add_theme_color_override(&"font_color",
+				UiTokens.INK if revealed or key == "release_clause" else UiTokens.INK_2)
 	var stats: Dictionary = _player.get("stats", {}) if _player.get("stats") is Dictionary else {}
+	var stat_ranges: Dictionary = _player.get("stat_ranges", {}) \
+		if _player.get("stat_ranges") is Dictionary else {}
 	var keys := _stat_keys()
 	for index in _stat_values.size():
 		var text := HIDDEN
-		if revealed:
+		if mode == "youth_report":
+			text = str(stat_ranges.get(keys[index], HIDDEN))
+		elif revealed:
 			var raw := int(round(float(stats.get(keys[index], 0))))
 			text = str(raw) if raw > 0 else HIDDEN
 		_stat_values[index].text = text
@@ -710,16 +761,23 @@ func _foot_label(foot: String) -> String:
 
 func _refresh_chips(revealed: bool) -> void:
 	var labels: Array[String] = []
-	var status := str(_player.get("status", ""))
-	if bool(_player.get("shortlisted", false)):
-		labels.append("SHORTLIST")
-	if bool(_player.get("listed_for_transfer", false)) \
-			and status != "transfer" and status != "loan":
-		labels.append("LISTED FOR TRANSFER")
-	if not status.is_empty() and status != "blocked" and status != "contracted":
-		labels.append(CareerPlayerCard.status_label(status))
-	if not revealed:
-		labels.append("NOT SCOUTED")
+	var custom = _options.get("custom_chips", _player.get("custom_chips", null))
+	if custom is Array:
+		for item in custom:
+			var s := str(item).strip_edges()
+			if not s.is_empty():
+				labels.append(s)
+	else:
+		var status := str(_player.get("status", ""))
+		if bool(_player.get("shortlisted", false)):
+			labels.append("SHORTLIST")
+		if bool(_player.get("listed_for_transfer", false)) \
+				and status != "transfer" and status != "loan":
+			labels.append("LISTED FOR TRANSFER")
+		if not status.is_empty() and status != "blocked" and status != "contracted":
+			labels.append(CareerPlayerCard.status_label(status))
+		if not revealed:
+			labels.append("NOT SCOUTED")
 	for child in _chips.get_children():
 		_chips.remove_child(child)
 		child.queue_free()
@@ -750,6 +808,31 @@ func _refresh_status() -> void:
 	for child in _status_box.get_children():
 		_status_box.remove_child(child)
 		child.queue_free()
+	var mode := str(_options.get("mode", ""))
+	if mode == "youth" or mode == "youth_report":
+		var lines: Array = []
+		if mode == "youth":
+			var months := int(_player.get("months_in_academy", 0))
+			lines.append({"text": "In academy: %d mo" % months, "warn": false})
+			if bool(_player.get("wants_promotion", false)):
+				lines.append({"text": "Wants first-team promotion", "warn": true})
+			elif bool(_player.get("ready_to_promote", false)):
+				lines.append({"text": "Eligible for first-team promotion", "warn": false})
+			else:
+				lines.append({"text": "Promotion unlocks at age 16", "warn": false})
+		else:
+			var scout_name := str(_player.get("scout_name", ""))
+			if not scout_name.is_empty():
+				lines.append({"text": "Scouted by %s (%d mo)" % [
+					scout_name, int(_player.get("months_observed", 1))], "warn": false})
+			if str(_player.get("status", "")) == "poached":
+				lines.append({"text": "Signed by %s" % str(_player.get("poached_by_club_name", "another club")),
+					"warn": true})
+			else:
+				lines.append({"text": "Available to sign (€500/wk)", "warn": false})
+		for item in lines:
+			_status_box.add_child(_make_status_line(str(item["text"]), bool(item["warn"])))
+		return
 	var status := str(_player.get("status", ""))
 	var lines: Array = []
 	var available := bool(_player.get("available", true))

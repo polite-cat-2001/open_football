@@ -146,6 +146,7 @@ func _apply_state() -> void:
 	for chip in [_chip_a, _chip_b]:
 		chip.add_theme_color_override(&"font_color",
 			UiTokens.FOCUS_INK_2 if focused else UiTokens.INK_2)
+	UiTileMotion.apply_focus(self, focused)
 
 
 func _gui_input(event: InputEvent) -> void:

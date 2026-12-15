@@ -96,10 +96,19 @@ static func usable_texture(texture: Texture2D) -> Texture2D:
 
 static func country_flag(country: Dictionary) -> Texture2D:
 	var tm_id := str(country.get("tm_id", ""))
-	if not tm_id.is_empty():
+	if tm_id.begins_with("iso:"):
+		var iso_tex := load_texture("databases/default/images_countries/iso_%s.png" % tm_id.substr(4).to_lower())
+		if iso_tex != null:
+			return iso_tex
+	elif not tm_id.is_empty():
 		var texture := load_texture("databases/default/images_countries/%s.png" % tm_id)
 		if texture != null:
 			return texture
+	var iso2 := str(country.get("iso2", "")).to_lower()
+	if not iso2.is_empty():
+		var iso_tex := load_texture("databases/default/images_countries/iso_%s.png" % iso2)
+		if iso_tex != null:
+			return iso_tex
 	return orange_fallback()
 
 

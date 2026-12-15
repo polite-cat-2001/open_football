@@ -240,7 +240,7 @@ static func process_due(career: Career, catalog: TeamCatalog, today := "") -> Ar
 			continue
 		_resolve_one(career, str(player_id), state_value)
 		var player: Dictionary = {} if catalog == null \
-			else catalog.career_player(int(player_id), false)
+			else CareerPlayers.by_id(career, catalog, str(player_id), false)
 		events.append({
 			"type": "contract.negotiation.%s" % str(state_value.get("status", "")),
 			"player_id": str(player_id),
@@ -507,14 +507,14 @@ static func _state_for(career: Career, player_id: String) -> Dictionary:
 static func _squad(catalog: TeamCatalog, career: Career) -> Array:
 	if catalog == null or career == null:
 		return []
-	var players := catalog.career_players_by_ids(career.player_ids, false)
+	var players := CareerPlayers.by_ids(career, catalog, career.player_ids, false)
 	if not players.is_empty():
 		CareerSquad.ensure_finances(career, players)
 	return players
 
 
 static func _ensure_numbers(career: Career, catalog: TeamCatalog) -> void:
-	var players := catalog.career_players_by_ids(career.player_ids, false)
+	var players := CareerPlayers.by_ids(career, catalog, career.player_ids, false)
 	if not players.is_empty():
 		CareerSquad.ensure_shirt_numbers(career, players)
 

@@ -108,7 +108,7 @@ func _resolve_player() -> void:
 	_player = {}
 	if _career == null or _catalog == null:
 		return
-	var players := _catalog.career_players_by_ids(_career.player_ids, false)
+	var players := CareerPlayers.by_ids(_career, _catalog, _career.player_ids, false)
 	if players.is_empty():
 		return
 	CareerSquad.ensure_finances(_career, players)

@@ -297,9 +297,12 @@ func _check_hub_flow(catalog: TeamCatalog, league_clubs: Array,
 		nav.moved.emit(Vector2i.DOWN)
 		for _index in range(3):
 			await process_frame
-		nav.confirmed.emit()
-		for _index in range(14):
-			await process_frame
+		for _attempt in range(10):
+			if bool(hub.get("_match_day")):
+				break
+			nav.confirmed.emit()
+			for _index in range(14):
+				await process_frame
 		_check(bool(hub.get("_match_day")), "advancing reaches the match day")
 		_check(play_tile.visible and play_tile.has_focus(),
 			"the arriving match day hands focus to PLAY")

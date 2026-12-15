@@ -121,6 +121,8 @@ var _marker_from := Rect2()
 var _marker_to := Rect2()
 var _marker_ready := false
 var _marker_tween: Tween
+var _overview_lifts: Dictionary = {}
+var _overview_tweens: Dictionary = {}
 
 
 # The centre's tabs are the hub's TabBar component: same strip, plate and
@@ -201,6 +203,7 @@ func setup(next_career: Career, next_catalog: TeamCatalog) -> void:
 	refresh()
 	_focus_id = "team"
 	_rebuild_elements()
+	_sync_overview_lifts(false)
 	queue_redraw()
 
 
@@ -241,6 +244,7 @@ func open() -> void:
 	refresh()
 	_focus_id = "team"
 	_rebuild_elements()
+	_sync_overview_lifts(false)
 	state_changed.emit()
 	queue_redraw()
 
@@ -372,6 +376,7 @@ func focus_initial() -> void:
 		_:
 			_focus_id = "team"
 	_rebuild_elements()
+	_sync_overview_lifts(true)
 	queue_redraw()
 
 
@@ -475,6 +480,7 @@ func blur() -> void:
 	if view != View.OVERVIEW:
 		return
 	_focus_id = ""
+	_sync_overview_lifts(true)
 	queue_redraw()
 
 
@@ -715,8 +721,14 @@ func _place_lineup_preview() -> void:
 		return
 	var tile: Rect2 = _overview_metrics()["team"]
 	var rect := _team_pitch_rect(tile)
-	_lineup_preview.position = rect.position
+	var t := float(_overview_lifts.get("team", 0.0))
+	var push := UiTileMotion.grid_push(tile, size) * t
+	var s := lerpf(1.0, UiTokens.SELECTED_SCALE, t)
+	var center := tile.position + tile.size * 0.5
+	_lineup_preview.pivot_offset = Vector2.ZERO
 	_lineup_preview.size = rect.size
+	_lineup_preview.scale = Vector2(s, s)
+	_lineup_preview.position = (rect.position - center) * s + center + push
 
 
 func _team_pitch_rect(rect: Rect2) -> Rect2:
@@ -824,19 +836,72 @@ func _draw() -> void:
 		return
 	match view:
 		View.OVERVIEW:
+			clip_contents = false
 			_draw_overview()
 		View.PLAN, View.DETAILS:
+			clip_contents = true
 			_draw_plan()
 		View.CENTRE:
+			clip_contents = true
 			_draw_centre()
 
 
 func _draw_overview() -> void:
 	var m := _overview_metrics()
-	_draw_team_tile(m["team"])
+	var items: Array = [{"id": "team", "rect": m["team"], "tile": null}]
 	var tile_rects: Array = m["tiles"]
 	for index in range(tile_rects.size()):
-		_draw_squad_tile(tile_rects[index], OVERVIEW_TILES[index])
+		var spec: Dictionary = OVERVIEW_TILES[index]
+		items.append({
+			"id": "tile:%s" % str(spec.get("id", "")),
+			"rect": tile_rects[index],
+			"tile": spec,
+		})
+	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(_overview_lifts.get(str(a["id"]), 0.0)) < float(_overview_lifts.get(str(b["id"]), 0.0)))
+	for item in items:
+		var id := str(item["id"])
+		var rect: Rect2 = item["rect"]
+		var t := float(_overview_lifts.get(id, 0.0))
+		var push := UiTileMotion.grid_push(rect, size) * t
+		var s := lerpf(1.0, UiTokens.SELECTED_SCALE, t)
+		var center := rect.position + rect.size * 0.5
+		draw_set_transform(center + push - center * s, 0.0, Vector2(s, s))
+		if item["tile"] == null:
+			_draw_team_tile(rect)
+		else:
+			_draw_squad_tile(rect, item["tile"] as Dictionary)
+	draw_set_transform(Vector2.ZERO)
+
+
+func _sync_overview_lifts(animate := true) -> void:
+	if view != View.OVERVIEW:
+		return
+	var ids: Array[String] = ["team"]
+	for spec in OVERVIEW_TILES:
+		ids.append("tile:%s" % str(spec.get("id", "")))
+	var tr := get_node_or_null("/root/UiTransition")
+	var instant := (tr != null and bool(tr.get("instant"))) or not animate or not is_inside_tree()
+	for id in ids:
+		var target := 1.0 if _focus_id == id else 0.0
+		var current := float(_overview_lifts.get(id, 0.0))
+		if _overview_tweens.has(id):
+			var prev = _overview_tweens[id]
+			if prev is Tween and (prev as Tween).is_valid():
+				(prev as Tween).kill()
+			_overview_tweens.erase(id)
+		if instant or is_equal_approx(current, target):
+			_overview_lifts[id] = target
+			continue
+		var tw := create_tween()
+		tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_method(func(v: float) -> void:
+			_overview_lifts[id] = v
+			if id == "team":
+				_place_lineup_preview()
+			queue_redraw(), current, target, UiTokens.TILE_MOVE)
+		_overview_tweens[id] = tw
+	_place_lineup_preview()
 
 
 func _set_centre_tab(index: int, keep_tab_focus := false) -> void:
@@ -2612,6 +2677,7 @@ func _set_focus(id: String) -> void:
 				break
 		_ensure_centre_visible(centre_player)
 		_rebuild_elements()
+	_sync_overview_lifts(true)
 	state_changed.emit()
 	queue_redraw()
 
@@ -2805,14 +2871,29 @@ func _open_overview() -> void:
 	queue_redraw()
 
 
-func _open_centre() -> void:
+func open_centre(player_id := "") -> void:
+	if squad.is_empty() and career != null and catalog != null:
+		refresh()
+	_open_centre(player_id)
+
+
+func _open_centre(player_id := "") -> void:
 	view = View.CENTRE
 	centre_tab = 0
 	centre_player = 0
 	centre_scroll = 0.0
 	centre_attribute_page = 0
-	_focus_id = "centre-row:%s" % _first_centre_player_id()
+	var target_id := _first_centre_player_id()
+	if not player_id.is_empty():
+		var players := _centre_players()
+		for idx in range(players.size()):
+			if str((players[idx] as Dictionary).get("id", "")) == player_id:
+				centre_player = idx
+				target_id = player_id
+				break
+	_focus_id = "centre-row:%s" % target_id
 	_rebuild_elements()
+	_ensure_centre_visible(centre_player)
 	if _lineup_preview != null:
 		_lineup_preview.visible = false
 	_sync_tab_marker(false)

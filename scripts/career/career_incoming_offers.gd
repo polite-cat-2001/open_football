@@ -50,7 +50,7 @@ static func process_days(career: Career, catalog: TeamCatalog, from_date, to_dat
 	# must still resolve: the world data is only skipped, not the pass itself.
 	var new_day := target > current
 	var events := generate(career, current, target,
-		catalog.career_players_by_ids(career.player_ids, false) if new_day else [],
+		CareerPlayers.by_ids(career, catalog, career.player_ids, false) if new_day else [],
 		CareerWorldMarket.clubs(catalog) if new_day else [],
 		CareerWorldMarket.club_role_stats(catalog) if new_day else {},
 		CareerWorldMarket.club_market_stats(catalog) if new_day else {})
@@ -397,11 +397,11 @@ static func execute_pending_departures(career: Career, catalog: TeamCatalog,
 		events.append({
 			"type": "transfer.departure",
 			"player_id": player_id,
-			"player_name": _player_name(catalog, player_id),
+			"player_name": _player_name(catalog, player_id, career),
 			"club_id": str(item.get("club_id", "")),
 			"fee": int(item.get("fee", 0)),
 			"date": reference,
-			"message": "%s completed his move." % _player_name(catalog, player_id),
+			"message": "%s completed his move." % _player_name(catalog, player_id, career),
 		})
 	career.pending_departures = remaining
 	return events
@@ -755,10 +755,11 @@ static func _term_view(value) -> Dictionary:
 	return view
 
 
-static func _player_name(catalog: TeamCatalog, player_id) -> String:
+static func _player_name(catalog: TeamCatalog, player_id,
+		career: Career = null) -> String:
 	if catalog == null or not str(player_id).is_valid_int():
 		return ""
-	return str(catalog.career_player(int(player_id), false).get("name", ""))
+	return str(CareerPlayers.by_id(career, catalog, str(player_id), false).get("name", ""))
 
 
 static func _rng(career: Career, parts: Array) -> CareerRng:

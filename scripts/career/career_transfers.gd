@@ -34,7 +34,7 @@ const CONTRACT_STATUS_LABELS := {
 static func toggle_shortlist(career: Career, catalog: TeamCatalog, player_id) -> Dictionary:
 	var key := str(player_id)
 	if catalog != null and (not key.is_valid_int() \
-			or catalog.career_player(int(key), false).is_empty()):
+			or CareerPlayers.by_id(career, catalog, key, false).is_empty()):
 		return {"ok": false, "error": "player not found", "shortlisted": false}
 	var entries: Array = career.shortlist
 	if entries.has(key):
@@ -148,10 +148,10 @@ static func history_rows(career: Career, catalog: TeamCatalog) -> Array:
 		var ids: Array = []
 		for record in entries:
 			ids.append(record.get("player_id", ""))
-		facts = catalog.career_player_facts(ids, career.date)
+		facts = CareerPlayers.facts(career, catalog, ids, career.date)
 	var rows: Array = []
 	for record in entries:
-		rows.append(_history_row(facts, catalog, record))
+		rows.append(_history_row(career, facts, catalog, record))
 	return rows
 
 
@@ -183,7 +183,7 @@ static func _record_id(record: Dictionary) -> String:
 	return id if not id.is_empty() else str(record.get("player_id", ""))
 
 
-static func _history_row(facts: Dictionary, catalog: TeamCatalog,
+static func _history_row(career: Career, facts: Dictionary, catalog: TeamCatalog,
 		record: Dictionary) -> Dictionary:
 	var player_id := str(record.get("player_id", ""))
 	# The AI ledger stores the name itself; the club's own records carry only the
@@ -191,8 +191,9 @@ static func _history_row(facts: Dictionary, catalog: TeamCatalog,
 	var player: Dictionary = {}
 	if str(record.get("player_name", "")).is_empty() and catalog != null \
 			and player_id.is_valid_int():
-		player = catalog.career_player(int(player_id), false)
-	var fact: Dictionary = facts.get(int(player_id), {}) if player_id.is_valid_int() else {}
+		player = CareerPlayers.by_id(career, catalog, player_id, false)
+	var fact: Dictionary = facts.get(player_id,
+		facts.get(int(player_id), {}) if player_id.is_valid_int() else {})
 	var role := str(fact.get("role", ""))
 	if role.is_empty():
 		role = str(player.get("role", ""))
@@ -202,7 +203,8 @@ static func _history_row(facts: Dictionary, catalog: TeamCatalog,
 		"id": _record_id(record),
 		"player_id": player_id,
 		"player_name": str(record.get("player_name", player.get("name", ""))),
-		"photo": int(player_id) if player_id.is_valid_int() else 0,
+		"photo": 0 if CareerPlayers.is_generated(career, player_id) \
+			else (int(player_id) if player_id.is_valid_int() else 0),
 		"role": role,
 		# Sort keys for the history's AGE / POSITION / HEIGHT fields.
 		"age": int(fact.get("age", player.get("age", 0))),

@@ -140,7 +140,8 @@ class HireRow extends Button:
 var _hire_rows: Array[HireRow] = []
 
 
-func setup_candidates(candidates: Array, balance: int) -> void:
+func setup_candidates(candidates: Array, balance: int,
+		title_text := "Hire a scout") -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override(&"separation", 1)
 	set_content(column)
@@ -163,7 +164,7 @@ func setup_candidates(candidates: Array, balance: int) -> void:
 		empty.add_theme_color_override(&"font_color", UiTokens.INK_2)
 		column.add_child(empty)
 	set_focusables(_hire_rows)
-	setup("Hire a scout", "Budget %s" % CareerPlayerPane.money(balance), [])
+	setup(title_text, "Budget %s" % CareerPlayerPane.money(balance), [])
 
 
 func candidate_ids() -> Array:

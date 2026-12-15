@@ -126,56 +126,74 @@ static func search(catalog: TeamCatalog, career: Career, filters: Dictionary,
 		return empty
 	var page_size := maxi(1, int(limit))
 	var start := maxi(0, int(offset))
+	var gen_rows := _matching_generated_rows(catalog, career, filters)
 	var query := _build_query(career, filters)
-	if query.is_empty():
-		return empty
-	if not _prepare_names(catalog, db):
-		return empty
-	var from := "FROM players p JOIN of_names n ON n.id = p.id"
-	if bool(query["join"]):
-		from += " LEFT JOIN teams t ON t.id = p.team_id"
-	var where := str(query["where"])
-	var where_params: Array = query["params"]
-	var counted: Array = db.call("select",
-		"SELECT COUNT(*) AS total %s WHERE %s" % [from, where], where_params)
-	var total := 0
-	if not counted.is_empty():
-		total = int((counted[0] as Dictionary).get("total", 0))
-	# Two steps: the ordered ids first (with the name sort this walks the temp
-	# index and touches no player row), then only the page's rows. Selecting the
-	# full rows inside the ordered query made the OFFSET pay a row lookup per
-	# skipped entry.
-	var order_params: Array = query["order_params"]
-	var id_params: Array = where_params.duplicate()
-	id_params.append_array(order_params)
-	id_params.append(page_size)
-	id_params.append(start)
-	var id_rows: Array = db.call("select",
-		"SELECT p.id AS id %s WHERE %s ORDER BY %s LIMIT ? OFFSET ?"
-			% [from, where, str(query["order"])], id_params)
-	var sql_error := str(db.call("last_error_message"))
-	if not sql_error.is_empty():
-		last_error = sql_error
-		return empty
-	var ids: Array = []
-	for row in id_rows:
-		ids.append(_int((row as Dictionary).get("id")))
-	var items: Array = []
-	if not ids.is_empty():
-		var rows: Array = db.call("select", "SELECT %s FROM players p WHERE p.id IN (%s)"
-			% [ROW_COLUMNS, _placeholders(ids.size())], ids)
-		var page_error := str(db.call("last_error_message"))
-		if not page_error.is_empty():
-			last_error = page_error
+	var sql_total := 0
+	var sql_rows: Array = []
+	if not query.is_empty():
+		if not _prepare_names(catalog, db):
 			return empty
-		var by_id := {}
-		for row in rows:
-			by_id[_int((row as Dictionary).get("id"))] = row
-		var clubs: Dictionary = {}
-		for player_id in ids:
-			var row: Dictionary = by_id.get(player_id, {})
-			if not row.is_empty():
-				items.append(_item(catalog, career, normalized_row(row), clubs))
+		var from := "FROM players p JOIN of_names n ON n.id = p.id"
+		if bool(query["join"]):
+			from += " LEFT JOIN teams t ON t.id = p.team_id"
+		var where := str(query["where"])
+		var where_params: Array = query["params"]
+		var counted: Array = db.call("select",
+			"SELECT COUNT(*) AS total %s WHERE %s" % [from, where], where_params)
+		if not counted.is_empty():
+			sql_total = int((counted[0] as Dictionary).get("total", 0))
+		var g := gen_rows.size()
+		var sql_offset := maxi(0, start - g)
+		var sql_limit := page_size + g + (start - sql_offset)
+		var order_params: Array = query["order_params"]
+		var id_params: Array = where_params.duplicate()
+		id_params.append_array(order_params)
+		id_params.append(sql_limit)
+		id_params.append(sql_offset)
+		var id_rows: Array = db.call("select",
+			"SELECT p.id AS id %s WHERE %s ORDER BY %s LIMIT ? OFFSET ?"
+				% [from, where, str(query["order"])], id_params)
+		var sql_error := str(db.call("last_error_message"))
+		if not sql_error.is_empty():
+			last_error = sql_error
+			return empty
+		var ids: Array = []
+		for row in id_rows:
+			ids.append(_int((row as Dictionary).get("id")))
+		if not ids.is_empty():
+			var rows: Array = db.call("select", "SELECT %s FROM players p WHERE p.id IN (%s)"
+				% [ROW_COLUMNS, _placeholders(ids.size())], ids)
+			var page_error := str(db.call("last_error_message"))
+			if not page_error.is_empty():
+				last_error = page_error
+				return empty
+			var by_id := {}
+			for row in rows:
+				by_id[_int((row as Dictionary).get("id"))] = row
+			for player_id in ids:
+				var row: Dictionary = by_id.get(player_id, {})
+				if not row.is_empty():
+					sql_rows.append(normalized_row(row))
+	var clubs: Dictionary = {}
+	var items: Array = []
+	var total := sql_total + gen_rows.size()
+	if gen_rows.is_empty():
+		for row in sql_rows:
+			items.append(_item(catalog, career, row, clubs))
+	else:
+		var merged: Array = sql_rows + gen_rows
+		var sort_key := str(filters.get("sort", "name")).strip_edges()
+		if not SORTS.has(sort_key):
+			sort_key = "name"
+		var desc := _descending(filters)
+		merged.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return _compare_rows(a, b, sort_key, desc, career.date))
+		var g := gen_rows.size()
+		var sql_offset := maxi(0, start - g) if not query.is_empty() else 0
+		var slice_start := start - sql_offset
+		var page_rows := merged.slice(slice_start, slice_start + page_size)
+		for row in page_rows:
+			items.append(_item(catalog, career, row, clubs))
 	return {
 		"items": items,
 		"total": total,
@@ -376,7 +394,7 @@ static func profile(catalog: TeamCatalog, career: Career, player_id) -> Dictiona
 	if catalog == null or career == null or not key.is_valid_int():
 		last_error = "player not found"
 		return {}
-	var player := catalog.career_player(int(key), true)
+	var player := CareerPlayers.by_id(career, catalog, key, true)
 	if player.is_empty():
 		last_error = "player not found"
 		return {}
@@ -408,7 +426,7 @@ static func profile(catalog: TeamCatalog, career: Career, player_id) -> Dictiona
 static func contract_expiry(catalog: TeamCatalog, career: Career, player_id) -> String:
 	# The player's contract date needs the club membership, so the player is
 	# read from the database (the prototype's app endpoint has it in hand).
-	var player := _load(catalog, player_id)
+	var player := CareerPlayers.by_id(career, catalog, player_id, false)
 	if player.is_empty():
 		return ""
 	return expiry_for(career, player, str(player.get("id", "")))
@@ -665,12 +683,13 @@ static func _item(catalog: TeamCatalog, career: Career, row: Dictionary,
 		"foot": "",
 		"height": int(row.get("height", 0)),
 		"stats": {},
-		"photo": int(player_id) if player_id.is_valid_int() else 0,
+		"photo": 0 if CareerPlayers.is_generated(career, player_id) \
+			else (int(player_id) if player_id.is_valid_int() else 0),
 		"shortlisted": career.shortlist.has(player_id),
 		"listed_for_transfer": status in ["transfer", "loan"],
 	}
 	if scouted:
-		var player := catalog.career_player(int(player_id), true)
+		var player := CareerPlayers.by_id(career, catalog, player_id, true)
 		item["overall"] = roundf(float(player.get("overall", 0.0)) * 10.0) / 10.0
 		item["pot"] = roundf(float(player.get("pot", 0.0)) * 10.0) / 10.0
 		item["market_value"] = int(player.get("market_value", 0))
@@ -729,3 +748,143 @@ static func _as_int(value) -> int:
 	if value is String and str(value).is_valid_int():
 		return int(value)
 	return 0
+
+
+static func _matching_generated_rows(catalog: TeamCatalog, career: Career,
+		filters: Dictionary) -> Array:
+	var store = career.data.get("generated_players")
+	if not (store is Dictionary) or (store as Dictionary).is_empty():
+		return []
+	# Only generated players belonging to a real club (own squad or AI club_deltas)
+	# appear in transfer search; academy and uncontracted scout finds are excluded.
+	var club_map := {}
+	for pid in career.player_ids:
+		club_map[str(pid)] = career.club_id
+	for cid in career.club_deltas:
+		var delta = career.club_deltas[cid]
+		if delta is Dictionary and delta.get("in") is Array:
+			for pid in delta["in"]:
+				club_map[str(pid)] = str(cid)
+	if club_map.is_empty():
+		return []
+
+	var name_filter := str(filters.get("name", "")).strip_edges().to_lower()
+	var group := str(filters.get("group", "")).strip_edges().to_upper()
+	var group_roles: Array = GROUP_ROLES.get(group, []) if not group.is_empty() else []
+	if not group.is_empty() and group_roles.is_empty():
+		return []
+	var position := str(filters.get("position", "")).strip_edges()
+	var citizenship := str(filters.get("citizenship", "")).strip_edges()
+	var foot := str(filters.get("foot", "")).strip_edges()
+	var age_min := _as_int(filters.get("age_min", 0))
+	var age_max := _as_int(filters.get("age_max", 0))
+	var height_min := _as_int(filters.get("height_min", 0))
+	var height_max := _as_int(filters.get("height_max", 0))
+	var club_filter := _as_int(_value_of(filters, "club", "club_id"))
+	var country_filter := _alias(filters, "country", "country_id")
+	var league_filter := _alias(filters, "league", "league_id")
+	var status_filter := str(filters.get("status", "")).strip_edges()
+	var clubs_cache := {}
+	var out: Array = []
+
+	for raw_pid in store:
+		var pid := str(raw_pid)
+		if not club_map.has(pid):
+			continue
+		var gen = (store as Dictionary)[raw_pid]
+		if not (gen is Dictionary):
+			continue
+		var club_id := str(club_map[pid])
+		if status_filter == "free":
+			continue
+		if STATUSES.has(status_filter) and str(career.player_transfers.get(pid, "")) != status_filter:
+			continue
+		if club_filter > 0 and str(club_filter) != club_id:
+			continue
+		if not country_filter.is_empty() or not league_filter.is_empty():
+			var club := club_ref(catalog, club_id, clubs_cache)
+			if not country_filter.is_empty() and str(club.get("country_id", "")) != country_filter:
+				continue
+			if not league_filter.is_empty() and str(club.get("league_id", "")) != league_filter:
+				continue
+		if not name_filter.is_empty() and not str(gen.get("name", "")).to_lower().contains(name_filter):
+			continue
+		var role := str(gen.get("career_role", gen.get("role", "")))
+		if not group_roles.is_empty() and not group_roles.has(role):
+			continue
+		if not position.is_empty():
+			var pos_other = gen.get("position_other", [])
+			var in_other := pos_other is Array and (pos_other as Array).has(position)
+			if str(gen.get("position", "")) != position and not in_other:
+				continue
+		if not citizenship.is_empty():
+			var cits = gen.get("citizenship", [])
+			if not (cits is Array) or not (cits as Array).has(citizenship):
+				continue
+		if not foot.is_empty() and str(gen.get("foot", "")) != foot:
+			continue
+		var age := age_from_birth_date(str(gen.get("birth_date", "")), career.date)
+		if age_min > 0 and age < age_min:
+			continue
+		if age_max > 0 and age > age_max:
+			continue
+		var h := int(gen.get("height", gen.get("height_cm", 178)))
+		if height_min > 0 and h < height_min:
+			continue
+		if height_max > 0 and h > height_max:
+			continue
+		var row := _row_from_player(gen)
+		row["team_id"] = int(club_id) if club_id.is_valid_int() else 0
+		out.append(row)
+	return out
+
+
+static func _compare_rows(a: Dictionary, b: Dictionary, sort_key: String,
+		desc: bool, today: String) -> bool:
+	if sort_key == "name":
+		var na := str(a.get("name", "")).to_lower()
+		var nb := str(b.get("name", "")).to_lower()
+		if na != nb:
+			return na > nb if desc else na < nb
+		return str(a.get("id", "")) < str(b.get("id", ""))
+	var va = _sort_metric(a, sort_key, today)
+	var vb = _sort_metric(b, sort_key, today)
+	if va == null and vb != null:
+		return false
+	if va != null and vb == null:
+		return true
+	if va != null and vb != null and not is_equal_approx(float(va), float(vb)):
+		return float(va) > float(vb) if desc else float(va) < float(vb)
+	if sort_key != "overall":
+		var oa := float(a.get("overall", 0.0))
+		var ob := float(b.get("overall", 0.0))
+		if not is_equal_approx(oa, ob):
+			return oa > ob
+	var la := str(a.get("name", "")).to_lower()
+	var lb := str(b.get("name", "")).to_lower()
+	if la != lb:
+		return la < lb
+	return str(a.get("id", "")) < str(b.get("id", ""))
+
+
+static func _sort_metric(row: Dictionary, sort_key: String, today: String):
+	match sort_key:
+		"overall":
+			return float(row.get("overall", 0.0))
+		"age":
+			var bd := str(row.get("birth_date", ""))
+			return null if bd.is_empty() else float(age_from_birth_date(bd, today))
+		"position":
+			return float(ROLE_ORDER.get(str(row.get("role", "")), 99))
+		"height":
+			return float(row.get("height", 0))
+		"value":
+			return float(row.get("market_value", 0))
+		"wage":
+			var bd := str(row.get("birth_date", ""))
+			if bd.is_empty():
+				return null
+			var age := age_from_birth_date(bd, today)
+			var mult := 1.1 if age <= 23 else (1.0 if age <= 28 else (0.9 if age <= 31 else 0.8))
+			return float(row.get("market_value", 0)) * mult
+	return float(row.get("overall", 0.0))

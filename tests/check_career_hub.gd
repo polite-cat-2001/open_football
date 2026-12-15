@@ -279,7 +279,8 @@ func _run() -> void:
 	# Q/E used to be dead on the Transfers landing; from the strip they page.
 	hub._input(e_key)
 	await _frames(4)
-	_check(tab_bar.get_active_tab() == 3 and placeholder.visible,
+	var academy_view = hub.get_node("Design/PanelWrap/Body/AcademyView")
+	_check(tab_bar.get_active_tab() == 3 and academy_view.visible and not placeholder.visible,
 		"E on the transfers strip pages to Academy")
 	var q_key := InputEventKey.new()
 	q_key.keycode = KEY_Q
@@ -328,7 +329,10 @@ func _run() -> void:
 	await _frames(5)
 	_check(tab_bar.get_active_tab() == 3,
 		"Right from the last transfers card opens the next section")
-	_check(placeholder.visible, "ACADEMY shows the placeholder section")
+	_check(academy_view.visible and not placeholder.visible,
+		"ACADEMY shows the built academy section")
+	nav.moved.emit(Vector2i.RIGHT)
+	await _frames(3)
 	nav.moved.emit(Vector2i.RIGHT)
 	await _frames(5)
 	_check(tab_bar.get_active_tab() == 4 and placeholder.visible,
