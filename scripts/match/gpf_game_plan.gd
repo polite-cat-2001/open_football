@@ -120,15 +120,30 @@ static func _draw_texture_contain(canvas: CanvasItem, texture: Texture2D,
 
 static func _draw_refresh_icon(canvas: CanvasItem, center: Vector2, radius: float,
 		color: Color) -> void:
-	var icon_size := int(round(clampf(radius * 2.2, 14.0, 22.0)))
-	var rect := Rect2(center - Vector2(icon_size * 0.6, icon_size * 0.5),
-		Vector2(icon_size * 1.2, icon_size))
-	var baseline := rect.position.y + icon_size * 0.78
-	canvas.draw_string(FONT_BODY, Vector2(rect.position.x + 1.0, baseline + 1.0),
-		"в†»", HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, icon_size,
-		Color(0.0, 0.0, 0.0, 0.42))
-	canvas.draw_string(FONT_BODY, Vector2(rect.position.x, baseline),
-		"в†»", HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, icon_size, color)
+	var r := maxf(4.0, radius * 0.76)
+	var stroke := clampf(radius * 0.28, 1.8, 2.6)
+	var start_angle := deg_to_rad(40.0)
+	var end_angle := deg_to_rad(312.0)
+	var head := maxf(3.6, stroke * 1.95)
+	var tip_angle := deg_to_rad(322.0)
+	var radial := Vector2(cos(tip_angle), sin(tip_angle))
+	var tangent := Vector2(-sin(tip_angle), cos(tip_angle))
+	var head_center := center + radial * r
+	var arrow := PackedVector2Array([
+		head_center + tangent * (head * 0.70),
+		head_center - tangent * (head * 0.45) + radial * (head * 0.68),
+		head_center - tangent * (head * 0.45) - radial * (head * 0.68),
+	])
+	var shadow_offset := Vector2(1.0, 1.0)
+	var shadow_color := Color(0.0, 0.0, 0.0, 0.45)
+	var shadow_arrow := PackedVector2Array()
+	for pt in arrow:
+		shadow_arrow.append(pt + shadow_offset)
+	canvas.draw_arc(center + shadow_offset, r, start_angle, end_angle, 24,
+		shadow_color, stroke, true)
+	canvas.draw_colored_polygon(shadow_arrow, shadow_color)
+	canvas.draw_arc(center, r, start_angle, end_angle, 24, color, stroke, true)
+	canvas.draw_colored_polygon(arrow, color)
 
 
 static func _fatigue_bar_polygon(rect: Rect2, slant: float) -> PackedVector2Array:
@@ -256,10 +271,6 @@ class GamePlanPitch extends Control:
 			var fatigue := clampi(int(entry.get("fatigue", 100)), 0, 100)
 			GpfGamePlan._draw_fatigue_bar(self, bar_rect, fatigue)
 
-			if bool(entry.get("pending_out", false)):
-				draw_rect(rect.grow(1.0), Color(0.88, 0.25, 0.22, 0.95), false, 2.0)
-			elif bool(entry.get("pending_in", false)):
-				draw_rect(rect.grow(1.0), Color(0.28, 0.80, 0.40, 0.95), false, 2.0)
 			if not bool(entry.get("available", true)):
 				draw_rect(rect.grow(1.0), Color(0.88, 0.25, 0.22, 0.90), false, 1.5)
 			if anchored:
@@ -339,36 +350,107 @@ class GamePlanPitch extends Control:
 		draw_circle(_pitch_point(area, 0.5, 0.125 if top else 0.875),
 			maxf(1.4, width * 0.8), color)
 
+	static func _cubic_bezier(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2,
+			t: float) -> Vector2:
+		var u := 1.0 - t
+		return u * u * u * p0 + 3.0 * u * u * t * p1 \
+			+ 3.0 * u * t * t * p2 + t * t * t * p3
+
+	static func _shield_polygon(rect: Rect2) -> PackedVector2Array:
+		var p := rect.position
+		var w := rect.size.x
+		var h := rect.size.y
+		var pts := PackedVector2Array()
+		# Gentle arched crest top (left shoulder -> slight crown -> right shoulder).
+		var top_l := p + Vector2(w * 0.08, h * 0.08)
+		var top_r := p + Vector2(w * 0.92, h * 0.08)
+		var top_c1 := p + Vector2(w * 0.34, h * 0.01)
+		var top_c2 := p + Vector2(w * 0.66, h * 0.01)
+		for i in range(0, 11):
+			pts.append(_cubic_bezier(top_l, top_c1, top_c2, top_r, float(i) / 10.0))
+		# Softly rounded top-right shoulder -> upper-right side.
+		var r_side_top := p + Vector2(w * 0.96, h * 0.14)
+		var r_side_mid := p + Vector2(w * 0.95, h * 0.44)
+		pts.append(_cubic_bezier(top_r, p + Vector2(w * 0.955, h * 0.09),
+			p + Vector2(w * 0.96, h * 0.11), r_side_top, 0.5))
+		pts.append(r_side_top)
+		pts.append(r_side_mid)
+		# Right sweeping heraldic curve down to bottom tip.
+		var tip := p + Vector2(w * 0.50, h * 0.97)
+		var r_c1 := p + Vector2(w * 0.93, h * 0.70)
+		var r_c2 := p + Vector2(w * 0.72, h * 0.87)
+		for i in range(1, 13):
+			pts.append(_cubic_bezier(r_side_mid, r_c1, r_c2, tip, float(i) / 12.0))
+		# Left sweeping heraldic curve back up to upper-left side.
+		var l_side_mid := p + Vector2(w * 0.05, h * 0.44)
+		var l_side_top := p + Vector2(w * 0.04, h * 0.14)
+		var l_c1 := p + Vector2(w * 0.28, h * 0.87)
+		var l_c2 := p + Vector2(w * 0.07, h * 0.70)
+		for i in range(1, 13):
+			pts.append(_cubic_bezier(tip, l_c1, l_c2, l_side_mid, float(i) / 12.0))
+		pts.append(l_side_top)
+		pts.append(_cubic_bezier(l_side_top, p + Vector2(w * 0.04, h * 0.11),
+			p + Vector2(w * 0.045, h * 0.09), top_l, 0.5))
+		return pts
+
 	func _draw_strength_badge(area: Vector2) -> void:
-		var h := clampf(area.y * 0.105, 42.0, 66.0)
-		var w := h * 0.78
-		var rect := Rect2(Vector2(area.x - w - 12.0, 12.0), Vector2(w, h))
-		var shield := PackedVector2Array([
-			rect.position + Vector2(w * 0.5, h * 0.03),
-			rect.position + Vector2(w * 0.94, h * 0.15),
-			rect.position + Vector2(w * 0.94, h * 0.49),
-			rect.position + Vector2(w * 0.5, h * 0.97),
-			rect.position + Vector2(w * 0.06, h * 0.49),
-			rect.position + Vector2(w * 0.06, h * 0.15),
-		])
+		var h := clampf(area.y * 0.135, 58.0, 78.0)
+		var w := h * 0.84
+		var right_pad := clampf(area.x * 0.012, 4.0, 10.0)
+		var rect := Rect2(Vector2(area.x - w - right_pad, 10.0), Vector2(w, h))
+		var shield := _shield_polygon(rect)
 		var shadow := PackedVector2Array()
 		for point in shield:
-			shadow.append(point + Vector2(0, 4))
-		draw_colored_polygon(shadow, C_SHADOW)
+			shadow.append(point + Vector2(0.0, 3.0))
+		draw_colored_polygon(shadow, Color(0.016, 0.035, 0.078, 0.42))
 		draw_colored_polygon(shield, C_TILE)
-		draw_polyline(_closed(shield), C_INK2, maxf(1.4, h * 0.035))
+
+		# Clipped navy header band for the OVR label + signature rail accent.
+		var header_y := rect.position.y + h * 0.29
+		var header_clip := PackedVector2Array([
+			rect.position,
+			rect.position + Vector2(w, 0.0),
+			Vector2(rect.end.x, header_y),
+			Vector2(rect.position.x, header_y),
+		])
+		for piece in Geometry2D.intersect_polygons(shield, header_clip):
+			draw_colored_polygon(piece, C_FOCUS_FILL)
+		var accent_h := maxf(1.5, h * 0.026)
+		var accent_clip := PackedVector2Array([
+			Vector2(rect.position.x, header_y),
+			Vector2(rect.end.x, header_y),
+			Vector2(rect.end.x, header_y + accent_h),
+			Vector2(rect.position.x, header_y + accent_h),
+		])
+		for piece in Geometry2D.intersect_polygons(shield, accent_clip):
+			draw_colored_polygon(piece, C_RAIL)
+
+		var closed_shield := _closed(shield)
+		var border_w := clampf(h * 0.032, 1.8, 2.4)
+		draw_polyline(closed_shield, C_FOCUS_FILL, border_w, true)
+		draw_polyline(_closed(_shield_polygon(rect.grow(0.8))),
+			Color(1.0, 1.0, 1.0, 0.22), 1.0, true)
+
+		var ovr_size := maxi(11, int(round(h * 0.175)))
+		draw_string(FONT_HEAD, Vector2(rect.position.x, rect.position.y + h * 0.245),
+			"OVR", HORIZONTAL_ALIGNMENT_CENTER, w, ovr_size, C_FOCUS_INK)
+
 		var delta_text := ""
 		if strength_delta > 0:
 			delta_text = "+%d" % strength_delta
 		elif strength_delta < 0:
 			delta_text = "%d" % strength_delta
-		draw_string(FONT_HEAD, Vector2(rect.position.x, rect.position.y + h * 0.57),
-			str(strength), HORIZONTAL_ALIGNMENT_CENTER, w,
-			maxi(18, int(h * 0.38)), C_INK)
-		if not delta_text.is_empty():
-			draw_string(FONT_BODY, Vector2(rect.position.x, rect.position.y + h * 0.78),
+		if delta_text.is_empty():
+			draw_string(FONT_HEAD_X, Vector2(rect.position.x, rect.position.y + h * 0.72),
+				str(strength), HORIZONTAL_ALIGNMENT_CENTER, w,
+				maxi(22, int(round(h * 0.43))), C_INK)
+		else:
+			draw_string(FONT_HEAD_X, Vector2(rect.position.x, rect.position.y + h * 0.64),
+				str(strength), HORIZONTAL_ALIGNMENT_CENTER, w,
+				maxi(20, int(round(h * 0.36))), C_INK)
+			draw_string(FONT_HEAD, Vector2(rect.position.x, rect.position.y + h * 0.85),
 				delta_text, HORIZONTAL_ALIGNMENT_CENTER, w,
-				maxi(8, int(h * 0.17)),
+				maxi(11, int(round(h * 0.19))),
 				C_WIN if strength_delta > 0 else C_LOSS)
 
 	func _draw_ellipse(center: Vector2, rx: float, ry: float, color: Color, width: float) -> void:
@@ -498,7 +580,7 @@ class GamePlanHeader extends Control:
 		var name := GpfGamePlan._full_player_name(data).to_upper()
 		var name_size := maxi(18, int(rect.size.y * 0.22))
 		var rating := int(data.get("rating", -1))
-		var rating_text := "вЂ”" if rating < 0 else str(rating)
+		var rating_text := "—" if rating < 0 else str(rating)
 		var rating_size := maxi(24, int(rect.size.y * 0.30))
 		var align := HORIZONTAL_ALIGNMENT_RIGHT if mirrored else HORIZONTAL_ALIGNMENT_LEFT
 		draw_string(FONT_HEAD, Vector2(text_x, content_top + photo_h * 0.36),
@@ -626,7 +708,7 @@ class GamePlanDetails extends Control:
 		var x := photo.end.x + pad
 		var rating := int(entry.get("rating", -1))
 		draw_string(FONT_HEAD, Vector2(x, content_top + photo_h * 0.55),
-			"вЂ”" if rating < 0 else str(rating), HORIZONTAL_ALIGNMENT_LEFT,
+			"—" if rating < 0 else str(rating), HORIZONTAL_ALIGNMENT_LEFT,
 			area.x - x - pad, maxi(20, int(photo_h * 0.45)), C_INK)
 		draw_string(FONT_BODY, Vector2(x, content_top + photo_h * 0.78),
 			str(entry.get("role", "")), HORIZONTAL_ALIGNMENT_LEFT,
@@ -830,7 +912,7 @@ class BenchCard extends Control:
 
 		var rating := int(entry.get("rating", -1))
 		draw_string(FONT_HEAD, Vector2(area.x - pad_r - 48.0, baseline),
-			"вЂ”" if rating < 0 else str(rating), HORIZONTAL_ALIGNMENT_RIGHT,
+			"—" if rating < 0 else str(rating), HORIZONTAL_ALIGNMENT_RIGHT,
 			48.0, maxi(17, int(area.y * 0.28)), mark)
 
 		var photo_top := pad_t + maxf(2.0, area.y * 0.025)
@@ -1033,7 +1115,7 @@ class SchemeCard extends Control:
 class RoleTile extends Control:
 	var index := 0
 	var title := ""
-	var player_name := "вЂ”"
+	var player_name := "—"
 	var focused := false
 	var assigned := false
 
@@ -1762,7 +1844,7 @@ func _make_panel(team_id: int) -> Dictionary:
 	scheme_header.add_theme_font_override("font", FONT_BODY)
 	scheme_header.add_theme_color_override("font_color", C_INK2)
 	scheme_header.add_theme_font_size_override("font_size", 18)
-	scheme_header.text = "FORMATION В· 1/2"
+	scheme_header.text = "FORMATION · 1/2"
 	drawer.add_child(scheme_header)
 	var scheme_grid: GridContainer = panel["scheme_grid"]
 	scheme_grid.columns = 3
@@ -2703,7 +2785,7 @@ func _rebuild_bench(panel: Dictionary) -> void:
 			child.queue_free()
 	panel["bench_cards"] = {}
 
-	bench_header.text = "BENCH В· %d" % bench_entries.size()
+	bench_header.text = "BENCH · %d" % bench_entries.size()
 	if mode == "match":
 		var team_data: Dictionary = panel.get("team_data", {})
 		var pending_count := (panel.get("pending", []) as Array).size()
@@ -2712,7 +2794,7 @@ func _rebuild_bench(panel: Dictionary) -> void:
 			int(team_data.get("max_substitutions", 5)),
 		]
 	bench_header.visible = true
-	reserve_header.text = "RESERVE В· %d" % reserve_entries.size()
+	reserve_header.text = "RESERVE · %d" % reserve_entries.size()
 	reserve_header.visible = open and mode != "match" and not reserve_entries.is_empty()
 	var reserve_rule: Control = panel["reserve_rule"]
 	reserve_rule.visible = reserve_header.visible
