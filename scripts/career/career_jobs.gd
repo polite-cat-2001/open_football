@@ -343,38 +343,118 @@ static func switch_club(career: Career, catalog: TeamCatalog, new_club_id: Strin
 		return {"ok": false, "error": "target club not found"}
 
 	var was_unemployed := is_unemployed(career)
+	var base_league_id := str(club.get("league_id", ""))
+	var new_country := str(club.get("country_name", ""))
+	if new_country.is_empty() and not base_league_id.is_empty():
+		var lg_info := catalog.league_by_id(base_league_id)
+		new_country = str(catalog.country_by_id(int(lg_info.get("country_id", 0))).get("name", ""))
+	var probe_sk := season_start_covering(base_league_id, career.date)
+	var probe_year := CareerWorldLeagues.season_year_of(base_league_id, probe_sk)
+	if not new_country.is_empty():
+		CareerWorldLeagues.ensure_country_pyramid_current(career, catalog, new_country, probe_year)
+
 	var same_league := not was_unemployed and career.league_club_ids.has(cid)
-	var target_league_id := career.league_id if same_league else str(club.get("league_id", ""))
+	var target_league_id := career.league_id if same_league \
+		else CareerWorldLeagues.find_club_league(career, catalog, cid, base_league_id)
+	var transferred_club_stats := {}
 
 	# 1. Close old club stint & clear active club negotiations (keep club_deltas & generated_players).
 	if not was_unemployed:
 		CareerSummary.on_club_exit(career, "switched")
+		if not same_league:
+			CareerWorldLeagues.export_active_league(career, catalog)
 	_clear_club_ephemeral_state(career)
 
 	# 2. Switch club & synchronize league calendar if changing league/country or joining from UNEMPLOYED.
-	career.data["unemployed"] = false
-	career.data["club_id"] = cid
 	if not same_league:
-		career.data["league_id"] = target_league_id
-		var league_clubs := catalog.all_teams_for_league(target_league_id)
-		var league_ids: Array = []
-		for team in league_clubs:
-			league_ids.append(str(team.get("id", "")))
-		if not league_ids.has(cid):
-			league_ids.append(cid)
-		league_ids.sort()
-		career.data["league_club_ids"] = league_ids
+		var new_season_start := season_start_covering(target_league_id, career.date)
+		var wl_all = career.data.get("world_leagues")
+		var has_world_state := wl_all is Dictionary \
+			and (wl_all as Dictionary).get(new_season_start) is Dictionary \
+			and ((wl_all as Dictionary)[new_season_start] as Dictionary).get(target_league_id) is Dictionary
+		var prev_day := CareerSeason.add_days(career.date, -1)
+		var wl_state := CareerWorldLeagues.ensure_up_to(career, catalog,
+			target_league_id, prev_day, true) if has_world_state else {}
 
-		var new_season_start := _season_start_covering(target_league_id, career.date)
-		career.data["season_start"] = new_season_start
-		var built := CareerCompetitions.build_season(catalog, target_league_id, league_ids,
-			new_season_start, {}, {}, cid, career.seed)
-		career.data["schedule"] = built.get("schedule", [])
-		career.data["stages_generated"] = built.get("stages_generated", {})
-		career.data["competitions"] = built.get("competitions", [])
-		career.data["results"] = {}
-		career.data["schedule_version"] = CareerFactory.SCHEDULE_VERSION
-		_catchup_simulate_before(career, catalog, career.date)
+		career.data["unemployed"] = false
+		career.data["club_id"] = cid
+		career.data["league_id"] = target_league_id
+
+		if has_world_state and not wl_state.is_empty():
+			var league_ids: Array = (wl_state.get("league_club_ids", []) as Array).duplicate()
+			if not league_ids.has(cid):
+				league_ids.append(cid)
+			league_ids.sort()
+			career.data["league_club_ids"] = league_ids
+			career.data["season_start"] = new_season_start
+
+			var transferred_schedule: Array = (wl_state.get("schedule", []) as Array).duplicate(true)
+			var transferred_stages: Dictionary = (wl_state.get("stages_generated", {}) as Dictionary).duplicate(true)
+			var transferred_results: Dictionary = (wl_state.get("results", {}) as Dictionary).duplicate(true)
+			var transferred_events: Dictionary = (wl_state.get("match_events", {}) as Dictionary).duplicate(true)
+			var transferred_pstats: Dictionary = (wl_state.get("player_stats", {}) as Dictionary).duplicate(true)
+
+			# Build domestic cups/super cups on top of the transferred league schedule.
+			var built := CareerCompetitions.build_season(catalog, target_league_id, league_ids,
+				new_season_start, {}, {}, cid, career.seed)
+			var merged_schedule := transferred_schedule
+			for f in built.get("schedule", []):
+				if f is Dictionary and str((f as Dictionary).get("competition", target_league_id)) != target_league_id:
+					merged_schedule.append(f)
+			merged_schedule.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				var da := str(a.get("date", ""))
+				var db := str(b.get("date", ""))
+				if da != db:
+					return da < db
+				return str(a.get("id", "")) < str(b.get("id", "")))
+			career.data["schedule"] = merged_schedule
+			career.data["stages_generated"] = transferred_stages
+			career.data["competitions"] = built.get("competitions", [])
+			career.data["results"] = transferred_results
+			career.data["match_events"] = transferred_events
+			career.data["schedule_version"] = CareerFactory.SCHEDULE_VERSION
+
+			# Split player_stats: new club's players go to player_state after step 3,
+			# remaining clubs go to competition_player_stats[target_league_id].
+			var other_stats := {}
+			for pid in transferred_pstats:
+				var rec = transferred_pstats[pid]
+				if not (rec is Dictionary):
+					continue
+				if str((rec as Dictionary).get("club_id", "")) == cid:
+					transferred_club_stats[str(pid)] = (rec as Dictionary).duplicate(true)
+				else:
+					other_stats[str(pid)] = (rec as Dictionary).duplicate(true)
+			career.data["competition_player_stats"] = {target_league_id: other_stats}
+
+			# Remove now-active league from world_leagues so it isn't duplicated.
+			var season_map: Dictionary = (wl_all as Dictionary)[new_season_start]
+			season_map.erase(target_league_id)
+			if season_map.is_empty():
+				(wl_all as Dictionary).erase(new_season_start)
+
+			# Catch-up simulate only unplayed cup/supercup fixtures before career.date.
+			_catchup_simulate_before(career, catalog, career.date)
+		else:
+			var league_ids := CareerWorldLeagues.league_roster(career, catalog, target_league_id)
+			if not league_ids.has(cid):
+				league_ids.append(cid)
+			league_ids.sort()
+			career.data["league_club_ids"] = league_ids
+			career.data["season_start"] = new_season_start
+			var built := CareerCompetitions.build_season(catalog, target_league_id, league_ids,
+				new_season_start, {}, {}, cid, career.seed)
+			career.data["schedule"] = built.get("schedule", [])
+			career.data["stages_generated"] = built.get("stages_generated", {})
+			career.data["competitions"] = built.get("competitions", [])
+			career.data["results"] = {}
+			career.data["match_events"] = {}
+			career.data["competition_player_stats"] = {}
+			career.data["schedule_version"] = CareerFactory.SCHEDULE_VERSION
+			_catchup_simulate_before(career, catalog, career.date)
+	else:
+		career.data["unemployed"] = false
+		career.data["club_id"] = cid
 
 	# 3. Rebuild squad for the new club from effective world roster (respects club_deltas!).
 	var roster := CareerSquad.roster(catalog, career, int(cid), false)
@@ -390,6 +470,16 @@ static func switch_club(career: Career, catalog: TeamCatalog, new_club_id: Strin
 	career.data["player_ages"] = {}
 	career.data["shirt_numbers"] = {}
 	career.data["player_state"] = {}
+	if not transferred_club_stats.is_empty():
+		CareerCondition.ensure_player_states(career, player_ids)
+		for pid in transferred_club_stats:
+			var src: Dictionary = transferred_club_stats[pid]
+			var st: Dictionary = CareerCondition._player_state(career, pid)
+			var comp_blk := CareerCondition.competition_stats(st, target_league_id)
+			for sk in CareerCondition.STAT_KEYS:
+				var val := int(src.get(sk, 0))
+				st["stats"][sk] = val
+				comp_blk[sk] = val
 	career.data.erase("finances")
 	career.data["balance"] = null
 	CareerSquad.ensure_finances(career, roster)
@@ -866,7 +956,7 @@ static func _clear_club_ephemeral_state(career: Career) -> void:
 		career.data[dict_key] = {}
 
 
-static func _season_start_covering(league_id: String, iso_date: String) -> String:
+static func season_start_covering(league_id: String, iso_date: String) -> String:
 	var year := int(iso_date.substr(0, 4))
 	var candidates: Array = []
 	for y in [year - 1, year, year + 1]:
@@ -882,6 +972,10 @@ static func _season_start_covering(league_id: String, iso_date: String) -> Strin
 		return chosen
 	var fallback := "%04d-07-01" % (year if iso_date >= "%04d-07-01" % year else year - 1)
 	return fallback
+
+
+static func _season_start_covering(league_id: String, iso_date: String) -> String:
+	return season_start_covering(league_id, iso_date)
 
 
 static func _catchup_simulate_before(career: Career, catalog: TeamCatalog,

@@ -131,6 +131,13 @@ static func simulate_due(career: Career, catalog: TeamCatalog, today: String) ->
 		career.data["results"][str(fixture.get("id", ""))] = \
 			CareerSeason.simulate(career.seed, fixture, cache)
 	ensure_knockout(career)
+	if catalog != null:
+		var roster_cache := {}
+		for fixture in due:
+			var fid := str(fixture.get("id", ""))
+			var comp_id := str(fixture.get("competition", career.league_id))
+			CareerMatchEvents.record_ai_fixture(career, catalog, fixture,
+				career.results.get(fid, {}), comp_id, roster_cache)
 
 
 static func qualifying_fixtures(career: Career, catalog: TeamCatalog) -> Array:

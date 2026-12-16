@@ -106,7 +106,13 @@ static func season_end(league_id: String, season_start: String) -> String:
 	var parts := CareerSearch.date_parts(str(season_start))
 	if parts.is_empty():
 		return str(season_start)
-	var next_start := boundary(league_id, int(parts[0]) + 1)
+	var year := int(parts[0])
+	var win := window_for_season(league_id, season_start)
+	if not win.is_empty():
+		var start_str := str(win.get("start", ""))
+		if start_str.length() >= 4 and start_str.substr(0, 4).is_valid_int():
+			year = int(start_str.substr(0, 4))
+	var next_start := boundary(league_id, year + 1)
 	if next_start.is_empty():
 		return str(season_start)
 	return CareerSeason.add_days(next_start, -1)

@@ -40,6 +40,200 @@ static func screen(snapshot: Dictionary, career: Career,
 	}
 
 
+static func for_world_league(league_state: Dictionary, league_id: String,
+		catalog: TeamCatalog) -> Dictionary:
+	if league_id.is_empty() or catalog == null or league_state.is_empty():
+		return {"competitions": [], "sections": {}, "club_id": ""}
+	var lg := catalog.league_by_id(league_id)
+	var league_name := str(lg.get("name", league_id))
+	var country_name := _country_name_for_league(catalog, lg)
+	var club_ids: Array = _as_array(league_state.get("league_club_ids", []))
+	var schedule: Array = _as_array(league_state.get("schedule", []))
+	var results: Dictionary = _as_dict(league_state.get("results", {}))
+	var stages_gen: Dictionary = _as_dict(league_state.get("stages_generated", {}))
+	var sim_through := str(league_state.get("simulated_through", ""))
+	var season_start := str(league_state.get("season_start", ""))
+	if season_start.is_empty() and not schedule.is_empty():
+		season_start = str(_as_dict(schedule[0]).get("date", ""))
+
+	var proxy := Career.new()
+	proxy.data = {
+		"id": "world_proxy_" + league_id,
+		"club_id": "",
+		"league_id": league_id,
+		"season_start": season_start,
+		"date": sim_through,
+		"league_club_ids": club_ids,
+		"schedule": schedule,
+		"stages_generated": stages_gen,
+		"results": results,
+		"competitions": [],
+	}
+
+	var clubs_map := {}
+	for cid in club_ids:
+		var cid_s := str(cid)
+		var c := catalog.career_club(int(cid_s)) if cid_s.is_valid_int() else {}
+		clubs_map[cid_s] = c if not c.is_empty() else {"id": cid_s, "name": cid_s}
+	var standings := CareerFactory.season_table(proxy, clubs_map)
+	var played_round := 0
+	for f in schedule:
+		if f is Dictionary and results.has(str((f as Dictionary).get("id", ""))):
+			played_round = maxi(played_round, int((f as Dictionary).get("round", 0)))
+
+	var promo := CareerPyramids.promotion_places(league_id)
+	var releg := CareerPyramids.relegation_places(league_id)
+	var snapshot := {
+		"club": {
+			"id": "",
+			"league_id": league_id,
+			"league_name": league_name,
+			"country_name": country_name,
+		},
+		"season": {
+			"standings": standings,
+			"played_round": played_round,
+			"season_start": season_start,
+			"promotion_places": promo,
+			"relegation_places": releg,
+		},
+	}
+	var comps := _competitions(snapshot, proxy, catalog)
+	var sections := {}
+	for comp in comps:
+		var cid := str((comp as Dictionary).get("id", ""))
+		sections[cid] = _section(comp as Dictionary, snapshot, proxy, catalog)
+	for comp in comps:
+		var cid := str((comp as Dictionary).get("id", ""))
+		if bool(_as_dict(sections.get(cid, {})).get("current", false)):
+			(comp as Dictionary)["current"] = true
+	return {
+		"competitions": comps,
+		"sections": sections,
+		"club_id": "",
+	}
+
+
+static func for_archived_league(archive_entry: Dictionary, league_id: String,
+		catalog: TeamCatalog) -> Dictionary:
+	if league_id.is_empty() or archive_entry.is_empty():
+		return {"competitions": [], "sections": {}, "club_id": ""}
+	var lg := catalog.league_by_id(league_id) if catalog != null else {}
+	var league_name := str(lg.get("name", league_id))
+	var country_name := _country_name_for_league(catalog, lg)
+	var header := {
+		"id": league_id,
+		"kind": "league",
+		"label": league_name,
+		"country": country_name,
+		"logo_type": "league",
+		"league": lg,
+	}
+
+	var decided_lines: Array[String] = []
+	var decided := _as_dict(archive_entry.get("decided", {}))
+	for stage_id in decided:
+		var entry = decided[stage_id]
+		if not (entry is Dictionary):
+			continue
+		var st_label := str(stage_id).replace("_", " ").capitalize()
+		var winner := str((entry as Dictionary).get("winner", ""))
+		var loser := str((entry as Dictionary).get("loser", ""))
+		if not winner.is_empty():
+			var wname := _club_name_for_archive(catalog, winner)
+			if not loser.is_empty():
+				var lname := _club_name_for_archive(catalog, loser)
+				decided_lines.append("%s: %s def. %s" % [st_label, wname, lname])
+			else:
+				decided_lines.append("%s: %s" % [st_label, wname])
+	var note_text := "  ·  ".join(decided_lines)
+
+	var stages := _as_dict(archive_entry.get("stages", {}))
+	var tables_blocks: Array = []
+	for stage_id in stages:
+		var st := _as_dict(stages[stage_id])
+		var st_tables := _as_array(st.get("tables", []))
+		for idx in range(st_tables.size()):
+			var raw_rows := _as_array(st_tables[idx])
+			if raw_rows.is_empty():
+				continue
+			var st_lbl := str(stage_id).replace("_", " ").capitalize()
+			if st_tables.size() > 1:
+				st_lbl = "%s · Group %s" % [st_lbl, char(65 + idx)]
+			tables_blocks.append({
+				"label": st_lbl,
+				"rows": _enrich_archive_rows(raw_rows, catalog),
+				"markers": [],
+				"current": false,
+			})
+
+	var section := header.duplicate(true)
+	section["eyebrow"] = ("%s · ARCHIVE" % country_name.to_upper()) if not country_name.is_empty() else "ARCHIVE"
+	section["logo"] = league_id
+	section["meta"] = "COMPLETED SEASON"
+	section["started"] = true
+	section["note"] = note_text
+
+	if tables_blocks.size() > 1:
+		section["view"] = "tables"
+		section["tables"] = tables_blocks
+		section["rows"] = []
+		section["markers"] = []
+	else:
+		var table_rows := _enrich_archive_rows(_as_array(archive_entry.get("table", [])), catalog)
+		if table_rows.is_empty() and not tables_blocks.is_empty():
+			table_rows = _as_array((tables_blocks[0] as Dictionary).get("rows", []))
+		section["view"] = "table"
+		section["rows"] = table_rows
+		section["markers"] = []
+	return {
+		"competitions": [header],
+		"sections": {league_id: section},
+		"club_id": "",
+	}
+
+
+static func _enrich_archive_rows(raw_rows: Array, catalog: TeamCatalog) -> Array:
+	var out: Array = []
+	for i in range(raw_rows.size()):
+		if not (raw_rows[i] is Dictionary):
+			continue
+		var r: Dictionary = (raw_rows[i] as Dictionary).duplicate(true)
+		var cid := str(r.get("club_id", ""))
+		if catalog != null and cid.is_valid_int():
+			var c := catalog.career_club(int(cid))
+			if str(r.get("club_name", "")).is_empty():
+				r["club_name"] = str(c.get("name", cid))
+			if str(r.get("club_logo", "")).is_empty():
+				r["club_logo"] = str(c.get("career_logo", c.get("logo", "")))
+		if int(r.get("position", 0)) <= 0:
+			r["position"] = i + 1
+		r["own"] = false
+		out.append(r)
+	return out
+
+
+static func _club_name_for_archive(catalog: TeamCatalog, club_id: String) -> String:
+	if catalog != null and club_id.is_valid_int():
+		var c := catalog.career_club(int(club_id))
+		if not c.is_empty():
+			return str(c.get("name", club_id))
+	return club_id
+
+
+static func _country_name_for_league(catalog: TeamCatalog, lg: Dictionary) -> String:
+	var cn := str(lg.get("country_name", ""))
+	if not cn.is_empty() or catalog == null:
+		return cn
+	var cid := int(lg.get("country_id", 0))
+	if cid <= 0:
+		return ""
+	for co in catalog.countries():
+		if co is Dictionary and int((co as Dictionary).get("id", 0)) == cid:
+			return str((co as Dictionary).get("name", ""))
+	return ""
+
+
 # --- competitions ----------------------------------------------------------
 
 static func _competitions(snapshot: Dictionary, career: Career,

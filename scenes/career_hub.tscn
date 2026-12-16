@@ -1,4 +1,4 @@
-[gd_scene load_steps=17 format=3]
+[gd_scene load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/career_hub.gd" id="1"]
 [ext_resource type="PackedScene" path="res://scenes/ui/ui_stage.tscn" id="2"]
@@ -17,6 +17,7 @@
 [ext_resource type="Script" path="res://scripts/ui/ui_breadcrumb.gd" id="14"]
 [ext_resource type="Script" path="res://scripts/ui/career_office_view.gd" id="16"]
 [ext_resource type="Script" path="res://scripts/ui/career_header_bar.gd" id="17"]
+[ext_resource type="Script" path="res://scripts/ui/career_season_view.gd" id="18"]
 
 [node name="CareerHub" type="Control"]
 layout_mode = 3
@@ -163,6 +164,14 @@ offset_right = 1480.0
 offset_bottom = 688.4
 script = ExtResource("16")
 
+[node name="SeasonView" type="Control" parent="Design/PanelWrap/Body"]
+visible = false
+layout_mode = 0
+offset_top = 62.0
+offset_right = 1480.0
+offset_bottom = 688.4
+script = ExtResource("18")
+
 [node name="Placeholder" type="Control" parent="Design/PanelWrap/Body"]
 visible = false
 layout_mode = 0
@@ -197,6 +206,13 @@ script = ExtResource("11")
 
 [node name="PlanHost" type="Control" parent="Design"]
 visible = false
+layout_mode = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+
+[node name="SettingsHost" type="Control" parent="Design"]
+visible = false
+z_index = 100
 layout_mode = 0
 offset_right = 1920.0
 offset_bottom = 1080.0

@@ -221,6 +221,9 @@ func _is_active() -> bool:
 	var transition := get_node_or_null("/root/UiTransition")
 	if transition != null and transition.is_busy():
 		return false
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy != null and busy.is_busy():
+		return false
 	return true
 
 

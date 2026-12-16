@@ -6,6 +6,7 @@ extends RefCounted
 
 const STAT_KEYS := [
 	"apps", "starts", "minutes", "goals", "assists", "yellow", "red", "clean_sheets",
+	"goals_conceded",
 ]
 const DEFAULT_COMPETITION := "league"
 const FATIGUE_PER_MATCH := 35
@@ -168,9 +169,16 @@ static func apply_match_outcome(career: Career, fixture: Dictionary, setup: Dict
 		var pstate := _player_state(career, pid)
 		pstate["available_matches"] = int(pstate.get("available_matches", 0)) + 1
 
+	var score = match.get("score")
+	if not (score is Dictionary):
+		score = {}
+	var has_et := (score as Dictionary).get("et") is Dictionary \
+		or match.get("et") is Dictionary
+	var base_minutes := 120 if has_et else 90
+
 	var minutes := {}
 	for player in starters:
-		minutes[str(player["id"])] = 90
+		minutes[str(player["id"])] = base_minutes
 	var blocks := {}
 	var player_names := {}
 	for player in starters + bench:
@@ -195,8 +203,8 @@ static func apply_match_outcome(career: Career, fixture: Dictionary, setup: Dict
 				var outgoing := _dict(event.get("player_out"))
 				var outgoing_id := str(outgoing.get("id", ""))
 				if not outgoing_id.is_empty():
-					minutes[outgoing_id] = mini(int(minutes.get(outgoing_id, 90)), minute)
-				minutes[player_id] = maxi(0, 90 - minute)
+					minutes[outgoing_id] = mini(int(minutes.get(outgoing_id, base_minutes)), minute)
+				minutes[player_id] = maxi(0, base_minutes - minute)
 				_bump(total, "apps")
 				_bump(by_competition, "apps")
 			"goal", "penalty":
@@ -221,7 +229,7 @@ static func apply_match_outcome(career: Career, fixture: Dictionary, setup: Dict
 			"red":
 				_bump(total, "red")
 				_bump(by_competition, "red")
-				minutes[player_id] = mini(int(minutes.get(player_id, 90)), minute)
+				minutes[player_id] = mini(int(minutes.get(player_id, base_minutes)), minute)
 				_add_suspension(_player_state(career, player_id), "red")
 				outcome_events.append({
 					"type": "squad.suspension",
@@ -259,18 +267,61 @@ static func apply_match_outcome(career: Career, fixture: Dictionary, setup: Dict
 		_bump(blocks[player_id][0], "minutes", maxi(0, int(minutes[player_id])))
 		_bump(blocks[player_id][1], "minutes", maxi(0, int(minutes[player_id])))
 
-	var score = match.get("score")
-	if not (score is Dictionary):
-		score = {}
-	var goals_against := int(score.get("away" if side == "home" else "home", 0))
+	var goals_against := int((score as Dictionary).get("away" if side == "home" else "home", 0))
 	var keeper_id := ""
 	for slot in lineup["slots"]:
 		if str(slot.get("position", "")) == "GK":
 			keeper_id = str(slot["player"].get("id", ""))
 			break
+	if keeper_id.is_empty():
+		for player in starters:
+			if str(player.get("role", "")) == "GK":
+				keeper_id = str(player.get("id", ""))
+				break
 	if not keeper_id.is_empty() and blocks.has(keeper_id) and goals_against == 0:
 		_bump(blocks[keeper_id][0], "clean_sheets")
 		_bump(blocks[keeper_id][1], "clean_sheets")
+
+	# Track goalkeeper substitutions to attribute opponent goals to the keeper on the pitch.
+	var gk_subs: Array = []
+	for event in events:
+		if str(event.get("type", "")) != "sub":
+			continue
+		var in_p := _dict(event.get("player"))
+		var out_p := _dict(event.get("player_out"))
+		var in_id := str(in_p.get("id", ""))
+		var out_id := str(out_p.get("id", ""))
+		if str(in_p.get("role", "")) == "GK" or out_id == keeper_id:
+			gk_subs.append({
+				"minute": int(event.get("minute", 0)),
+				"in_id": in_id,
+				"out_id": out_id,
+			})
+	gk_subs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["minute"]) < int(b["minute"]))
+	var opp_goal_events := 0
+	for event in match.get("events", []):
+		if not (event is Dictionary):
+			continue
+		if not (str(event.get("type", "")) in ["goal", "penalty"]):
+			continue
+		if str(event.get("team", "")) == side:
+			continue
+		opp_goal_events += 1
+		var goal_min := int(event.get("minute", 0))
+		var active_gk := keeper_id
+		for gsub in gk_subs:
+			if int(gsub["minute"]) <= goal_min and not str(gsub["in_id"]).is_empty():
+				if str(gsub["out_id"]) == active_gk or active_gk.is_empty():
+					active_gk = str(gsub["in_id"])
+		if active_gk.is_empty():
+			active_gk = keeper_id
+		if not active_gk.is_empty() and blocks.has(active_gk):
+			_bump(blocks[active_gk][0], "goals_conceded")
+			_bump(blocks[active_gk][1], "goals_conceded")
+	if opp_goal_events == 0 and goals_against > 0 and not keeper_id.is_empty() and blocks.has(keeper_id):
+		_bump(blocks[keeper_id][0], "goals_conceded", goals_against)
+		_bump(blocks[keeper_id][1], "goals_conceded", goals_against)
 
 	for player in starters:
 		var state := _player_state(career, player["id"])

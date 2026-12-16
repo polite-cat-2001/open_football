@@ -21,8 +21,8 @@
 | GRAPHICS | список разрешений в вариантах windowed/fullscreen, применяется сразу через `DisplayServer` |
 | AUDIO | master volume через `AudioServer` (+ `audio_volume` в C++ config) и music volume (offset `volume_db` плеера `UiMusic`, см. [[music]]) |
 | CAMERA | zoom/height/fov/horizontal angle, живьём через `Match::SetCameraParams`; в паузе локального матча превью обновляется сразу. В сети камера по умолчанию идёт из снапшота хоста; как только клиент двигает свои настройки, `SetRemoteCameraOverride(true)` заставляет его считать камеру локально из синхронизированных позиций (как оригинальный `CameraPage::UpdateCamera`) |
-| MATCH OPTIONS | difficulty + match length (список 5/7/10/12/15 минут реального матча, влево/вправо); в главном меню это сохранённые дефолты, в хабе — копия на один матч, в паузе read-only («applies to the next match») |
-| SIDE SELECTION | в локальном хабе — оверлей поверх настроек; в локальном матче настройки гаснут, side select открывается вместо них (без затемнения матча) и возвращает настройки при закрытии; commit вызывает `refresh_human_controllers`; в сети — mirrored side select, в сетевом хабе плитка выключена |
+| MATCH OPTIONS | difficulty + match length (список 5/7/10/12/15 минут реального матча, влево/вправо); в главном меню это сохранённые дефолты, в прематч-хабе — копия на один матч, в карьере — per-save настройки `career.data["settings"]`, в паузе read-only («applies to the next match») |
+| SIDE SELECTION / AUTOSAVE | в локальном хабе — оверлей поверх настроек; в локальном матче настройки гаснут, side select открывается вместо них (без затемнения матча) и возвращает настройки при закрытии; commit вызывает `refresh_human_controllers`; в сети — mirrored side select, в сетевом хабе плитка выключена. В карьерном режиме (`"career": true`, вызывается из `SEASON › SETTINGS`) слот `_tiles[6]` перенастраивается на мгновенный тумблер **`AUTOSAVE`** (`ON` / `OFF`, подпись `SAVE EVERY DAY` / `MANUAL SAVE ONLY`, сигнал `autosave_toggled`, без подстраницы) |
 
 Слайдерные страницы (Gameplay/Camera/Audio/Options) — одна колонка с
 прокруткой (фокус подтягивает строку, колесо мыши листает, справа индикатор).
@@ -105,3 +105,5 @@ mirrored side select он устаревает). Поэтому план из п
   презентационную камеру (кадр не замирает до resume).
 - `tests/check_match_hub_view.gd`, `tests/check_prematch_ui.gd`,
   `tests/check_gpf_net_ui.gd` — плитка SYSTEM SETTINGS, MATCH OPTIONS и SIDE SELECTION.
+- `tests/check_career_settings.gd` — режим `"career": true`, тумблер `AUTOSAVE` в `_tiles[6]`,
+  per-save `MATCH OPTIONS` и модалка `UNSAVED CHANGES` при выходе из карьеры.

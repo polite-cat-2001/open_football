@@ -77,7 +77,7 @@ func _run() -> void:
 	var transfers = hub.get_node("Design/PanelWrap/Body/TransfersView")
 	var health := hub.get_node("Design/PanelWrap/Body/Grid/TrainingTile")
 
-	_check(CareerHubModel.TABS.size() == 4 and CareerHubModel.PLACEHOLDER_TABS.is_empty(),
+	_check(CareerHubModel.TABS.size() == 5 and CareerHubModel.PLACEHOLDER_TABS.is_empty(),
 		"scouting lives inside transfers; academy lives inside office and no tabs are placeholders")
 	_check(tab_bar.get_active_tab() == 0, "the Centre tab is active")
 	nav.tab_next.emit()

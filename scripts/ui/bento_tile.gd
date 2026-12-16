@@ -322,9 +322,13 @@ func set_enabled(enabled: bool) -> void:
 		_apply_state(false)
 
 
-func set_badge(text: String) -> void:
+func set_badge(text: String, bg_color := UiTokens.FOCUS_MARK, text_color := UiTokens.INK) -> void:
 	if _badge == null:
 		return
+	var style := _badge.get_theme_stylebox(&"panel") as StyleBoxFlat
+	if style != null:
+		style.bg_color = bg_color
+	_badge_label.add_theme_color_override(&"font_color", text_color)
 	_badge_label.text = text
 	_badge.visible = not text.is_empty()
 	_layout_content()
