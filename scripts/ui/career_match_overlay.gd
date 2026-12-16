@@ -679,14 +679,21 @@ func _event_text(event: Dictionary) -> String:
 func _render_matchday(root: VBoxContainer) -> void:
 	var header := HBoxContainer.new()
 	var eyebrow := _label(16, UiTheme.inter(600), _ink_2)
-	eyebrow.text = "%s · ROUND %d · %s" % [
+	var round_lbl := str(_matchday.get("round_label", ""))
+	var round_txt := round_lbl if not round_lbl.is_empty() \
+		else ("ROUND %d" % int(_matchday.get("round", 0)))
+	eyebrow.text = "%s · %s · %s" % [
 		str(_matchday.get("competition", "")).to_upper(),
-		int(_matchday.get("round", 0)),
+		round_txt,
 		_long_date(str(_matchday.get("date", ""))),
 	]
 	eyebrow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var has_table := not (_matchday.get("standings", []) as Array).is_empty()
 	var step_label := _label(16, UiTheme.inter(600), _ink_2)
-	step_label.text = "1 / 2" if _step == "results" else "2 / 2"
+	if not has_table:
+		step_label.text = "1 / 1"
+	else:
+		step_label.text = "1 / 2" if _step == "results" else "2 / 2"
 	header.add_child(eyebrow)
 	header.add_child(step_label)
 	root.add_child(header)
@@ -694,13 +701,30 @@ func _render_matchday(root: VBoxContainer) -> void:
 		var title := _label(34, UiTheme.barlow(800), _ink)
 		title.text = "RESULTS OF THE DAY"
 		root.add_child(title)
+		var scroll := ScrollContainer.new()
+		scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_table_scroll = scroll
 		var results := VBoxContainer.new()
 		results.add_theme_constant_override(&"separation", 0)
-		results.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		results.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var items: Array = _matchday.get("results", [])
-		for item in items:
+		# Put our own club's match first when there are more matches than fit on one page.
+		var ordered: Array = items
+		if items.size() > 10:
+			var own_rows: Array = []
+			var other_rows: Array = []
+			for it in items:
+				if it is Dictionary and bool((it as Dictionary).get("own", false)):
+					own_rows.append(it)
+				else:
+					other_rows.append(it)
+			ordered = own_rows + other_rows
+		for item in ordered:
 			results.add_child(_result_row(item))
-		root.add_child(results)
+		scroll.add_child(results)
+		root.add_child(scroll)
 	else:
 		root.add_child(_standings_table())
 

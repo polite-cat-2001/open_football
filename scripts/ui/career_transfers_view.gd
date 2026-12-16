@@ -14,6 +14,7 @@ signal tab_requested(delta: int)
 # The transfer hub's card grid was pushed at its edge: the career hub switches
 # section or hands focus back to the main tab strip.
 signal edge_requested(direction: Vector2i)
+signal return_requested(route: Dictionary)
 
 const SCREENS := {
 	"hub": "res://scripts/ui/career_transfer_hub.gd",
@@ -46,6 +47,7 @@ var _filters: Dictionary = {}
 var _screens: Dictionary = {}
 var _current := "hub"
 var _back_view := ""
+var _return_route: Dictionary = {}
 var _busy := false
 var _open := false
 var _shell_focused := false
@@ -64,6 +66,10 @@ func open(career: Career, catalog: TeamCatalog, start := "hub",
 	_open = true
 	visible = true
 	var translated := payload.duplicate(true)
+	if translated.has("return_route") and translated["return_route"] is Dictionary:
+		_return_route = (translated["return_route"] as Dictionary).duplicate(true)
+	elif start == "hub":
+		_return_route = {}
 	var subtab := str(translated.get("subtab", ""))
 	if not subtab.is_empty():
 		if start == "centre" and not translated.has("tab"):
@@ -329,6 +335,12 @@ func _on_closed() -> void:
 	if _current == "hub":
 		exit_requested.emit()
 		return
+	if _current in ["offer", "contract"] and not _return_route.is_empty():
+		var route := _return_route.duplicate(true)
+		_return_route = {}
+		_back_view = ""
+		return_requested.emit(route)
+		return
 	# The offer / contract screens return where they were opened from (the
 	# search results or the Transfer Centre); the rest keep their fixed parent.
 	var back := str(PARENT.get(_current, "hub"))
@@ -344,9 +356,6 @@ func _on_changed() -> void:
 	if _career == null:
 		return
 	_career.touch()
-	var store := CareerSession.store if CareerSession.store != null else CareerSaveStore.new()
-	if store.save(_career):
-		CareerSession.store = store
 	changed.emit()
 
 

@@ -280,6 +280,67 @@ var hub_tab: String:
 		data["hub_tab"] = value
 
 
+var autosave: bool:
+	get:
+		var s = data.get("settings")
+		if s is Dictionary:
+			return bool((s as Dictionary).get("autosave", true))
+		return true
+	set(value):
+		var s: Dictionary
+		if data.get("settings") is Dictionary:
+			s = data["settings"]
+		else:
+			var defaults := SettingsStore.match_options()
+			s = {
+				"difficulty": _norm_difficulty(defaults.get("difficulty", 0.8)),
+				"duration": _norm_duration(defaults.get("duration", MatchPackage.DEFAULT_DURATION)),
+				"autosave": true,
+			}
+			data["settings"] = s
+		s["autosave"] = bool(value)
+
+
+func match_settings() -> Dictionary:
+	var defaults := SettingsStore.match_options()
+	var diff := _norm_difficulty(defaults.get("difficulty", 0.8))
+	var dur := _norm_duration(defaults.get("duration", MatchPackage.DEFAULT_DURATION))
+	var s = data.get("settings")
+	if s is Dictionary:
+		var sd := s as Dictionary
+		if sd.has("difficulty"):
+			diff = _norm_difficulty(sd.get("difficulty", diff))
+		if sd.has("duration"):
+			dur = _norm_duration(sd.get("duration", dur))
+	return {"difficulty": diff, "duration": dur}
+
+
+func set_match_setting(field: String, value: float) -> void:
+	var s: Dictionary
+	if data.get("settings") is Dictionary:
+		s = data["settings"]
+	else:
+		var defaults := SettingsStore.match_options()
+		s = {
+			"difficulty": _norm_difficulty(defaults.get("difficulty", 0.8)),
+			"duration": _norm_duration(defaults.get("duration", MatchPackage.DEFAULT_DURATION)),
+			"autosave": true,
+		}
+		data["settings"] = s
+	if field == "difficulty":
+		s["difficulty"] = _norm_difficulty(value)
+	elif field == "duration":
+		s["duration"] = _norm_duration(value)
+
+
+static func _norm_difficulty(value) -> float:
+	return round(clampf(float(value), 0.6, 1.0) * 10000.0) / 10000.0
+
+
+static func _norm_duration(value) -> float:
+	return round(float(value) * 10000000.0) / 10000000.0
+
+
 func touch() -> void:
 	data["updated_at"] = utc_now()
 
@@ -554,31 +615,7 @@ static func from_save(raw: Dictionary) -> Career:
 		payload["youth_academy"] = ya
 
 	if payload.has("schedule") and payload["schedule"] is Array:
-		var fixtures: Array = []
-		for item in payload["schedule"]:
-			if not (item is Dictionary):
-				continue
-			var fixture := {
-				"id": str(item.get("id", "")),
-				"round": _as_int(item.get("round"), 0),
-				"date": str(item.get("date", "")),
-				"home": str(item.get("home", "")),
-				"away": str(item.get("away", "")),
-			}
-			if item.has("stage_round"):
-				fixture["stage_round"] = _as_int(item.get("stage_round"), 0)
-			if item.has("stage"):
-				fixture["stage"] = str(item.get("stage", ""))
-			if item.has("competition"):
-				fixture["competition"] = str(item.get("competition", ""))
-			if item.has("group"):
-				fixture["group"] = _as_int(item.get("group"), -1)
-			if item.has("tie"):
-				fixture["tie"] = str(item.get("tie", ""))
-			if item.has("leg"):
-				fixture["leg"] = _as_int(item.get("leg"), 0)
-			fixtures.append(fixture)
-		payload["schedule"] = fixtures
+		payload["schedule"] = _normalize_schedule(payload["schedule"])
 		payload["schedule_version"] = _as_int(payload.get("schedule_version"), 0)
 
 	if payload.has("seasons_completed"):
@@ -653,28 +690,80 @@ static func from_save(raw: Dictionary) -> Career:
 		payload["continental"] = continental
 
 	if payload.has("results") and payload["results"] is Dictionary:
-		var normalized := {}
-		for fixture_id in payload["results"]:
-			var score = payload["results"][fixture_id]
-			if score is Dictionary:
-				var result := {
-					"home": _as_int(score.get("home"), 0),
-					"away": _as_int(score.get("away"), 0),
-				}
-				if score.get("pens") is Dictionary:
-					result["pens"] = {
-						"home": _as_int(score["pens"].get("home"), 0),
-						"away": _as_int(score["pens"].get("away"), 0),
-					}
-				if score.get("et") is Dictionary:
-					result["et"] = {
-						"home": _as_int(score["et"].get("home"), 0),
-						"away": _as_int(score["et"].get("away"), 0),
-					}
-				if score.has("decided_by"):
-					result["decided_by"] = str(score.get("decided_by", ""))
-				normalized[str(fixture_id)] = result
-		payload["results"] = normalized
+		payload["results"] = _normalize_results(payload["results"])
+
+	if payload.has("settings") and payload["settings"] is Dictionary:
+		var st: Dictionary = (payload["settings"] as Dictionary).duplicate(true)
+		var defaults := SettingsStore.match_options()
+		st["autosave"] = bool(st.get("autosave", true))
+		st["difficulty"] = _norm_difficulty(st.get("difficulty", defaults.get("difficulty", 0.8)))
+		st["duration"] = _norm_duration(st.get("duration", defaults.get("duration", MatchPackage.DEFAULT_DURATION)))
+		payload["settings"] = st
+
+	if payload.has("match_events") and payload["match_events"] is Dictionary:
+		payload["match_events"] = _normalize_match_events(payload["match_events"])
+
+	if payload.has("competition_player_stats") and payload["competition_player_stats"] is Dictionary:
+		var cps_out := {}
+		for comp_id in payload["competition_player_stats"]:
+			var pmap = payload["competition_player_stats"][comp_id]
+			if pmap is Dictionary:
+				cps_out[str(comp_id)] = _normalize_player_stats_map(pmap)
+		payload["competition_player_stats"] = cps_out
+
+	if payload.has("world_leagues") and payload["world_leagues"] is Dictionary:
+		var wl_out := {}
+		for season_key in payload["world_leagues"]:
+			var by_league = payload["world_leagues"][season_key]
+			if not (by_league is Dictionary):
+				continue
+			var leagues_out := {}
+			for lid in by_league:
+				var st_raw = by_league[lid]
+				if not (st_raw is Dictionary):
+					continue
+				var st_copy: Dictionary = (st_raw as Dictionary).duplicate(true)
+				st_copy["simulated_through"] = str(st_copy.get("simulated_through", ""))
+				if st_copy.has("league_club_ids"):
+					st_copy["league_club_ids"] = _string_array(st_copy.get("league_club_ids"))
+				if st_copy.has("schedule") and st_copy["schedule"] is Array:
+					st_copy["schedule"] = _normalize_schedule(st_copy["schedule"])
+				if st_copy.has("results") and st_copy["results"] is Dictionary:
+					st_copy["results"] = _normalize_results(st_copy["results"])
+				if st_copy.has("match_events") and st_copy["match_events"] is Dictionary:
+					st_copy["match_events"] = _normalize_match_events(st_copy["match_events"])
+				if st_copy.has("player_stats") and st_copy["player_stats"] is Dictionary:
+					st_copy["player_stats"] = _normalize_player_stats_map(st_copy["player_stats"])
+				leagues_out[str(lid)] = st_copy
+			wl_out[str(season_key)] = leagues_out
+		payload["world_leagues"] = wl_out
+
+	if payload.has("world_league_rosters") and payload["world_league_rosters"] is Dictionary:
+		var wlr_out := {}
+		for lid in payload["world_league_rosters"]:
+			wlr_out[str(lid)] = _string_array(payload["world_league_rosters"][lid])
+		payload["world_league_rosters"] = wlr_out
+
+	if payload.has("world_pyramid_rolled") and payload["world_pyramid_rolled"] is Dictionary:
+		var wpr_out := {}
+		for country_name in payload["world_pyramid_rolled"]:
+			wpr_out[str(country_name)] = _as_int(payload["world_pyramid_rolled"][country_name], 0)
+		payload["world_pyramid_rolled"] = wpr_out
+
+	if payload.has("world_leagues_archive") and payload["world_leagues_archive"] is Dictionary:
+		var wla_out := {}
+		for season_key in payload["world_leagues_archive"]:
+			var by_league = payload["world_leagues_archive"][season_key]
+			if not (by_league is Dictionary):
+				continue
+			var leagues_out := {}
+			for lid in by_league:
+				var entry_raw = by_league[lid]
+				if not (entry_raw is Dictionary):
+					continue
+				leagues_out[str(lid)] = _normalize_archive_entry(entry_raw)
+			wla_out[str(season_key)] = leagues_out
+		payload["world_leagues_archive"] = wla_out
 
 	return Career.new(payload)
 
@@ -907,3 +996,235 @@ static func _as_int(value, fallback: int) -> int:
 	if value is String and value.is_valid_int():
 		return int(value)
 	return fallback
+
+
+static func _normalize_schedule(raw_schedule: Array) -> Array:
+	var fixtures: Array = []
+	for item in raw_schedule:
+		if not (item is Dictionary):
+			continue
+		var fixture := {
+			"id": str(item.get("id", "")),
+			"round": _as_int(item.get("round"), 0),
+			"date": str(item.get("date", "")),
+			"home": str(item.get("home", "")),
+			"away": str(item.get("away", "")),
+		}
+		if item.has("stage_round"):
+			fixture["stage_round"] = _as_int(item.get("stage_round"), 0)
+		if item.has("stage"):
+			fixture["stage"] = str(item.get("stage", ""))
+		if item.has("competition"):
+			fixture["competition"] = str(item.get("competition", ""))
+		if item.has("group"):
+			fixture["group"] = _as_int(item.get("group"), -1)
+		if item.has("tie"):
+			fixture["tie"] = str(item.get("tie", ""))
+		if item.has("leg"):
+			fixture["leg"] = _as_int(item.get("leg"), 0)
+		fixtures.append(fixture)
+	return fixtures
+
+
+static func _normalize_results(raw_results: Dictionary) -> Dictionary:
+	var normalized := {}
+	for fixture_id in raw_results:
+		var score = raw_results[fixture_id]
+		if score is Dictionary:
+			var result := {
+				"home": _as_int(score.get("home"), 0),
+				"away": _as_int(score.get("away"), 0),
+			}
+			if score.get("pens") is Dictionary:
+				result["pens"] = {
+					"home": _as_int(score["pens"].get("home"), 0),
+					"away": _as_int(score["pens"].get("away"), 0),
+				}
+			if score.get("et") is Dictionary:
+				result["et"] = {
+					"home": _as_int(score["et"].get("home"), 0),
+					"away": _as_int(score["et"].get("away"), 0),
+				}
+			if score.has("decided_by"):
+				result["decided_by"] = str(score.get("decided_by", ""))
+			normalized[str(fixture_id)] = result
+	return normalized
+
+
+static func _normalize_match_events(raw_events: Dictionary) -> Dictionary:
+	var out := {}
+	for fid in raw_events:
+		var item = raw_events[fid]
+		if not (item is Dictionary):
+			continue
+		var copy: Dictionary = (item as Dictionary).duplicate(true)
+		if copy.has("own"):
+			copy["own"] = bool(copy["own"])
+		if copy.get("goals") is Array:
+			var goals_out: Array = []
+			for g in copy["goals"]:
+				if not (g is Dictionary):
+					continue
+				var gc: Dictionary = (g as Dictionary).duplicate(true)
+				gc["m"] = _as_int(gc.get("m"), 0)
+				gc["t"] = str(gc.get("t", ""))
+				gc["p"] = str(gc.get("p", ""))
+				gc["a"] = str(gc.get("a", ""))
+				gc["pen"] = bool(gc.get("pen", false))
+				goals_out.append(gc)
+			copy["goals"] = goals_out
+		if copy.get("cards") is Array:
+			var cards_out: Array = []
+			for c in copy["cards"]:
+				if not (c is Dictionary):
+					continue
+				var cc: Dictionary = (c as Dictionary).duplicate(true)
+				cc["m"] = _as_int(cc.get("m"), 0)
+				cc["t"] = str(cc.get("t", ""))
+				cc["p"] = str(cc.get("p", ""))
+				cc["k"] = str(cc.get("k", "y"))
+				cards_out.append(cc)
+			copy["cards"] = cards_out
+		if copy.get("gk") is Dictionary:
+			copy["gk"] = {
+				"h": str((copy["gk"] as Dictionary).get("h", "")),
+				"a": str((copy["gk"] as Dictionary).get("a", "")),
+			}
+		if copy.get("subs") is Array:
+			var subs_out: Array = []
+			for s in copy["subs"]:
+				if not (s is Dictionary):
+					continue
+				var sc: Dictionary = (s as Dictionary).duplicate(true)
+				sc["m"] = _as_int(sc.get("m"), 0)
+				sc["t"] = str(sc.get("t", ""))
+				sc["in"] = str(sc.get("in", ""))
+				sc["out"] = str(sc.get("out", ""))
+				subs_out.append(sc)
+			copy["subs"] = subs_out
+		if copy.get("injuries") is Array:
+			var inj_out: Array = []
+			for inj in copy["injuries"]:
+				if not (inj is Dictionary):
+					continue
+				var ic: Dictionary = (inj as Dictionary).duplicate(true)
+				ic["m"] = _as_int(ic.get("m"), 0)
+				ic["t"] = str(ic.get("t", ""))
+				ic["p"] = str(ic.get("p", ""))
+				ic["kind"] = str(ic.get("kind", ""))
+				inj_out.append(ic)
+			copy["injuries"] = inj_out
+		if copy.get("lineups") is Dictionary:
+			var lu_out := {}
+			for side in copy["lineups"]:
+				var side_raw = copy["lineups"][side]
+				if side_raw is Dictionary:
+					lu_out[str(side)] = {
+						"formation": str((side_raw as Dictionary).get("formation", "")),
+						"xi": _string_array((side_raw as Dictionary).get("xi")),
+					}
+			copy["lineups"] = lu_out
+		for pair_key in ["et", "pens"]:
+			if copy.has(pair_key):
+				if copy[pair_key] is Dictionary:
+					copy[pair_key] = {
+						"home": _as_int((copy[pair_key] as Dictionary).get("home"), 0),
+						"away": _as_int((copy[pair_key] as Dictionary).get("away"), 0),
+					}
+				else:
+					copy[pair_key] = null
+		if copy.has("decided_by"):
+			copy["decided_by"] = str(copy.get("decided_by", ""))
+		out[str(fid)] = copy
+	return out
+
+
+static func _normalize_player_stats_map(raw_map: Dictionary) -> Dictionary:
+	var out := {}
+	for pid in raw_map:
+		var rec = raw_map[pid]
+		if not (rec is Dictionary):
+			continue
+		var copy: Dictionary = (rec as Dictionary).duplicate(true)
+		if copy.has("club_id"):
+			copy["club_id"] = str(copy.get("club_id", ""))
+		_int_fields(copy, [
+			"apps", "starts", "minutes", "goals", "assists",
+			"yellow", "red", "clean_sheets", "goals_conceded",
+		])
+		out[str(pid)] = copy
+	return out
+
+
+static func _normalize_archive_table(rows_raw) -> Array:
+	var out: Array = []
+	if not (rows_raw is Array):
+		return out
+	for row in rows_raw:
+		if not (row is Dictionary):
+			continue
+		var copy: Dictionary = (row as Dictionary).duplicate(true)
+		if copy.has("club_id"):
+			copy["club_id"] = str(copy.get("club_id", ""))
+		if copy.has("club_name"):
+			copy["club_name"] = str(copy.get("club_name", ""))
+		_int_fields(copy, [
+			"position", "played", "won", "drawn", "lost",
+			"goals_for", "goals_against", "goal_difference", "points",
+		])
+		out.append(copy)
+	return out
+
+
+static func _normalize_archive_entry(raw_entry: Dictionary) -> Dictionary:
+	var copy: Dictionary = raw_entry.duplicate(true)
+	if copy.has("league_id"):
+		copy["league_id"] = str(copy.get("league_id", ""))
+	if copy.has("table"):
+		copy["table"] = _normalize_archive_table(copy["table"])
+	if copy.get("stages") is Dictionary:
+		var stages_out := {}
+		for stage_id in copy["stages"]:
+			var st = copy["stages"][stage_id]
+			if not (st is Dictionary):
+				continue
+			var st_copy: Dictionary = (st as Dictionary).duplicate(true)
+			st_copy["kind"] = str(st_copy.get("kind", ""))
+			var tables_out: Array = []
+			if st_copy.get("tables") is Array:
+				for tbl in st_copy["tables"]:
+					tables_out.append(_normalize_archive_table(tbl))
+			st_copy["tables"] = tables_out
+			stages_out[str(stage_id)] = st_copy
+		copy["stages"] = stages_out
+	if copy.get("decided") is Dictionary:
+		var dec_out := {}
+		for stage_id in copy["decided"]:
+			var d = copy["decided"][stage_id]
+			if d is Dictionary:
+				dec_out[str(stage_id)] = {
+					"winner": str((d as Dictionary).get("winner", "")),
+					"loser": str((d as Dictionary).get("loser", "")),
+				}
+		copy["decided"] = dec_out
+	if copy.get("leaders") is Dictionary:
+		var lead_out := {}
+		for cat in copy["leaders"]:
+			var arr = copy["leaders"][cat]
+			var arr_out: Array = []
+			if arr is Array:
+				for row in arr:
+					if not (row is Dictionary):
+						continue
+					var rcopy: Dictionary = (row as Dictionary).duplicate(true)
+					if rcopy.has("player_id"):
+						rcopy["player_id"] = str(rcopy.get("player_id", ""))
+					if rcopy.has("name"):
+						rcopy["name"] = str(rcopy.get("name", ""))
+					if rcopy.has("club_id"):
+						rcopy["club_id"] = str(rcopy.get("club_id", ""))
+					_int_fields(rcopy, ["apps", "minutes", "value", "ga"])
+					arr_out.append(rcopy)
+			lead_out[str(cat)] = arr_out
+		copy["leaders"] = lead_out
+	return copy

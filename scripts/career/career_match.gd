@@ -111,14 +111,42 @@ static func build_match_simulation(seed: int, fixture: Dictionary, setup: Dictio
 		events.append_array(subs[side])
 	events.append_array(accepted_injuries)
 
-	var goal_sides: Array = []
-	for _index in range(final_home):
-		goal_sides.append("home")
-	for _index in range(final_away):
-		goal_sides.append("away")
-	_shuffle(rng, goal_sides)
-	for side in goal_sides:
-		var minute := rng.randi_range(1, 90)
+	var has_et := score.get("et") is Dictionary
+	var goal_specs: Array = []
+	if has_et:
+		var et: Dictionary = score["et"]
+		var et_home := maxi(0, int(et.get("home", 0)))
+		var et_away := maxi(0, int(et.get("away", 0)))
+		var reg_home := maxi(0, final_home - et_home)
+		var reg_away := maxi(0, final_away - et_away)
+		var reg_sides: Array = []
+		for _index in range(reg_home):
+			reg_sides.append("home")
+		for _index in range(reg_away):
+			reg_sides.append("away")
+		_shuffle(rng, reg_sides)
+		for side in reg_sides:
+			goal_specs.append({"side": side, "min_low": 1, "min_high": 90})
+		var et_sides: Array = []
+		for _index in range(et_home):
+			et_sides.append("home")
+		for _index in range(et_away):
+			et_sides.append("away")
+		_shuffle(rng, et_sides)
+		for side in et_sides:
+			goal_specs.append({"side": side, "min_low": 91, "min_high": 120})
+	else:
+		var goal_sides: Array = []
+		for _index in range(final_home):
+			goal_sides.append("home")
+		for _index in range(final_away):
+			goal_sides.append("away")
+		_shuffle(rng, goal_sides)
+		for side in goal_sides:
+			goal_specs.append({"side": side, "min_low": 1, "min_high": 90})
+	for spec in goal_specs:
+		var side: String = spec["side"]
+		var minute := rng.randi_range(int(spec["min_low"]), int(spec["min_high"]))
 		var active := _active_players(setup["%s_lineup" % side], subs[side], minute)
 		var scorer := _pick_weighted(rng, active, _scorer_weight)
 		if scorer.is_empty():
@@ -184,9 +212,25 @@ static func build_match_simulation(seed: int, fixture: Dictionary, setup: Dictio
 	var goals_for := final_home if home else final_away
 	var goals_against := final_away if home else final_home
 	var outcome := "W" if goals_for > goals_against else ("D" if goals_for == goals_against else "L")
+	var score_out := {"home": final_home, "away": final_away}
+	if score.get("et") is Dictionary:
+		score_out["et"] = {
+			"home": int((score["et"] as Dictionary).get("home", 0)),
+			"away": int((score["et"] as Dictionary).get("away", 0)),
+		}
+	if score.get("pens") is Dictionary:
+		score_out["pens"] = {
+			"home": int((score["pens"] as Dictionary).get("home", 0)),
+			"away": int((score["pens"] as Dictionary).get("away", 0)),
+		}
+	if score.has("decided_by"):
+		score_out["decided_by"] = str(score.get("decided_by", ""))
 	var result := setup.duplicate(true)
 	result["events"] = events
-	result["score"] = {"home": final_home, "away": final_away}
+	result["score"] = score_out
+	result["et"] = score_out.get("et", null)
+	result["pens"] = score_out.get("pens", null)
+	result["decided_by"] = str(score_out.get("decided_by", ""))
 	result["outcome"] = outcome
 	result["goals_for"] = goals_for
 	result["goals_against"] = goals_against

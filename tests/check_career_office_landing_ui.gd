@@ -64,9 +64,9 @@ func _run() -> void:
 		_finish()
 		return
 
-	# Check CareerHubModel 4 tabs & no placeholders, and SquadView has no CHANGE CLUB
-	_check(CareerHubModel.TABS == ["CENTRE", "SQUAD", "TRANSFERS", "OFFICE"],
-		"CareerHubModel has 4 tabs: CENTRE, SQUAD, TRANSFERS, OFFICE")
+	# Check CareerHubModel tabs include OFFICE & SEASON with no placeholders
+	_check(CareerHubModel.TABS == ["CENTRE", "SQUAD", "TRANSFERS", "OFFICE", "SEASON"],
+		"CareerHubModel has 5 tabs: CENTRE, SQUAD, TRANSFERS, OFFICE, SEASON")
 	_check(CareerHubModel.PLACEHOLDER_TABS.is_empty(), "PLACEHOLDER_TABS is empty")
 
 	var career := CareerFactory.create(catalog, 131, "Office Manager", 189, 707)

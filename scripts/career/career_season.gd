@@ -79,7 +79,7 @@ static func next_fixture(career: Career) -> Dictionary:
 
 
 static func advance_to(career: Career, target: String, league_clubs: Array,
-		strengths: Dictionary) -> bool:
+		strengths: Dictionary, catalog: TeamCatalog = null) -> bool:
 	last_error = ""
 	var club_ids: Array = []
 	for club in league_clubs:
@@ -108,6 +108,7 @@ static func advance_to(career: Career, target: String, league_clubs: Array,
 	var results: Dictionary = career.data["results"]
 	# The round is simulated on arrival at its match day; the career club's own
 	# fixture waits for the matchday screen. Already played fixtures are kept.
+	var newly_played: Array = []
 	for match in career.schedule:
 		var fixture_id := str(match.get("id", ""))
 		if results.has(fixture_id):
@@ -117,6 +118,19 @@ static func advance_to(career: Career, target: String, league_clubs: Array,
 		if career.club_id in [str(match.get("home", "")), str(match.get("away", ""))]:
 			continue
 		results[fixture_id] = simulate(career.seed, match, strengths)
+		newly_played.append(match)
+	if not newly_played.is_empty():
+		# Settle knockout ties before recording AI match events so ET/pens are final.
+		CareerFactory.ensure_stages(career)
+		CareerCompetitions.ensure(career)
+		CareerEurope.ensure_knockout(career)
+		if catalog != null:
+			var roster_cache := {}
+			for match in newly_played:
+				var fid := str(match.get("id", ""))
+				var comp_id := str(match.get("competition", career.league_id))
+				CareerMatchEvents.record_ai_fixture(career, catalog, match,
+					career.results.get(fid, {}), comp_id, roster_cache)
 	return true
 
 
@@ -299,6 +313,7 @@ static func transition(catalog: TeamCatalog, career: Career) -> Dictionary:
 	# Only the tiers the outcome actually needs are loaded. A stay needs the
 	# two adjacent tiers; a promotion needs the target tier plus the one above
 	# it (to know who leaves it); a relegation mirrors that below.
+	var old_season_year := CareerWorldLeagues.season_year_of(career.league_id, career.season_start)
 	var strengths := {}
 	var above: Array = []
 	var below: Array = []
@@ -307,20 +322,26 @@ static func transition(catalog: TeamCatalog, career: Career) -> Dictionary:
 	var above_clubs: Array = []
 	var below_clubs: Array = []
 	if movement == "up":
-		above_clubs = _clubs_of(catalog, above_league, current_set)
-		above = _ranked_clubs(above_clubs, catalog, career, strengths)
-		above2 = _ranked_clubs(_clubs_of(catalog, above2_league, current_set),
-			catalog, career, strengths)
+		above_clubs = _clubs_of(catalog, above_league, current_set, career)
+		above = _ranked_world_clubs(above_league, above_clubs, catalog, career,
+			old_season_year, strengths)
+		above2 = _ranked_world_clubs(above2_league,
+			_clubs_of(catalog, above2_league, current_set, career),
+			catalog, career, old_season_year, strengths)
 	elif movement == "down":
-		below_clubs = _clubs_of(catalog, below_league, current_set)
-		below = _ranked_clubs(below_clubs, catalog, career, strengths)
-		below2 = _ranked_clubs(_clubs_of(catalog, below2_league, current_set),
-			catalog, career, strengths)
+		below_clubs = _clubs_of(catalog, below_league, current_set, career)
+		below = _ranked_world_clubs(below_league, below_clubs, catalog, career,
+			old_season_year, strengths)
+		below2 = _ranked_world_clubs(below2_league,
+			_clubs_of(catalog, below2_league, current_set, career),
+			catalog, career, old_season_year, strengths)
 	else:
-		above_clubs = _clubs_of(catalog, above_league, current_set)
-		below_clubs = _clubs_of(catalog, below_league, current_set)
-		above = _ranked_clubs(above_clubs, catalog, career, strengths)
-		below = _ranked_clubs(below_clubs, catalog, career, strengths)
+		above_clubs = _clubs_of(catalog, above_league, current_set, career)
+		below_clubs = _clubs_of(catalog, below_league, current_set, career)
+		above = _ranked_world_clubs(above_league, above_clubs, catalog, career,
+			old_season_year, strengths)
+		below = _ranked_world_clubs(below_league, below_clubs, catalog, career,
+			old_season_year, strengths)
 
 	var from_above: Array = []
 	if movement != "down" and not above.is_empty():
@@ -420,10 +441,18 @@ static func transition(catalog: TeamCatalog, career: Career) -> Dictionary:
 			"from_below": from_below_rows,
 		},
 	}
+	var promoted_id_list: Array = []
+	for row in promoted:
+		promoted_id_list.append(str(row.get("id", "")))
+	var relegated_id_list: Array = []
+	for row in relegated:
+		relegated_id_list.append(str(row.get("id", "")))
 	return {
 		"review": review,
 		"league_id": str(next_league.get("id", career.league_id)),
 		"league_club_ids": next_ids,
+		"promoted_ids": promoted_id_list,
+		"relegated_ids": relegated_id_list,
 	}
 
 
@@ -445,8 +474,13 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 	var review: Dictionary = transition_data["review"]
 	var table: Array = review.get("standings", [])
 	var next_block: Dictionary = review.get("next", {})
+	var old_season_start := career.season_start
+	var old_league_id := str(review.get("league", {}).get("id", career.league_id))
+	if old_league_id.is_empty():
+		old_league_id = career.league_id
+	var old_season_year := CareerWorldLeagues.season_year_of(old_league_id, old_season_start)
 	var old_continental: Dictionary = career.data.get("continental", {}).get(
-		career.season_start, {})
+		old_season_start, {})
 	if not old_continental.is_empty():
 		CareerContinental.finish(catalog, career, old_continental, career.seed)
 	var champion := {}
@@ -458,7 +492,7 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 			own = row
 			break
 	_journal(career, "season.completed", {
-		"season_start": career.season_start,
+		"season_start": old_season_start,
 		"champion": str(champion.get("club_name", "")) if not champion.is_empty() else null,
 		"position": int(own.get("position", 0)) if not own.is_empty() else null,
 		"points": int(own.get("points", 0)) if not own.is_empty() else null,
@@ -467,6 +501,11 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 	})
 	CareerSummary.on_season_complete(career, catalog, review)
 	CareerBoard.evaluate_season(career, catalog, review)
+
+	# Archive our completed league BEFORE clearing results / match_events / player stats.
+	var own_merged_stats := CareerWorldLeagues.merge_active_league_player_stats(career, old_league_id)
+	CareerWorldLeagues.archive_league(career, catalog, old_season_start, old_league_id,
+		table, own_merged_stats)
 
 	var new_start := next_season_start(career)
 	var next_ids: Array = []
@@ -477,11 +516,49 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 	if next_ids.is_empty():
 		for club_id in career.league_club_ids:
 			next_ids.append(str(club_id))
+	var new_league_id := str(transition_data.get("league_id", career.league_id))
+	var old_league := catalog.league_by_id(old_league_id)
+	var country_id := int(old_league.get("country_id", 0))
+	var country := str(catalog.country_by_id(country_id).get("name", ""))
+
+	# Compute world_seasons BEFORE rolling pyramids so T1 world tables match the finished season.
+	var world_seasons: Dictionary = career.data.get("world_seasons", {})
+	if not world_seasons.has(new_start):
+		world_seasons[new_start] = CareerWorld.world_season(catalog,
+			old_season_start, career.seed, old_league_id, [], career)
+		career.data["world_seasons"] = world_seasons
+
+	# Atomically roll over our own country's pyramid using precomputed own-league results,
+	# then sync career.league_club_ids with world_league_rosters[new_league_id].
+	var precomputed_own := {}
+	if not old_league_id.is_empty():
+		var prom_ids: Array = transition_data.get("promoted_ids", [])
+		var rel_ids: Array = transition_data.get("relegated_ids", [])
+		precomputed_own[old_league_id] = {
+			"table": table,
+			"promoted_ids": prom_ids,
+			"relegated_ids": rel_ids,
+		}
+	if not country.is_empty():
+		CareerWorldLeagues.rollover_country_pyramid(career, catalog, country,
+			old_season_year, precomputed_own)
+	var rolled_new_roster := CareerWorldLeagues.league_roster(career, catalog, new_league_id)
+	var next_ids_unique := _unique_ids(rolled_new_roster) \
+		if rolled_new_roster.has(career.club_id) else _unique_ids(next_ids)
+	if not next_ids_unique.has(career.club_id):
+		next_ids_unique.append(career.club_id)
+	if career.data.get("world_league_rosters") is Dictionary \
+			and (career.data["world_league_rosters"] as Dictionary).has(new_league_id):
+		if not rolled_new_roster.has(career.club_id):
+			career.data["world_league_rosters"][new_league_id] = next_ids_unique.duplicate()
+
+	# Archive & roll over any open foreign world_leagues whose season ended <= new_start.
+	CareerWorldLeagues.archive_expired(career, catalog, new_start)
+
 	career.data["season_start"] = new_start
 	career.data["date"] = new_start
-	career.data["league_id"] = str(transition_data.get("league_id", career.league_id))
+	career.data["league_id"] = new_league_id
 	career.data["seasons_completed"] = int(career.data.get("seasons_completed", 0)) + 1
-	var next_ids_unique := _unique_ids(next_ids)
 	career.data["league_club_ids"] = next_ids_unique
 	var history := {}
 	history["league_id"] = str(review.get("league", {}).get("id", ""))
@@ -528,15 +605,6 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 			"winner": str(entry.get("winner", "")),
 			"runner_up": str(entry.get("runner_up", "")),
 		}
-	var world_seasons: Dictionary = career.data.get("world_seasons", {})
-	if not world_seasons.has(career.season_start):
-		world_seasons[career.season_start] = CareerWorld.world_season(catalog,
-			career.season_start, career.seed, career.league_id)
-		career.data["world_seasons"] = world_seasons
-	var old_league_id := str(review.get("league", {}).get("id", career.league_id))
-	var old_league := catalog.league_by_id(old_league_id)
-	var country_id := int(old_league.get("country_id", 0))
-	var country := str(catalog.country_by_id(country_id).get("name", ""))
 	var top_league_id := ""
 	for league in catalog.career_leagues():
 		if int(league.get("country_id", 0)) == country_id \
@@ -683,6 +751,8 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 		CareerEurope.ensure_league_phase(career, catalog)
 	career.data["schedule_version"] = CareerFactory.SCHEDULE_VERSION
 	career.data["results"] = {}
+	career.data["match_events"] = {}
+	career.data["competition_player_stats"] = {}
 	CareerSquad.rollover_values(career, CareerSquad.roster(
 		catalog, career, int(career.club_id), false))
 	CareerFinances.on_season_rollover(career, catalog, review)
@@ -801,6 +871,16 @@ static func _play_remaining_fixtures(career: Career, catalog: TeamCatalog,
 	for fixture in pending:
 		career.data["results"][str(fixture.get("id", ""))] = simulate(career.seed,
 			fixture, ratings)
+	CareerFactory.ensure_stages(career)
+	CareerCompetitions.ensure(career)
+	CareerEurope.ensure_knockout(career)
+	if catalog != null:
+		var roster_cache := {}
+		for fixture in pending:
+			var fid := str(fixture.get("id", ""))
+			var comp_id := str(fixture.get("competition", career.league_id))
+			CareerMatchEvents.record_ai_fixture(career, catalog, fixture,
+				career.results.get(fid, {}), comp_id, roster_cache)
 	return true
 
 
@@ -811,14 +891,51 @@ static func _journal(career: Career, kind: String, payload: Dictionary) -> void:
 
 
 static func _clubs_of(catalog: TeamCatalog, league: Dictionary,
-		exclude: Dictionary = {}) -> Array:
+		exclude: Dictionary = {}, career: Career = null) -> Array:
 	if league.is_empty():
 		return []
+	var lid := str(league.get("id", ""))
 	var result: Array = []
-	for club in catalog.all_teams_for_league(str(league.get("id", ""))):
+	if career != null:
+		for cid in CareerWorldLeagues.league_roster(career, catalog, lid):
+			if exclude.has(str(cid)):
+				continue
+			var club := catalog.career_club(int(cid)) if str(cid).is_valid_int() else {}
+			if not club.is_empty():
+				result.append(club)
+		return result
+	for club in catalog.all_teams_for_league(lid):
 		if not exclude.has(str(club.get("id", ""))):
 			result.append(club)
 	return result
+
+
+static func _ranked_world_clubs(league: Dictionary, clubs: Array,
+		catalog: TeamCatalog, career: Career, season_year: int,
+		strengths: Dictionary) -> Array:
+	if league.is_empty() or clubs.is_empty():
+		return []
+	var lid := str(league.get("id", ""))
+	var sk := CareerWorldLeagues.season_key_for(lid, season_year)
+	var fin := CareerWorldLeagues.finish_season(career, catalog, lid, sk, false)
+	var table: Array = fin.get("table", [])
+	if table.is_empty():
+		return _ranked_clubs(clubs, catalog, career, strengths)
+	var by_id := {}
+	for c in clubs:
+		by_id[str(c.get("id", ""))] = c
+	var ordered: Array = []
+	var seen := {}
+	for row in table:
+		var cid := str(row.get("club_id", row.get("id", "")))
+		if by_id.has(cid) and not seen.has(cid):
+			ordered.append(by_id[cid])
+			seen[cid] = true
+	for c in clubs:
+		var cid := str(c.get("id", ""))
+		if not seen.has(cid):
+			ordered.append(c)
+	return ordered
 
 
 static func _league_at(leagues: Array, rank: int) -> Dictionary:
@@ -879,7 +996,7 @@ static func _format_league_transition(catalog: TeamCatalog, career: Career,
 	var from_below: Array = []
 	if movement == "up" and not above.is_empty():
 		next_league = above
-		for club in _clubs_of(catalog, above):
+		for club in _clubs_of(catalog, above, {}, career):
 			var club_id := str(club.get("id", ""))
 			if not above_ids.has(club_id):
 				next_ids.append(club_id)
@@ -895,7 +1012,7 @@ static func _format_league_transition(catalog: TeamCatalog, career: Career,
 				"league": _league_ref(below)})
 	elif movement == "down" and not below.is_empty():
 		next_league = below
-		for club in _clubs_of(catalog, below):
+		for club in _clubs_of(catalog, below, {}, career):
 			var club_id := str(club.get("id", ""))
 			if not incoming_ids.has(club_id):
 				next_ids.append(club_id)
@@ -944,10 +1061,18 @@ static func _format_league_transition(catalog: TeamCatalog, career: Career,
 			"from_below": from_below,
 		},
 	}
+	var fmt_prom_ids: Array = []
+	for row in promoted:
+		fmt_prom_ids.append(str(row.get("club_id", row.get("id", ""))))
+	var fmt_rel_ids: Array = []
+	for row in relegated:
+		fmt_rel_ids.append(str(row.get("club_id", row.get("id", ""))))
 	return {
 		"review": review,
 		"league_id": str(next_league.get("id", career.league_id)),
 		"league_club_ids": next_ids,
+		"promoted_ids": fmt_prom_ids,
+		"relegated_ids": fmt_rel_ids,
 	}
 
 
@@ -992,8 +1117,11 @@ static func _movement_in(catalog: TeamCatalog, career: Career,
 		below: Dictionary, slots: int) -> Array:
 	if below.is_empty():
 		return []
-	var club_ids := CareerWorld.promoted_clubs(catalog, str(below.get("id", "")),
-		career.season_start, career.seed + int(CareerSearch.date_parts(career.season_start)[0]))
+	var lid := str(below.get("id", ""))
+	var sy := CareerWorldLeagues.season_year_of(career.league_id, career.season_start)
+	var sk := CareerWorldLeagues.season_key_for(lid, sy)
+	var club_ids := CareerWorld.promoted_clubs(catalog, lid, sk,
+		CareerWorldLeagues.league_seed(career, sk, lid), career)
 	var clubs: Array = []
 	for club_id in club_ids:
 		var club := catalog.career_club(int(club_id))
@@ -1008,8 +1136,11 @@ static func _movement_out(catalog: TeamCatalog, career: Career,
 		above: Dictionary, slots: int) -> Array:
 	if above.is_empty():
 		return []
-	var club_ids := CareerWorld.relegated_clubs(catalog, str(above.get("id", "")),
-		career.season_start, career.seed + int(CareerSearch.date_parts(career.season_start)[0]))
+	var lid := str(above.get("id", ""))
+	var sy := CareerWorldLeagues.season_year_of(career.league_id, career.season_start)
+	var sk := CareerWorldLeagues.season_key_for(lid, sy)
+	var club_ids := CareerWorld.relegated_clubs(catalog, lid, sk,
+		CareerWorldLeagues.league_seed(career, sk, lid), career)
 	var clubs: Array = []
 	for club_id in club_ids:
 		var club := catalog.career_club(int(club_id))
@@ -1024,7 +1155,7 @@ static func _rated_movement(catalog: TeamCatalog, career: Career,
 		league: Dictionary, slots: int, from_bottom: bool) -> Array:
 	# A league without a finished table of its own falls back to the rating
 	# order, the same approximation the legacy pyramid transition uses.
-	var ranked := _ranked_clubs(_clubs_of(catalog, league), catalog, career, {})
+	var ranked := _ranked_clubs(_clubs_of(catalog, league, {}, career), catalog, career, {})
 	if ranked.is_empty():
 		return []
 	if from_bottom:
@@ -1215,7 +1346,7 @@ static func _unique_ids(club_ids: Array) -> Array:
 
 
 static func play_next_match(career: Career, league_clubs: Array,
-		strengths: Dictionary) -> Dictionary:
+		strengths: Dictionary, catalog: TeamCatalog = null) -> Dictionary:
 	last_error = ""
 	var club_ids: Array = []
 	for club in league_clubs:
@@ -1236,16 +1367,32 @@ static func play_next_match(career: Career, league_clubs: Array,
 		career.data["results"] = {}
 	var results: Dictionary = career.data["results"]
 	var round_no := int(fixture.get("round", 0))
+	var newly_played_ai: Array = []
 	for match in career.schedule:
 		var fixture_id := str(match.get("id", ""))
 		if int(match.get("round", 0)) != round_no or results.has(fixture_id):
 			continue
 		results[fixture_id] = simulate(career.seed, match, strengths)
+		if not (career.club_id in [str(match.get("home", "")), str(match.get("away", ""))]):
+			newly_played_ai.append(match)
+
+	# Settle knockout ties before recording AI match events (and before caller
+	# reads the player's own settled score).
+	CareerFactory.ensure_stages(career)
+	CareerCompetitions.ensure(career)
+	CareerEurope.ensure_knockout(career)
+	if catalog != null and not newly_played_ai.is_empty():
+		var roster_cache := {}
+		for match in newly_played_ai:
+			var fid := str(match.get("id", ""))
+			var comp_id := str(match.get("competition", career.league_id))
+			CareerMatchEvents.record_ai_fixture(career, catalog, match,
+				career.results.get(fid, {}), comp_id, roster_cache)
 
 	var next_day := add_days(str(fixture.get("date", "")), 1)
 	if next_day > career.date:
 		career.data["date"] = next_day
-	var score: Dictionary = results.get(str(fixture.get("id", "")), {})
+	var score: Dictionary = career.results.get(str(fixture.get("id", "")), {})
 	var journal: Array = career.data.get("journal", [])
 	journal.append({
 		"seq": journal.size() + 1,
@@ -1262,13 +1409,28 @@ static func play_next_match(career: Career, league_clubs: Array,
 
 
 static func matchday_state(career: Career, clubs: Dictionary,
-		competition_name := "") -> Dictionary:
-	var round_no = CareerFactory.last_played_round(career)
-	if round_no == null:
+		competition_name := "", fixture_context: Dictionary = {},
+		catalog: TeamCatalog = null) -> Dictionary:
+	var comp_id := str(fixture_context.get("competition", career.league_id)) \
+		if not fixture_context.is_empty() else career.league_id
+	if comp_id.is_empty():
+		comp_id = career.league_id
+
+	if comp_id != career.league_id and not fixture_context.is_empty():
+		return _competition_matchday_state(career, clubs, competition_name,
+			fixture_context, catalog)
+
+	var round_no = int(fixture_context.get("round", 0)) \
+		if not fixture_context.is_empty() and int(fixture_context.get("round", 0)) > 0 \
+		else CareerFactory.last_played_round(career)
+	if round_no == null or int(round_no) <= 0:
 		return {}
 	var fixtures: Array = []
 	for fixture in career.schedule:
-		if int(fixture.get("round", 0)) == int(round_no):
+		var fc := str(fixture.get("competition", career.league_id))
+		if fc.is_empty():
+			fc = career.league_id
+		if fc == career.league_id and int(fixture.get("round", 0)) == int(round_no):
 			fixtures.append(fixture)
 	if fixtures.is_empty():
 		return {}
@@ -1320,9 +1482,184 @@ static func matchday_state(career: Career, clubs: Dictionary,
 		"round": int(round_no),
 		"date": str(own_fixture.get("date", fixtures[0].get("date", ""))),
 		"competition": competition_name,
+		"competition_id": career.league_id,
 		"results": results,
 		"standings": after,
 	}
+
+
+static func _competition_matchday_state(career: Career, clubs: Dictionary,
+		competition_name: String, fixture_context: Dictionary,
+		catalog: TeamCatalog) -> Dictionary:
+	var comp_id := str(fixture_context.get("competition", ""))
+	var stage_id := str(fixture_context.get("stage", ""))
+	var target_round := int(fixture_context.get("round", 0))
+	var target_stage_round := int(fixture_context.get("stage_round", 0))
+	var target_group := int(fixture_context.get("group", -1))
+
+	var fixtures: Array = []
+	var all_stage_fixtures: Array = []
+	for f in career.schedule:
+		if not (f is Dictionary):
+			continue
+		if str(f.get("competition", "")) != comp_id:
+			continue
+		if not stage_id.is_empty() and str(f.get("stage", "")) != stage_id:
+			continue
+		if target_group >= 0 and int(f.get("group", -1)) != target_group:
+			continue
+		all_stage_fixtures.append(f)
+		var same_round := (target_round > 0 and int(f.get("round", 0)) == target_round) \
+			or (target_stage_round > 0 and int(f.get("stage_round", 0)) == target_stage_round)
+		if same_round:
+			fixtures.append(f)
+	if fixtures.is_empty():
+		fixtures.append(fixture_context)
+
+	var club_map := clubs.duplicate()
+	var ensure_club := func(cid: String) -> Dictionary:
+		if club_map.has(cid) and not (club_map[cid] as Dictionary).is_empty():
+			return club_map[cid]
+		var found := catalog.career_club(int(cid)) if catalog != null and cid.is_valid_int() else {}
+		if not found.is_empty():
+			club_map[cid] = found
+		return found
+
+	var results: Array = []
+	for f in fixtures:
+		var score = career.results.get(str(f.get("id", "")))
+		if not (score is Dictionary):
+			continue
+		var hid := str(f.get("home", ""))
+		var aid := str(f.get("away", ""))
+		var home: Dictionary = ensure_club.call(hid)
+		var away: Dictionary = ensure_club.call(aid)
+		results.append({
+			"fixture_id": str(f.get("id", "")),
+			"home": {
+				"id": hid,
+				"name": str(home.get("name", hid)),
+				"logo": _club_logo(home),
+			},
+			"away": {
+				"id": aid,
+				"name": str(away.get("name", aid)),
+				"logo": _club_logo(away),
+			},
+			"score": {"home": int(score.get("home", 0)), "away": int(score.get("away", 0))},
+			"own": career.club_id in [hid, aid],
+		})
+
+	# Only build standings for league/group stages (e.g. UCL/UEL/UECL league phase or groups).
+	var is_league_or_group := (stage_id == comp_id and comp_id in ["UCL", "UEL", "UECL"]) \
+		or target_group >= 0 \
+		or stage_id.ends_with("league_phase") or stage_id.ends_with("league_stage") \
+		or stage_id.ends_with("group_stage")
+	var standings: Array = []
+	if is_league_or_group and not all_stage_fixtures.is_empty():
+		var stage_clubs := {}
+		for f in all_stage_fixtures:
+			for side in ["home", "away"]:
+				var cid := str(f.get(side, ""))
+				if not cid.is_empty() and not stage_clubs.has(cid):
+					var c: Dictionary = ensure_club.call(cid)
+					stage_clubs[cid] = c if not c.is_empty() else {"id": cid, "name": cid}
+		var before_rows := _stage_standings(all_stage_fixtures, career.results, stage_clubs, target_round)
+		var after_rows := _stage_standings(all_stage_fixtures, career.results, stage_clubs, -1)
+		var prev_pos := {}
+		for r in before_rows:
+			prev_pos[str(r.get("club_id", ""))] = int(r.get("position", 0))
+		for r in after_rows:
+			var cid := str(r.get("club_id", ""))
+			r["own"] = cid == str(career.club_id)
+			var pp = prev_pos.get(cid)
+			r["previous_position"] = pp
+			r["delta"] = (int(pp) - int(r.get("position", 0))) \
+				if target_stage_round > 1 and pp != null else 0
+		standings = after_rows
+
+	var display_round := target_stage_round if target_stage_round > 0 else target_round
+	var round_label := ""
+	if is_league_or_group and display_round > 0:
+		round_label = "MATCHDAY %d" % display_round
+	elif not str(fixture_context.get("knockout_round", "")).is_empty():
+		round_label = str(fixture_context.get("knockout_round", "")).replace("_", " ").to_upper()
+	elif not str(fixture_context.get("qualifying_round", "")).is_empty():
+		round_label = str(fixture_context.get("qualifying_round", "")).replace("_", " ").to_upper()
+	elif not stage_id.is_empty() and stage_id != comp_id:
+		round_label = stage_id.replace("_", " ").replace(":", " ").to_upper()
+
+	return {
+		"round": display_round,
+		"round_label": round_label,
+		"date": str(fixture_context.get("date", "")),
+		"competition": competition_name if not competition_name.is_empty() else comp_id,
+		"competition_id": comp_id,
+		"results": results,
+		"standings": standings,
+	}
+
+
+static func _stage_standings(stage_fixtures: Array, results: Dictionary,
+		clubs: Dictionary, exclude_round: int) -> Array:
+	var table := {}
+	for cid in clubs:
+		var c: Dictionary = clubs[cid]
+		table[str(cid)] = {
+			"club_id": str(cid),
+			"club_name": str(c.get("name", cid)),
+			"logo": _club_logo(c),
+			"played": 0, "won": 0, "drawn": 0, "lost": 0,
+			"goals_for": 0, "goals_against": 0, "goal_diff": 0, "points": 0,
+		}
+	for f in stage_fixtures:
+		if exclude_round > 0 and int(f.get("round", 0)) >= exclude_round:
+			continue
+		var score = results.get(str(f.get("id", "")))
+		if not (score is Dictionary):
+			continue
+		var hid := str(f.get("home", ""))
+		var aid := str(f.get("away", ""))
+		if not table.has(hid) or not table.has(aid):
+			continue
+		var hg := int(score.get("home", 0))
+		var ag := int(score.get("away", 0))
+		var hr: Dictionary = table[hid]
+		var ar: Dictionary = table[aid]
+		hr["played"] = int(hr["played"]) + 1
+		ar["played"] = int(ar["played"]) + 1
+		hr["goals_for"] = int(hr["goals_for"]) + hg
+		hr["goals_against"] = int(hr["goals_against"]) + ag
+		ar["goals_for"] = int(ar["goals_for"]) + ag
+		ar["goals_against"] = int(ar["goals_against"]) + hg
+		if hg > ag:
+			hr["won"] = int(hr["won"]) + 1
+			hr["points"] = int(hr["points"]) + 3
+			ar["lost"] = int(ar["lost"]) + 1
+		elif ag > hg:
+			ar["won"] = int(ar["won"]) + 1
+			ar["points"] = int(ar["points"]) + 3
+			hr["lost"] = int(hr["lost"]) + 1
+		else:
+			hr["drawn"] = int(hr["drawn"]) + 1
+			ar["drawn"] = int(ar["drawn"]) + 1
+			hr["points"] = int(hr["points"]) + 1
+			ar["points"] = int(ar["points"]) + 1
+	var rows: Array = []
+	for row in table.values():
+		row["goal_diff"] = int(row["goals_for"]) - int(row["goals_against"])
+		rows.append(row)
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["points"]) != int(b["points"]):
+			return int(a["points"]) > int(b["points"])
+		if int(a["goal_diff"]) != int(b["goal_diff"]):
+			return int(a["goal_diff"]) > int(b["goal_diff"])
+		if int(a["goals_for"]) != int(b["goals_for"]):
+			return int(a["goals_for"]) > int(b["goals_for"])
+		return str(a["club_name"]) < str(b["club_name"]))
+	for i in range(rows.size()):
+		(rows[i] as Dictionary)["position"] = i + 1
+	return rows
 
 
 static func _club_logo(club: Dictionary) -> String:

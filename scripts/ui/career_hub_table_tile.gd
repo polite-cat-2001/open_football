@@ -1,8 +1,10 @@
 class_name CareerHubTableTile
 extends BentoTile
-# Centre "Overview" tile: a six-row league-table window around the own club and
-# the section dots from the prototype's OverviewTile.svelte. Only the table has
-# data today; the other sections are the prototype's "soon" placeholders.
+# Centre "Overview" tile: a six-row league-table window around the own club,
+# a live six-row SCORERS leaderboard (section 1), and the remaining prototype
+# "soon" placeholders. Switch sections with mouse dots, Z/X, or right stick.
+
+signal section_changed(section: String)
 
 const PAD := 22.0
 const HEAD_H := 20.0
@@ -13,9 +15,12 @@ var _title: Label
 var _competition: Label
 var _round: Label
 var _rows: Array = []
+var _scorers_rows: Array = []
 var _section_dots: Array = []
 var _soon: Label
 var _section := 0
+var _unemployed := false
+var _rstick_latched := false
 
 
 func _ready() -> void:
@@ -51,11 +56,65 @@ func _ready() -> void:
 func setup(model: Dictionary) -> void:
 	if _title == null:
 		return
+	_unemployed = bool(model.get("unemployed", false))
 	_competition.text = str(model.get("competition", "")).to_upper()
 	var round := int(model.get("round", 0))
 	_round.text = "ROUND %d" % round if round > 0 else ""
 	_build_rows(model.get("rows", []))
+	_build_scorers_rows(model.get("scorers", []))
+	for dot in _section_dots:
+		(dot["button"] as Button).visible = not _unemployed
+	if _unemployed:
+		_section = 0
+		_title.text = str(model.get("title", "FREE AGENT"))
+		for row in _rows:
+			(row["root"] as Control).visible = false
+		for row in _scorers_rows:
+			(row["root"] as Control).visible = false
+		_soon.visible = false
+		_apply_state(false)
+		return
 	_select_section(_section)
+
+
+func active_section_name() -> String:
+	if _unemployed:
+		return "UNEMPLOYED"
+	return CareerHubModel.OVERVIEW_SECTIONS[_section]
+
+
+func switch_section(delta: int) -> void:
+	if _unemployed or delta == 0:
+		return
+	var next := posmod(_section + delta, CareerHubModel.OVERVIEW_SECTIONS.size())
+	_select_section(next)
+
+
+func _input(event: InputEvent) -> void:
+	if not visible or not is_visible_in_tree() or disabled or _unemployed:
+		return
+	if not has_focus():
+		_rstick_latched = false
+		return
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo:
+			if ke.keycode == KEY_Z or ke.physical_keycode == KEY_Z:
+				get_viewport().set_input_as_handled()
+				switch_section(-1)
+			elif ke.keycode == KEY_X or ke.physical_keycode == KEY_X:
+				get_viewport().set_input_as_handled()
+				switch_section(1)
+	elif event is InputEventJoypadMotion:
+		var jm := event as InputEventJoypadMotion
+		if jm.axis == JOY_AXIS_RIGHT_X:
+			if absf(jm.axis_value) >= 0.55:
+				if not _rstick_latched:
+					_rstick_latched = true
+					get_viewport().set_input_as_handled()
+					switch_section(1 if jm.axis_value > 0.0 else -1)
+			elif absf(jm.axis_value) < 0.25:
+				_rstick_latched = false
 
 
 func _build_rows(rows: Array) -> void:
@@ -76,6 +135,30 @@ func _build_rows(rows: Array) -> void:
 			bool(item.get("own", false)),
 			false)
 		_rows.append(row)
+
+
+func _build_scorers_rows(scorers: Array) -> void:
+	for row in _scorers_rows:
+		row["root"].queue_free()
+	_scorers_rows.clear()
+	var head := _make_row()
+	_set_row_text(head, "#", "", "PLAYER", "APPS", "G", false, true)
+	_scorers_rows.append(head)
+	var limit := mini(6, scorers.size())
+	for idx in range(limit):
+		var item = scorers[idx]
+		if not (item is Dictionary):
+			continue
+		var row := _make_row()
+		_set_row_text(row,
+			str(int(item.get("rank", idx + 1))),
+			str(item.get("club_logo", "")),
+			str(item.get("name", "")),
+			str(int(item.get("apps", 0))),
+			str(int(item.get("goals", 0))),
+			bool(item.get("own", false)),
+			false)
+		_scorers_rows.append(row)
 
 
 func _make_row() -> Dictionary:
@@ -123,12 +206,23 @@ func _select_section(index: int) -> void:
 	_section = clampi(index, 0, CareerHubModel.OVERVIEW_SECTIONS.size() - 1)
 	_title.text = CareerHubModel.OVERVIEW_SECTIONS[_section]
 	var show_table := _section == 0
+	var show_scorers := _section == 1 and _scorers_rows.size() > 1
 	for row in _rows:
 		(row["root"] as Control).visible = show_table
-	_soon.visible = not show_table
+	for row in _scorers_rows:
+		(row["root"] as Control).visible = show_scorers
+	if show_table or show_scorers:
+		_soon.visible = false
+	elif _section == 1:
+		_soon.text = "NO GOALS RECORDED YET"
+		_soon.visible = true
+	else:
+		_soon.text = "SOON"
+		_soon.visible = true
 	for i in range(_section_dots.size()):
 		(_section_dots[i]["button"] as Button).set_meta(&"active", i == _section)
 	_apply_state(false)
+	section_changed.emit(CareerHubModel.OVERVIEW_SECTIONS[_section])
 
 
 func _layout_content() -> void:
@@ -163,9 +257,18 @@ func _layout_content() -> void:
 
 	var top := 80.0
 	var available := dots_y - 6.0 - top
-	var row_height := available / maxf(1.0, float(_rows.size()))
-	for index in range(_rows.size()):
-		var row: Dictionary = _rows[index]
+	_layout_row_list(_rows, top, available, width)
+	_layout_row_list(_scorers_rows, top, available, width)
+	_soon.position = Vector2(PAD, top)
+	_soon.size = Vector2(width - PAD * 2.0, available)
+
+
+func _layout_row_list(list: Array, top: float, available: float, width: float) -> void:
+	if list.is_empty():
+		return
+	var row_height := available / maxf(1.0, float(maxi(list.size(), 7)))
+	for index in range(list.size()):
+		var row: Dictionary = list[index]
 		var root: Control = row["root"]
 		root.position = Vector2(PAD - 6.0, top + index * row_height)
 		root.size = Vector2(width - PAD * 2.0 + 12.0, row_height)
@@ -196,15 +299,13 @@ func _layout_content() -> void:
 		crest.visible = not bool(row["head"])
 		var name: Label = row["name"]
 		name.position = Vector2(text_x + 52.0, 0.0)
-		name.size = Vector2(root.size.x - 52.0 - 74.0, root.size.y)
+		name.size = Vector2(root.size.x - 52.0 - 84.0, root.size.y)
 		var played: Label = row["played"]
-		played.position = Vector2(root.size.x - 74.0, 0.0)
-		played.size = Vector2(30.0, root.size.y)
+		played.position = Vector2(root.size.x - 84.0, 0.0)
+		played.size = Vector2(40.0, root.size.y)
 		var points: Label = row["points"]
 		points.position = Vector2(root.size.x - 34.0, 0.0)
 		points.size = Vector2(28.0, root.size.y)
-	_soon.position = Vector2(PAD, top)
-	_soon.size = Vector2(width - PAD * 2.0, available)
 
 
 func _apply_state(animate: bool) -> void:
@@ -218,11 +319,12 @@ func _apply_state(animate: bool) -> void:
 	_competition.add_theme_color_override(&"font_color", ink_2)
 	_round.add_theme_color_override(&"font_color", ink_2)
 	_soon.add_theme_color_override(&"font_color", ink_2)
-	for row in _rows:
-		(row["pos"] as Label).add_theme_color_override(&"font_color", ink_2)
-		(row["played"] as Label).add_theme_color_override(&"font_color", ink_2)
-		(row["name"] as Label).add_theme_color_override(&"font_color", ink)
-		(row["points"] as Label).add_theme_color_override(&"font_color", ink)
+	for list in [_rows, _scorers_rows]:
+		for row in list:
+			(row["pos"] as Label).add_theme_color_override(&"font_color", ink_2)
+			(row["played"] as Label).add_theme_color_override(&"font_color", ink_2)
+			(row["name"] as Label).add_theme_color_override(&"font_color", ink)
+			(row["points"] as Label).add_theme_color_override(&"font_color", ink)
 	for i in range(_section_dots.size()):
 		var active := bool((_section_dots[i]["button"] as Button).get_meta(&"active", false))
 		var mark: Panel = _section_dots[i]["mark"]

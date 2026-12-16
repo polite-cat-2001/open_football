@@ -328,11 +328,13 @@ static func current_club_id(career: Career, player_id, fallback := "") -> String
 	var key := str(player_id)
 	if career.player_ids.has(key):
 		return career.club_id
-	var deltas: Dictionary = career.club_deltas
-	for club_id in deltas:
-		var delta = deltas[club_id]
-		if delta is Dictionary and (delta.get("in", []) as Array).has(key):
-			return str(club_id)
+	var raw_deltas = career.data.get("club_deltas")
+	if raw_deltas is Dictionary:
+		var deltas: Dictionary = raw_deltas
+		for club_id in deltas:
+			var delta = deltas[club_id]
+			if delta is Dictionary and (delta.get("in", []) as Array).has(key):
+				return str(club_id)
 	return str(fallback)
 
 

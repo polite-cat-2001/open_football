@@ -7,6 +7,7 @@ extends Control
 const PAD := 24.0
 const LOGO := Vector2(56.0, 73.0)
 const HEADER_H := 152.0
+const EMBEDDED_CHIP_H := 36.0
 const CHIP_H := 28.0
 const CHIP_GAP := 8.0
 const TABLE_ROW_H := 28.0
@@ -90,6 +91,7 @@ var _index := 0
 var _zone_competition := ""
 var split_columns := true
 var _open := false
+var _embedded := false
 var _card_rect := Rect2()
 var _own_y := -1.0
 var _own_table_y := -1.0
@@ -140,6 +142,44 @@ func _ready() -> void:
 			_pinned]:
 		_card.add_child(node)
 	_scroll.get_v_scroll_bar().value_changed.connect(_on_scroll_changed)
+	resized.connect(_on_resized)
+
+
+func set_embedded(enabled: bool) -> void:
+	_embedded = enabled
+	if _card == null:
+		return
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(UiTokens.TILE, 1.0)
+	if not _embedded:
+		box.shadow_color = UiTokens.SHADOW
+		box.shadow_size = 16
+		box.shadow_offset = Vector2(0.0, 12.0)
+	_card.add_theme_stylebox_override(&"panel", box)
+	for node in [_logo, _monogram, _eyebrow, _title, _meta, _divider]:
+		if node != null:
+			node.visible = not _embedded
+	if _embedded:
+		visible = true
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		if size.x > 0.0 and size.y > 0.0:
+			layout_overlay(Rect2(Vector2.ZERO, size))
+	else:
+		visible = _open
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func is_embedded() -> bool:
+	return _embedded
+
+
+func has_phase_chips() -> bool:
+	return _chips.size() > 1
+
+
+func _on_resized() -> void:
+	if _embedded and size.x > 0.0 and size.y > 0.0:
+		layout_overlay(Rect2(Vector2.ZERO, size))
 
 
 func setup(model: Dictionary) -> void:
@@ -201,11 +241,32 @@ func switch_competition(delta: int) -> void:
 	_defer_scroll()
 
 
+func select_competition(competition_id: String) -> void:
+	var competitions: Array = _as_array(_model.get("competitions", []))
+	if competition_id.is_empty() or competitions.is_empty():
+		return
+	for idx in range(competitions.size()):
+		var comp: Dictionary = _as_dict(competitions[idx])
+		if str(comp.get("id", "")) == competition_id \
+				or str(comp.get("base_id", "")) == competition_id:
+			_index = idx
+			render()
+			_scroll.scroll_vertical = 0
+			_defer_scroll()
+			return
+
+
 func scroll_step(direction: int) -> void:
-	if not _open or direction == 0:
+	if (not _open and not _embedded) or direction == 0:
 		return
 	_scroll.scroll_vertical = maxi(0, _scroll.scroll_vertical
 		+ int(signf(direction)) * int(_row_h))
+
+
+func _header_height() -> float:
+	if not _embedded:
+		return HEADER_H
+	return EMBEDDED_CHIP_H if _chips.size() > 1 else 8.0
 
 
 func layout_overlay(card_rect: Rect2) -> void:
@@ -279,6 +340,11 @@ func render() -> void:
 # --- header ----------------------------------------------------------------
 
 func _update_header() -> void:
+	if _embedded:
+		for node in [_logo, _monogram, _eyebrow, _title, _meta, _divider]:
+			if node != null:
+				node.visible = false
+		return
 	var section := current_section()
 	if section.is_empty():
 		return
@@ -296,10 +362,20 @@ func _build_chips(competitions: Array) -> void:
 	for chip in _chips:
 		(chip["panel"] as Control).queue_free()
 	_chips.clear()
-	for value in competitions:
-		var competition: Dictionary = value
+	for idx in range(competitions.size()):
+		var competition: Dictionary = competitions[idx]
 		var panel := Panel.new()
-		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.mouse_filter = Control.MOUSE_FILTER_STOP if _embedded else Control.MOUSE_FILTER_IGNORE
+		if _embedded:
+			var target_idx := idx
+			panel.gui_input.connect(func(ev: InputEvent) -> void:
+				if ev is InputEventMouseButton:
+					var mb := ev as InputEventMouseButton
+					if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+						_index = target_idx
+						render()
+						_scroll.scroll_vertical = 0
+						_defer_scroll())
 		var label := _label(13, UiTheme.inter(600), UiTokens.INK_2)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -312,11 +388,13 @@ func _build_chips(competitions: Array) -> void:
 
 
 func _layout_chips() -> void:
-	var x := PAD
-	var y := 106.0
+	var show_chips := (not _embedded) or _chips.size() > 1
+	var x := 12.0 if _embedded else PAD
+	var y := 4.0 if _embedded else 106.0
 	for chip in _chips:
 		var label: Label = chip["label"]
 		var panel: Panel = chip["panel"]
+		panel.visible = show_chips
 		var chip_w := label.get_combined_minimum_size().x + 24.0
 		panel.position = Vector2(x, y)
 		panel.size = Vector2(chip_w, CHIP_H)
@@ -1145,14 +1223,16 @@ func _render_note(section: Dictionary, y: float, width: float,
 func _layout_scroll(bracket: bool) -> void:
 	# The bracket's round headers stay outside the scroll, so a deep tie never
 	# lands on a screen without column names.
+	var top := _header_height()
+	var pad_x := 12.0 if _embedded else PAD
 	var height := 0.0 if not bracket else 22.0
 	_bracket_head.visible = bracket
-	_bracket_head.position = Vector2(PAD, HEADER_H)
-	_bracket_head.size = Vector2(maxf(40.0, _card_rect.size.x - PAD * 2.0 - 16.0),
+	_bracket_head.position = Vector2(pad_x, top)
+	_bracket_head.size = Vector2(maxf(40.0, _card_rect.size.x - pad_x * 2.0 - 16.0),
 		height)
-	_scroll.position = Vector2(PAD, HEADER_H + height)
-	_scroll.size = Vector2(maxf(40.0, _card_rect.size.x - PAD * 2.0),
-		maxf(40.0, _card_rect.size.y - _scroll.position.y - 16.0))
+	_scroll.position = Vector2(pad_x, top + height)
+	_scroll.size = Vector2(maxf(40.0, _card_rect.size.x - pad_x * 2.0),
+		maxf(40.0, _card_rect.size.y - _scroll.position.y - (8.0 if _embedded else 16.0)))
 	_pinned.visible = bracket
 	_pinned.position = _scroll.position
 	_pinned.size = _scroll.size

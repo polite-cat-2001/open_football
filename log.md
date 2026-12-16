@@ -3553,3 +3553,30 @@ fade+12px, а подсказки обновляются после открыт�
 - Тесты: `check_career_finances`, `check_career_summary`, `check_career_board`, `check_career_jobs`,
   `check_career_office_landing_ui`, `check_career_finances_board_ui`, `check_career_jobs_ui`,
   миграция `career_save_prototype.json` и визуальная проверка скриншотов `1920×1080` и `1280×720`.
+
+
+## [2026-12-16] feat | Career Season: календарь с плавной перемоткой, мировая симуляция, статистика и AUTOSAVE
+
+- Реализована 5-я вкладка карьеры `SEASON` по спеке `docs/superpowers/specs/2026-12-15-career-season.md`
+  при сохранении `Career.SAVE_VERSION = 2` и обратной совместимости старых v2-сейвов (`career_save_prototype.json`).
+- Доменные модули: per-save `settings` (`difficulty`, `duration`, `autosave`) и `_autosave()` vs `_save()`
+  с модалкой `UNSAVED CHANGES`; `CareerMatchEvents` (детерминированные протокольные события AI-матчей строго
+  после `settle_ties`) и вратарский `goals_conceded` + овертайм `120'` в `CareerCondition`/`CareerMatch`;
+  `CareerWorldLeagues` (ленивая инкрементальная симуляция всех ~286 лиг мира, window-aware границы сезона для
+  календарных лиг `BRA1`/`ARGC`, межсезонная прокрутка пирамид `world_league_rosters`/`world_pyramid_rolled`,
+  перенос лиги в `CareerJobs.switch_club`, архивация в `world_leagues_archive`); read-модели
+  `CareerTeamStatsModel` и `CareerPlayerStatsModel`; `UiCalendarLocale` (CLDR по полной локали с территорией)
+  и движок пошаговой перемотки `CareerCalendarSim`.
+- UI и хаб: `CareerSeasonView` (6-плиточный лендинг + `UNEMPLOYED`), `CareerCalendarView` (сетка `6×7`,
+  мгновенный W/D/L счёт на ячейке, `Simulation Summary`), общая модалка `CareerMatchReportModal` (события +
+  `LINEUPS`), `CareerFixturesView` (`BY ROUND`/`MY CLUB`, `T` → `CareerTournamentView.select_competition`),
+  `CareerTeamStatsView` (3 вкладки, `S` → `CareerSortModal`, `OTHER LEAGUE`), `CareerPlayerStatsView` (5
+  категорий включая `CLEAN SHEETS` с `GA`/`GA/90`, фильтр `F`, `CareerPlayerActions` с `read_only` в `UNEMPLOYED`
+  и возвратом из `CareerTransfersView` по `return_route`), `CareerOtherLeaguesView` + встроенный
+  `CareerTournamentView.set_embedded` (включая многофазную `ARGC` и архивы сезонов), оживлённая секция
+  `SCORERS` на `CENTRE` (`Z`/`X`, `JOY_AXIS_RIGHT_X`) и режим `"career": true` в `SettingsScreen` (`AUTOSAVE`).
+- Тесты и QA: все 10 новых тестов (`check_career_settings`, `check_career_match_events`,
+  `check_career_world_leagues`, `check_career_season_stats`, `check_career_calendar_sim`,
+  `check_career_season_landing_ui`, `check_career_calendar_ui`, `check_career_fixtures_team_stats_ui`,
+  `check_career_player_stats_ui`, `check_career_other_leagues_ui`) + полный прогон `tests/check_career_*.gd`,
+  `check_settings_screen.gd`, `check_league_regulations.gd` и визуальная проверка скриншотов в `1920×1080` и `1280×720`.

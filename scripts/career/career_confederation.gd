@@ -286,11 +286,11 @@ static func ensure(career: Career, catalog: TeamCatalog) -> void:
 	for confederation in block.get("confederations", {}):
 		var conf_block: Dictionary = block["confederations"][confederation]
 		for competition in conf_block.get("competitions", {}):
-			_advance(career, conf_block, confederation, competition)
+			_advance(career, conf_block, confederation, competition, catalog)
 
 
 static func _advance(career: Career, conf_block: Dictionary,
-		confederation: String, competition: String) -> void:
+		confederation: String, competition: String, catalog: TeamCatalog = null) -> void:
 	var state: Dictionary = conf_block["competitions"][competition]
 	if bool(state.get("done", false)):
 		return
@@ -315,7 +315,7 @@ static func _advance(career: Career, conf_block: Dictionary,
 				state["region_entrants"] = _split_regions(direct,
 					state.get("regions", {}), state.get("ratings", {}))
 			if not _region_round(career, confederation, competition, state, round,
-					index, prefix, conf_block):
+					index, prefix, conf_block, catalog):
 				return
 			state["round_index"] = index + 1
 			continue
@@ -400,6 +400,13 @@ static func _advance(career: Career, conf_block: Dictionary,
 				career.results, size_now)
 			if is_playoff:
 				state["carry"] = state.get("group_winners", [])
+		if catalog != null:
+			var roster_cache := {}
+			for fixture in fixtures:
+				if not _has_focus(career, fixture):
+					var fid := str(fixture.get("id", ""))
+					CareerMatchEvents.record_ai_fixture(career, catalog, fixture,
+						career.results.get(fid, {}), competition, roster_cache)
 		state["winners"] = next_entrants
 		_drop(career, conf_block, round, state, index)
 		if index == rounds.size() - 1:
@@ -603,7 +610,7 @@ static func _region_sizes(entrants: Array, regions_map: Dictionary) -> Array:
 
 static func _region_round(career: Career, confederation: String, competition: String,
 		state: Dictionary, round: Dictionary, index: int, prefix: String,
-		conf_block: Dictionary) -> bool:
+		conf_block: Dictionary, catalog: TeamCatalog = null) -> bool:
 	# A knockout round played as two independent regional brackets.
 	var legs := maxi(1, int(round.get("legs", 1)))
 	var stored: Dictionary = state.get("fixtures", {}).get(str(index), {})
@@ -644,6 +651,13 @@ static func _region_round(career: Career, confederation: String, competition: St
 			region_fixtures, career.results, career.seed, {}, size)
 		next[region] = CareerBrackets.round_winners(entrants, region_fixtures,
 			career.results, size)
+		if catalog != null:
+			var roster_cache := {}
+			for fixture in region_fixtures:
+				if not _has_focus(career, fixture):
+					var fid := str(fixture.get("id", ""))
+					CareerMatchEvents.record_ai_fixture(career, catalog, fixture,
+						career.results.get(fid, {}), competition, roster_cache)
 	state["region_entrants"] = next
 	var all: Array = []
 	for region in next:

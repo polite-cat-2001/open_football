@@ -7,7 +7,9 @@ extends RefCounted
 # instead of guessing by rating.
 
 static func league_season(catalog: TeamCatalog, league_id: String,
-		season_start: String, seed: int) -> Dictionary:
+		season_start: String, seed: int, career: Career = null) -> Dictionary:
+	if career != null:
+		return CareerWorldLeagues.finish_season(career, catalog, league_id, season_start, false)
 	var format = LeagueRegulations.record(league_id).get("format")
 	var ids: Array = []
 	for team in catalog.all_teams_for_league(league_id):
@@ -60,13 +62,15 @@ static func league_season(catalog: TeamCatalog, league_id: String,
 
 
 static func world_season(catalog: TeamCatalog, season_start: String, seed: int,
-		skip_league := "", league_ids: Array = []) -> Dictionary:
+		skip_league := "", league_ids: Array = [], career: Career = null) -> Dictionary:
 	# One background table per top league. The career's own league is skipped:
 	# its table is the one the career actually played. A league list is only for
 	# tests; the real run walks every top tier.
 	var wanted := {}
 	for league_id in league_ids:
 		wanted[str(league_id)] = true
+	var season_year := CareerWorldLeagues.season_year_of(
+		skip_league if not skip_league.is_empty() else "GB1", season_start)
 	var tables := {}
 	for league in catalog.career_leagues():
 		if int(league.get("tier", 0)) != 1:
@@ -76,7 +80,9 @@ static func world_season(catalog: TeamCatalog, season_start: String, seed: int,
 			continue
 		if not wanted.is_empty() and not wanted.has(league_id):
 			continue
-		var season := league_season(catalog, league_id, season_start, seed)
+		var sk := CareerWorldLeagues.season_key_for(league_id, season_year) \
+			if career != null else season_start
+		var season := league_season(catalog, league_id, sk, seed, career)
 		if season.is_empty():
 			continue
 		var rows: Array = []
@@ -132,13 +138,17 @@ static func world_cups(catalog: TeamCatalog, season_start: String,
 
 
 static func promoted_clubs(catalog: TeamCatalog, league_id: String,
-		season_start: String, seed: int) -> Array:
+		season_start: String, seed: int, career: Career = null) -> Array:
 	var format = LeagueRegulations.record(league_id).get("format")
 	if not (format is Dictionary):
 		return []
-	var season := league_season(catalog, league_id, season_start, seed)
+	var season := league_season(catalog, league_id, season_start, seed, career)
 	if season.is_empty():
 		return []
+	return _promoted_from_season(season, format)
+
+
+static func _promoted_from_season(season: Dictionary, format: Dictionary) -> Array:
 	var promoted: Array = []
 	for clause in format.get("promotion", []):
 		var rule := str(clause.get("rule", ""))
@@ -157,13 +167,17 @@ static func promoted_clubs(catalog: TeamCatalog, league_id: String,
 
 
 static func relegated_clubs(catalog: TeamCatalog, league_id: String,
-		season_start: String, seed: int) -> Array:
+		season_start: String, seed: int, career: Career = null) -> Array:
 	var format = LeagueRegulations.record(league_id).get("format")
 	if not (format is Dictionary):
 		return []
-	var season := league_season(catalog, league_id, season_start, seed)
+	var season := league_season(catalog, league_id, season_start, seed, career)
 	if season.is_empty():
 		return []
+	return _relegated_from_season(season, format)
+
+
+static func _relegated_from_season(season: Dictionary, format: Dictionary) -> Array:
 	var relegated: Array = []
 	var named := {}
 	for clause in format.get("relegation", []):
@@ -176,8 +190,9 @@ static func relegated_clubs(catalog: TeamCatalog, league_id: String,
 		var index := table.size() - maxi(1, int(clause.get("rank", 1)))
 		var added := 0
 		while index >= 0 and added < slots:
-			var club_id := str((table[index] as Dictionary).get("id", ""))
-			if not named.has(club_id):
+			var row: Dictionary = table[index]
+			var club_id := str(row.get("club_id", row.get("id", "")))
+			if not club_id.is_empty() and not named.has(club_id):
 				relegated.append(club_id)
 				named[club_id] = true
 				added += 1
@@ -189,7 +204,8 @@ static func take_top(table: Array, rank: int, count: int, into: Array) -> void:
 	var index := rank - 1
 	var added := 0
 	while index < table.size() and added < count:
-		var club_id := str((table[index] as Dictionary).get("id", ""))
+		var row: Dictionary = table[index]
+		var club_id := str(row.get("club_id", row.get("id", "")))
 		if not club_id.is_empty() and not into.has(club_id):
 			into.append(club_id)
 			added += 1

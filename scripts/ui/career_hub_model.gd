@@ -4,8 +4,8 @@ extends RefCounted
 # (centre tiles, overview window, tournament overlay). Pure: takes the career
 # snapshot and returns plain dictionaries, so headless tests can snapshot it.
 
-const TABS: Array[String] = ["CENTRE", "SQUAD", "TRANSFERS", "OFFICE"]
-const TAB_IDS: Array[String] = ["centre", "squad", "transfers", "office"]
+const TABS: Array[String] = ["CENTRE", "SQUAD", "TRANSFERS", "OFFICE", "SEASON"]
+const TAB_IDS: Array[String] = ["centre", "squad", "transfers", "office", "season"]
 # Tabs whose section is not built yet: the hub shows the shared placeholder.
 const PLACEHOLDER_TABS: Array[String] = []
 const OVERVIEW_SECTIONS: Array[String] = [
@@ -132,7 +132,7 @@ static func next_tile(snapshot: Dictionary, display_date := "", track_start := "
 	}
 
 
-static func table_tile(snapshot: Dictionary) -> Dictionary:
+static func table_tile(snapshot: Dictionary, scorers: Array = []) -> Dictionary:
 	if bool(snapshot.get("unemployed", false)):
 		return {
 			"title": "FREE AGENT",
@@ -148,13 +148,16 @@ static func table_tile(snapshot: Dictionary) -> Dictionary:
 	var rows := table_window(standings, str(club.get("id", "")), TABLE_WINDOW)
 	for row in rows:
 		row["own"] = str(row.get("club_id", "")) == str(club.get("id", ""))
-	return {
+	var out := {
 		"title": OVERVIEW_SECTIONS[0],
 		"competition": str(club.get("league_name", "")),
 		"round": _int(season.get("played_round"), 0),
 		"rows": rows,
 		"sections": OVERVIEW_SECTIONS,
 	}
+	if not scorers.is_empty():
+		out["scorers"] = scorers
+	return out
 
 
 static func overlay(snapshot: Dictionary) -> Dictionary:

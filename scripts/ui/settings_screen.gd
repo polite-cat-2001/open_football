@@ -10,6 +10,7 @@ extends Control
 signal closed
 signal side_select_requested
 signal match_options_changed(field: String, value: float)
+signal autosave_toggled(enabled: bool)
 
 const HINTS_SCENE := preload("res://scenes/ui/ui_hints_bar.tscn")
 const GRID_COLS := 4
@@ -143,7 +144,7 @@ func open(context: Dictionary = {}, page := "menu") -> void:
 		(node as Control).modulate.a = 1.0
 		(node as Control).scale = Vector2.ONE
 	_project_state()
-	_tiles[6].set_tile_disabled(not bool(_context.get("side_select_available", false)))
+	_apply_slot_six()
 	_show_menu(page == "menu")
 	if page != "menu":
 		_enter_page(page)
@@ -185,6 +186,9 @@ func dismiss() -> void:
 	scale = Vector2.ONE
 	_set_music_shortcut(true)
 	_release_window_scrim()
+	if bool(_context.get("career", false)):
+		_context["career"] = false
+		_apply_slot_six()
 
 
 func is_open() -> bool:
@@ -245,8 +249,30 @@ func update_context(context: Dictionary) -> void:
 	_context.merge(context, true)
 	_runtime = _context.get("runtime")
 	_project_state()
-	if _tiles.size() > 6:
-		_tiles[6].set_tile_disabled(not bool(_context.get("side_select_available", false)))
+	_apply_slot_six()
+
+
+func _apply_slot_six() -> void:
+	if _tiles.size() <= 6:
+		return
+	var tile := _tiles[6]
+	if bool(_context.get("career", false)):
+		var on := bool(_context.get("autosave", true))
+		tile.set_tile_disabled(false)
+		tile.glyph_name = "layers"
+		tile.set_page("AUTOSAVE", "layers")
+		tile.set_copy("AUTOSAVE", "SAVE EVERY DAY" if on else "MANUAL SAVE ONLY", "")
+		var off_bg := Color(0.28, 0.31, 0.38, 0.92)
+		var off_ink := Color(0.90, 0.92, 0.96, 0.90)
+		tile.set_badge("ON" if on else "OFF",
+			UiTokens.FOCUS_MARK if on else off_bg,
+			UiTokens.INK if on else off_ink)
+	else:
+		tile.glyph_name = str(TILES[6]["glyph"])
+		tile.set_page(str(TILES[6]["title"]), str(TILES[6]["glyph"]))
+		tile.set_copy(str(TILES[6]["title"]), "", "")
+		tile.set_badge("")
+		tile.set_tile_disabled(not bool(_context.get("side_select_available", false)))
 
 
 func _build() -> void:
@@ -347,6 +373,8 @@ func _show_menu(focus: bool) -> void:
 	_layout_tiles()
 	if focus and _tiles.size() > 0:
 		_tile_index = clampi(_tile_index, 0, _tiles.size() - 1)
+		if _tiles[_tile_index].disabled:
+			_tile_index = 0
 		_tiles[_tile_index].grab_focus()
 	_refresh_hints()
 
@@ -359,6 +387,12 @@ func _open_tile(index: int) -> void:
 	if _tiles[index].disabled:
 		return
 	_tile_index = index
+	if index == 6 and bool(_context.get("career", false)):
+		var next := not bool(_context.get("autosave", true))
+		_context["autosave"] = next
+		_apply_slot_six()
+		autosave_toggled.emit(next)
+		return
 	var id := str(TILES[index]["id"])
 	if id == "sides":
 		close_signal_side_select()
@@ -1413,6 +1447,9 @@ func _draw() -> void:
 func _exit_tree() -> void:
 	_set_music_shortcut(true)
 	_release_window_scrim()
+	if bool(_context.get("career", false)):
+		_context["career"] = false
+		_apply_slot_six()
 
 
 

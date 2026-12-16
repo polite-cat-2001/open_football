@@ -87,6 +87,7 @@ static func create(
 	var competitions: Array = built.get("competitions", [])
 
 	var now := Career.utc_now()
+	var match_opts := SettingsStore.match_options()
 	var continental_data := continental
 	if not confederation_block.is_empty():
 		if continental_data.is_empty():
@@ -112,6 +113,11 @@ static func create(
 		"league_club_ids": league_ids,
 		"formation": Career.DEFAULT_FORMATION,
 		"hub_tab": "centre",
+		"settings": {
+			"difficulty": Career._norm_difficulty(match_opts.get("difficulty", 0.8)),
+			"duration": Career._norm_duration(match_opts.get("duration", MatchPackage.DEFAULT_DURATION)),
+			"autosave": true,
+		},
 		"schedule": schedule,
 		"stages_generated": stages_generated,
 		"competitions": competitions,

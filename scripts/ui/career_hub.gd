@@ -6,6 +6,7 @@ extends UiScreen
 
 const START_SCENE := "res://scenes/career_start.tscn"
 const MAIN_MENU_SCENE := "res://scenes/main_menu.tscn"
+const SETTINGS_SCENE := preload("res://scenes/ui/settings_screen.tscn")
 const ADVANCE_TICK := 1.0
 const FocusGrid := preload("res://scripts/ui/ui_focus_grid.gd")
 
@@ -28,15 +29,22 @@ enum Zone { TABS, GRID }
 @onready var squad_view: CareerSquadView = $Design/PanelWrap/Body/SquadView
 @onready var transfers_view: CareerTransfersView = $Design/PanelWrap/Body/TransfersView
 @onready var office_view: CareerOfficeView = $Design/PanelWrap/Body/OfficeView
+@onready var season_view: CareerSeasonView = $Design/PanelWrap/Body/SeasonView
 @onready var hints: UiHintsBar = $Design/PanelWrap/Hints
 @onready var overlay: CareerTournamentView = $Design/Overlay
 @onready var _match_overlay: CareerMatchOverlay = $Design/MatchOverlay
 @onready var plan_host: Control = $Design/PlanHost
+@onready var settings_host: Control = $Design/SettingsHost
 @onready var _intro: CareerTournamentIntro = $Design/TournamentIntro
 
 var _plan: GpfGamePlan
 var _plan_open := false
 var _plan_transition := false
+var _settings_screen: SettingsScreen
+var _settings_open := false
+var _dirty := false
+var _exit_modal: UiModal
+var _exit_modal_open := false
 var _squad_screen: Control
 var _squad_screen_kind := ""
 var _inbox_view: CareerInboxView
@@ -46,6 +54,8 @@ var _last_inbox_stop_id := ""
 var _transfers_payload: Dictionary = {}
 var _office_entry := "hub"
 var _office_payload: Dictionary = {}
+var _season_entry := "hub"
+var _season_payload: Dictionary = {}
 var _office_modal: UiModal
 var _modal_context: Dictionary = {}
 
@@ -81,6 +91,7 @@ var _match_phase := ""
 var _match_setup: Dictionary = {}
 var _match_result: Dictionary = {}
 var _matchday: Dictionary = {}
+var _last_played_fixture: Dictionary = {}
 var _match_minute := 0
 var _match_token := 0
 var _match_confirm_guard_until := 0
@@ -114,7 +125,7 @@ func _ready() -> void:
 		call_deferred("_leave", START_SCENE)
 		return
 	if bool(loaded_tick.get("changed", false)):
-		_save()
+		_autosave()
 		_show_tick_event(loaded_tick.get("events", []))
 
 	overlay.z_index = 10
@@ -163,6 +174,7 @@ func _ready() -> void:
 	transfers_view.exit_requested.connect(_on_transfers_exit)
 	transfers_view.tab_requested.connect(_on_transfers_tab)
 	transfers_view.edge_requested.connect(_on_grid_edge)
+	transfers_view.return_requested.connect(_on_transfers_return_requested)
 	office_view.changed.connect(_on_office_changed)
 	office_view.view_changed.connect(_on_office_view_changed)
 	office_view.view_opening.connect(_on_office_opening)
@@ -171,6 +183,17 @@ func _ready() -> void:
 	office_view.edge_requested.connect(_on_grid_edge)
 	office_view.club_switched.connect(_on_club_switched)
 	office_view.retention_requested.connect(_on_retention_requested)
+	season_view.changed.connect(_on_season_changed)
+	season_view.view_changed.connect(_on_season_view_changed)
+	season_view.view_opening.connect(_on_season_opening)
+	season_view.exit_requested.connect(_on_transfers_exit)
+	season_view.tab_requested.connect(_on_transfers_tab)
+	season_view.edge_requested.connect(_on_grid_edge)
+	season_view.settings_requested.connect(open_settings)
+	season_view.tournament_requested.connect(_open_overlay_for_competition)
+	season_view.transfer_route_requested.connect(_on_season_transfer_route)
+	season_view.squad_player_requested.connect(_on_season_squad_player)
+	season_view.inbox_requested.connect(_on_season_inbox_requested)
 	placeholder.row_pressed.connect(_on_placeholder_row_pressed)
 	_office_modal = UiModal.new()
 	_office_modal.name = "OfficeModal"
@@ -178,6 +201,20 @@ func _ready() -> void:
 	_office_modal.action_chosen.connect(_on_office_modal_action)
 	_office_modal.closed.connect(_on_office_modal_closed)
 	add_child(_office_modal)
+	_exit_modal = UiModal.new()
+	_exit_modal.name = "ExitModal"
+	_exit_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_exit_modal.action_chosen.connect(_on_exit_modal_action)
+	_exit_modal.closed.connect(_on_exit_modal_closed)
+	add_child(_exit_modal)
+	settings_host.z_index = 100
+	_settings_screen = SETTINGS_SCENE.instantiate() as SettingsScreen
+	_settings_screen.name = "SettingsScreen"
+	_settings_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_settings_screen.closed.connect(_on_settings_closed)
+	_settings_screen.match_options_changed.connect(_on_settings_match_option_changed)
+	_settings_screen.autosave_toggled.connect(_on_settings_autosave_toggled)
+	settings_host.add_child(_settings_screen)
 	_plan = GpfGamePlan.new()
 	_plan.name = "GamePlan"
 	_plan.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -186,7 +223,8 @@ func _ready() -> void:
 	next_tile.pressed.connect(_on_next_pressed)
 	play_tile.pressed.connect(_on_play_pressed)
 	simulation_tile.pressed.connect(_on_simulation_pressed)
-	table_tile.pressed.connect(_open_overlay)
+	table_tile.pressed.connect(_on_table_tile_pressed)
+	table_tile.section_changed.connect(func(_sec: String) -> void: _update_hints())
 	next_tile.focus_entered.connect(_on_tile_focused)
 	play_tile.focus_entered.connect(_on_tile_focused)
 	simulation_tile.focus_entered.connect(_on_tile_focused)
@@ -240,7 +278,11 @@ func _apply_snapshot() -> void:
 		# to PLAY instead of leaving it on a hidden control.
 		if not was_match_day and not _match_overlay.is_open():
 			call_deferred("_focus_matchday_tile")
-	table_tile.setup(CareerHubModel.table_tile(_snapshot))
+	var scorers: Array = []
+	if not CareerJobs.is_unemployed(_career):
+		scorers = CareerPlayerStatsModel.top_scorers(
+			_career, CareerSession.catalog, _career.league_id, 6)
+	table_tile.setup(CareerHubModel.table_tile(_snapshot, scorers))
 	if CareerJobs.is_unemployed(_career):
 		var jobs_snap := CareerJobs.snapshot(_career, CareerSession.catalog)
 		var off_n := int(jobs_snap.get("offers_count", 0))
@@ -282,7 +324,7 @@ func _index_for_tab(id: String) -> int:
 func _sync_header_visibility() -> void:
 	if header_bar == null:
 		return
-	var full_overlay := _plan_open or overlay.is_open() \
+	var full_overlay := _plan_open or _settings_open or overlay.is_open() \
 		or _match_overlay.is_open() or _intro.is_open()
 	header_bar.visible = not full_overlay
 
@@ -362,32 +404,44 @@ func _apply_tab() -> void:
 	var squad_tab := tid == "squad" and not unemployed
 	var transfers_tab := tid == "transfers" and not unemployed
 	var office_tab := tid == "office"
+	var season_tab := tid == "season"
 	var locked_unemployed := unemployed and (tid == "squad" or tid == "transfers")
 	grid.visible = centre
 	squad_view.visible = squad_tab
 	transfers_view.visible = transfers_tab
 	office_view.visible = office_tab
+	season_view.visible = season_tab
 	placeholder.visible = locked_unemployed or CareerHubModel.PLACEHOLDER_TABS.has(tid)
 	if centre:
 		squad_view.close()
 		transfers_view.close()
 		office_view.close()
+		season_view.close()
 	elif squad_tab:
 		squad_view.open()
 		transfers_view.close()
 		office_view.close()
+		season_view.close()
 	elif transfers_tab:
 		squad_view.close()
 		office_view.close()
+		season_view.close()
 		transfers_view.open(_career, CareerSession.catalog, _transfers_entry, _transfers_payload)
 	elif office_tab:
 		squad_view.close()
 		transfers_view.close()
+		season_view.close()
 		office_view.open(_career, CareerSession.catalog, _office_entry, _office_payload)
+	elif season_tab:
+		squad_view.close()
+		transfers_view.close()
+		office_view.close()
+		season_view.open(_career, CareerSession.catalog, _season_entry, _season_payload)
 	elif locked_unemployed:
 		squad_view.close()
 		transfers_view.close()
 		office_view.close()
+		season_view.close()
 		placeholder.setup("JOIN A CLUB TO ACCESS THIS SECTION", [
 			{"title": "OPEN BROWSE JOBS", "sub": "Review job offers or apply to a club worldwide."},
 		])
@@ -395,6 +449,7 @@ func _apply_tab() -> void:
 		squad_view.close()
 		transfers_view.close()
 		office_view.close()
+		season_view.close()
 		placeholder.setup("", [])
 	_apply_tab_layout()
 	_sync_header_visibility()
@@ -406,7 +461,8 @@ func _apply_tab() -> void:
 func _apply_tab_layout() -> void:
 	var tid := _tab_id()
 	var animate := (tid == "transfers" and transfers_view.visible) \
-		or (tid == "office" and office_view.visible)
+		or (tid == "office" and office_view.visible) \
+		or (tid == "season" and season_view.visible)
 	if _squad_screen != null or _inbox_open:
 		_set_tabs_row(false, true, false)
 		return
@@ -417,6 +473,8 @@ func _apply_tab_layout() -> void:
 		view = transfers_view
 	elif tid == "office" and office_view.visible:
 		view = office_view
+	elif tid == "season" and season_view.visible:
+		view = season_view
 	if view == null:
 		_set_tabs_row(true, false, animate)
 		return
@@ -425,15 +483,24 @@ func _apply_tab_layout() -> void:
 		is_sub = transfers_view.is_overlay()
 	elif view == office_view:
 		is_sub = office_view.is_overlay()
+	elif view == season_view:
+		is_sub = season_view.is_overlay()
 	else:
 		is_sub = squad_view.current_view() != "overview"
-	if view == transfers_view or view == office_view:
+	var uses_crumb := view == transfers_view or view == office_view or view == season_view
+	if uses_crumb:
 		_set_tabs_row(not is_sub, is_sub, animate)
 	else:
 		_set_tabs_row(not is_sub, false, animate)
-	if (view == transfers_view or view == office_view) and is_sub:
-		breadcrumb.set_items(transfers_view.breadcrumb() if view == transfers_view
-			else office_view.breadcrumb())
+	if uses_crumb and is_sub:
+		var crumbs: Array[String] = []
+		if view == transfers_view:
+			crumbs = transfers_view.breadcrumb()
+		elif view == office_view:
+			crumbs = office_view.breadcrumb()
+		else:
+			crumbs = season_view.breadcrumb()
+		breadcrumb.set_items(crumbs)
 		breadcrumb.position = Vector2.ZERO
 		view.position = Vector2(0.0, UiTokens.TAB_H + UiTokens.GAP)
 		view.size = Vector2(UiTokens.PANEL_W, body.size.y - UiTokens.TAB_H - UiTokens.GAP)
@@ -508,6 +575,8 @@ func _switch_section(delta: int, suppress_landing := false) -> void:
 		transfers_view.suppress_event()
 	elif suppress_landing and tid == "office":
 		office_view.suppress_event()
+	elif suppress_landing and tid == "season":
+		season_view.suppress_event()
 	_set_section(target, delta)
 
 
@@ -538,6 +607,8 @@ func _play_section_entrance(direction: int) -> void:
 			_slide_in(transfers_view, direction)
 		"office":
 			_slide_in(office_view, direction)
+		"season":
+			_slide_in(season_view, direction)
 		_:
 			_slide_in(placeholder, direction)
 
@@ -585,6 +656,7 @@ func _on_bar_focused() -> void:
 
 func _on_tile_focused() -> void:
 	_zone = Zone.GRID
+	_update_hints()
 
 
 func _focus_first_tile() -> void:
@@ -616,6 +688,10 @@ func _focus_first_tile() -> void:
 			office_view.set_shell_focused(false)
 			office_view.focus_initial()
 			_zone = Zone.GRID
+		"season":
+			season_view.set_shell_focused(false)
+			season_view.focus_initial()
+			_zone = Zone.GRID
 		_:
 			tab_bar.focus_tab(_tab)
 			_zone = Zone.TABS
@@ -631,6 +707,7 @@ func _focus_tabs() -> void:
 		squad_view.blur()
 	transfers_view.set_shell_focused(true)
 	office_view.set_shell_focused(true)
+	season_view.set_shell_focused(true)
 	tab_bar.focus_tab(_tab)
 	_zone = Zone.TABS
 	_update_hints()
@@ -676,6 +753,8 @@ func _active_section_node() -> Control:
 			return transfers_view
 		"office":
 			return office_view
+		"season":
+			return season_view
 	return placeholder
 
 
@@ -697,6 +776,7 @@ func _open_inbox(focus_msg_id := "") -> void:
 	squad_view.visible = false
 	transfers_view.visible = false
 	office_view.visible = false
+	season_view.visible = false
 	placeholder.visible = false
 	var content_top := UiTokens.TAB_H + UiTokens.GAP
 	_inbox_view.position = Vector2(0.0, content_top)
@@ -743,7 +823,7 @@ func _close_inbox(refocus := true) -> void:
 
 func _on_inbox_changed() -> void:
 	_apply_snapshot()
-	_save()
+	_autosave()
 	_update_hints()
 
 
@@ -855,7 +935,7 @@ func _on_squad_screen_changed() -> void:
 	_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
 	_apply_snapshot()
 	squad_view.refresh()
-	_save()
+	_autosave()
 	_update_hints()
 
 
@@ -907,7 +987,7 @@ func _close_plan_overlay() -> void:
 	_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
 	_apply_snapshot()
 	squad_view.refresh()
-	_save()
+	_autosave()
 	_apply_tab_layout()
 	_update_hints()
 	_focus_first_tile()
@@ -932,6 +1012,12 @@ func _direction_action(direction: Vector2i) -> String:
 
 
 func _on_nav_moved(direction: Vector2i) -> void:
+	if _exit_modal_open and _exit_modal != null and _exit_modal.is_open():
+		_exit_modal.move_focus(direction)
+		return
+	if _settings_open and _settings_screen != null:
+		_settings_screen.handle_nav(direction)
+		return
 	if _office_modal != null and _office_modal.is_open():
 		_office_modal.move_focus(direction)
 		return
@@ -943,7 +1029,7 @@ func _on_nav_moved(direction: Vector2i) -> void:
 		_plan_action(_direction_action(direction))
 		return
 	if _match_overlay.is_open():
-		if (_match_phase == "matchday_table"
+		if (_match_phase in ["matchday_results", "matchday_table"]
 				or (_match_phase == "season_review" and _review_step == 0)) \
 				and (direction == Vector2i.UP or direction == Vector2i.DOWN):
 			_match_overlay.scroll_step(-1 if direction == Vector2i.UP else 1)
@@ -971,6 +1057,9 @@ func _on_nav_moved(direction: Vector2i) -> void:
 			elif _tab_id() == "office" and office_view.is_ancestor_of(tab_owner):
 				_zone = Zone.GRID
 				office_view.set_shell_focused(false)
+			elif _tab_id() == "season" and season_view.is_ancestor_of(tab_owner):
+				_zone = Zone.GRID
+				season_view.set_shell_focused(false)
 	if _zone == Zone.TABS:
 		if direction == Vector2i.LEFT:
 			_switch_section(-1)
@@ -1016,6 +1105,9 @@ func _on_nav_moved(direction: Vector2i) -> void:
 	if _tab_id() == "office" and office_view.visible and (_zone != Zone.TABS or _office_overlay()):
 		_update_hints()
 		return
+	if _tab_id() == "season" and season_view.visible and (_zone != Zone.TABS or _season_overlay()):
+		_update_hints()
+		return
 
 
 # Nearest focusable tile in the pushed direction, measured on the real rects:
@@ -1042,6 +1134,12 @@ func _focus_grid_neighbour(direction: Vector2i) -> Control:
 
 
 func _on_nav_confirmed() -> void:
+	if _exit_modal_open and _exit_modal != null and _exit_modal.is_open():
+		_exit_modal.activate_focused()
+		return
+	if _settings_open and _settings_screen != null:
+		_settings_screen.handle_confirm()
+		return
 	if _office_modal != null and _office_modal.is_open():
 		_office_modal.activate_focused()
 		return
@@ -1076,6 +1174,9 @@ func _on_nav_confirmed() -> void:
 	if _tab_id() == "office" and office_view.visible and (_zone != Zone.TABS or _office_overlay()):
 		_update_hints()
 		return
+	if _tab_id() == "season" and season_view.visible and (_zone != Zone.TABS or _season_overlay()):
+		_update_hints()
+		return
 	var focus := get_viewport().gui_get_focus_owner()
 	if focus == null and _tab_id() == "centre":
 		_focus_first_tile()
@@ -1085,6 +1186,12 @@ func _on_nav_confirmed() -> void:
 
 
 func _on_nav_cancelled() -> void:
+	if _exit_modal_open and _exit_modal != null and _exit_modal.is_open():
+		_exit_modal.close()
+		return
+	if _settings_open and _settings_screen != null:
+		_settings_screen.handle_cancel()
+		return
 	if _office_modal != null and _office_modal.is_open():
 		_office_modal.close()
 		return
@@ -1119,6 +1226,9 @@ func _on_nav_cancelled() -> void:
 	if _tab_id() == "office" and office_view.visible and (_zone != Zone.TABS or _office_overlay()):
 		_update_hints()
 		return
+	if _tab_id() == "season" and season_view.visible and (_zone != Zone.TABS or _season_overlay()):
+		_update_hints()
+		return
 	if _tab_id() != "centre":
 		var cidx := maxi(0, _index_for_tab("centre"))
 		_set_section(cidx, -1)
@@ -1127,7 +1237,7 @@ func _on_nav_cancelled() -> void:
 
 
 func _on_nav_tab_previous(suppress_landing := true) -> void:
-	if _intro.is_open():
+	if _exit_modal_open or _settings_open or _intro.is_open():
 		return
 	if overlay.is_open():
 		if not _busy:
@@ -1142,15 +1252,15 @@ func _on_nav_tab_previous(suppress_landing := true) -> void:
 		return
 	if _tab_id() == "squad" and squad_view.visible and squad_view.handle_tab(-1):
 		return
-	if _transfers_overlay() or _office_overlay():
-		# A transfers/office sub-screen owns the tab keys itself; on the
+	if _transfers_overlay() or _office_overlay() or _season_overlay():
+		# A transfers/office/season sub-screen owns the tab keys itself; on the
 		# landing the strip still pages through the sections.
 		return
 	_switch_section(-1, suppress_landing)
 
 
 func _on_nav_tab_next(suppress_landing := true) -> void:
-	if _intro.is_open():
+	if _exit_modal_open or _settings_open or _intro.is_open():
 		return
 	if overlay.is_open():
 		if not _busy:
@@ -1165,7 +1275,7 @@ func _on_nav_tab_next(suppress_landing := true) -> void:
 		return
 	if _tab_id() == "squad" and squad_view.visible and squad_view.handle_tab(1):
 		return
-	if _transfers_overlay() or _office_overlay():
+	if _transfers_overlay() or _office_overlay() or _season_overlay():
 		return
 	_switch_section(1, suppress_landing)
 
@@ -1178,6 +1288,105 @@ func _transfers_overlay() -> bool:
 
 func _office_overlay() -> bool:
 	return _tab_id() == "office" and office_view.visible and office_view.is_overlay()
+
+
+func _season_overlay() -> bool:
+	return _tab_id() == "season" and season_view.visible and season_view.is_overlay()
+
+
+func _on_season_view_changed() -> void:
+	_apply_tab_layout()
+	_update_hints()
+
+
+func _on_season_opening(view: String) -> void:
+	if view == "hub":
+		_set_tabs_row(true, false)
+		return
+	breadcrumb.set_items(season_view.breadcrumb(view))
+	breadcrumb.position = Vector2.ZERO
+	_set_tabs_row(false, true)
+	season_view.set_shell_focused(false)
+	_zone = Zone.GRID
+
+
+func _on_season_changed() -> void:
+	_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
+	_apply_snapshot()
+	if not CareerJobs.is_unemployed(_career):
+		squad_view.refresh()
+	_autosave()
+	_update_hints()
+
+
+func _open_overlay_for_competition(competition_id: String) -> void:
+	_open_overlay(competition_id)
+
+
+func _on_season_transfer_route(view: String, payload: Dictionary) -> void:
+	if CareerJobs.is_unemployed(_career):
+		return
+	_transfers_entry = view if not view.is_empty() else "hub"
+	_transfers_payload = payload.duplicate(true)
+	_zone = Zone.GRID
+	var tidx := _index_for_tab("transfers")
+	if tidx >= 0:
+		_set_section(tidx, -1)
+	_transfers_entry = "hub"
+	_transfers_payload = {}
+
+
+func _on_transfers_return_requested(route: Dictionary) -> void:
+	var tab := str(route.get("tab", ""))
+	if tab == "season":
+		_season_entry = str(route.get("view", "hub"))
+		_season_payload = route.get("payload", {}) if route.get("payload") is Dictionary else {}
+		_zone = Zone.GRID
+		var sidx := _index_for_tab("season")
+		if sidx >= 0:
+			_set_section(sidx, 1)
+		_season_entry = "hub"
+		_season_payload = {}
+
+
+func _on_season_squad_player(player_id: String) -> void:
+	if CareerJobs.is_unemployed(_career):
+		return
+	_zone = Zone.GRID
+	var sidx := _index_for_tab("squad")
+	if sidx >= 0:
+		_set_section(sidx, -1)
+	squad_view.open_centre(player_id)
+	get_viewport().gui_release_focus()
+
+
+func _on_season_inbox_requested() -> void:
+	_open_inbox()
+
+
+func _on_table_tile_pressed() -> void:
+	if CareerJobs.is_unemployed(_career):
+		_open_browse_jobs()
+		return
+	var sec := table_tile.active_section_name()
+	if sec == "TABLE":
+		_open_overlay()
+		return
+	if sec == "SCORERS":
+		_season_entry = "player_stats"
+		_season_payload = {
+			"tab": "goals",
+			"scope": "my_competitions",
+			"competition_id": _career.league_id,
+		}
+		_zone = Zone.GRID
+		var sidx := _index_for_tab("season")
+		if sidx >= 0:
+			_set_section(sidx, 1)
+		_season_entry = "hub"
+		_season_payload = {}
+		return
+	# Remaining SOON sections (FIXTURES, TOP TRANSFERS, NEW TRANSFERS) are no-op.
 
 
 func _on_office_view_changed() -> void:
@@ -1201,7 +1410,7 @@ func _on_office_changed() -> void:
 	_apply_snapshot()
 	if not CareerJobs.is_unemployed(_career):
 		squad_view.refresh()
-	_save()
+	_autosave()
 	_update_hints()
 
 
@@ -1298,7 +1507,8 @@ func _on_club_switched() -> void:
 	_apply_snapshot()
 	_apply_tab()
 	office_view.refresh()
-	_save()
+	season_view.refresh()
+	_autosave()
 	_update_hints()
 
 
@@ -1314,7 +1524,7 @@ func _on_squad_pointer_focused() -> void:
 func _on_squad_changed() -> void:
 	_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
 	_apply_snapshot()
-	_save()
+	_autosave()
 	_update_hints()
 
 
@@ -1343,7 +1553,7 @@ func _on_transfers_changed() -> void:
 	_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
 	_apply_snapshot()
 	squad_view.refresh()
-	_save()
+	_autosave()
 	_update_hints()
 
 
@@ -1387,6 +1597,21 @@ func _on_device_changed(_gamepad: bool) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if _settings_open and _settings_screen != null:
+		if not _settings_screen.is_capturing():
+			return
+		var captured := false
+		if event is InputEventKey:
+			captured = _settings_screen.handle_key(event as InputEventKey)
+		elif event is InputEventJoypadButton:
+			captured = _settings_screen.handle_joy(event as InputEventJoypadButton)
+		elif event is InputEventJoypadMotion:
+			captured = _settings_screen.handle_motion(event as InputEventJoypadMotion)
+		if captured:
+			get_viewport().set_input_as_handled()
+		return
+	if _exit_modal_open:
+		return
 	if _plan_open:
 		if _is_details_event(event):
 			get_viewport().set_input_as_handled()
@@ -1421,7 +1646,7 @@ func _input(event: InputEvent) -> void:
 			hints.setup(_overlay_hints())
 		return
 	if _busy or _advancing or _inbox_open or UiNav.is_modal() or _transfers_overlay() \
-			or _office_overlay():
+			or _office_overlay() or _season_overlay():
 		return
 	if _squad_screen == null and (_tab_id() != "transfers" or _zone == Zone.TABS):
 		# On the Transfers landing the transfer screen reads Q/E itself, but
@@ -1437,6 +1662,8 @@ func _input(event: InputEvent) -> void:
 	if _tab_id() == "squad" and squad_view.visible and _is_details_event(event):
 		get_viewport().set_input_as_handled()
 		squad_view.handle_details()
+		return
+	if _squad_screen != null:
 		return
 	var wants_save := false
 	if event is InputEventKey:
@@ -1518,7 +1745,7 @@ func _step_calendar_day(day: String, cached_clubs: Array = [],
 		else:
 			var clubs := cached_clubs if not cached_clubs.is_empty() else _league_clubs()
 			var strengths := cached_strengths if not cached_strengths.is_empty() else _strengths(clubs)
-			ok = CareerSeason.advance_to(_career, day, clubs, strengths)
+			ok = CareerSeason.advance_to(_career, day, clubs, strengths, CareerSession.catalog)
 	if not ok:
 		return {
 			"ok": false,
@@ -1631,7 +1858,7 @@ func _show_intro() -> void:
 			_last_inbox_stop_id = stop_id
 			_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
 			_apply_snapshot()
-			_save()
+			_autosave()
 			_open_inbox(stop_id)
 			return
 		_resume_advance()
@@ -1640,7 +1867,7 @@ func _show_intro() -> void:
 	CareerIntro.mark_seen(_career, str(facts.get("competition", "")))
 	_intro.setup(facts)
 	_intro.open()
-	_save()
+	_autosave()
 
 
 func _close_intro() -> void:
@@ -1702,7 +1929,7 @@ func _finish_advance(final_date: String, events: Array = []) -> void:
 	_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
 	_apply_snapshot()
 	next_tile.play_advance_in()
-	if not _save():
+	if not _autosave():
 		return
 	_show_tick_event(events)
 	var next = _snapshot.get("season", {}).get("next")
@@ -1765,7 +1992,7 @@ func _commit_next_season() -> void:
 	_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
 	_apply_snapshot()
 	next_tile.play_advance_in()
-	if not _save():
+	if not _autosave():
 		return
 	hints.set_status("Season %s begins · %s" % [
 		CareerHubModel.season_label(_career.season_start),
@@ -1840,6 +2067,7 @@ func _close_match_overlay() -> void:
 	_match_token += 1
 	_match_phase = ""
 	_match_confirm_guard_until = 0
+	_last_played_fixture = {}
 	_review = {}
 	_review_step = 0
 	_review_transition = {}
@@ -1897,7 +2125,10 @@ func _match_action() -> void:
 		"done":
 			_show_matchday("results")
 		"matchday_results":
-			_show_matchday("table")
+			if (_matchday.get("standings", []) as Array).is_empty():
+				_close_match_overlay()
+			else:
+				_show_matchday("table")
 		"matchday_table":
 			_close_match_overlay()
 
@@ -1978,19 +2209,26 @@ func _play_current_match() -> bool:
 		hints.set_status("The lineup is not ready.", true)
 		return false
 	var match_date := str(fixture.get("date", _career.date))
+	_last_played_fixture = fixture.duplicate(true)
 	var league_clubs := _league_clubs()
 	var strengths := _strengths(league_clubs)
-	if CareerSeason.play_next_match(_career, league_clubs, strengths).is_empty():
+	if CareerSeason.play_next_match(_career, league_clubs, strengths, CareerSession.catalog).is_empty():
 		hints.set_status(CareerSeason.last_error, true)
 		return false
-	var score = _career.results.get(str(fixture.get("id", "")))
+	var fid := str(fixture.get("id", ""))
+	var score = _career.results.get(fid)
 	if not (score is Dictionary):
 		hints.set_status("The match produced no result.", true)
 		return false
 	_match_result = CareerMatch.build_match_simulation(
 		_career.seed, fixture, _match_setup, score)
+	if not (_career.data.get("match_events") is Dictionary):
+		_career.data["match_events"] = {}
+	_career.data["match_events"][fid] = CareerMatchEvents.from_own_match(
+		fixture, _match_setup, score, _match_result)
+	var comp_id := str(fixture.get("competition", _career.league_id))
 	var match_events := CareerCondition.apply_match_outcome(
-		_career, fixture, _match_setup, _match_result, _career.league_id)
+		_career, fixture, _match_setup, _match_result, comp_id)
 	CareerFinances.on_match_played(
 		_career, CareerSession.catalog, fixture, score,
 		str(fixture.get("home", "")) == _career.club_id)
@@ -2004,7 +2242,7 @@ func _play_current_match() -> bool:
 		_pending_inbox_stop_id = str(tick.get("inbox_stop_id", ""))
 	if bool(tick.get("changed", false)):
 		_show_tick_event(tick.get("events", []))
-	return _save()
+	return _autosave()
 
 
 func _build_match_setup() -> Dictionary:
@@ -2055,8 +2293,9 @@ func _build_match_setup() -> Dictionary:
 		bench.append(str(player.get("id", "")))
 	_career.lineup = starters
 	_career.bench_order = bench
+	var comp_id := str(fixture.get("competition", _career.league_id))
 	return CareerMatch.build_match_setup(
-		_career, fixture, _league_name(), clubs, home_lineup, away_lineup)
+		_career, fixture, _competition_name(comp_id), clubs, home_lineup, away_lineup)
 
 
 func _matchday_data() -> Dictionary:
@@ -2064,7 +2303,33 @@ func _matchday_data() -> Dictionary:
 	for club in _league_clubs():
 		var club_id := str(club.get("id", ""))
 		clubs[club_id] = CareerSession.catalog.career_club(int(club_id))
-	return CareerSeason.matchday_state(_career, clubs, _league_name())
+	var comp_id := str(_last_played_fixture.get("competition", _career.league_id)) \
+		if not _last_played_fixture.is_empty() else _career.league_id
+	return CareerSeason.matchday_state(
+		_career, clubs, _competition_name(comp_id),
+		_last_played_fixture, CareerSession.catalog)
+
+
+func _competition_name(comp_id: String) -> String:
+	if comp_id.is_empty() or comp_id == _career.league_id:
+		return _league_name()
+	match comp_id:
+		"UCL":
+			return "UEFA Champions League"
+		"UEL":
+			return "UEFA Europa League"
+		"UECL":
+			return "UEFA Conference League"
+	for entry in _career.data.get("competitions", []):
+		if entry is Dictionary and str((entry as Dictionary).get("id", "")) == comp_id:
+			var lbl := str((entry as Dictionary).get("label", (entry as Dictionary).get("name", "")))
+			if not lbl.is_empty():
+				return lbl
+	if CareerSession.catalog != null:
+		var lg := CareerSession.catalog.league_by_id(comp_id)
+		if not lg.is_empty() and not str(lg.get("name", "")).is_empty():
+			return str(lg.get("name", ""))
+	return comp_id
 
 
 func _league_clubs() -> Array:
@@ -2142,9 +2407,14 @@ func _match_hints() -> Array:
 		"done":
 			return [{"keys": ["A"] if gamepad else ["ENTER"], "label": "continue"}]
 		"matchday_results":
+			var has_table := not (_matchday.get("standings", []) as Array).is_empty()
+			if has_table:
+				return [
+					{"keys": ["A"] if gamepad else ["ENTER"], "label": "table"},
+					{"keys": ["B"] if gamepad else ["ESC"], "label": "hub"},
+				]
 			return [
-				{"keys": ["A"] if gamepad else ["ENTER"], "label": "table"},
-				{"keys": ["B"] if gamepad else ["ESC"], "label": "hub"},
+				{"keys": ["A"] if gamepad else ["ENTER"], "label": "hub"},
 			]
 		"matchday_table":
 			return [
@@ -2185,7 +2455,7 @@ func _is_skip_event(event: InputEvent) -> bool:
 	return false
 
 
-func _open_overlay() -> void:
+func _open_overlay(competition_id := "") -> void:
 	if CareerJobs.is_unemployed(_career):
 		_open_browse_jobs()
 		return
@@ -2194,6 +2464,15 @@ func _open_overlay() -> void:
 	_busy = true
 	overlay.setup(CareerTournamentModel.screen(_snapshot, _career,
 		CareerSession.catalog))
+	if not competition_id.is_empty():
+		if overlay.has_method("select_competition"):
+			overlay.call("select_competition", competition_id)
+		else:
+			var comps: Array = overlay.get("_model").get("competitions", [])
+			for step in comps.size():
+				if overlay.current_id() == competition_id:
+					break
+				overlay.switch_competition(1)
 	hints.setup(_overlay_hints())
 	await _fade_out(body)
 	body.visible = false
@@ -2208,14 +2487,24 @@ func _close_overlay() -> void:
 		return
 	_busy = true
 	overlay.close()
+	if _tab_id() == "season" and season_view != null and season_view.is_overlay():
+		var sub := season_view.subview(season_view.current_view())
+		if sub != null and sub.has_method("arm_modal_guard"):
+			sub.call("arm_modal_guard")
 	await _fade_out(overlay.card())
 	overlay.hide_card()
 	body.visible = true
 	_sync_header_visibility()
 	await _fade_in(body)
 	_update_hints()
-	table_tile.grab_focus()
-	_zone = Zone.GRID
+	if _tab_id() == "centre":
+		table_tile.grab_focus()
+		_zone = Zone.GRID
+	else:
+		var node := _active_section_node()
+		if node != null and node.has_method("focus_initial"):
+			node.call("focus_initial")
+		_zone = Zone.GRID
 	_busy = false
 
 
@@ -2257,15 +2546,150 @@ func _save() -> bool:
 		hints.set_status(store.last_error, true)
 		return false
 	CareerSession.store = store
+	_dirty = false
 	hints.set_status("Career saved · %s" % _timestamp(_career.updated_at))
 	return true
 
 
-func _exit() -> void:
-	if not _save():
+func _autosave() -> bool:
+	if _career == null:
+		return false
+	if _career.autosave:
+		return _save()
+	_dirty = true
+	return true
+
+
+func is_dirty() -> bool:
+	return _dirty
+
+
+func is_settings_open() -> bool:
+	return _settings_open
+
+
+func settings_screen() -> SettingsScreen:
+	return _settings_screen
+
+
+func exit_modal() -> UiModal:
+	return _exit_modal
+
+
+func open_settings() -> void:
+	if _settings_open or _busy or _advancing or _plan_open or _match_overlay.is_open() \
+			or overlay.is_open() or _intro.is_open() or _exit_modal_open:
 		return
-	CareerSession.clear()
-	_leave(MAIN_MENU_SCENE)
+	if _settings_screen == null or _career == null:
+		return
+	_settings_open = true
+	settings_host.visible = true
+	_settings_screen.size = UiTokens.DESIGN_SIZE
+	panel_wrap.visible = false
+	_sync_header_visibility()
+	var opts := _career.match_settings()
+	_settings_screen.open({
+		"career": true,
+		"close_on_cancel": false,
+		"options": {
+			"difficulty": float(opts.get("difficulty", 0.8)),
+			"duration": float(opts.get("duration", MatchPackage.DEFAULT_DURATION)),
+			"editable": true,
+		},
+		"autosave": _career.autosave,
+	})
+
+
+func _on_settings_closed() -> void:
+	if not _settings_open:
+		return
+	_settings_open = false
+	if _settings_screen != null:
+		_settings_screen.dismiss()
+	settings_host.visible = false
+	panel_wrap.visible = true
+	_sync_header_visibility()
+	_apply_snapshot()
+	if season_view != null:
+		season_view.refresh()
+	_update_hints()
+	if _tab_id() == "season" and season_view != null and season_view.visible:
+		season_view.focus_settings_tile()
+		_zone = Zone.GRID
+	else:
+		_focus_first_tile()
+
+
+func _on_settings_match_option_changed(field: String, value: float) -> void:
+	if _career == null:
+		return
+	_career.set_match_setting(field, value)
+	_autosave()
+
+
+func _on_settings_autosave_toggled(enabled: bool) -> void:
+	if _career == null:
+		return
+	_career.autosave = enabled
+	_save()
+
+
+func _exit() -> void:
+	if _career == null:
+		CareerSession.clear()
+		_leave(MAIN_MENU_SCENE)
+		return
+	if _career.autosave:
+		if not _save():
+			return
+		CareerSession.clear()
+		_leave(MAIN_MENU_SCENE)
+		return
+	if not _dirty:
+		CareerSession.clear()
+		_leave(MAIN_MENU_SCENE)
+		return
+	_open_exit_modal()
+
+
+func _open_exit_modal() -> void:
+	if _exit_modal == null or _exit_modal_open:
+		return
+	_exit_modal_open = true
+	UiNav.push_modal(_exit_modal)
+	var gp := UiNav.using_gamepad()
+	var confirm_key := "A" if gp else "ENTER"
+	var cancel_key := "B" if gp else "ESC"
+	_exit_modal.open(
+		"UNSAVED CHANGES\n\nAutosave is off. Save your career before leaving?",
+		[
+			{"id": "save_exit", "label": "SAVE & EXIT", "key": confirm_key},
+			{"id": "exit_discard", "label": "EXIT WITHOUT SAVING", "key": confirm_key},
+			{"id": "cancel", "label": "CANCEL", "key": cancel_key},
+		]
+	)
+
+
+func _on_exit_modal_action(action_id: String) -> void:
+	if _exit_modal != null and _exit_modal.is_open():
+		_exit_modal.close()
+	match action_id:
+		"save_exit":
+			if not _save():
+				return
+			CareerSession.clear()
+			_leave(MAIN_MENU_SCENE)
+		"exit_discard":
+			CareerSession.clear()
+			_leave(MAIN_MENU_SCENE)
+		"cancel":
+			pass
+
+
+func _on_exit_modal_closed() -> void:
+	_exit_modal_open = false
+	if _exit_modal != null:
+		UiNav.pop_modal(_exit_modal)
 
 
 func _leave(path: String) -> void:
@@ -2289,7 +2713,8 @@ func _update_hints() -> void:
 		else:
 			hints.setup(_match_hints())
 		return
-	if _zone == Zone.TABS and not _transfers_overlay() and not _office_overlay():
+	if _zone == Zone.TABS and not _transfers_overlay() and not _office_overlay() \
+			and not _season_overlay():
 		hints.setup(_gamepad_hints() if UiNav.using_gamepad() else _keyboard_hints())
 		return
 	if _tab_id() == "squad" and squad_view.visible:
@@ -2304,7 +2729,19 @@ func _update_hints() -> void:
 		hints.setup(office_view.hints())
 		hints.set_status(office_view.status(), office_view.status_error())
 		return
-	hints.setup(_gamepad_hints() if UiNav.using_gamepad() else _keyboard_hints())
+	if _tab_id() == "season" and season_view.visible:
+		hints.setup(season_view.hints())
+		hints.set_status(season_view.status(), season_view.status_error())
+		return
+	var base := _gamepad_hints() if UiNav.using_gamepad() else _keyboard_hints()
+	if _tab_id() == "centre" and table_tile != null and table_tile.has_focus() \
+			and _career != null and not CareerJobs.is_unemployed(_career):
+		base = base.duplicate()
+		base.insert(1, {
+			"keys": ["RS"] if UiNav.using_gamepad() else ["Z", "X"],
+			"label": "section",
+		})
+	hints.setup(base)
 
 
 func _keyboard_hints() -> Array:

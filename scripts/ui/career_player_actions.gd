@@ -44,6 +44,7 @@ var _eyebrow := "PLAYER ACTIONS"
 var _extra_rows: Array = []
 var _show_scout := true
 var _show_shortlist := true
+var _read_only := false
 var _open := false
 var _armed := false
 # The host put another screen over this card (offer / contract): keep the player
@@ -97,8 +98,9 @@ func setup(next_career: Career, next_catalog: TeamCatalog, player: Dictionary,
 		and CareerTransferContracts.can_discuss(catalog, career, player)
 	_eyebrow = str(options.get("eyebrow", "PLAYER ACTIONS"))
 	_extra_rows = options.get("extra_rows", []) if options.get("extra_rows") is Array else []
-	_show_scout = bool(options.get("show_scout", true))
-	_show_shortlist = bool(options.get("show_shortlist", true))
+	_read_only = bool(options.get("read_only", false))
+	_show_scout = false if _read_only else bool(options.get("show_scout", true))
+	_show_shortlist = false if _read_only else bool(options.get("show_shortlist", true))
 	if _card == null:
 		return
 	_refresh()
@@ -302,6 +304,8 @@ func _collect_rows() -> void:
 
 
 func _action_rows() -> Array:
+	if _read_only:
+		return [{"id": "close", "enabled": true, "label": "CLOSE", "key": "B"}]
 	var rows: Array = []
 	var revealed := bool(_player.get("scouted", false))
 	if _show_scout and not revealed:
@@ -406,6 +410,9 @@ func _on_row_pressed(id: String) -> void:
 			suspend()
 			navigate.emit("contract", _contract_payload())
 		_:
+			if id == "close" and _read_only:
+				close()
+				return
 			# A host row ("REMOVE FROM REPORT", "CLOSE"): the host owns it.
 			extra_action.emit(id)
 
