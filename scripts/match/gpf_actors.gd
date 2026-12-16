@@ -4,6 +4,7 @@ extends Node3D
 # nameplates. Owns the raw-C++ -> world basis (the node transform in gpf_slice.tscn).
 # Nothing here reads game state on its own: the orchestrator feeds snapshots/poses in.
 
+const _Hands := preload("res://scripts/match/gpf_hands.gd")
 const BODY_SCENE := "res://assets/models/gpf_fullbody.glb"
 const BALL_SCENE := "res://assets/models/gpf_ball.glb"
 const BALL_TEXTURE := "res://assets/gpf/media/objects/balls/ball.jpg"
@@ -252,6 +253,7 @@ func _spawn_entry(entry: Dictionary) -> void:
 	if bone_indices.is_empty():
 		for i in skeleton.get_bone_count():
 			bone_indices[skeleton.get_bone_name(i)] = i
+	_Hands.attach_to_skeleton(skeleton, String(entry.get("role", "")) == "goalkeeper")
 	_apply_kit(body, entry)
 	_apply_appearance(body, entry)
 	skeletons[id] = skeleton
@@ -537,6 +539,7 @@ func _apply_appearance(body: Node3D, entry: Dictionary) -> void:
 	var look := appearance_for(entry)
 	body.scale = Vector3.ONE * (float(look["height"]) / DEFAULT_HEIGHT)
 	var hair_node := "part_hair_" + String(look["hair_style"])
+	var skin_override: Material = null
 	for mesh in body.find_children("*", "MeshInstance3D", true, false):
 		var mesh_instance := mesh as MeshInstance3D
 		if mesh_instance == null or mesh_instance.mesh == null:
@@ -552,11 +555,17 @@ func _apply_appearance(body: Node3D, entry: Dictionary) -> void:
 				continue
 			match source.resource_name:
 				"gpf_skin", "gpf_arm", "gpf_knee":
-					mesh_instance.set_surface_override_material(surface,
-						_skin_material(int(look["skin_color"]), source))
+					var mat := _skin_material(int(look["skin_color"]), source)
+					mesh_instance.set_surface_override_material(surface, mat)
+					if source.resource_name == "gpf_skin" or skin_override == null:
+						skin_override = mat
 				"gpf_hair":
 					mesh_instance.set_surface_override_material(surface,
 						_hair_material(String(look["hair_color"]), source))
+	if skin_override != null:
+		var found := body.find_children("*", "Skeleton3D", true, false)
+		if not found.is_empty():
+			_Hands.update_skin_material(found[0] as Skeleton3D, skin_override)
 
 
 # The override keeps every property of the shipped glb material (normal map,

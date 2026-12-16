@@ -270,12 +270,44 @@ func is_holdball() -> bool:
 	return not String(meta.get("outgoing_retain_state", "")).is_empty()
 
 
+func is_incoming_retain() -> bool:
+	return not String(meta.get("incoming_retain_state", "")).is_empty()
+
+
+func is_distribution() -> bool:
+	return is_incoming_retain() and not is_holdball()
+
+
+func drop_frame() -> int:
+	return int(String(meta.get("drop_frame", "-1")))
+
+
+func kick_bone() -> String:
+	return String(meta.get("kick_bone", ""))
+
+
+func is_drop_kick() -> bool:
+	return is_distribution() and drop_frame() > 0 and not kick_bone().is_empty()
+
+
 func retain_bone() -> String:
 	return String(meta.get("outgoing_retain_state", ""))
 
 
+func incoming_retain_bone() -> String:
+	return String(meta.get("incoming_retain_state", ""))
+
+
 func outgoing_special_state() -> String:
 	return String(meta.get("outgoing_special_state", ""))
+
+
+func ball_direction() -> Vector3:
+	var raw := String(meta.get("balldirection", ""))
+	if raw.is_empty():
+		return Vector3(0.0, -1.0, 0.0)
+	var v := parse_vec3(raw)
+	return v.normalized() if v.length_squared() > 1e-6 else Vector3(0.0, -1.0, 0.0)
 
 
 func incoming_ball_direction() -> Vector3:
