@@ -5,6 +5,7 @@ extends Node3D
 # Nothing here reads game state on its own: the orchestrator feeds snapshots/poses in.
 
 const _Hands := preload("res://scripts/match/gpf_hands.gd")
+const _KeeperIk := preload("res://scripts/match/gpf_keeper_ik.gd")
 const BODY_SCENE := "res://assets/models/gpf_fullbody.glb"
 const BALL_SCENE := "res://assets/models/gpf_ball.glb"
 const BALL_TEXTURE := "res://assets/gpf/media/objects/balls/ball.jpg"
@@ -74,6 +75,11 @@ var _hair_materials: Dictionary = {}
 var _role_kits: Dictionary = {}
 var _runtime: Node
 var _reticle: MeshInstance3D
+var _keeper_ik: _KeeperIk = _KeeperIk.new()
+var _was_holding_ball: bool = false
+var _last_held_ball_pos: Vector3 = Vector3.ZERO
+var _ball_release_offset: Vector3 = Vector3.ZERO
+var _ball_release_frames: int = 0
 
 # Immutable presentation resources: the shipped glbs, the ball material and the
 # card prop never change between matches, so the process loads them once (a
@@ -183,6 +189,11 @@ func reset() -> void:
 	controlled_id = -1
 	controlled_ids.clear()
 	labels_visible = true
+	_keeper_ik.reset()
+	_was_holding_ball = false
+	_last_held_ball_pos = Vector3.ZERO
+	_ball_release_offset = Vector3.ZERO
+	_ball_release_frames = 0
 	if ball_root != null:
 		ball_root.transform = Transform3D.IDENTITY
 	update_referee_card({})
@@ -263,6 +274,7 @@ func _spawn_entry(entry: Dictionary) -> void:
 
 
 func apply_runtime() -> Dictionary:
+	_keeper_ik.begin_frame()
 	var poses := {}
 	for entry in actors:
 		var id := int(entry.get("id", -1))
@@ -294,6 +306,8 @@ func apply_pose(id: int, player: Dictionary) -> void:
 			position /= model_scale
 		skeleton.set_bone_pose_position(idx, position)
 		skeleton.set_bone_pose_rotation(idx, bone.get("rot", Quaternion.IDENTITY))
+	if String(player.get("role", "")) == "goalkeeper":
+		_keeper_ik.apply(id, player, skeleton, bone_indices, model_scale)
 	var label: Label3D = player_labels.get(id)
 	if label != null:
 		var pos: Vector3 = player.get("pos", Vector3.ZERO)
@@ -303,10 +317,31 @@ func apply_pose(id: int, player: Dictionary) -> void:
 func sync_ball(snap: Dictionary) -> void:
 	if ball_root == null:
 		return
-	ball_root.transform = Transform3D(
-		Basis(snap.get("ball_rot", Quaternion.IDENTITY)),
-		snap.get("ball_pos", Vector3.ZERO)
-	)
+	var ball_rot: Quaternion = snap.get("ball_rot", Quaternion.IDENTITY)
+	var raw_pos: Vector3 = snap.get("ball_pos", Vector3.ZERO)
+	if _keeper_ik.has_held_ball():
+		var held_pos := _keeper_ik.get_held_ball_pos()
+		_last_held_ball_pos = held_pos
+		_was_holding_ball = true
+		_ball_release_frames = 0
+		_ball_release_offset = Vector3.ZERO
+		ball_root.transform = Transform3D(Basis(ball_rot), held_pos)
+		return
+	if _was_holding_ball:
+		_was_holding_ball = false
+		var delta := _last_held_ball_pos - raw_pos
+		if delta.length() <= 0.45:
+			_ball_release_offset = delta
+			_ball_release_frames = 6
+		else:
+			_ball_release_offset = Vector3.ZERO
+			_ball_release_frames = 0
+	var final_pos := raw_pos
+	if _ball_release_frames > 0:
+		var t := float(_ball_release_frames) / 6.0
+		final_pos += _ball_release_offset * (t * t)
+		_ball_release_frames -= 1
+	ball_root.transform = Transform3D(Basis(ball_rot), final_pos)
 
 
 # The bridge relays the two card props the original Officials::Put() positions

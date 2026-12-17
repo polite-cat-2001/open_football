@@ -2158,9 +2158,36 @@ Dictionary GpfRuntimeNode::build_player(int player_id) const {
     result["owner_id"] = team_id >= 0
         ? player_owner_id(static_cast<Player *>(actor), team_id) : -1;
     result["pos"] = to_godot(actor->GetGeomPosition());
-    result["anim"] = String(actor->GetCurrentAnim()->anim->GetName().c_str());
+    const Anim *cur_anim = actor->GetCurrentAnim();
+    result["anim"] = (cur_anim && cur_anim->anim)
+        ? String(cur_anim->anim->GetName().c_str()) : String("");
     result["frame"] = actor->GetFrameNum();
     result["function"] = (int)actor->GetCurrentFunctionType();
+
+    if (role == "goalkeeper" && cur_anim && cur_anim->anim) {
+        const int cur_frame = actor->GetFrameNum();
+        const int touch_frame = cur_anim->touchFrame;
+        result["gk_touch_frame"] = touch_frame;
+        result["gk_frame_count"] = cur_anim->anim->GetEffectiveFrameCount();
+        result["gk_retain_out"] = String(cur_anim->anim->GetVariable("outgoing_retain_state").c_str());
+        result["gk_retain_in"] = String(cur_anim->anim->GetVariable("incoming_retain_state").c_str());
+        result["gk_drop_frame"] = atoi(cur_anim->anim->GetVariable("drop_frame").c_str());
+        result["gk_has_ball"] = (match->GetBallRetainer() == actor);
+        result["gk_ball_pos"] = to_godot(match->GetBall()->Predict(0));
+        result["gk_ball_vel"] = to_godot(match->GetBall()->GetMovement());
+        blunted::Vector3 anim_touch_pos(0.0f, 0.0f, 0.0f);
+        if (touch_frame >= 0) {
+            anim_touch_pos = cur_anim->touchPos + cur_anim->positionOffset;
+        }
+        blunted::Vector3 live_touch_pos = anim_touch_pos;
+        if (actor->GetCurrentFunctionType() == e_FunctionType_Deflect &&
+            touch_frame >= 0 && cur_frame <= touch_frame) {
+            const int dt_ms = std::min((touch_frame - cur_frame) * 10, 2000);
+            live_touch_pos = match->GetBall()->Predict(dt_ms);
+        }
+        result["gk_touch_pos"] = to_godot(live_touch_pos);
+        result["gk_anim_touch_pos"] = to_godot(anim_touch_pos);
+    }
 
     Array bones;
     const auto &node_map = actor->GetNodeMap();
