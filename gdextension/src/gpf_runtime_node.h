@@ -1,5 +1,6 @@
 #pragma once
 
+#include <godot_cpp/classes/audio_stream_wav.hpp>
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/variant/array.hpp>
@@ -104,6 +105,22 @@ private:
     blunted::Vector3 goal_net_prev_ball;
     unsigned long goal_net_prev_time_ms = 0;
     bool goal_nets_ready = false;
+
+    // Match audio routed through Godot's AudioServer (AudioStreamPlayer
+    // children on this node) instead of OpenAL. Using ObjectIDs avoids raw
+    // dangling pointers during scene teardown.
+    struct AudioVoice {
+        Ref<AudioStreamWAV> stream;
+        uint64_t player_id = 0;
+        int loop_end_frames = 0;
+        float gain = 0.1f;
+        float pitch = 1.0f;
+        bool loop = false;
+    };
+    bool using_godot_audio = false;
+    std::map<int, AudioVoice> audio_voices;
+    void drain_audio_commands();
+    void silence_audio_voices();
 
     bool start_runtime();
     bool start_match_prepare();

@@ -1,12 +1,18 @@
 #include "gpf_runtime_node.h"
+#include "godot_audio_renderer.h"
 
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/core/object.hpp>
 #include <godot_cpp/classes/audio_server.hpp>
+#include <godot_cpp/classes/audio_stream_player.hpp>
+#include <godot_cpp/classes/audio_stream_wav.hpp>
 #include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/os.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
 #include "blunted.hpp"
+#include "systems/audio/audio_system.hpp"
 #include "gamecontext.hpp"
 #include "gametask.hpp"
 #include "hid/ihidevice.hpp"
@@ -385,6 +391,9 @@ void GpfRuntimeNode::_ready() {
 }
 
 void GpfRuntimeNode::_process(double delta) {
+    if (using_godot_audio) {
+        drain_audio_commands();
+    }
     if (!runtime_ready || manual_step || !match) {
         return;
     }
@@ -558,7 +567,157 @@ void GpfRuntimeNode::set_audio_volume(float value) {
     if (!runtime_ready) {
         return;
     }
+    // When match audio goes through Godot's AudioServer, Master bus volume/mute
+    // (SettingsStore.apply_audio) already scales everything uniformly — keep
+    // C++ audio_volume at 1.0 to avoid attenuating match audio twice.
+    if (using_godot_audio) {
+        GetConfiguration()->Set("audio_volume", 1.0f);
+        return;
+    }
     GetConfiguration()->Set("audio_volume", std::clamp(value, 0.0f, 1.0f));
+}
+
+void GpfRuntimeNode::drain_audio_commands() {
+    if (!is_inside_tree()) {
+        return;
+    }
+    std::vector<GodotAudioCommand> commands = GodotAudioBridge::drain();
+    if (commands.empty()) {
+        return;
+    }
+    auto lookup_player = [](uint64_t player_id) -> AudioStreamPlayer * {
+        if (player_id == 0) {
+            return nullptr;
+        }
+        return Object::cast_to<AudioStreamPlayer>(ObjectDB::get_instance(player_id));
+    };
+
+    for (const GodotAudioCommand &cmd : commands) {
+        switch (cmd.type) {
+        case GodotAudioCommand::Type::Create: {
+            auto existing = audio_voices.find(cmd.id);
+            if (existing != audio_voices.end()) {
+                if (AudioStreamPlayer *old_player = lookup_player(existing->second.player_id)) {
+                    old_player->stop();
+                    old_player->queue_free();
+                }
+                audio_voices.erase(existing);
+            }
+            Ref<AudioStreamWAV> wav;
+            wav.instantiate();
+            PackedByteArray data;
+            data.resize(static_cast<int64_t>(cmd.pcm.size()));
+            if (!cmd.pcm.empty()) {
+                std::memcpy(data.ptrw(), cmd.pcm.data(), cmd.pcm.size());
+            }
+            wav->set_data(data);
+            wav->set_format(cmd.bits == 8 ? AudioStreamWAV::FORMAT_8_BITS : AudioStreamWAV::FORMAT_16_BITS);
+            wav->set_stereo(cmd.channels == 2);
+            wav->set_mix_rate(static_cast<int32_t>(cmd.frequency));
+            const int bytes_per_frame = (cmd.bits / 8) * cmd.channels;
+            const int total_frames = (bytes_per_frame > 0)
+                ? static_cast<int>(cmd.pcm.size() / static_cast<size_t>(bytes_per_frame))
+                : 0;
+            wav->set_loop_mode(AudioStreamWAV::LOOP_DISABLED);
+            wav->set_loop_begin(0);
+            wav->set_loop_end(total_frames);
+
+            AudioStreamPlayer *player = memnew(AudioStreamPlayer);
+            player->set_name(String("GpfAudio_") + String::num_int64(cmd.id));
+            player->set_process_mode(Node::PROCESS_MODE_ALWAYS);
+            player->set_bus(StringName("Master"));
+            player->set_stream(wav);
+            player->set_volume_linear(0.1f);
+            player->set_pitch_scale(1.0f);
+            add_child(player);
+
+            AudioVoice voice;
+            voice.stream = wav;
+            voice.player_id = player->get_instance_id();
+            voice.loop_end_frames = total_frames;
+            voice.gain = 0.1f;
+            voice.pitch = 1.0f;
+            voice.loop = false;
+            audio_voices[cmd.id] = std::move(voice);
+            break;
+        }
+        case GodotAudioCommand::Type::Delete: {
+            auto it = audio_voices.find(cmd.id);
+            if (it != audio_voices.end()) {
+                if (AudioStreamPlayer *player = lookup_player(it->second.player_id)) {
+                    player->stop();
+                    player->queue_free();
+                }
+                audio_voices.erase(it);
+            }
+            break;
+        }
+        case GodotAudioCommand::Type::Play: {
+            auto it = audio_voices.find(cmd.id);
+            if (it != audio_voices.end()) {
+                if (AudioStreamPlayer *player = lookup_player(it->second.player_id)) {
+                    if (player->is_inside_tree()) {
+                        player->play(0.0f);
+                    }
+                }
+            }
+            break;
+        }
+        case GodotAudioCommand::Type::SetParam: {
+            auto it = audio_voices.find(cmd.id);
+            if (it == audio_voices.end()) {
+                break;
+            }
+            AudioVoice &voice = it->second;
+            AudioStreamPlayer *player = lookup_player(voice.player_id);
+            switch (cmd.param) {
+            case blunted::e_AudioRenderer_SourceParameter_Gain:
+                voice.gain = std::max(0.0f, cmd.value);
+                if (player) {
+                    player->set_volume_linear(voice.gain);
+                }
+                break;
+            case blunted::e_AudioRenderer_SourceParameter_Pitch:
+                voice.pitch = std::max(0.01f, cmd.value);
+                if (player) {
+                    player->set_pitch_scale(voice.pitch);
+                }
+                break;
+            case blunted::e_AudioRenderer_SourceParameter_Loop: {
+                const bool want_loop = (std::lround(cmd.value) != 0);
+                if (want_loop != voice.loop) {
+                    voice.loop = want_loop;
+                    if (voice.stream.is_valid()) {
+                        voice.stream->set_loop_mode(
+                            want_loop ? AudioStreamWAV::LOOP_FORWARD : AudioStreamWAV::LOOP_DISABLED);
+                        voice.stream->set_loop_begin(0);
+                        voice.stream->set_loop_end(voice.loop_end_frames);
+                    }
+                }
+                break;
+            }
+            default:
+                break;
+            }
+            break;
+        }
+        }
+    }
+}
+
+void GpfRuntimeNode::silence_audio_voices() {
+    if (!using_godot_audio) {
+        return;
+    }
+    drain_audio_commands();
+    for (auto &kv : audio_voices) {
+        kv.second.gain = 0.0f;
+        if (AudioStreamPlayer *player = Object::cast_to<AudioStreamPlayer>(
+                ObjectDB::get_instance(kv.second.player_id))) {
+            player->set_volume_linear(0.0f);
+            player->stop();
+        }
+    }
 }
 
 void GpfRuntimeNode::refresh_human_controllers() {
@@ -1122,14 +1281,22 @@ bool GpfRuntimeNode::start_runtime() {
     Properties *config = new Properties();
     config->LoadFile("football.config");
     config->Set("graphics3d_renderer", "mock");
-    // The original runtime plays its own match sounds through OpenAL, which logs
-    // a fatal error and calls exit(1) when there is no output device. Headless
-    // and device-less machines keep the no-op mock instead.
+    // Route match audio through Godot's AudioServer in windowed runs instead of
+    // OpenAL. That way crowd, whistle and ball sounds share the exact same
+    // system output device (and hot-switching when headphones connect/change)
+    // and Master bus as the menu music. Headless keeps the no-op mock.
     DisplayServer *display_server = DisplayServer::get_singleton();
     const bool headless = display_server && display_server->get_name() == "headless";
-    AudioServer *audio_server = AudioServer::get_singleton();
-    const bool has_audio_output = audio_server && !audio_server->get_output_device_list().is_empty();
-    config->Set("audio_renderer", (headless || !has_audio_output) ? "mock" : "openal");
+    if (headless) {
+        using_godot_audio = false;
+        blunted::AudioSystem::SetCustomRendererFactory(nullptr);
+        config->Set("audio_renderer", "mock");
+    } else {
+        using_godot_audio = true;
+        blunted::AudioSystem::SetCustomRendererFactory(&create_godot_audio_renderer);
+        config->Set("audio_renderer", "custom");
+        config->Set("audio_volume", 1.0f);
+    }
     config->Set("match_difficulty", 0.8f);
     config->Set("match_duration", match_duration);
     config->Set("debug", false);
@@ -1404,6 +1571,9 @@ bool GpfRuntimeNode::start_match_finalize() {
     goal_nets_ready = true;
 
     match->SetPresentationClock(true, TICK_MS, TICK_MS);
+    if (using_godot_audio) {
+        drain_audio_commands();
+    }
     return true;
 }
 
@@ -1416,6 +1586,7 @@ void GpfRuntimeNode::stop_match() {
     // Safe to call repeatedly: GameTask only tears down when a match exists.
     gameTask->Action(e_GameTaskMessage_StopMatch);
     match = nullptr;
+    silence_audio_voices();
     // A pre-match plan that was never handed to a Match must be released here.
     clear_prematch_plan_data();
     sim_time_ms = 0;
@@ -3088,4 +3259,6 @@ void open_football_shutdown_runtime() {
     // renderer and audio threads are joined and TTF/SDL quit. It sleeps 1 s
     // before destroying the environment manager; acceptable once, at exit.
     blunted::Exit();
+    blunted::AudioSystem::SetCustomRendererFactory(nullptr);
+    GodotAudioBridge::clear();
 }
