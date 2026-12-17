@@ -478,6 +478,185 @@ func solve(clip: GpfAnimClip, frame_f: float, target_ball_pos: Vector3) -> Dicti
 	return {"pose": pose, "stats": stats}
 
 
+# Live-match solver: operates directly on a runtime skeleton pose dictionary (no GpfAnimClip
+# needed) so both original GPF clips and new Mixamo clips get identical 3-zone IK, grip clearance,
+# and ground-floor clamping in live matches and goal replays.
+func solve_live_deflect(
+	raw_pose: Dictionary,
+	frame_f: float,
+	touch_frame: int,
+	is_holdball: bool,
+	target_ball_pos: Vector3,
+	reach_gate: float = 1.0,
+	has_ball: bool = false
+) -> Dictionary:
+	var pose := _clone_pose(raw_pose)
+	var raw_fk := compute_fk(raw_pose)
+	var safe_ball := Vector3(target_ball_pos.x, target_ball_pos.y, maxf(BALL_RADIUS, target_ball_pos.z))
+	var plan := _resolve_live_arm_plan(raw_fk, safe_ball, is_holdball)
+	var active_arms: Array[String] = plan["arms"]
+	var arm_weights: Dictionary = plan["weights"]
+	var primary_arm: String = plan["primary"]
+	var w := temporal_weight(frame_f, touch_frame, is_holdball) * clampf(ik_strength, 0.0, 1.0) * clampf(reach_gate, 0.0, 1.0)
+
+	if enabled and w > 1e-4 and touch_frame >= 0:
+		var arm_targets := _compute_arm_targets(raw_fk, raw_fk, active_arms, arm_weights, primary_arm, safe_ball, is_holdball)
+
+		if torso_follow > 0.001:
+			var fk_pre := compute_fk(pose)
+			var middle_tf: Transform3D = fk_pre["middle"]
+			var body_tf: Transform3D = fk_pre["body"]
+			var raw_center := Vector3.ZERO
+			var desired_center := Vector3.ZERO
+			var w_sum := 0.0
+			for side in active_arms:
+				var sw := float(arm_weights.get(side, 1.0))
+				raw_center += (fk_pre[side + "_palm"] as Transform3D).origin * sw
+				desired_center += (arm_targets[side] as Vector3) * sw
+				w_sum += sw
+			if w_sum > 1e-4:
+				raw_center /= w_sum
+				desired_center /= w_sum
+				var v_from := raw_center - middle_tf.origin
+				var v_to := desired_center - middle_tf.origin
+				if v_from.length() > 0.15 and v_to.length() > 0.15:
+					var world_delta := _shortest_arc(v_from.normalized(), v_to.normalized())
+					var axis := world_delta.get_axis()
+					var angle := world_delta.get_angle()
+					var clamped_angle := minf(angle * torso_follow * w, deg_to_rad(max_torso_deg))
+					if clamped_angle > 1e-4 and axis.length_squared() > 0.5:
+						var world_rot := Quaternion(axis.normalized(), clamped_angle)
+						var new_middle_world := (world_rot * middle_tf.basis.get_rotation_quaternion()).normalized()
+						var body_rot := body_tf.basis.get_rotation_quaternion().normalized()
+						pose["middle"]["rot"] = (body_rot.inverse() * new_middle_world).normalized()
+
+		for side in active_arms:
+			var side_w := w * float(arm_weights.get(side, 1.0))
+			if side_w <= 1e-4:
+				continue
+			_solve_single_arm(pose, compute_fk(pose), side, arm_targets[side], side_w)
+
+	if enabled and (has_ball or (is_holdball and touch_frame >= 0 and frame_f >= float(touch_frame))):
+		_apply_live_grip_spread(pose, 1.0)
+
+	if enforce_ground_floor:
+		_enforce_arm_ground_floor(pose)
+
+	var final_fk := compute_fk(pose)
+	return {
+		"pose": pose,
+		"fk": final_fk,
+		"ik_weight": w if enabled else 0.0,
+		"arms_list": active_arms,
+		"arm_weights": arm_weights,
+		"primary_arm": primary_arm,
+		"ik_zone": int(plan["zone"]),
+	}
+
+
+func apply_live_grip_and_floor(raw_pose: Dictionary, apply_grip: bool = true) -> Dictionary:
+	var pose := _clone_pose(raw_pose)
+	if enabled and apply_grip:
+		var fk := compute_fk(pose)
+		var pd := ((fk["left_palm"] as Transform3D).origin - (fk["right_palm"] as Transform3D).origin).length()
+		var u := clampf((0.36 - pd) / 0.11, 0.0, 1.0)
+		var ramp := u * u * (3.0 - 2.0 * u)
+		if ramp > 0.01:
+			_apply_live_grip_spread(pose, ramp)
+	if enforce_ground_floor:
+		_enforce_arm_ground_floor(pose)
+	return {"pose": pose, "fk": compute_fk(pose)}
+
+
+func _resolve_live_arm_plan(fk: Dictionary, target_ball_pos: Vector3, is_holdball: bool) -> Dictionary:
+	var weights := {"left": 0.0, "right": 0.0}
+	var arms: Array[String] = []
+	if is_holdball:
+		weights["left"] = 1.0
+		weights["right"] = 1.0
+		arms.append("left")
+		arms.append("right")
+		return {"weights": weights, "primary": "right", "arms": arms, "zone": 1}
+
+	var sh_l: Vector3 = (fk["left_shoulder"] as Transform3D).origin
+	var sh_r: Vector3 = (fk["right_shoulder"] as Transform3D).origin
+	var pl_l: Vector3 = (fk["left_palm"] as Transform3D).origin
+	var pl_r: Vector3 = (fk["right_palm"] as Transform3D).origin
+	var d_sh_l := maxf(0.0, (target_ball_pos - sh_l).length() - BALL_RADIUS)
+	var d_sh_r := maxf(0.0, (target_ball_pos - sh_r).length() - BALL_RADIUS)
+	var d_pl_l := (target_ball_pos - pl_l).length()
+	var d_pl_r := (target_ball_pos - pl_r).length()
+
+	var mid_sh_z := 0.5 * (sh_l.z + sh_r.z)
+	var shoulder_tilt := absf(sh_l.z - sh_r.z)
+	var is_high_dive := top_hand_rule and target_ball_pos.z >= 1.15 and shoulder_tilt > 0.12 and target_ball_pos.z > mid_sh_z + 0.14
+	var primary := "left"
+	var used_top_hand := false
+	if is_high_dive:
+		var top_side := "left" if sh_l.z > sh_r.z else "right"
+		var top_d := d_sh_l if top_side == "left" else d_sh_r
+		var bot_d := d_sh_r if top_side == "left" else d_sh_l
+		if top_d <= bot_d + 0.32:
+			primary = top_side
+			used_top_hand = true
+		else:
+			primary = "right" if top_side == "left" else "left"
+	else:
+		var score_l := d_sh_l * 0.75 + d_pl_l * 0.25
+		var score_r := d_sh_r * 0.75 + d_pl_r * 0.25
+		primary = "left" if score_l <= score_r else "right"
+
+	var secondary := "right" if primary == "left" else "left"
+	var d_prim := d_sh_l if primary == "left" else d_sh_r
+	var d_sec := d_sh_r if secondary == "right" else d_sh_l
+	var upper_sh_z := maxf(sh_l.z, sh_r.z)
+	var high_corner_penalty := clampf((target_ball_pos.z - upper_sh_z) * 0.45, 0.0, 0.22) if used_top_hand else 0.0
+	var effective_d_sec := d_sec + high_corner_penalty
+	var raw_palm_close := (pl_l - pl_r).length() <= 0.45
+	var zone1_limit := (MAX_ARM_REACH - 0.04) if used_top_hand else (MAX_ARM_REACH + (0.10 if raw_palm_close else 0.05))
+	var zone2_limit := (MAX_ARM_REACH + 0.14) if used_top_hand else (zone1_limit + 0.18)
+	var extreme_top_stretch := used_top_hand and d_prim >= MAX_ARM_REACH * 0.95
+
+	var sec_w := 0.0
+	var zone := 3
+	if not extreme_top_stretch and effective_d_sec <= zone1_limit:
+		sec_w = 1.0
+		zone = 1
+	elif not extreme_top_stretch and effective_d_sec <= zone2_limit:
+		var u := (effective_d_sec - zone1_limit) / maxf(0.01, zone2_limit - zone1_limit)
+		sec_w = (1.0 - u) * (1.0 - u) * 0.65
+		zone = 2
+	weights[primary] = 1.0
+	arms.append(primary)
+	if sec_w > 0.04:
+		weights[secondary] = sec_w
+		arms.append(secondary)
+	return {"weights": weights, "primary": primary, "arms": arms, "zone": zone}
+
+
+func _apply_live_grip_spread(pose: Dictionary, ramp_weight: float) -> void:
+	if ramp_weight <= 1e-4:
+		return
+	var fk := compute_fk(pose)
+	var p_l: Vector3 = (fk["left_palm"] as Transform3D).origin
+	var p_r: Vector3 = (fk["right_palm"] as Transform3D).origin
+	var diff := p_l - p_r
+	var cur_dist := diff.length()
+	if cur_dist >= MIN_CATCH_PALM_DIST + 0.055:
+		return
+	var u_close := clampf((MIN_CATCH_PALM_DIST + 0.055 - cur_dist) / 0.055, 0.0, 1.0)
+	var close_fade := u_close * u_close * (3.0 - 2.0 * u_close)
+	var sh_l: Vector3 = (fk["left_shoulder"] as Transform3D).origin
+	var sh_r: Vector3 = (fk["right_shoulder"] as Transform3D).origin
+	var sh_horiz := Vector3(sh_l.x - sh_r.x, sh_l.y - sh_r.y, 0.0)
+	var sep_dir := sh_horiz.normalized() if sh_horiz.length_squared() > 1e-4 else Vector3(1.0, 0.0, 0.0)
+	var mid := (p_l + p_r) * 0.5
+	var half_span := maxf(cur_dist * 0.5, MIN_CATCH_PALM_DIST * 0.5)
+	var eff_w := ramp_weight * close_fade
+	_solve_single_arm(pose, fk, "left", mid + sep_dir * half_span, eff_w)
+	_solve_single_arm(pose, compute_fk(pose), "right", mid - sep_dir * half_span, eff_w)
+
+
 func _compute_arm_targets(
 	raw_fk: Dictionary,
 	touch_fk: Dictionary,

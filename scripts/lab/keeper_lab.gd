@@ -52,6 +52,8 @@ var _ghost_root: Node3D
 var _ghost_segments: Dictionary = {}
 var _trajectory_mesh: MeshInstance3D
 var _deflect_trajectory_mesh: MeshInstance3D
+var _claim_zone_mesh: MeshInstance3D
+var _claim_zone_mat: StandardMaterial3D
 
 # Data & playback state
 var _anim_root: String = ""
@@ -82,6 +84,7 @@ var _gk_skill: float = 0.75
 var _allow_power_through: bool = true
 var _show_ghost: bool = true
 var _show_markers: bool = true
+var _show_claim_zone: bool = false
 var _wear_gloves: bool = true
 
 # Cached shot kinematics (computed per clip + target offset)
@@ -168,7 +171,9 @@ var _hud_gap_raw: Label
 var _hud_gap_ik: Label
 var _hud_deltas: Label
 var _hud_deflect: Label
+var _hud_claim: Label
 var _hud_outcome: Label
+var _claim_zone_chk: CheckBox
 var _updating_ui: bool = false
 
 
@@ -298,8 +303,10 @@ func load_clip_by_path(path: String, label: String = "") -> bool:
 		return false
 	_base_clip = loaded
 	# Auto-stage gk_miss 2.6 m off the goal line with a looping chip ("за шиворот")
-	# so you immediately see the lob drop over his outstretched gloves under the crossbar!
-	var is_miss_lob := loaded.display_name.to_lower().contains("gk_miss")
+	# and catch_out_jump with a high flank cross + Cross Claim Zone visualization!
+	var low_name := loaded.display_name.to_lower()
+	var is_miss_lob := low_name.contains("gk_miss")
+	var is_cross_claim := low_name.contains("catch_out_jump")
 	if is_miss_lob:
 		_keeper_advance_y = 3.2
 		_use_abs_target = false
@@ -309,11 +316,33 @@ func load_clip_by_path(path: String, label: String = "") -> bool:
 		_origin_dist = 16.5
 		_origin_z = 0.11
 		_shot_speed = 12.0
+		_show_claim_zone = false
+	elif is_cross_claim:
+		_keeper_advance_y = 2.0
+		_use_abs_target = false
+		_target_offset = Vector3.ZERO
+		_use_custom_origin = true
+		_origin_x = 18.0
+		_origin_dist = 9.5
+		_origin_z = 0.11
+		_shot_speed = 15.0
+		_show_claim_zone = true
+		_set_speed(1.35)
+		_cam_pivot = Vector3(0.0, 1.35, -2.6)
+		_cam_yaw = -0.45
+		_cam_pitch = 0.28
+		_cam_dist = 11.5
+		_update_camera()
 	else:
+		_show_claim_zone = low_name.contains("catch_top_jump")
 		if _keeper_advance_y > 0.01:
 			_keeper_advance_y = 0.0
 			_use_custom_origin = false
 			_shot_speed = 26.0
+	if _claim_zone_chk != null:
+		_updating_ui = true
+		_claim_zone_chk.button_pressed = _show_claim_zone
+		_updating_ui = false
 	_sync_keeper_advance_ui()
 	_sync_origin_ui()
 	if _shot_speed_slider != null:
@@ -326,7 +355,7 @@ func load_clip_by_path(path: String, label: String = "") -> bool:
 
 
 func set_keeper_advance(meters: float) -> void:
-	_keeper_advance_y = clampf(meters, 0.0, 4.5)
+	_keeper_advance_y = clampf(meters, 0.0, 9.0)
 	_sync_keeper_advance_ui()
 	_recompute_shot_and_touch_cache()
 	_evaluate_and_render()
@@ -577,6 +606,20 @@ func _build_stage() -> void:
 
 	# White goal frame (7.4 m x 2.5 m x 2.55 m) + translucent net behind the keeper at Y = GOAL_LINE_Y.
 	_build_goal_frame(pitch_root)
+
+	# Cross-Claim Zone overlay (shows keeper's high-cross / corner claim territory in front of goal).
+	_claim_zone_mesh = MeshInstance3D.new()
+	var cz_box := BoxMesh.new()
+	cz_box.size = Vector3(17.0, 8.5, 0.012)
+	_claim_zone_mesh.mesh = cz_box
+	_claim_zone_mat = StandardMaterial3D.new()
+	_claim_zone_mat.albedo_color = Color(0.18, 0.92, 0.62, 0.24)
+	_claim_zone_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_claim_zone_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_claim_zone_mesh.material_override = _claim_zone_mat
+	_claim_zone_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_claim_zone_mesh.visible = _show_claim_zone
+	pitch_root.add_child(_claim_zone_mesh)
 
 
 func _add_line_strip(parent: Node3D, mat: Material, pos: Vector3, size: Vector3) -> void:
@@ -915,10 +958,10 @@ func _populate_anim_list() -> void:
 	for i in _filtered_entries.size():
 		var name_str := String(_filtered_entries[i]["name"])
 		_anim_opt.add_item(name_str)
-		# Pick gk_drop_kick (or fallback gk_throw_overhand / diving_save_9) as the initial showcase clip.
-		if name_str.ends_with("gk_drop_kick"):
+		# Pick catch_out_jump (or fallback gk_drop_kick / diving_save_9) as the initial showcase clip.
+		if name_str.ends_with("catch_out_jump"):
 			default_idx = i
-		elif default_idx == 0 and (name_str.ends_with("gk_throw_overhand") or name_str.ends_with("diving_save_9") or name_str.ends_with("090_midheight_deflect_far")):
+		elif default_idx == 0 and (name_str.ends_with("gk_drop_kick") or name_str.ends_with("diving_save_9") or name_str.ends_with("090_midheight_deflect_far")):
 			default_idx = i
 	if _anim_opt.item_count > 0:
 		_anim_opt.select(default_idx)
@@ -1112,8 +1155,8 @@ func _recompute_shot_and_touch_cache() -> void:
 		if _use_custom_origin:
 			_shot_start = Vector3(_origin_x, GOAL_LINE_Y - _origin_dist, _origin_z)
 			var raw_dist := (target - _shot_start).length()
-			# Allow longer flight times (negative launch frame) for slow looping chips/lobs!
-			flight_t = clampf(raw_dist / spd, 0.14, 1.50)
+			# Allow longer flight times (negative launch frame) for slow looping chips, crosses & corners!
+			flight_t = clampf(raw_dist / spd, 0.14, 2.40)
 			_shot_launch_frame = float(_clip.touch_frame) - flight_t * 100.0
 		else:
 			var in_dir := _clip.incoming_ball_direction()
@@ -1813,6 +1856,45 @@ func _update_hud() -> void:
 					_hud_outcome.modulate = Color(1.0, 0.32, 0.32)
 
 
+	_update_claim_zone_visual(_target_ball_pos())
+
+
+func _update_claim_zone_visual(target: Vector3) -> void:
+	var zone_depth := lerpf(5.8, 10.5, clampf(_gk_skill, 0.15, 1.0))
+	var zone_half_w := 8.5
+	var target_depth := GOAL_LINE_Y - target.y
+	var target_lat := absf(target.x)
+	var in_zone := (target_depth >= 0.4 and target_depth <= zone_depth and target_lat <= zone_half_w)
+	var high_cross := (target.z >= 1.60 and target.z <= 2.75)
+	var t_flight := maxf(0.0, (float(_clip.touch_frame) - _shot_launch_frame) * 0.01) if _clip != null else 0.0
+	var run_dist := maxf(0.0, (Vector2(target.x, target.y) - Vector2(0.0, -_keeper_advance_y)).length())
+	var gk_max_v := lerpf(4.6, 6.2, clampf(_gk_skill, 0.15, 1.0))
+	var t_gk := run_dist / gk_max_v
+	var can_claim := in_zone and high_cross and (t_flight >= 0.35) and (t_gk <= t_flight + 0.12)
+
+	if _claim_zone_mesh != null:
+		_claim_zone_mesh.visible = _show_claim_zone
+		var bm := _claim_zone_mesh.mesh as BoxMesh
+		if bm != null:
+			bm.size = Vector3(zone_half_w * 2.0, zone_depth, 0.012)
+		_claim_zone_mesh.position = Vector3(0.0, GOAL_LINE_Y - zone_depth * 0.5, 0.008)
+		if _claim_zone_mat != null:
+			_claim_zone_mat.albedo_color = Color(0.18, 0.92, 0.60, 0.26) if can_claim else Color(1.0, 0.52, 0.18, 0.22)
+
+	if _hud_claim != null:
+		_hud_claim.visible = _show_claim_zone
+		if _show_claim_zone:
+			var reason := "RUN OUT & CLAIM" if can_claim else (
+				"STAY ON LINE (outside %.1fm zone)" % zone_depth if not in_zone else (
+					"STAY ON LINE (height %.2fm)" % target.z if not high_cross else "STAY ON LINE (too fast)"
+				)
+			)
+			_hud_claim.text = "Claim Zone %.1fm (GK %d%%) | tgt d=%.1fm z=%.2fm -> %s" % [
+				zone_depth, int(roundf(_gk_skill * 100.0)), target_depth, target.z, reason
+			]
+			_hud_claim.modulate = Color(0.32, 0.98, 0.65) if can_claim else Color(1.0, 0.62, 0.25)
+
+
 # ---------------------------------------------------------------------------
 # UI construction
 # ---------------------------------------------------------------------------
@@ -1917,7 +1999,7 @@ func _build_ui() -> void:
 
 	var spd_row := HBoxContainer.new()
 	vbox.add_child(spd_row)
-	for spd in [0.1, 0.25, 0.5, 1.0]:
+	for spd in [0.25, 0.5, 1.0, 1.35]:
 		var sb := Button.new()
 		sb.text = str(spd) + "x"
 		sb.toggle_mode = true
@@ -2080,7 +2162,7 @@ func _build_ui() -> void:
 	)
 	vbox.add_child(_origin_custom_chk)
 
-	var sx := _add_slider_row(vbox, "From X", -16.0, 16.0, 0.5, _origin_x, "%+.1f m", func(v: float) -> void:
+	var sx := _add_slider_row(vbox, "From X", -26.0, 26.0, 0.5, _origin_x, "%+.1f m", func(v: float) -> void:
 		_origin_x = v
 		_use_custom_origin = true
 		_origin_custom_chk.button_pressed = true
@@ -2090,7 +2172,7 @@ func _build_ui() -> void:
 	_orig_x_slider = sx["slider"]
 	_orig_x_val = sx["label"]
 
-	var sd := _add_slider_row(vbox, "Distance", 5.0, 26.0, 0.5, _origin_dist, "%.1f m", func(v: float) -> void:
+	var sd := _add_slider_row(vbox, "Distance", 0.5, 28.0, 0.5, _origin_dist, "%.1f m", func(v: float) -> void:
 		_origin_dist = v
 		_use_custom_origin = true
 		_origin_custom_chk.button_pressed = true
@@ -2110,7 +2192,7 @@ func _build_ui() -> void:
 	_orig_z_slider = sz["slider"]
 	_orig_z_val = sz["label"]
 
-	var ka := _add_slider_row(vbox, "Keeper Out", 0.0, 4.5, 0.1, _keeper_advance_y, "%.1f m", func(v: float) -> void:
+	var ka := _add_slider_row(vbox, "Keeper Out", 0.0, 9.0, 0.1, _keeper_advance_y, "%.1f m", func(v: float) -> void:
 		_keeper_advance_y = v
 		_sync_keeper_advance_ui()
 		_recompute_shot_and_touch_cache()
@@ -2154,6 +2236,45 @@ func _build_ui() -> void:
 		var pz: float = op[3]
 		ob.pressed.connect(func() -> void: set_custom_origin(px, pd, pz))
 		orig_presets.add_child(ob)
+
+	var cross_presets := HBoxContainer.new()
+	vbox.add_child(cross_presets)
+	for cp in [
+		["Corner L", 22.0, 0.6, 14.0],
+		["Corner R", -22.0, 0.6, 14.0],
+		["Cross L", 18.0, 9.5, 15.0],
+		["Cross R", -18.0, 9.5, 15.0],
+	]:
+		var cb_x := Button.new()
+		cb_x.text = String(cp[0])
+		cb_x.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var cx: float = cp[1]
+		var cd: float = cp[2]
+		var cspd: float = cp[3]
+		cb_x.pressed.connect(func() -> void:
+			_shot_speed = cspd
+			if _shot_speed_slider != null:
+				_updating_ui = true
+				_shot_speed_slider.value = _shot_speed
+				_shot_speed_val.text = "%.0f m/s" % _shot_speed
+				_updating_ui = false
+			_show_claim_zone = true
+			if _claim_zone_chk != null:
+				_updating_ui = true
+				_claim_zone_chk.button_pressed = true
+				_updating_ui = false
+			set_custom_origin(cx, cd, 0.11)
+		)
+		cross_presets.add_child(cb_x)
+
+	_claim_zone_chk = CheckBox.new()
+	_claim_zone_chk.text = "Show Cross Claim Zone"
+	_claim_zone_chk.button_pressed = _show_claim_zone
+	_claim_zone_chk.toggled.connect(func(on: bool) -> void:
+		_show_claim_zone = on
+		_evaluate_and_render()
+	)
+	vbox.add_child(_claim_zone_chk)
 
 	_ball_mode_opt = OptionButton.new()
 	_ball_mode_opt.add_item("Ball: Realistic Contact (misses if air gap)")
@@ -2379,10 +2500,10 @@ func _build_ui() -> void:
 	var hud_panel := PanelContainer.new()
 	hud_panel.anchor_left = 1.0
 	hud_panel.anchor_right = 1.0
-	hud_panel.offset_left = -380.0
+	hud_panel.offset_left = -410.0
 	hud_panel.offset_right = -14.0
 	hud_panel.offset_top = 14.0
-	hud_panel.offset_bottom = 212.0
+	hud_panel.offset_bottom = 240.0
 	hud_panel.add_theme_stylebox_override("panel", panel_style.duplicate())
 	canvas.add_child(hud_panel)
 
@@ -2417,6 +2538,11 @@ func _build_ui() -> void:
 	_hud_deflect.add_theme_font_size_override("font_size", 12)
 	_hud_deflect.modulate = Color(0.75, 0.92, 0.98)
 	hv.add_child(_hud_deflect)
+
+	_hud_claim = Label.new()
+	_hud_claim.add_theme_font_size_override("font_size", 12)
+	_hud_claim.visible = false
+	hv.add_child(_hud_claim)
 
 	_hud_outcome = Label.new()
 	_hud_outcome.add_theme_font_size_override("font_size", 14)

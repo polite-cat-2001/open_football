@@ -88,6 +88,12 @@ static func reset_wrists(skeleton: Skeleton3D) -> void:
 			wrist.basis = Basis.IDENTITY
 
 
+static func set_wrist_rotation(skeleton: Skeleton3D, side: String, q: Quaternion) -> void:
+	var wrist := _get_wrist_pivot(skeleton, side)
+	if wrist != null:
+		wrist.basis = Basis(q.normalized())
+
+
 # Procedurally rotates the glove WristPivot in local elbow space so the white latex palm faces
 # `desired_normal_raw` (in raw GPF coordinates), with smooth singularity-free clamping so the
 # wrist NEVER flips across ±180° or waves unnaturally during a dive.
