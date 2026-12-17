@@ -67,6 +67,7 @@ var player_labels: Dictionary = {}
 var controlled_id := -1
 var controlled_ids: Dictionary = {}
 var labels_visible := true
+var fix_root_z_scale := true
 var team_kits: Dictionary = {}
 
 var _appearance: Dictionary = {}
@@ -303,7 +304,11 @@ func apply_pose(id: int, player: Dictionary) -> void:
 		# model only, exactly like the original scales vertices, not the actor
 		# (humanoidbase.cpp:312-314,426).
 		if name == "player" and not is_equal_approx(model_scale, 1.0):
-			position /= model_scale
+			if fix_root_z_scale:
+				position.x /= model_scale
+				position.y /= model_scale
+			else:
+				position /= model_scale
 		skeleton.set_bone_pose_position(idx, position)
 		skeleton.set_bone_pose_rotation(idx, bone.get("rot", Quaternion.IDENTITY))
 	if String(player.get("role", "")) == "goalkeeper":

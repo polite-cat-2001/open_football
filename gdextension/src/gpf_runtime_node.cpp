@@ -324,6 +324,15 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("select_player", "player_id"), &GpfRuntimeNode::select_player);
     ClassDB::bind_method(D_METHOD("start_open_play", "player_id"), &GpfRuntimeNode::start_open_play);
     ClassDB::bind_method(D_METHOD("toggle_debug_park_opponents"), &GpfRuntimeNode::toggle_debug_park_opponents);
+    ClassDB::bind_method(D_METHOD("set_solo_dribble_mode", "enabled", "player_id"),
+                         &GpfRuntimeNode::set_solo_dribble_mode, DEFVAL(-1));
+    ClassDB::bind_method(D_METHOD("debug_reset_solo_dribble", "player_pos", "ball_offset"),
+                         &GpfRuntimeNode::debug_reset_solo_dribble);
+    ClassDB::bind_method(D_METHOD("set_ball_touch_debug", "cfg"), &GpfRuntimeNode::set_ball_touch_debug);
+    ClassDB::bind_method(D_METHOD("get_ball_touch_debug"), &GpfRuntimeNode::get_ball_touch_debug);
+    ClassDB::bind_method(D_METHOD("get_dribble_debug_info"), &GpfRuntimeNode::get_dribble_debug_info);
+    ClassDB::bind_method(D_METHOD("set_sim_time_scale", "scale"), &GpfRuntimeNode::set_sim_time_scale);
+    ClassDB::bind_method(D_METHOD("get_sim_time_scale"), &GpfRuntimeNode::get_sim_time_scale);
     ClassDB::bind_method(D_METHOD("begin_phase_break"), &GpfRuntimeNode::begin_phase_break);
     ClassDB::bind_method(D_METHOD("continue_after_phase_break"), &GpfRuntimeNode::continue_after_phase_break);
     ClassDB::bind_method(D_METHOD("clear_phase_break_pending"), &GpfRuntimeNode::clear_phase_break_pending);
@@ -409,7 +418,7 @@ void GpfRuntimeNode::_process(double delta) {
         return;
     }
 
-    accumulator_ms += delta * 1000.0;
+    accumulator_ms += delta * 1000.0 * sim_time_scale;
     accumulator_ms = std::min(accumulator_ms, 250.0);
 
     int steps = 0;
@@ -1393,6 +1402,9 @@ bool GpfRuntimeNode::start_match_prepare() {
     phase_break_pending = false;
     phase_break_next_phase = 0;
     park_opponents = false;
+    solo_dribble_mode = false;
+    solo_dribble_player_id = -1;
+    sim_time_scale = 1.0;
     replay_active = false;
     replay_moment_pending = false;
     goal_nets_ready = false;
@@ -1596,6 +1608,9 @@ void GpfRuntimeNode::stop_match() {
     phase_break_pending = false;
     phase_break_next_phase = 0;
     park_opponents = false;
+    solo_dribble_mode = false;
+    solo_dribble_player_id = -1;
+    sim_time_scale = 1.0;
     replay_active = false;
     replay_moment_pending = false;
     goal_nets_ready = false;
@@ -1677,6 +1692,28 @@ void GpfRuntimeNode::step_one_tick() {
     // parked off the pitch for every processed tick while the toggle is on.
     if (park_opponents && !match->GetPause()) {
         match->DebugParkOpponents(true);
+    }
+    if (solo_dribble_mode && !match->GetPause()) {
+        match->DebugParkAllExceptHuman(true, solo_dribble_player_id);
+        // Keep the ball gently inside the pitch so throw-ins/corners never interrupt practice.
+        blunted::Vector3 bpos = match->GetBall()->Predict(0);
+        blunted::Vector3 bmom = match->GetBall()->GetMovement();
+        bool bounced = false;
+        const float max_x = 50.5f;
+        const float max_y = 32.5f;
+        if (bpos.coords[0] > max_x) { bpos.coords[0] = max_x; bmom.coords[0] = -std::abs(bmom.coords[0]) * 0.45f; bounced = true; }
+        else if (bpos.coords[0] < -max_x) { bpos.coords[0] = -max_x; bmom.coords[0] = std::abs(bmom.coords[0]) * 0.45f; bounced = true; }
+        if (bpos.coords[1] > max_y) { bpos.coords[1] = max_y; bmom.coords[1] = -std::abs(bmom.coords[1]) * 0.45f; bounced = true; }
+        else if (bpos.coords[1] < -max_y) { bpos.coords[1] = -max_y; bmom.coords[1] = std::abs(bmom.coords[1]) * 0.45f; bounced = true; }
+        if (bounced) {
+            match->GetBall()->SetPosition(bpos);
+            match->GetBall()->SetMomentum(bmom);
+        }
+        if (match->IsInSetPiece() || !match->IsInPlay()) {
+            match->StopSetPiece();
+            match->SetGoalScored(false);
+            match->StartPlay();
+        }
     }
 
     // The original Referee switches to the next phase at the end of a period
@@ -2556,6 +2593,150 @@ bool GpfRuntimeNode::toggle_debug_park_opponents() {
     park_opponents = !park_opponents;
     match->DebugParkOpponents(park_opponents);
     return park_opponents;
+}
+
+void GpfRuntimeNode::set_solo_dribble_mode(bool enabled, int player_id) {
+    solo_dribble_mode = enabled;
+    solo_dribble_player_id = player_id;
+    if (!runtime_ready || !match) {
+        return;
+    }
+    match->DebugParkAllExceptHuman(enabled, player_id);
+}
+
+void GpfRuntimeNode::debug_reset_solo_dribble(const Vector3 &player_pos, const Vector3 &ball_offset) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    int pid = solo_dribble_player_id;
+    if (pid < 0) {
+        pid = get_human_player_id();
+    }
+    match->DebugResetSoloDribble(
+        pid,
+        blunted::Vector3((float)player_pos.x, (float)player_pos.y, (float)player_pos.z),
+        blunted::Vector3((float)ball_offset.x, (float)ball_offset.y, (float)ball_offset.z));
+}
+
+void GpfRuntimeNode::set_ball_touch_debug(const Dictionary &cfg) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    Match::BallTouchDebugConfig c = match->GetBallTouchDebug();
+    if (cfg.has("sync_humanoid_smoother")) {
+        c.syncHumanoidSmoother = (bool)cfg["sync_humanoid_smoother"];
+    }
+    if (cfg.has("fix_smuggle_discard")) {
+        c.fixSmuggleDiscard = (bool)cfg["fix_smuggle_discard"];
+    }
+    if (cfg.has("dribble_forward_smuggle_floor")) {
+        c.dribbleForwardSmuggleFloor = std::clamp((float)(double)cfg["dribble_forward_smuggle_floor"], 0.0f, 0.40f);
+    }
+    if (cfg.has("disable_controlled_ball_collisions")) {
+        c.disableControlledBallCollisions = (bool)cfg["disable_controlled_ball_collisions"];
+    }
+    if (cfg.has("fix_turn_ball_rollout")) {
+        c.fixTurnBallRollout = (bool)cfg["fix_turn_ball_rollout"];
+    }
+    if (cfg.has("fix_low_speed_dribble_spacing")) {
+        c.fixLowSpeedDribbleSpacing = (bool)cfg["fix_low_speed_dribble_spacing"];
+    }
+    if (cfg.has("walk_dribble_power_scale")) {
+        c.walkDribblePowerScale = std::clamp((float)(double)cfg["walk_dribble_power_scale"], 0.75f, 1.60f);
+    }
+    if (cfg.has("sprint_dribble_power_scale")) {
+        c.sprintDribblePowerScale = std::clamp((float)(double)cfg["sprint_dribble_power_scale"], 0.75f, 1.80f);
+    }
+    if (cfg.has("knock_on_multiplier")) {
+        c.knockOnMultiplier = std::clamp((float)(double)cfg["knock_on_multiplier"], 1.00f, 2.20f);
+    }
+    if (cfg.has("linear_friction_override")) {
+        const float lf = (float)(double)cfg["linear_friction_override"];
+        c.linearFrictionOverride = lf <= 0.0f ? 0.0f : std::clamp(lf, 0.50f, 5.00f);
+    }
+    match->SetBallTouchDebug(c);
+}
+
+Dictionary GpfRuntimeNode::get_ball_touch_debug() const {
+    Dictionary out;
+    if (!runtime_ready || !match) {
+        return out;
+    }
+    const Match::BallTouchDebugConfig &c = match->GetBallTouchDebug();
+    out["sync_humanoid_smoother"] = c.syncHumanoidSmoother;
+    out["fix_smuggle_discard"] = c.fixSmuggleDiscard;
+    out["dribble_forward_smuggle_floor"] = (double)c.dribbleForwardSmuggleFloor;
+    out["disable_controlled_ball_collisions"] = c.disableControlledBallCollisions;
+    out["fix_turn_ball_rollout"] = c.fixTurnBallRollout;
+    out["fix_low_speed_dribble_spacing"] = c.fixLowSpeedDribbleSpacing;
+    out["walk_dribble_power_scale"] = (double)c.walkDribblePowerScale;
+    out["sprint_dribble_power_scale"] = (double)c.sprintDribblePowerScale;
+    out["knock_on_multiplier"] = (double)c.knockOnMultiplier;
+    out["linear_friction_override"] = (double)c.linearFrictionOverride;
+    return out;
+}
+
+Dictionary GpfRuntimeNode::get_dribble_debug_info() const {
+    Dictionary out;
+    if (!runtime_ready || !match) {
+        return out;
+    }
+    const Match::LastTouchDebugInfo &lt = match->GetLastTouchDebug();
+    Dictionary last_touch;
+    last_touch["tick"] = (int64_t)lt.tick;
+    last_touch["player_id"] = lt.playerId;
+    last_touch["was_controlled_collision"] = lt.wasControlledCollision;
+    last_touch["anim"] = String(lt.animName.c_str());
+    last_touch["function"] = lt.functionType;
+    last_touch["frame"] = lt.frameNum;
+    last_touch["touch_frame"] = lt.touchFrame;
+    last_touch["ball_dist_m"] = (double)lt.ballDistAtTouch;
+    last_touch["smuggle_m"] = (double)lt.actionSmuggleLength;
+    last_touch["smuggle_offset_m"] = (double)lt.actionSmuggleOffsetLength;
+    last_touch["player_speed_mps"] = (double)lt.playerSpeed;
+    last_touch["ball_pos"] = to_godot(lt.ballPos);
+    last_touch["touch_pos"] = to_godot(lt.touchPos);
+    out["last_touch"] = last_touch;
+
+    const int pid = solo_dribble_player_id >= 0 ? solo_dribble_player_id : get_human_player_id();
+    Player *p = nullptr;
+    for (int t = 0; t < 2 && !p; ++t) {
+        std::vector<Player *> players;
+        match->GetActiveTeamPlayers(t, players);
+        for (size_t i = 0; i < players.size(); ++i) {
+            if (players[i]->GetID() == pid) {
+                p = players[i];
+                break;
+            }
+        }
+    }
+    if (p) {
+        out["player_id"] = p->GetID();
+        out["player_pos"] = to_godot(p->GetPosition());
+        out["player_speed_mps"] = (double)p->GetMovement().GetLength();
+        out["player_enum_vel"] = (int)p->GetEnumVelocity();
+        out["has_possession"] = p->HasPossession();
+        const Anim *ca = p->GetCurrentAnim();
+        out["anim"] = (ca && ca->anim) ? String(ca->anim->GetName().c_str()) : String("");
+        out["function"] = (int)p->GetCurrentFunctionType();
+        out["frame"] = p->GetFrameNum();
+        out["touch_frame"] = ca ? ca->touchFrame : -1;
+        out["smuggle_m"] = ca ? (double)ca->actionSmuggle.GetLength() : 0.0;
+        out["smuggle_offset_m"] = ca ? (double)ca->actionSmuggleOffset.GetLength() : 0.0;
+    }
+    out["ball_pos_sim"] = to_godot(match->GetBall()->Predict(0));
+    out["ball_speed_mps"] = (double)match->GetBall()->GetMovement().GetLength();
+    out["tick"] = get_tick();
+    out["sim_time_scale"] = sim_time_scale;
+    return out;
+}
+
+void GpfRuntimeNode::set_sim_time_scale(double scale) {
+    sim_time_scale = std::clamp(scale, 0.05, 2.0);
+}
+
+double GpfRuntimeNode::get_sim_time_scale() const {
+    return sim_time_scale;
 }
 
 bool GpfRuntimeNode::begin_phase_break() {

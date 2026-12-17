@@ -71,8 +71,23 @@
   `.scratch/oracle/issues/14`. Заодно не расхождение и то, что карта живёт **полем**
   `AnimationApplier.Offsets`, а не параметром `Apply`: тип через мост GDScript не проходит, поведение
   идентично, шов тот же, что у `_movementHistory`.
-- **Дискард смаггла разворачивает доводку ОТ мяча** (`humanoid.cpp:2267`) — баг самого оригинала,
-  побайтово совпадает и в upstream. Правило bug-for-bug оставляет как есть.
+- **Дискард смаггла разворачивает доводку ОТ мяча** (`humanoid.cpp:2788`) — баг самого оригинала
+  (`std::min` вместо `std::max` при `L < 0.20 м`). **2026-12-17 осознанно исправлено** в `of_port`
+  (включено по умолчанию через `Match::BallTouchDebugConfig` вместе с комплектом правок касания и
+  дриблинга, проверенным в `scenes/lab/dribble_lab.tscn`):
+  - `syncHumanoidSmoother = true` — сглаживание `HumanoidBase` (`TemporalSmoother`) кормится на
+    каждом 10 мс тике в `PreparePutBuffers` наравне с `Ball`, без пропусков на 60 Гц и дублей на
+    240+ Гц; в `gpf_actors.gd` корневая кость `"player"` делит на `model_scale` только `X/Y`
+    (как C++ `zMultiplier`).
+  - `fixSmuggleDiscard = true` — `std::max(smuggleDistance, std::max(0.0f, L - maxSmuggleDiscardDistance))`.
+  - `dribbleForwardSmuggleFloor = 0.12f` — минимальный дотяг вперёд на спринте для `BallControl`/`Trap`.
+  - `disableControlledBallCollisions = false` — оставлено `false`, чтобы не терять страховочный
+    приём быстрых навесов, пасов и верховых бросков вратаря в `Movement`.
+  - `fixTurnBallRollout = true` — на разворотах с владением (`180`/`135`/`90`, не при `Trap`)
+    гарантирует выкат мяча перед игроком к концу анимации, убирая откат назад и залипание мяча под корпусом.
+  - Настройка темпа дриблинга (только на ведении `!isTrap`, не на приёме) поверх новой физики газона (`052c5d1`):
+    `walkDribblePowerScale = 1.06f` (кроме Close Dribble), `sprintDribblePowerScale = 1.32f`,
+    `knockOnMultiplier = 1.35f`, `Ball::linearFriction = 2.05f` (при сохранении `friction = 0.013f` для чистых пасов низом).
 - **Скобочный баг `NeedTouch`** (`:1828`): сравнение внутри вызова `FloatToEnumVelocity`, первое условие
   всегда false.
 - **Сложение enum-стороны с радианами** в CULL WRONG ROTATIONAL SIDE (`animcollection.cpp:619`).

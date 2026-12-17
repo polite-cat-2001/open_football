@@ -43,6 +43,9 @@ private:
     bool phase_break_pending = false;
     int phase_break_next_phase = 0;
     bool park_opponents = false;
+    bool solo_dribble_mode = false;
+    int solo_dribble_player_id = -1;
+    double sim_time_scale = 1.0;
     bool replay_active = false;
     bool replay_moment_pending = false;
     int last_match_phase = 0;
@@ -236,6 +239,13 @@ public:
     void select_player(int player_id);
     void start_open_play(int player_id);
     bool toggle_debug_park_opponents();
+    void set_solo_dribble_mode(bool enabled, int player_id = -1);
+    void debug_reset_solo_dribble(const Vector3 &player_pos, const Vector3 &ball_offset);
+    void set_ball_touch_debug(const Dictionary &cfg);
+    Dictionary get_ball_touch_debug() const;
+    Dictionary get_dribble_debug_info() const;
+    void set_sim_time_scale(double scale);
+    double get_sim_time_scale() const;
     bool begin_phase_break();
     void continue_after_phase_break();
     // LAN break: the host and clients resume by vote; this only drops the
