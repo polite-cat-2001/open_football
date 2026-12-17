@@ -53,8 +53,8 @@ const GAMEPLAY_DEFAULTS := {
 	"highpass_direction": 0.2,
 	"highpass_power": 0.5,
 	"shot_direction": 0.74,
-	"curl_spin": 0.3,
-	"curl_aim": 0.3333,
+	"curl_spin": 0.34,
+	"curl_aim": 0.36,
 	"agility": 0.5,
 	"acceleration": 0.5,
 	"quantization": 0.0,
@@ -76,8 +76,8 @@ const GAMEPLAY_KEYS := {
 	"goalkeeper_skill": "gameplay_goalkeeperskill",
 }
 # Slider range: curl values are stored as 0..1 in the file and scaled here.
-const CURL_SPIN_MAX := 300.0
-const CURL_AIM_MAX := 0.3
+const CURL_SPIN_MAX := 200.0
+const CURL_AIM_MAX := 0.25
 
 const CAMERA_DEFAULTS := {"zoom": 0.5, "height": 0.3, "fov": 0.4, "angle": 0.0}
 const AUDIO_DEFAULT := 0.5

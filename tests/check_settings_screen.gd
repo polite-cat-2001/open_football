@@ -127,9 +127,11 @@ func _run() -> void:
 
 	var runtime_values := SettingsStore.gameplay_for_runtime()
 	_check(is_equal_approx(float(runtime_values["gameplay_shot_curlspin"]),
-		0.3 * SettingsStore.CURL_SPIN_MAX), "curl spin reaches C++ scaled 0..300")
+		SettingsStore.GAMEPLAY_DEFAULTS["curl_spin"] * SettingsStore.CURL_SPIN_MAX),
+		"curl spin reaches C++ scaled 0..200")
 	_check(is_equal_approx(float(runtime_values["gameplay_shot_curlaimout"]),
-		0.3333 * SettingsStore.CURL_AIM_MAX), "curl aim reaches C++ in radians")
+		SettingsStore.GAMEPLAY_DEFAULTS["curl_aim"] * SettingsStore.CURL_AIM_MAX),
+		"curl aim reaches C++ in radians")
 	_check(is_equal_approx(float(runtime_values["gameplay_goalkeeperskill"]), 0.5),
 		"goalkeeper skill reaches C++ at default 0.5")
 
