@@ -1,7 +1,7 @@
 #ifndef _HPP_NETCLIENT
 #define _HPP_NETCLIENT
 
-#include <boost/asio.hpp>
+#include <asio.hpp>
 #include <boost/shared_ptr.hpp>
 #include <boost/thread.hpp>
 
@@ -66,44 +66,44 @@ class NetClient {
     void Run();
     void StartPingTimer();
     void SchedulePingTimer();
-    void HandlePingTimer(const boost::system::error_code &error);
+    void HandlePingTimer(const asio::error_code &error);
     void SendPing();
     void SendPong(uint32_t echoSeq);
     void HandleKeepalive(const NetKeepalive &keepalive);
     void StartUdp();
     void StartUdpReceive();
-    void HandleUdpReceive(const boost::system::error_code &error, std::size_t bytesTransferred);
+    void HandleUdpReceive(const asio::error_code &error, std::size_t bytesTransferred);
     void SendUdpHello();
     void DoSendUdp(boost::shared_ptr<std::vector<uint8_t> > packet);
     void DoConnect(const std::string &ip, uint16_t port);
-    void HandleConnect(const boost::system::error_code &error);
+    void HandleConnect(const asio::error_code &error);
     void SendClientHello();
     void SendMessage(e_NetMessageType type, NetBuffer &body);
     void Enqueue(boost::shared_ptr<std::vector<uint8_t> > packet);
     void ReadHeader();
-    void HandleHeader(const boost::system::error_code &error);
-    void HandleBody(const boost::system::error_code &error);
+    void HandleHeader(const asio::error_code &error);
+    void HandleBody(const asio::error_code &error);
     void Dispatch(e_NetMessageType type, NetBuffer &buffer);
     void Fail(const e_NetRejectReason reason, const std::string &reasonText);
     void DoWrite();
-    void HandleWrite(const boost::system::error_code &error);
+    void HandleWrite(const asio::error_code &error);
 
     NetAddress address;
     std::atomic<bool> running;
     std::atomic<e_NetConnectionState> state;
-    boost::asio::io_context ioContext;
-    boost::asio::ip::tcp::socket socket;
-    boost::asio::ip::tcp::resolver resolver;
-    boost::shared_ptr<boost::asio::ip::udp::socket> udpSocket;
-    boost::asio::ip::udp::endpoint hostUdpEndpoint;
+    asio::io_context ioContext;
+    asio::ip::tcp::socket socket;
+    asio::ip::tcp::resolver resolver;
+    boost::shared_ptr<asio::ip::udp::socket> udpSocket;
+    asio::ip::udp::endpoint hostUdpEndpoint;
     bool hostUdpResolved = false;
     std::vector<uint8_t> udpRecvBuffer;
-    boost::asio::ip::udp::endpoint udpSenderEndpoint;
+    asio::ip::udp::endpoint udpSenderEndpoint;
     std::atomic<bool> udpReady{false}; // received at least one snapshot over UDP
     uint32_t inputSeq = 0;
-    boost::shared_ptr<boost::asio::executor_work_guard<boost::asio::io_context::executor_type> > workGuard;
+    boost::shared_ptr<asio::executor_work_guard<asio::io_context::executor_type> > workGuard;
     boost::thread ioThread;
-    boost::shared_ptr<boost::asio::steady_timer> pingTimer;
+    boost::shared_ptr<asio::steady_timer> pingTimer;
 
     std::atomic<int> rtt_ms{-1};
     std::atomic<unsigned long> lastPacketTime_ms{0};

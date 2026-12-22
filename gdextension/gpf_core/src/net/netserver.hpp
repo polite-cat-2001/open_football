@@ -1,7 +1,7 @@
 #ifndef _HPP_NETSERVER
 #define _HPP_NETSERVER
 
-#include <boost/asio.hpp>
+#include <asio.hpp>
 #include <boost/shared_ptr.hpp>
 #include <boost/thread.hpp>
 
@@ -185,13 +185,13 @@ class NetServer {
     void Run();
     void StartPingTimer();
     void SchedulePingTimer();
-    void HandlePingTimer(const boost::system::error_code &error);
+    void HandlePingTimer(const asio::error_code &error);
     void StartUdp();
     void StartUdpReceive();
-    void HandleUdpReceive(const boost::system::error_code &error, std::size_t bytesTransferred);
-    void DoSendUdp(boost::shared_ptr<std::vector<uint8_t> > packet, const boost::asio::ip::udp::endpoint &endpoint);
+    void HandleUdpReceive(const asio::error_code &error, std::size_t bytesTransferred);
+    void DoSendUdp(boost::shared_ptr<std::vector<uint8_t> > packet, const asio::ip::udp::endpoint &endpoint);
     void DoAccept();
-    void HandleAccept(boost::shared_ptr<NetServerConnection> connection, const boost::system::error_code &error);
+    void HandleAccept(boost::shared_ptr<NetServerConnection> connection, const asio::error_code &error);
     void HandleClientHello(boost::shared_ptr<NetServerConnection> connection, const NetClientHello &hello);
     void HandleLobbyAction(boost::shared_ptr<NetServerConnection> connection, const NetLobbyAction &action);
     void HandlePlanCommit(boost::shared_ptr<NetServerConnection> connection, const NetPlanCommit &commit);
@@ -207,17 +207,17 @@ class NetServer {
 
     uint16_t port;
     std::atomic<bool> running;
-    boost::asio::io_context ioContext;
-    boost::shared_ptr<boost::asio::ip::tcp::acceptor> acceptor;
-    boost::shared_ptr<boost::asio::ip::udp::socket> udpSocket;
+    asio::io_context ioContext;
+    boost::shared_ptr<asio::ip::tcp::acceptor> acceptor;
+    boost::shared_ptr<asio::ip::udp::socket> udpSocket;
     std::vector<uint8_t> udpRecvBuffer;
-    boost::asio::ip::udp::endpoint udpSenderEndpoint;
-    boost::shared_ptr<boost::asio::executor_work_guard<boost::asio::io_context::executor_type> > workGuard;
+    asio::ip::udp::endpoint udpSenderEndpoint;
+    boost::shared_ptr<asio::executor_work_guard<asio::io_context::executor_type> > workGuard;
     boost::thread ioThread;
-    boost::shared_ptr<boost::asio::steady_timer> pingTimer;
+    boost::shared_ptr<asio::steady_timer> pingTimer;
 
     boost::mutex udpMutex;
-    std::map<uint32_t, boost::asio::ip::udp::endpoint> udpEndpoints; // session -> client UDP address
+    std::map<uint32_t, asio::ip::udp::endpoint> udpEndpoints; // session -> client UDP address
     std::map<uint32_t, uint32_t> udpLastInputSeq;                    // session -> last applied input seq
     uint32_t snapshotSeq = 0;
 

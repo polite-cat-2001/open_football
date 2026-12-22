@@ -1,6 +1,5 @@
 #include "netclient.hpp"
 
-#include <boost/bind.hpp>
 #include <boost/make_shared.hpp>
 
 #include <algorithm>
@@ -44,10 +43,10 @@ bool NetClient::Connect(const NetAddress &address) {
   running.store(true);
   state.store(e_NetConnectionState_Connecting);
 
-  workGuard = boost::shared_ptr<boost::asio::executor_work_guard<boost::asio::io_context::executor_type> >(
-      new boost::asio::executor_work_guard<boost::asio::io_context::executor_type>(boost::asio::make_work_guard(ioContext)));
-  ioThread = boost::thread(boost::bind(&NetClient::Run, this));
-  boost::asio::post(ioContext, boost::bind(&NetClient::DoConnect, this, address.ip, address.port));
+  workGuard = boost::shared_ptr<asio::executor_work_guard<asio::io_context::executor_type> >(
+      new asio::executor_work_guard<asio::io_context::executor_type>(asio::make_work_guard(ioContext)));
+  ioThread = boost::thread([this]() { Run(); });
+  asio::post(ioContext, [this, ip = address.ip, port = address.port]() { DoConnect(ip, port); });
   return true;
 }
 
@@ -58,7 +57,7 @@ void NetClient::Disconnect() {
   if (pingTimer) {
     pingTimer->cancel();
   }
-  boost::system::error_code error;
+  asio::error_code error;
   socket.close(error);
   if (udpSocket) {
     // Close but keep the object alive: a posted DoSendUdp may still hold a copy.
@@ -78,14 +77,14 @@ void NetClient::Run() {
 }
 
 void NetClient::DoConnect(const std::string &ip, uint16_t port) {
-  boost::system::error_code error;
-  boost::asio::ip::tcp::resolver::results_type endpoints = resolver.resolve(ip, std::to_string(port), error);
+  asio::error_code error;
+  asio::ip::tcp::resolver::results_type endpoints = resolver.resolve(ip, std::to_string(port), error);
   if (error) { Fail(e_NetReject_Unknown, "could not resolve host"); return; }
-  boost::asio::async_connect(socket, endpoints,
-      boost::bind(&NetClient::HandleConnect, this, boost::asio::placeholders::error));
+  asio::async_connect(socket, endpoints,
+      [this](const asio::error_code &err, const asio::ip::tcp::endpoint &) { HandleConnect(err); });
 }
 
-void NetClient::HandleConnect(const boost::system::error_code &error) {
+void NetClient::HandleConnect(const asio::error_code &error) {
   if (error) { Fail(e_NetReject_Unknown, "connection failed"); return; }
   lastPacketTime_ms.store(SteadyNow_ms());
   state.store(e_NetConnectionState_Handshaking);
@@ -96,19 +95,19 @@ void NetClient::HandleConnect(const boost::system::error_code &error) {
 }
 
 void NetClient::StartUdp() {
-  boost::system::error_code error;
-  boost::asio::ip::tcp::endpoint remote = socket.remote_endpoint(error);
+  asio::error_code error;
+  asio::ip::tcp::endpoint remote = socket.remote_endpoint(error);
   if (error) return; // still handshaking; snapshots fall back to TCP
 
-  udpSocket = boost::make_shared<boost::asio::ip::udp::socket>(ioContext);
-  udpSocket->open(boost::asio::ip::udp::v4(), error);
+  udpSocket = boost::make_shared<asio::ip::udp::socket>(ioContext);
+  udpSocket->open(asio::ip::udp::v4(), error);
   if (error) { udpSocket.reset(); return; }
   // Bind explicitly to an ephemeral port: async_receive_from on an unbound
   // socket is unreliable, and binding first also makes the endpoint stable
   // (learned by the host from our Hello).
-  udpSocket->bind(boost::asio::ip::udp::endpoint(boost::asio::ip::udp::v4(), 0), error);
+  udpSocket->bind(asio::ip::udp::endpoint(asio::ip::udp::v4(), 0), error);
   if (error) { udpSocket->close(); udpSocket.reset(); return; }
-  hostUdpEndpoint = boost::asio::ip::udp::endpoint(remote.address(), remote.port());
+  hostUdpEndpoint = asio::ip::udp::endpoint(remote.address(), remote.port());
   hostUdpResolved = true;
   StartUdpReceive();
   SendUdpHello();
@@ -117,12 +116,13 @@ void NetClient::StartUdp() {
 void NetClient::StartUdpReceive() {
   if (!udpSocket) return;
   udpRecvBuffer.resize(2048);
-  udpSocket->async_receive_from(boost::asio::buffer(udpRecvBuffer), udpSenderEndpoint,
-      boost::bind(&NetClient::HandleUdpReceive, this, boost::asio::placeholders::error,
-                  boost::asio::placeholders::bytes_transferred));
+  udpSocket->async_receive_from(asio::buffer(udpRecvBuffer), udpSenderEndpoint,
+      [this](const asio::error_code &error, std::size_t bytesTransferred) {
+        HandleUdpReceive(error, bytesTransferred);
+      });
 }
 
-void NetClient::HandleUdpReceive(const boost::system::error_code &error, std::size_t bytesTransferred) {
+void NetClient::HandleUdpReceive(const asio::error_code &error, std::size_t bytesTransferred) {
   if (!running.load()) return;
   if (error) { StartUdpReceive(); return; }
 
@@ -147,28 +147,28 @@ void NetClient::SendUdpHello() {
   if (!udpSocket || !hostUdpResolved) return;
   boost::shared_ptr<std::vector<uint8_t> > packet = boost::make_shared<std::vector<uint8_t> >();
   NetWriteUdpHeader(*packet, e_NetUdpType_Hello, playerId.load(), 0);
-  boost::asio::post(socket.get_executor(), boost::bind(&NetClient::DoSendUdp, this, packet));
+  asio::post(socket.get_executor(), [this, packet]() { DoSendUdp(packet); });
 }
 
 void NetClient::DoSendUdp(boost::shared_ptr<std::vector<uint8_t> > packet) {
   if (!udpSocket || !hostUdpResolved) return;
-  udpSocket->async_send_to(boost::asio::buffer(*packet), hostUdpEndpoint,
-      [packet](const boost::system::error_code &, std::size_t) {
+  udpSocket->async_send_to(asio::buffer(*packet), hostUdpEndpoint,
+      [packet](const asio::error_code &, std::size_t) {
         (void)packet; // keeps the buffer alive until the async send completes
       });
 }
 
 void NetClient::StartPingTimer() {
-  pingTimer = boost::make_shared<boost::asio::steady_timer>(ioContext);
+  pingTimer = boost::make_shared<asio::steady_timer>(ioContext);
   SchedulePingTimer();
 }
 
 void NetClient::SchedulePingTimer() {
-  pingTimer->expires_after(boost::asio::chrono::milliseconds(net_keepaliveInterval_ms));
-  pingTimer->async_wait(boost::bind(&NetClient::HandlePingTimer, this, boost::asio::placeholders::error));
+  pingTimer->expires_after(std::chrono::milliseconds(net_keepaliveInterval_ms));
+  pingTimer->async_wait([this](const asio::error_code &error) { HandlePingTimer(error); });
 }
 
-void NetClient::HandlePingTimer(const boost::system::error_code &error) {
+void NetClient::HandlePingTimer(const asio::error_code &error) {
   if (error || !running.load()) return;
 
   SendPing();
@@ -244,7 +244,7 @@ void NetClient::SendMessage(e_NetMessageType type, NetBuffer &body) {
   NetWriteU32LE(&packet->at(0), (uint32_t)payload->size());
   std::copy(payload->begin(), payload->end(), packet->begin() + kHeaderSize);
 
-  boost::asio::post(socket.get_executor(), boost::bind(&NetClient::Enqueue, this, packet));
+  asio::post(socket.get_executor(), [this, packet]() { Enqueue(packet); });
 }
 
 void NetClient::Enqueue(boost::shared_ptr<std::vector<uint8_t> > packet) {
@@ -279,7 +279,7 @@ void NetClient::SendInputFrame(const NetInputFrame &frame) {
     boost::shared_ptr<std::vector<uint8_t> > packet = boost::make_shared<std::vector<uint8_t> >();
     NetWriteUdpHeader(*packet, e_NetUdpType_Input, playerId.load(), ++inputSeq);
     packet->insert(packet->end(), body.Data().begin(), body.Data().end());
-    boost::asio::post(socket.get_executor(), boost::bind(&NetClient::DoSendUdp, this, packet));
+    asio::post(socket.get_executor(), [this, packet]() { DoSendUdp(packet); });
   }
   // Until the first UDP snapshot confirms the channel, also feed the reliable
   // TCP path so input is never lost to a firewall dropping UDP.
@@ -305,20 +305,20 @@ bool NetClient::ConsumeReplayStop() {
 }
 
 void NetClient::ReadHeader() {
-  boost::asio::async_read(socket, boost::asio::buffer(header, kHeaderSize),
-      boost::bind(&NetClient::HandleHeader, this, boost::asio::placeholders::error));
+  asio::async_read(socket, asio::buffer(header, kHeaderSize),
+      [this](const asio::error_code &error, std::size_t) { HandleHeader(error); });
 }
 
-void NetClient::HandleHeader(const boost::system::error_code &error) {
+void NetClient::HandleHeader(const asio::error_code &error) {
   if (error) { Fail(e_NetReject_Unknown, "connection lost"); return; }
   uint32_t length = NetReadU32LE(header);
   if (length == 0 || length > 1024 * 1024) { Fail(e_NetReject_Unknown, "invalid message"); return; }
   body.resize(length);
-  boost::asio::async_read(socket, boost::asio::buffer(body),
-      boost::bind(&NetClient::HandleBody, this, boost::asio::placeholders::error));
+  asio::async_read(socket, asio::buffer(body),
+      [this](const asio::error_code &error, std::size_t) { HandleBody(error); });
 }
 
-void NetClient::HandleBody(const boost::system::error_code &error) {
+void NetClient::HandleBody(const asio::error_code &error) {
   if (error) { Fail(e_NetReject_Unknown, "connection lost"); return; }
   lastPacketTime_ms.store(SteadyNow_ms());
   if (!body.empty()) {
@@ -341,7 +341,7 @@ void NetClient::Dispatch(e_NetMessageType type, NetBuffer &buffer) {
     playerId.store(hello.sessionId);
     state.store(hello.accepted ? e_NetConnectionState_Connected : e_NetConnectionState_Disconnected);
     if (!hello.accepted) {
-      boost::system::error_code error;
+      asio::error_code error;
       socket.close(error);
     }
   } else if (type == e_NetMessage_LobbyState) {
@@ -484,11 +484,11 @@ std::vector<NetCatalogEntry> NetClient::GetCatalog() const {
 
 void NetClient::DoWrite() {
   if (writeQueue.empty()) return;
-  boost::asio::async_write(socket, boost::asio::buffer(*writeQueue.front()),
-      boost::bind(&NetClient::HandleWrite, this, boost::asio::placeholders::error));
+  asio::async_write(socket, asio::buffer(*writeQueue.front()),
+      [this](const asio::error_code &error, std::size_t) { HandleWrite(error); });
 }
 
-void NetClient::HandleWrite(const boost::system::error_code &error) {
+void NetClient::HandleWrite(const asio::error_code &error) {
   if (error) { Fail(e_NetReject_Unknown, "connection lost"); return; }
   writeQueue.pop_front();
   if (!writeQueue.empty()) DoWrite();
