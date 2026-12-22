@@ -5,7 +5,7 @@ extends SceneTree
 #
 # Run:  godot --headless --path . -s res://tests/check_gpf_keeper_integration.gd
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/open_football/data"
+const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 const _Actors := preload("res://scripts/match/gpf_actors.gd")
 const _Hands := preload("res://scripts/match/gpf_hands.gd")
@@ -53,7 +53,7 @@ func _run() -> void:
 	]
 	for rel_raw in expected_anims:
 		var rel := String(rel_raw)
-		var full := DATA_ROOT + "/media/animations/" + rel
+		var full := ProjectSettings.globalize_path("res://gpf_data/media/animations").path_join(rel)
 		_check(FileAccess.file_exists(full), "anim installed: " + rel)
 
 	# 2. Boot real C++ runtime against DATA_ROOT (loads all animations into AnimCollection).
@@ -66,7 +66,6 @@ func _run() -> void:
 	var runtime: Node = ClassDB.instantiate("GpfRuntimeNode")
 	runtime.set("manual_step", true)
 	runtime.set("human_control", false)
-	runtime.set("data_root", DATA_ROOT)
 	runtime.set_match_package(package)
 	get_root().add_child(runtime)
 	runtime.start_runtime_now()

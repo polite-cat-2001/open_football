@@ -17,6 +17,7 @@ out/
 
 # GDExtension build artifacts
 gdextension/build/
+gdextension/build-*/
 gdextension/bin/
 # GDExtension runtime build (links GameplayFootball prebuilt libs)
 gdextension/build-runtime/

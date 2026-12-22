@@ -6,7 +6,7 @@
 #
 #   godot --headless --path . -s res://tests/check_gpf_net_end_flow.gd
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data"
+const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 const CLIENT_SCRIPT := "res://tests/gpf_net_slice_probe.gd"
 const PORT_FIRST := 27851
@@ -36,7 +36,6 @@ func _init() -> void:
 		return
 	runtime.set("manual_step", true)
 	runtime.set("human_control", false)
-	runtime.set("data_root", DATA_ROOT)
 	if not runtime.set_match_package(package):
 		print("CHECK FAIL: match package rejected: ", runtime.get_last_error())
 		quit(1)

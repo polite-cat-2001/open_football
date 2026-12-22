@@ -10,7 +10,7 @@
 #include <godot_cpp/variant/string.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
-#include <boost/shared_ptr.hpp>
+#include <memory>
 
 #include <atomic>
 #include <map>
@@ -100,8 +100,8 @@ private:
     // LAN session. The original MenuTask owns the pointers the C++ runtime
     // checks; this node holds the same objects so the Godot shell can drive the
     // lobby before and during a match.
-    boost::shared_ptr<NetServer> net_server;
-    boost::shared_ptr<NetClient> net_client;
+    std::shared_ptr<NetServer> net_server;
+    std::shared_ptr<NetClient> net_client;
 
     netsim::Net goal_nets[2];
     netsim::Params goal_net_params;
@@ -324,6 +324,7 @@ public:
     // Processed-tick counter: a finished network match must keep ticking so the
     // peers receive the result (see _process/step_one_tick).
     int debug_get_iterations();
+    String debug_get_animation_hash() const;
     // F5: push the clock to the end of the current period so the referee's own
     // whistle ends it (the break latch then opens the period break).
     bool debug_skip_to_period_end();

@@ -4,7 +4,7 @@ extends SceneTree
 # break (the broadcast camera does not flip, so the input mapping must not
 # either).
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data"
+const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 
 var failures: Array[String] = []

@@ -1,0 +1,53 @@
+// written by bastiaan konings schuiling 2008 - 2014
+// this work is public domain. the code is undocumented, scruffy, untested, and should generally not be used for anything important.
+// i do not offer support, so don't ask. to be used for inspiration :)
+
+#include "log.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
+
+namespace blunted {
+
+  signal_LogCallback callback;
+  std::mutex mutex;
+
+  void LogOpen() {
+  }
+
+  void LogClose() {
+  }
+
+  Connection BindLog(const signal_LogCallback::slot_type &slot) {
+    return callback.connect(slot);
+  }
+
+  void Log(e_LogType logType, std::string className, std::string methodName, std::string message) {
+    std::string logTypeString;
+
+    switch (logType) {
+      case e_Notice: logTypeString = "Notice"; break;
+      case e_Warning: logTypeString = "Warning"; break;
+      case e_Error: logTypeString = "ERROR"; break;
+      case e_FatalError: logTypeString = "FATAL ERROR !!! N00000 !!!"; break;
+    }
+
+    char bla[2048];
+    snprintf(bla, sizeof(bla), "[%s] in [%s::%s]: %s\n", logTypeString.c_str(), className.c_str(), methodName.c_str(), message.c_str());
+    callback(logType, className.c_str(), methodName.c_str(), message.c_str());
+
+    mutex.lock();
+    printf("%s", bla);
+    if (logType >= e_Error) {
+      fflush(stdout);
+    }
+    mutex.unlock();
+
+    if (logType == e_FatalError) {
+      LogClose();
+      exit(1);
+    }
+  }
+
+}

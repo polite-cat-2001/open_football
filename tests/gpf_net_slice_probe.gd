@@ -9,7 +9,7 @@ extends SceneTree
 # The waits after the scene is mounted yield process frames (the scene only
 # progresses in its own _process), so this probe is a coroutine from that point.
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data"
+const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 
 var failures: Array[String] = []
@@ -156,7 +156,6 @@ func _run(address: String, port: int, live_marker: String, ready_marker: String,
 		return
 	runtime.set("manual_step", true)
 	runtime.set("human_control", false)
-	runtime.set("data_root", DATA_ROOT)
 	if not _check(runtime.set_match_package(bootstrap), "client bootstrap package rejected"):
 		_finish()
 		return
