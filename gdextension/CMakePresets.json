@@ -1,0 +1,113 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "cacheVariables": {
+        "GODOTCPP_TARGET": "template_release",
+        "GPF_BUILD_HASH": "gpf-core-v1"
+      }
+    },
+    {
+      "name": "windows-x64",
+      "displayName": "Windows x64 (MSVC 2022)",
+      "inherits": "base",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build-windows-x64"
+    },
+    {
+      "name": "linux-x64",
+      "displayName": "Linux / Steam Deck x64",
+      "inherits": "base",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build-linux-x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "android-arm64",
+      "displayName": "Android arm64-v8a (NDK r26d+)",
+      "inherits": "base",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-android-arm64",
+      "toolchainFile": "$env{ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ANDROID_ABI": "arm64-v8a",
+        "ANDROID_PLATFORM": "android-24",
+        "ANDROID_STL": "c++_shared"
+      }
+    },
+    {
+      "name": "macos-universal",
+      "displayName": "macOS Universal (arm64 + x86_64)",
+      "inherits": "base",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build-macos-universal",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "12.0"
+      }
+    },
+    {
+      "name": "ios-arm64",
+      "displayName": "iOS arm64 (Xcode, requires SDKROOT=iphoneos)",
+      "inherits": "base",
+      "generator": "Xcode",
+      "binaryDir": "${sourceDir}/build-ios-arm64",
+      "toolchainFile": "${sourceDir}/godot-cpp/cmake/ios.toolchain.cmake",
+      "cacheVariables": {
+        "PLATFORM": "OS64",
+        "DEPLOYMENT_TARGET": "14.0"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "windows-x64",
+      "configurePreset": "windows-x64",
+      "configuration": "Release",
+      "targets": [
+        "open_football_gdext"
+      ]
+    },
+    {
+      "name": "linux-x64",
+      "configurePreset": "linux-x64",
+      "targets": [
+        "open_football_gdext"
+      ]
+    },
+    {
+      "name": "android-arm64",
+      "configurePreset": "android-arm64",
+      "targets": [
+        "open_football_gdext"
+      ]
+    },
+    {
+      "name": "macos-universal",
+      "configurePreset": "macos-universal",
+      "targets": [
+        "open_football_gdext"
+      ]
+    },
+    {
+      "name": "ios-arm64",
+      "configurePreset": "ios-arm64",
+      "configuration": "Release",
+      "targets": [
+        "open_football_gdext_ios_merged"
+      ]
+    }
+  ]
+}
