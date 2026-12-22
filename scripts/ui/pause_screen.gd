@@ -138,6 +138,8 @@ var _local_side_layer: CanvasLayer = null
 var _local_side_opening := false
 var _package: Dictionary = {}
 var _team_id := 0
+var _career_mode := false
+var _is_client := false
 var _page := Page.MENU
 var _quit_page := 0
 var _stick := StickRepeat.new()
@@ -298,6 +300,20 @@ func set_plan_lineups(lineups: Dictionary) -> void:
 
 func set_team(team_id: int) -> void:
 	_team_id = clampi(team_id, 0, 1)
+
+
+func set_career_mode(career: bool, is_client := false) -> void:
+	_career_mode = career
+	_is_client = is_client
+	if _built:
+		_quit_page = clampi(_quit_page, 0, _quit_pages().size() - 1)
+		_apply_quit_page()
+
+
+func _quit_pages() -> Array:
+	if _career_mode:
+		return [QUIT_PAGES[0]]
+	return QUIT_PAGES
 
 
 # Empty caption returns the screen to the regular pause wording.
@@ -691,7 +707,7 @@ func _update_pager() -> void:
 
 func _on_pager_page(target: int) -> void:
 	quit_tile.grab_focus()
-	_quit_page = clampi(target, 0, QUIT_PAGES.size() - 1)
+	_quit_page = clampi(target, 0, _quit_pages().size() - 1)
 	_apply_quit_page()
 
 
@@ -1024,15 +1040,19 @@ func _focus_page(target: int) -> void:
 
 
 func _apply_quit_page() -> void:
-	var page: Dictionary = QUIT_PAGES[_quit_page]
+	var pages := _quit_pages()
+	_quit_page = clampi(_quit_page, 0, pages.size() - 1)
+	var page: Dictionary = pages[_quit_page]
 	quit_tile.set_page(String(page["title"]), String(page["glyph"]),
 		String(page["chip"]))
-	quit_tile.set_pages(QUIT_PAGES.size(), _quit_page, false)
+	quit_tile.set_pages(pages.size(), _quit_page, false)
 	_update_pager()
 
 
 func _activate_quit(page: int) -> void:
-	if String(QUIT_PAGES[page]["action"]) == "quit":
+	var pages := _quit_pages()
+	var idx := clampi(page, 0, pages.size() - 1)
+	if String(pages[idx]["action"]) == "quit":
 		_open_confirm()
 
 
@@ -1082,7 +1102,10 @@ func _focus_menu_tile(index: int) -> void:
 
 
 func _cycle_quit_page(delta: int) -> void:
-	_quit_page = posmod(_quit_page + delta, QUIT_PAGES.size())
+	var pages := _quit_pages()
+	if pages.size() <= 1:
+		return
+	_quit_page = posmod(_quit_page + delta, pages.size())
 	_apply_quit_page()
 	quit_tile.grab_focus()
 
@@ -1142,6 +1165,27 @@ func _cancel_ready() -> void:
 
 func _open_confirm() -> void:
 	if modal == null:
+		return
+	if _career_mode and not _is_client:
+		var detail := "Leaving the match now will award a 0–3 technical defeat to your club."
+		if _runtime != null and is_instance_valid(_runtime):
+			var snap: Dictionary = _runtime.get_snapshot()
+			var s0 := int(snap.get("score0", 0))
+			var s1 := int(snap.get("score1", 0))
+			var own_idx := 0 if str(CareerSession.pending_match.get("own_side", "home")) == "home" else 1
+			var own_s := s0 if own_idx == 0 else s1
+			var opp_s := s1 if own_idx == 0 else s0
+			if opp_s - own_s > 3:
+				detail = "Leaving the match now will record a %d–%d technical defeat for your club." % [s0, s1]
+		var gp := _gamepad or (_nav != null and bool(_nav.using_gamepad()))
+		modal.open(
+			"FORFEIT MATCH?\n\n" + detail,
+			[
+				{"id": "cancel", "label": "STAY", "key": "B" if gp else "ESC"},
+				{"id": "quit", "label": "FORFEIT & QUIT", "key": "A" if gp else "↵"},
+			]
+		)
+		_update_pager()
 		return
 	modal.open("Are you sure you want to quit?\n\nUnsaved progress will be lost.", [
 		{"id": "quit", "label": "QUIT MATCH", "key": "↵"},

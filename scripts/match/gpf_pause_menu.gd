@@ -22,6 +22,8 @@ var index := 0
 var _runtime: Node = null
 var _package: Dictionary = {}
 var _team_id := 0
+var _career_mode := false
+var _is_client := false
 var _break := false
 var _plan_lineups: Dictionary = {}
 
@@ -50,6 +52,7 @@ func setup() -> void:
 		(buttons[i] as Control).focus_entered.connect(_on_tile_focused.bind(i))
 	screen.set_match(_runtime, _package)
 	screen.set_team(_team_id)
+	screen.set_career_mode(_career_mode, _is_client)
 	screen.set_plan_lineups(_plan_lineups)
 
 
@@ -70,6 +73,13 @@ func set_team(team_id: int) -> void:
 	_team_id = team_id
 	if screen != null:
 		screen.set_team(team_id)
+
+
+func set_career_mode(career: bool, is_client := false) -> void:
+	_career_mode = career
+	_is_client = is_client
+	if screen != null:
+		screen.set_career_mode(career, is_client)
 
 
 func is_open() -> bool:

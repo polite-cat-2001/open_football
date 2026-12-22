@@ -2181,7 +2181,9 @@ func _build_match_roster() -> void:
 			if db <= 0:
 				continue
 			_match_players_by_db[db] = player
-			if index >= Formation.SLOT_COUNT and index < Formation.SLOT_COUNT + BENCH_SIZE:
+			if bool(player.get("blocked", false)):
+				reserve_ids[db] = true
+			elif index >= Formation.SLOT_COUNT and index < Formation.SLOT_COUNT + BENCH_SIZE:
 				bench_ids[db] = true
 			elif index >= Formation.SLOT_COUNT + BENCH_SIZE:
 				reserve_ids[db] = true
@@ -2278,6 +2280,8 @@ func _match_entries(team_id: int, team_data: Dictionary) -> Array:
 		if bool(entry.get("active", false)):
 			entry["entry_group"] = "pitch"
 			result.append(entry)
+			continue
+		if bool(package_player.get("blocked", false)):
 			continue
 		if not reserve_ids.is_empty() or not bench_ids.is_empty():
 			if reserve_ids.has(db):
