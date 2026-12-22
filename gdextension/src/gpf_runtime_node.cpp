@@ -21,6 +21,7 @@
 #include "menu/menutask.hpp"
 #include "menu/pagefactory.hpp"
 #include "menu/tacticschemes.hpp"
+#include "net/netassets.hpp"
 #include "net/netbuffer.hpp"
 #include "net/netclient.hpp"
 #include "net/netmessages.hpp"
@@ -384,6 +385,7 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("debug_force_game_over"), &GpfRuntimeNode::debug_force_game_over);
     ClassDB::bind_method(D_METHOD("debug_skip_to_period_end"), &GpfRuntimeNode::debug_skip_to_period_end);
     ClassDB::bind_method(D_METHOD("debug_get_iterations"), &GpfRuntimeNode::debug_get_iterations);
+    ClassDB::bind_method(D_METHOD("debug_get_animation_hash"), &GpfRuntimeNode::debug_get_animation_hash);
 
     ADD_PROPERTY(PropertyInfo(Variant::STRING, "data_root"), "set_data_root", "get_data_root");
     ADD_PROPERTY(PropertyInfo(Variant::INT, "seed"), "set_seed", "get_seed");
@@ -1583,6 +1585,7 @@ bool GpfRuntimeNode::start_match_finalize() {
     goal_nets_ready = true;
 
     match->SetPresentationClock(true, TICK_MS, TICK_MS);
+    blunted::randomize(seed);
     if (using_godot_audio) {
         drain_audio_commands();
     }
@@ -3435,6 +3438,10 @@ bool GpfRuntimeNode::debug_skip_to_period_end() {
     match->GetBall()->SetMomentum(blunted::Vector3(0.0f, 0.0f, 0.0f));
     match->UpdateLatestMentalImageBallPredictions();
     return true;
+}
+
+String GpfRuntimeNode::debug_get_animation_hash() const {
+    return String(NetGetAnimationHash().c_str());
 }
 
 // Module-shutdown hook (register_types.cpp): stop the original runtime once at
