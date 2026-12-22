@@ -1,6 +1,5 @@
 #include "netserver.hpp"
 
-#include <boost/bind.hpp>
 #include <boost/enable_shared_from_this.hpp>
 #include <boost/make_shared.hpp>
 
@@ -27,10 +26,10 @@ unsigned long SteadyNow_ms() {
 class NetServerConnection : public boost::enable_shared_from_this<NetServerConnection> {
 
   public:
-    NetServerConnection(boost::asio::io_context &ioContext, NetServer *server)
+    NetServerConnection(asio::io_context &ioContext, NetServer *server)
         : socket(ioContext), server(server), sessionId(0) {}
 
-    boost::asio::ip::tcp::socket &GetSocket() { return socket; }
+    asio::ip::tcp::socket &GetSocket() { return socket; }
 
     uint32_t GetSessionId() const { return sessionId; }
     void SetSessionId(uint32_t id) { sessionId = id; }
@@ -97,8 +96,8 @@ class NetServerConnection : public boost::enable_shared_from_this<NetServerConne
       NetWriteU32LE(&packet->at(0), (uint32_t)payload->size());
       std::copy(payload->begin(), payload->end(), packet->begin() + kHeaderSize);
 
-      boost::asio::post(socket.get_executor(),
-          boost::bind(&NetServerConnection::Enqueue, shared_from_this(), packet));
+      asio::post(socket.get_executor(),
+          [self = shared_from_this(), packet]() { self->Enqueue(packet); });
     }
 
   private:
@@ -109,20 +108,24 @@ class NetServerConnection : public boost::enable_shared_from_this<NetServerConne
     }
 
     void ReadHeader() {
-      boost::asio::async_read(socket, boost::asio::buffer(header, kHeaderSize),
-          boost::bind(&NetServerConnection::HandleHeader, shared_from_this(), boost::asio::placeholders::error));
+      asio::async_read(socket, asio::buffer(header, kHeaderSize),
+          [self = shared_from_this()](const asio::error_code &error, std::size_t) {
+            self->HandleHeader(error);
+          });
     }
 
-    void HandleHeader(const boost::system::error_code &error) {
+    void HandleHeader(const asio::error_code &error) {
       if (error) { server->RemoveConnection(shared_from_this()); return; }
       uint32_t length = NetReadU32LE(header);
       if (length == 0 || length > 1024 * 1024) { server->RemoveConnection(shared_from_this()); return; }
       body.resize(length);
-      boost::asio::async_read(socket, boost::asio::buffer(body),
-          boost::bind(&NetServerConnection::HandleBody, shared_from_this(), boost::asio::placeholders::error));
+      asio::async_read(socket, asio::buffer(body),
+          [self = shared_from_this()](const asio::error_code &error, std::size_t) {
+            self->HandleBody(error);
+          });
     }
 
-    void HandleBody(const boost::system::error_code &error) {
+    void HandleBody(const asio::error_code &error) {
       if (error) { server->RemoveConnection(shared_from_this()); return; }
       if (!body.empty()) {
         Touch();
@@ -162,17 +165,19 @@ class NetServerConnection : public boost::enable_shared_from_this<NetServerConne
 
     void DoWrite() {
       if (writeQueue.empty()) return;
-      boost::asio::async_write(socket, boost::asio::buffer(*writeQueue.front()),
-          boost::bind(&NetServerConnection::HandleWrite, shared_from_this(), boost::asio::placeholders::error));
+      asio::async_write(socket, asio::buffer(*writeQueue.front()),
+          [self = shared_from_this()](const asio::error_code &error, std::size_t) {
+            self->HandleWrite(error);
+          });
     }
 
-    void HandleWrite(const boost::system::error_code &error) {
+    void HandleWrite(const asio::error_code &error) {
       if (error) { server->RemoveConnection(shared_from_this()); return; }
       writeQueue.pop_front();
       if (!writeQueue.empty()) DoWrite();
     }
 
-    boost::asio::ip::tcp::socket socket;
+    asio::ip::tcp::socket socket;
     NetServer *server;
     uint32_t sessionId;
     boost::shared_ptr<NetHIDDevice> hidDevice;
@@ -197,15 +202,15 @@ NetServer::~NetServer() {
 bool NetServer::Start() {
   if (running.load()) return true;
 
-  boost::system::error_code error;
-  acceptor = boost::make_shared<boost::asio::ip::tcp::acceptor>(ioContext);
-  boost::asio::ip::tcp::endpoint endpoint(boost::asio::ip::tcp::v4(), port);
+  asio::error_code error;
+  acceptor = boost::make_shared<asio::ip::tcp::acceptor>(ioContext);
+  asio::ip::tcp::endpoint endpoint(asio::ip::tcp::v4(), port);
   acceptor->open(endpoint.protocol(), error);
   if (error) { acceptor.reset(); return false; }
-  acceptor->set_option(boost::asio::ip::tcp::acceptor::reuse_address(true), error);
+  acceptor->set_option(asio::ip::tcp::acceptor::reuse_address(true), error);
   acceptor->bind(endpoint, error);
   if (error) { acceptor->close(); acceptor.reset(); return false; }
-  acceptor->listen(boost::asio::socket_base::max_listen_connections, error);
+  acceptor->listen(asio::socket_base::max_listen_connections, error);
   if (error) { acceptor->close(); acceptor.reset(); return false; }
 
   {
@@ -220,13 +225,13 @@ bool NetServer::Start() {
     RecomputeChoppers();
   }
 
-  workGuard = boost::shared_ptr<boost::asio::executor_work_guard<boost::asio::io_context::executor_type> >(
-      new boost::asio::executor_work_guard<boost::asio::io_context::executor_type>(boost::asio::make_work_guard(ioContext)));
+  workGuard = boost::shared_ptr<asio::executor_work_guard<asio::io_context::executor_type> >(
+      new asio::executor_work_guard<asio::io_context::executor_type>(asio::make_work_guard(ioContext)));
   running.store(true);
   StartUdp();
   DoAccept();
   StartPingTimer();
-  ioThread = boost::thread(boost::bind(&NetServer::Run, this));
+  ioThread = boost::thread([this]() { Run(); });
   return true;
 }
 
@@ -240,14 +245,14 @@ void NetServer::Stop() {
   }
 
   if (acceptor) {
-    boost::system::error_code error;
+    asio::error_code error;
     acceptor->close(error);
   }
 
   if (udpSocket) {
     // Close but keep the object alive: a posted DoSendUdp on the io thread may
     // still hold a copy. The socket is freed with the server.
-    boost::system::error_code error;
+    asio::error_code error;
     udpSocket->close(error);
   }
   {
@@ -259,7 +264,7 @@ void NetServer::Stop() {
   {
     boost::mutex::scoped_lock lock(connectionsMutex);
     for (unsigned int i = 0; i < connections.size(); i++) {
-      boost::system::error_code error;
+      asio::error_code error;
       connections.at(i)->GetSocket().close(error);
     }
     connections.clear();
@@ -281,12 +286,12 @@ void NetServer::Run() {
 }
 
 void NetServer::StartUdp() {
-  boost::system::error_code error;
-  udpSocket = boost::make_shared<boost::asio::ip::udp::socket>(ioContext);
-  udpSocket->open(boost::asio::ip::udp::v4(), error);
+  asio::error_code error;
+  udpSocket = boost::make_shared<asio::ip::udp::socket>(ioContext);
+  udpSocket->open(asio::ip::udp::v4(), error);
   if (error) { udpSocket.reset(); return; }
-  udpSocket->set_option(boost::asio::socket_base::reuse_address(true), error);
-  udpSocket->bind(boost::asio::ip::udp::endpoint(boost::asio::ip::udp::v4(), port), error);
+  udpSocket->set_option(asio::socket_base::reuse_address(true), error);
+  udpSocket->bind(asio::ip::udp::endpoint(asio::ip::udp::v4(), port), error);
   if (error) { udpSocket->close(); udpSocket.reset(); return; }
   StartUdpReceive();
 }
@@ -294,12 +299,13 @@ void NetServer::StartUdp() {
 void NetServer::StartUdpReceive() {
   if (!udpSocket) return;
   udpRecvBuffer.resize(2048);
-  udpSocket->async_receive_from(boost::asio::buffer(udpRecvBuffer), udpSenderEndpoint,
-      boost::bind(&NetServer::HandleUdpReceive, this, boost::asio::placeholders::error,
-                  boost::asio::placeholders::bytes_transferred));
+  udpSocket->async_receive_from(asio::buffer(udpRecvBuffer), udpSenderEndpoint,
+      [this](const asio::error_code &error, std::size_t bytesTransferred) {
+        HandleUdpReceive(error, bytesTransferred);
+      });
 }
 
-void NetServer::HandleUdpReceive(const boost::system::error_code &error, std::size_t bytesTransferred) {
+void NetServer::HandleUdpReceive(const asio::error_code &error, std::size_t bytesTransferred) {
   if (!running.load()) return;
   if (error) { StartUdpReceive(); return; } // e.g. WSAECONNRESET from a peers' ICMP
 
@@ -339,10 +345,10 @@ void NetServer::HandleUdpReceive(const boost::system::error_code &error, std::si
   StartUdpReceive();
 }
 
-void NetServer::DoSendUdp(boost::shared_ptr<std::vector<uint8_t> > packet, const boost::asio::ip::udp::endpoint &endpoint) {
+void NetServer::DoSendUdp(boost::shared_ptr<std::vector<uint8_t> > packet, const asio::ip::udp::endpoint &endpoint) {
   if (!udpSocket) return;
-  udpSocket->async_send_to(boost::asio::buffer(*packet), endpoint,
-      [packet](const boost::system::error_code &, std::size_t) {
+  udpSocket->async_send_to(asio::buffer(*packet), endpoint,
+      [packet](const asio::error_code &, std::size_t) {
         (void)packet; // keeps the buffer alive until the async send completes
       });
 }
@@ -365,18 +371,18 @@ void NetServer::BroadcastSnapshot(NetBuffer &body) {
 
   for (unsigned int i = 0; i < current.size(); i++) {
     uint32_t sessionId = current.at(i)->GetSessionId();
-    boost::asio::ip::udp::endpoint endpoint;
+    asio::ip::udp::endpoint endpoint;
     bool hasEndpoint = false;
     {
       boost::mutex::scoped_lock lock(udpMutex);
-      std::map<uint32_t, boost::asio::ip::udp::endpoint>::iterator iter = udpEndpoints.find(sessionId);
+      std::map<uint32_t, asio::ip::udp::endpoint>::iterator iter = udpEndpoints.find(sessionId);
       if (iter != udpEndpoints.end()) { endpoint = iter->second; hasEndpoint = true; }
     }
     if (hasEndpoint) {
       boost::shared_ptr<std::vector<uint8_t> > packet = boost::make_shared<std::vector<uint8_t> >();
       NetWriteUdpHeader(*packet, e_NetUdpType_Snapshot, sessionId, seq);
       packet->insert(packet->end(), payload.begin(), payload.end());
-      boost::asio::post(ioContext, boost::bind(&NetServer::DoSendUdp, this, packet, endpoint));
+      asio::post(ioContext, [this, packet, endpoint]() { DoSendUdp(packet, endpoint); });
     } else {
       // No UDP datagram from this peer yet: keep it fed over reliable TCP.
       current.at(i)->SendMessage(e_NetMessage_Snapshot, body);
@@ -385,16 +391,16 @@ void NetServer::BroadcastSnapshot(NetBuffer &body) {
 }
 
 void NetServer::StartPingTimer() {
-  pingTimer = boost::make_shared<boost::asio::steady_timer>(ioContext);
+  pingTimer = boost::make_shared<asio::steady_timer>(ioContext);
   SchedulePingTimer();
 }
 
 void NetServer::SchedulePingTimer() {
-  pingTimer->expires_after(boost::asio::chrono::milliseconds(net_keepaliveInterval_ms));
-  pingTimer->async_wait(boost::bind(&NetServer::HandlePingTimer, this, boost::asio::placeholders::error));
+  pingTimer->expires_after(std::chrono::milliseconds(net_keepaliveInterval_ms));
+  pingTimer->async_wait([this](const asio::error_code &error) { HandlePingTimer(error); });
 }
 
-void NetServer::HandlePingTimer(const boost::system::error_code &error) {
+void NetServer::HandlePingTimer(const asio::error_code &error) {
   if (error || !running.load()) return;
 
   std::vector<boost::shared_ptr<NetServerConnection> > current;
@@ -600,10 +606,10 @@ void NetServer::SendToPlayer(uint32_t playerId, e_NetMessageType type, NetBuffer
 void NetServer::DoAccept() {
   boost::shared_ptr<NetServerConnection> connection = boost::make_shared<NetServerConnection>(ioContext, this);
   acceptor->async_accept(connection->GetSocket(),
-      boost::bind(&NetServer::HandleAccept, this, connection, boost::asio::placeholders::error));
+      [this, connection](const asio::error_code &error) { HandleAccept(connection, error); });
 }
 
-void NetServer::HandleAccept(boost::shared_ptr<NetServerConnection> connection, const boost::system::error_code &error) {
+void NetServer::HandleAccept(boost::shared_ptr<NetServerConnection> connection, const asio::error_code &error) {
   if (!error) {
     {
       boost::mutex::scoped_lock lock(connectionsMutex);
@@ -1027,7 +1033,7 @@ void NetServer::ApplyLobbyAction(const NetLobbyAction &action) {
 }
 
 void NetServer::RemoveConnection(boost::shared_ptr<NetServerConnection> connection) {
-  boost::system::error_code error;
+  asio::error_code error;
   connection->GetSocket().close(error);
 
   uint32_t playerId = connection->GetSessionId();
