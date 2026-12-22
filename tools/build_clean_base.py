@@ -1813,8 +1813,14 @@ def run_full_build(
                 league_tuples,
             )
 
-            # teams (clean names/shortnames/stadiums, cleared logo_url/career_logo/kit_url)
+            # teams (clean names/shortnames/stadiums, cleared logo_url/career_logo/kit_url,
+            # numeric sort_order preserving original alphabetical club sequence without storing source names)
             team_cols = [c for c in team_rows[0].keys() if c != "country_name"]
+            if "sort_order" not in team_cols:
+                out_conn.execute("ALTER TABLE teams ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
+                team_cols.append("sort_order")
+            orig_order = sorted(team_rows, key=lambda r: (str(r.get("name") or ""), int(r["id"])))
+            orig_rank = {int(r["id"]): idx for idx, r in enumerate(orig_order, start=1)}
             team_tuples = []
             for r in team_rows:
                 tid = int(r["id"])
@@ -1829,6 +1835,7 @@ def run_full_build(
                 row_copy["logo_url"] = ""
                 row_copy["career_logo"] = ""
                 row_copy["kit_url"] = ""
+                row_copy["sort_order"] = orig_rank[tid]
                 team_tuples.append(tuple(row_copy[c] for c in team_cols))
             out_conn.executemany(
                 f"INSERT INTO teams({','.join(team_cols)}) VALUES ({','.join('?' for _ in team_cols)})",

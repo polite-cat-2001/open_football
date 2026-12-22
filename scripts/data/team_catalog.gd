@@ -57,6 +57,7 @@ var _loaded := false
 var _loaded_root := ""
 var _loaded_db_path := ""
 var _loaded_patch_revision := -1
+var _has_team_sort_order := false
 var _countries: Array = []
 var _countries_loaded := false
 var _country_rows := {}
@@ -134,6 +135,7 @@ func load_data_root(root: String = "") -> bool:
 	_loaded_root = data_root
 	_loaded_db_path = db_path
 	_loaded_patch_revision = rev
+	_has_team_sort_order = reader.has_column("teams", "sort_order")
 	_load_eligibility(str(paths.get("eligibility", "")))
 	return true
 
@@ -256,7 +258,7 @@ func teams_for_league(league_id: String) -> Array:
 	if reader == null:
 		return []
 	var rows := reader.select_indexed("teams", "league_id", league_id,
-		PackedStringArray(TEAM_COLUMNS))
+		_team_columns())
 	if not _query_ok("teams"):
 		return []
 	# A team that cannot field eleven players must never appear in the picker.
@@ -303,17 +305,18 @@ func all_teams_for_league(league_id: String) -> Array:
 		_require_reader("teams")
 		return []
 	var rows: Array = []
+	var team_cols := _team_columns()
 	var db := sql_query()
 	if db != null:
 		rows = db.call("select",
-			"SELECT %s FROM teams WHERE league_id = ?" % ", ".join(PackedStringArray(TEAM_COLUMNS)),
+			"SELECT %s FROM teams WHERE league_id = ?" % ", ".join(team_cols),
 			[league_id])
 	else:
 		var reader := _require_reader("teams")
 		if reader == null:
 			return []
 		rows = reader.select_indexed("teams", "league_id", league_id,
-			PackedStringArray(TEAM_COLUMNS))
+			team_cols)
 		if not _query_ok("teams"):
 			return []
 	var result: Array = []
@@ -784,7 +787,7 @@ func career_clubs() -> Array:
 	var reader := _require_reader("clubs")
 	if reader == null:
 		return []
-	var teams := reader.select_all("teams", PackedStringArray(TEAM_COLUMNS))
+	var teams := reader.select_all("teams", _team_columns())
 	var leagues := reader.select_all("leagues", PackedStringArray(LEAGUE_COLUMNS))
 	var countries := reader.select_all("countries", PackedStringArray(COUNTRY_COLUMNS))
 	if not _query_ok("teams"):
@@ -813,7 +816,8 @@ func warm_clubs() -> void:
 		var reader := SqliteReader.new()
 		if not reader.open(database):
 			return {}
-		var teams := reader.select_all("teams", PackedStringArray(TEAM_COLUMNS))
+		var worker_team_cols := _team_columns(reader.has_column("teams", "sort_order"))
+		var teams := reader.select_all("teams", worker_team_cols)
 		var leagues := reader.select_all("leagues", PackedStringArray(LEAGUE_COLUMNS))
 		var countries := reader.select_all("countries", PackedStringArray(COUNTRY_COLUMNS))
 		reader.close()
@@ -862,11 +866,16 @@ func _clubs_from_tables(teams: Array, leagues: Array, countries: Array,
 		clubs.append({
 			"id": str(team_id),
 			"name": str(team.get("name", "")),
+			"sort_order": int(team.get("sort_order", 0)),
 			"league_id": league_id,
 			"logo": logo,
 			"career_logo": logo,
 		})
 	clubs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var order_a := int(a.get("sort_order", 0))
+		var order_b := int(b.get("sort_order", 0))
+		if order_a > 0 and order_b > 0 and order_a != order_b:
+			return order_a < order_b
 		return str(a.get("name", "")) < str(b.get("name", "")))
 	return {"rows": rows, "clubs": clubs}
 
@@ -979,10 +988,11 @@ func _is_national_league_id(league_id: String) -> bool:
 func team_by_id(team_id: int) -> Dictionary:
 	if _team_rows.has(team_id):
 		return _team_rows[team_id]
+	var team_cols := _team_columns()
 	var db := sql_query()
 	if db != null:
 		var sql_rows: Array = db.call("select",
-			"SELECT %s FROM teams WHERE id = ? LIMIT 1" % ", ".join(TEAM_COLUMNS), [team_id])
+			"SELECT %s FROM teams WHERE id = ? LIMIT 1" % ", ".join(team_cols), [team_id])
 		if not sql_rows.is_empty():
 			var sql_team := _team_from_row(sql_rows[0] as Dictionary)
 			_team_rows[team_id] = sql_team
@@ -992,7 +1002,7 @@ func team_by_id(team_id: int) -> Dictionary:
 	if reader == null:
 		return {}
 	var rows := reader.select_indexed("teams", "id", team_id,
-		PackedStringArray(TEAM_COLUMNS))
+		team_cols)
 	if not _query_ok("teams") or rows.is_empty():
 		return {}
 	var team := _team_from_row(rows[0])
@@ -1309,6 +1319,13 @@ func _league_from_row(row: Dictionary) -> Dictionary:
 	return _apply_league_overlay(league)
 
 
+func _team_columns(with_sort: bool = _has_team_sort_order) -> PackedStringArray:
+	var cols := PackedStringArray(TEAM_COLUMNS)
+	if with_sort:
+		cols.append("sort_order")
+	return cols
+
+
 func _team_from_row(row: Dictionary) -> Dictionary:
 	var team := {
 		"id": _int(row.get("id")),
@@ -1325,6 +1342,7 @@ func _team_from_row(row: Dictionary) -> Dictionary:
 		"stadium_name": _text(row.get("stadium_name")),
 		"stadium_seats": _int(row.get("stadium_seats")),
 		"founded_on": _text(row.get("founded_on")),
+		"sort_order": _int(row.get("sort_order"), 0),
 		"tm_id": str(_int(row.get("id"))),
 	}
 	return _apply_team_overlay(team)
@@ -1346,6 +1364,7 @@ func _team_from_row_with(row: Dictionary, team_overlays: Dictionary) -> Dictiona
 		"stadium_name": _text(row.get("stadium_name")),
 		"stadium_seats": _int(row.get("stadium_seats")),
 		"founded_on": _text(row.get("founded_on")),
+		"sort_order": _int(row.get("sort_order"), 0),
 		"tm_id": str(_int(row.get("id"))),
 	}
 	var ov: Dictionary = team_overlays.get(int(team["id"]), {})
@@ -1480,6 +1499,10 @@ func _compare_leagues(a: Dictionary, b: Dictionary) -> bool:
 
 
 func _compare_teams(a: Dictionary, b: Dictionary) -> bool:
+	var order_a := int(a.get("sort_order", 0))
+	var order_b := int(b.get("sort_order", 0))
+	if order_a > 0 and order_b > 0 and order_a != order_b:
+		return order_a < order_b
 	return str(a["name"]) < str(b["name"])
 
 
@@ -1560,6 +1583,7 @@ func _reset() -> void:
 	_loaded_root = ""
 	_loaded_db_path = ""
 	_loaded_patch_revision = -1
+	_has_team_sort_order = false
 	_ratings.clear()
 	_squads.clear()
 	_fieldable.clear()
