@@ -537,6 +537,11 @@ func _build_page() -> void:
 				lengths,
 				float(_context.get("duration", MatchPackage.DEFAULT_DURATION)),
 				"minutes", "option:duration", editable)
+			var host_assets_editable := editable and not bool(_context.get("in_match", false))
+			_add_string_choice_row("host match assets",
+				SettingsStore.NET_USE_HOST_ASSETS_VALUES,
+				SettingsStore.net_use_host_assets(),
+				"network:use_host_assets", host_assets_editable)
 			_add_note_row("substitutions per match: 3")
 			if not editable:
 				_add_note_row("applies to the next match (locked while playing)")
@@ -710,8 +715,35 @@ func _step_choice(row: Dictionary, delta: int) -> void:
 	if values.is_empty() or delta == 0 or not bool(row.get("editable", true)):
 		return
 	row["index"] = posmod(int(row.get("index", 0)) + delta, values.size())
+	if str(row.get("kind", "")) == "string_choice":
+		_update_string_choice_value(row)
+		var target := str(row.get("target", ""))
+		if target == "network:use_host_assets":
+			SettingsStore.set_net_use_host_assets(str(values[row["index"]]))
+		return
 	_update_choice_value(row)
 	_on_slider_changed(float(values[row["index"]]), row)
+
+
+func _add_string_choice_row(caption: String, values: Array[String], current: String,
+		target: String, editable := true) -> void:
+	var row := _make_row(caption, editable)
+	row["kind"] = "string_choice"
+	row["target"] = target
+	row["values"] = values.duplicate()
+	row["editable"] = editable
+	var idx := values.find(current)
+	row["index"] = idx if idx >= 0 else 0
+	_update_string_choice_value(row)
+
+
+func _update_string_choice_value(row: Dictionary) -> void:
+	var values: Array = row["values"]
+	if values.is_empty():
+		return
+	var index := clampi(int(row.get("index", 0)), 0, values.size() - 1)
+	row["index"] = index
+	(row["value"] as Label).text = str(values[index]).to_upper()
 
 
 func _add_note_row(text: String) -> void:
@@ -1384,7 +1416,7 @@ func _adjust_focused(delta: int) -> void:
 	if _focus < 0 or _focus >= _rows.size():
 		return
 	var row: Dictionary = _rows[_focus]
-	if str(row.get("kind", "")) == "choice":
+	if str(row.get("kind", "")) in ["choice", "string_choice"]:
 		_step_choice(row, delta)
 		return
 	var slider: HubValueSlider = row["slider"]
