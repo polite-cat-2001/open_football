@@ -129,6 +129,7 @@ func _run() -> void:
 	filters.closed.emit()
 	await _frames(3)
 	_check(transfers.current_view() == "hub", "Back from the search board returns to the landing")
+	_check(landing.focused_index() == 1, "Back from search restores focus on SEARCH PLAYERS")
 	_check(not breadcrumb.visible, "the landing restores the top tabs")
 	landing.navigate.emit("history", {})
 	await _frames(3)
@@ -140,6 +141,7 @@ func _run() -> void:
 	history.closed.emit()
 	await _frames(3)
 	_check(transfers.current_view() == "hub", "Back from history returns to the landing")
+	_check(landing.focused_index() == 4, "Back from history restores focus on HISTORY")
 	landing.navigate.emit("network", {"mode": "scouts"})
 	await _frames(3)
 	_check(transfers.current_view() == "network", "WORLD NETWORK opens the scouting screen")
@@ -148,6 +150,12 @@ func _run() -> void:
 	network.closed.emit()
 	await _frames(3)
 	_check(transfers.current_view() == "hub", "Back from scouting returns to the landing")
+	_check(landing.focused_index() == 3, "Back from scouting restores focus on WORLD NETWORK")
+	landing.navigate.emit("network", {"mode": "reports"})
+	await _frames(3)
+	network.closed.emit()
+	await _frames(3)
+	_check(landing.focused_index() == 0, "Back from reports restores focus on the reports card")
 	landing.navigate.emit("centre", {})
 	await _frames(4)
 	_check(transfers.current_view() == "centre", "TRANSFER CENTRE opens the four-tab centre")
@@ -160,6 +168,7 @@ func _run() -> void:
 	centre.closed.emit()
 	await _frames(3)
 	_check(transfers.current_view() == "hub", "Back from the centre returns to the landing")
+	_check(landing.focused_index() == 2, "Back from Transfer Centre restores focus on TRANSFER CENTRE")
 
 	transfers.exit_requested.emit()
 	await _frames(3)
@@ -168,7 +177,18 @@ func _run() -> void:
 	_check(tile.focus_mode == Control.FOCUS_ALL, "the Centre transfer tile is live")
 	tile.pressed.emit()
 	await _frames(3)
-	_check(tab_bar.get_active_tab() == 2, "the Centre tile opens the Transfers tab")
+	_check(tab_bar.get_active_tab() == 0 and transfers.visible
+		and transfers.current_view() == "centre",
+		"the Centre tile opens Transfer Centre directly over Centre")
+	_check(breadcrumb.visible and not tab_bar.visible
+		and breadcrumb.get_child_count() == 2
+		and (breadcrumb.get_child(1) as Label).text == "TRANSFER CENTRE",
+		"the Centre overlay shows CAREER / TRANSFER CENTRE")
 	_check(health.focus_mode == Control.FOCUS_NONE, "the unused tiles stay inert")
-	_check(career.hub_tab == "transfers", "the transfers tab is stored on the career")
+	_check(career.hub_tab == "centre", "Centre stays stored as the active tab")
+	centre = transfers.get_node_or_null("Centre")
+	centre.closed.emit()
+	await _frames(3)
+	_check(tab_bar.get_active_tab() == 0 and not transfers.visible and tab_bar.visible,
+		"Back from Transfer Centre returns straight to Centre")
 	_finish()

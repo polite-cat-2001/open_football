@@ -536,7 +536,11 @@ func open(next_career: Career, next_catalog: TeamCatalog, _payload := {}) -> voi
 func close() -> void:
 	if _appear_tween != null and _appear_tween.is_valid():
 		_appear_tween.kill()
-	release_focus()
+	var vp := get_viewport()
+	if vp != null:
+		var owner := vp.gui_get_focus_owner()
+		if owner != null and (owner == self or is_ancestor_of(owner)):
+			vp.gui_release_focus()
 
 
 func focus_initial() -> void:
@@ -656,6 +660,7 @@ func _shift_page(delta: int) -> void:
 
 
 func _open_reports() -> void:
+	_focus = 0
 	var entries := feed_page()
 	var player_id := ""
 	if not entries.is_empty():
@@ -666,6 +671,7 @@ func _open_reports() -> void:
 
 
 func _on_card_activated(index: int) -> void:
+	_focus = index + 1
 	var card := _cards[index]
 	navigate.emit(card.view(), card.payload())
 
@@ -787,7 +793,7 @@ func _is_key(event: InputEvent, code: Key) -> bool:
 # Motion ---------------------------------------------------------------------
 
 func _on_visibility_changed() -> void:
-	if not visible or not is_inside_tree() or _reports == null:
+	if not is_visible_in_tree() or _reports == null:
 		return
 	var owner := get_viewport().gui_get_focus_owner()
 	# Only restore focus when nothing owns it (a return from a subview). While

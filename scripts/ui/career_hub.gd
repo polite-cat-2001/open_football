@@ -51,6 +51,8 @@ var _squad_screen_kind := ""
 var _inbox_view: CareerInboxView
 var _inbox_open := false
 var _inbox_dirty := false
+var _inbox_from_tile := false
+var _transfer_centre_open := false
 var _pending_inbox_stop_id := ""
 var _last_inbox_stop_id := ""
 var _transfers_payload: Dictionary = {}
@@ -98,6 +100,7 @@ var _last_played_fixture: Dictionary = {}
 var _match_minute := 0
 var _match_token := 0
 var _match_confirm_guard_until := 0
+var _match_return_tile: Control
 var _review: Dictionary = {}
 var _review_step := 0
 var _review_transition: Dictionary = {}
@@ -326,6 +329,16 @@ func _apply_snapshot() -> void:
 		scorers = CareerPlayerStatsModel.top_scorers(
 			_career, CareerSession.catalog, _career.league_id, 6)
 	table_tile.setup(CareerHubModel.table_tile(_snapshot, scorers))
+	_refresh_transfer_tile()
+	_refresh_inbox_tile()
+	if header_bar != null:
+		header_bar.refresh(_career, CareerSession.catalog, _snapshot)
+		_sync_header_visibility()
+
+
+func _refresh_transfer_tile() -> void:
+	if _career == null or transfer_tile == null:
+		return
 	if CareerJobs.is_unemployed(_career):
 		var jobs_snap := CareerJobs.snapshot(_career, CareerSession.catalog)
 		var off_n := int(jobs_snap.get("offers_count", 0))
@@ -337,10 +350,6 @@ func _apply_snapshot() -> void:
 		var unread := CareerIncomingOffers.unread_count(_career)
 		transfer_tile.set_copy("TRANSFER CENTRE", "Offers, talks and signings.", "")
 		transfer_tile.set_badge("" if unread == 0 else "%d NEW" % unread)
-	_refresh_inbox_tile()
-	if header_bar != null:
-		header_bar.refresh(_career, CareerSession.catalog, _snapshot)
-		_sync_header_visibility()
 
 
 func _refresh_inbox_tile() -> void:
@@ -380,7 +389,7 @@ func _sync_header_visibility() -> void:
 
 func _focus_matchday_tile() -> void:
 	if not _match_day or _tab_id() != "centre" or _busy or _inbox_open \
-			or not is_inside_tree() or _match_overlay.is_open():
+			or _transfer_centre_open or not is_inside_tree() or _match_overlay.is_open():
 		return
 	play_tile.grab_focus()
 	_zone = Zone.GRID
@@ -515,6 +524,14 @@ func _apply_tab_layout() -> void:
 		or (tid == "season" and season_view.visible)
 	if _squad_screen != null or _inbox_open:
 		_set_tabs_row(false, true, false)
+		return
+	if _transfer_centre_open:
+		_set_tabs_row(false, true, false)
+		breadcrumb.set_items(transfers_view.breadcrumb())
+		breadcrumb.position = Vector2.ZERO
+		var content_top := UiTokens.TAB_H + UiTokens.GAP
+		transfers_view.position = Vector2(0.0, content_top)
+		transfers_view.size = Vector2(UiTokens.PANEL_W, body.size.y - content_top)
 		return
 	var view: Control = null
 	if tid == "squad" and squad_view.visible:
@@ -793,14 +810,100 @@ func _open_transfers_tab() -> void:
 	if CareerJobs.is_unemployed(_career):
 		_open_browse_jobs()
 		return
-	# The tile's badge counts unread offers, so it lands straight on them.
-	_transfers_entry = "centre" \
-		if CareerIncomingOffers.unread_count(_career) > 0 else "hub"
-	_transfers_payload = {}
-	var idx := _index_for_tab("transfers")
-	if idx >= 0:
-		_set_section(idx, 1)
-	_transfers_entry = "hub"
+	_open_transfer_centre_overlay()
+
+
+func _open_transfer_centre_overlay() -> void:
+	if _transfer_centre_open or _inbox_open or _squad_screen != null or _plan_open \
+			or _busy or _advancing or overlay.is_open() or _match_overlay.is_open():
+		return
+	_transfer_centre_open = true
+	_busy = true
+	var leaving := _active_section_node()
+	if leaving != null and not leaving.visible:
+		leaving = null
+	if leaving == grid:
+		_freeze_grid_tiles(true)
+	var content_top := UiTokens.TAB_H + UiTokens.GAP
+	transfers_view.position = Vector2(0.0, content_top)
+	transfers_view.size = Vector2(UiTokens.PANEL_W, body.size.y - content_top)
+	body.move_child(transfers_view, body.get_child_count() - 1)
+	if not UiTransition.instant:
+		transfers_view.modulate.a = 0.0
+		transfers_view.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	transfers_view.set_shell_focused(false)
+	var payload := {"return_route": {"tab": "centre"}}
+	if CareerIncomingOffers.unread_count(_career) > 0:
+		payload["tab"] = "received"
+	transfers_view.open(_career, CareerSession.catalog, "centre", payload)
+	breadcrumb.set_items(transfers_view.breadcrumb("centre"))
+	breadcrumb.position = Vector2.ZERO
+	if not UiTransition.instant:
+		transfers_view.modulate.a = 0.0
+		transfers_view.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	await UiTransition.crossfade_controls(leaving, transfers_view, [], [],
+		func() -> void:
+			_set_tabs_row(false, true, true)
+			_crossfade_hints(), self)
+	if not is_inside_tree():
+		_busy = false
+		return
+	grid.visible = false
+	squad_view.visible = false
+	office_view.visible = false
+	season_view.visible = false
+	placeholder.visible = false
+	if leaving != null:
+		leaving.modulate.a = 1.0
+		leaving.scale = Vector2.ONE
+		if leaving == grid:
+			_freeze_grid_tiles(false)
+	transfers_view.modulate.a = 1.0
+	transfers_view.scale = Vector2.ONE
+	_busy = false
+	if _transfer_centre_open:
+		transfers_view.focus_initial()
+	_update_hints()
+
+
+func _close_transfer_centre_overlay() -> void:
+	if not _transfer_centre_open:
+		return
+	_busy = true
+	_cancel_handled = true
+	call_deferred("_clear_cancel_handled")
+	_transfer_centre_open = false
+	_refresh_transfer_tile()
+	var returning := _active_section_node()
+	if returning != null:
+		returning.visible = true
+		body.move_child(returning, body.get_child_count() - 1)
+		if not UiTransition.instant:
+			returning.modulate.a = 0.0
+			returning.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+		if _tab_id() == "centre":
+			_freeze_grid_tiles(false)
+			transfer_tile.grab_focus()
+			_snap_grid_tiles()
+			_zone = Zone.GRID
+		else:
+			_focus_first_tile()
+		await UiTransition.crossfade_controls(transfers_view, returning, [], [],
+			func() -> void:
+				_set_tabs_row(true, false, true)
+				_crossfade_hints(), self)
+		if not is_inside_tree():
+			_busy = false
+			return
+		returning.modulate.a = 1.0
+		returning.scale = Vector2.ONE
+	else:
+		_set_tabs_row(true, false, true)
+	transfers_view.close()
+	transfers_view.modulate.a = 1.0
+	transfers_view.scale = Vector2.ONE
+	_busy = false
+	_update_hints()
 
 
 func _open_browse_jobs(subtab := "offers") -> void:
@@ -835,11 +938,12 @@ func _active_section_node() -> Control:
 
 
 func _open_inbox(focus_msg_id := "") -> void:
-	if _inbox_open or _squad_screen != null or _plan_open or _busy or _advancing \
+	if _inbox_open or _transfer_centre_open or _squad_screen != null or _plan_open or _busy or _advancing \
 			or overlay.is_open() or _match_overlay.is_open() or _inbox_view == null:
 		return
 	_inbox_open = true
 	_inbox_dirty = false
+	_inbox_from_tile = focus_msg_id.is_empty() and news_tile != null and news_tile.has_focus()
 	_busy = true
 	var leaving := _active_section_node()
 	if leaving != null and not leaving.visible:
@@ -930,10 +1034,10 @@ func _close_inbox(refocus := true) -> void:
 			returning.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
 		if _tab_id() == "centre":
 			_freeze_grid_tiles(false)
-			if _match_day:
-				play_tile.grab_focus()
-			else:
+			if _inbox_from_tile or not _match_day:
 				news_tile.grab_focus()
+			else:
+				play_tile.grab_focus()
 			_snap_grid_tiles()
 			_zone = Zone.GRID
 		else:
@@ -1249,7 +1353,7 @@ func _on_nav_moved(direction: Vector2i) -> void:
 		return
 	if _busy or _advancing:
 		return
-	if _squad_screen != null or _inbox_open:
+	if _squad_screen != null or _inbox_open or _transfer_centre_open:
 		_update_hints()
 		return
 	if overlay.is_open():
@@ -1372,7 +1476,7 @@ func _on_nav_confirmed() -> void:
 		return
 	if _busy or overlay.is_open():
 		return
-	if _squad_screen != null or _inbox_open:
+	if _squad_screen != null or _inbox_open or _transfer_centre_open:
 		_update_hints()
 		return
 	if _zone == Zone.TABS:
@@ -1424,7 +1528,7 @@ func _on_nav_cancelled() -> void:
 		return
 	if _busy or _advancing:
 		return
-	if _squad_screen != null or _inbox_open:
+	if _squad_screen != null or _inbox_open or _transfer_centre_open:
 		_update_hints()
 		return
 	if overlay.is_open():
@@ -1462,7 +1566,7 @@ func _on_nav_tab_previous(suppress_landing := true) -> void:
 		_plan_action("tab_prev")
 		return
 	if _busy or _advancing or overlay.is_open() or _match_overlay.is_open() \
-			or _squad_screen != null or _inbox_open:
+			or _squad_screen != null or _inbox_open or _transfer_centre_open:
 		return
 	if _tab_id() == "squad" and squad_view.visible and squad_view.handle_tab(-1):
 		return
@@ -1485,7 +1589,7 @@ func _on_nav_tab_next(suppress_landing := true) -> void:
 		_plan_action("tab_next")
 		return
 	if _busy or _advancing or overlay.is_open() or _match_overlay.is_open() \
-			or _squad_screen != null or _inbox_open:
+			or _squad_screen != null or _inbox_open or _transfer_centre_open:
 		return
 	if _tab_id() == "squad" and squad_view.visible and squad_view.handle_tab(1):
 		return
@@ -1497,7 +1601,8 @@ func _on_nav_tab_next(suppress_landing := true) -> void:
 # A transfers sub-screen is open (search, centre, offer, network…): it owns the
 # tab keys and its own hints, the landing strip does not.
 func _transfers_overlay() -> bool:
-	return _tab_id() == "transfers" and transfers_view.visible and transfers_view.is_overlay()
+	return (_tab_id() == "transfers" or _transfer_centre_open) \
+		and transfers_view.visible and transfers_view.is_overlay()
 
 
 func _office_overlay() -> bool:
@@ -1564,6 +1669,9 @@ func _on_season_transfer_route(view: String, payload: Dictionary) -> void:
 
 func _on_transfers_return_requested(route: Dictionary) -> void:
 	var tab := str(route.get("tab", ""))
+	if tab == "centre" and _transfer_centre_open:
+		_close_transfer_centre_overlay()
+		return
 	if tab == "season":
 		_season_entry = str(route.get("view", "hub"))
 		_season_payload = route.get("payload", {}) if route.get("payload") is Dictionary else {}
@@ -1742,6 +1850,9 @@ func _on_office_modal_closed() -> void:
 func _on_club_switched() -> void:
 	if _squad_screen != null:
 		_close_squad_screen()
+	if _transfer_centre_open:
+		_transfer_centre_open = false
+		transfers_view.close()
 	_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
 	if not CareerJobs.is_unemployed(_career):
 		squad_view.setup(_career, CareerSession.catalog)
@@ -1770,6 +1881,8 @@ func _on_squad_changed() -> void:
 
 
 func _on_transfers_view_changed() -> void:
+	if _transfer_centre_open and _busy:
+		return
 	_apply_tab_layout()
 	_update_hints()
 
@@ -1777,6 +1890,8 @@ func _on_transfers_view_changed() -> void:
 # The row fades together with the view fade, so entering/leaving the search
 # does not look delayed.
 func _on_transfers_opening(view: String) -> void:
+	if _transfer_centre_open and _busy:
+		return
 	if view == "hub":
 		_set_tabs_row(true, false)
 		_crossfade_hints()
@@ -1888,8 +2003,8 @@ func _input(event: InputEvent) -> void:
 			overlay.switch_competition(1)
 			hints.setup(_overlay_hints())
 		return
-	if _busy or _advancing or _inbox_open or UiNav.is_modal() or _transfers_overlay() \
-			or _office_overlay() or _season_overlay():
+	if _busy or _advancing or _inbox_open or _transfer_centre_open or UiNav.is_modal() \
+			or _transfers_overlay() or _office_overlay() or _season_overlay():
 		return
 	if _squad_screen == null and (_tab_id() != "transfers" or _zone == Zone.TABS):
 		# On the Transfers landing the transfer screen reads Q/E itself, but
@@ -2240,6 +2355,7 @@ func _open_season_review() -> void:
 	_review = _review_transition.get("review", {})
 	_review_step = 0
 	_match_phase = "season_review"
+	_match_return_tile = null
 	_busy = true
 	_render_match_overlay()
 	_match_overlay.open()
@@ -2351,6 +2467,7 @@ func _on_play_pressed() -> void:
 		return
 	_matchday = _matchday_data()
 	_match_phase = "matchday_results"
+	_match_return_tile = play_tile
 	_busy = false
 	_open_match_overlay()
 
@@ -2368,6 +2485,7 @@ func _on_simulation_pressed() -> void:
 	_match_phase = "setup"
 	_match_minute = 0
 	_match_confirm_guard_until = 0
+	_match_return_tile = simulation_tile
 	_busy = false
 	_open_match_overlay()
 
@@ -2436,7 +2554,15 @@ func _close_match_overlay() -> void:
 	_sync_header_visibility()
 	hints.set_status("")
 	_update_hints()
-	_focus_first_tile()
+	var return_tile := _match_return_tile
+	_match_return_tile = null
+	if _tab_id() == "centre" and return_tile != null and return_tile.visible \
+			and not (return_tile is BaseButton and (return_tile as BaseButton).disabled):
+		return_tile.grab_focus()
+		_snap_grid_tiles()
+		_zone = Zone.GRID
+	else:
+		_focus_first_tile()
 	_busy = false
 	if not _pending_inbox_stop_id.is_empty():
 		var stop_id := _pending_inbox_stop_id
@@ -2876,7 +3002,8 @@ func _open_overlay(competition_id := "") -> void:
 	if CareerJobs.is_unemployed(_career):
 		_open_browse_jobs()
 		return
-	if overlay.is_open() or _busy or _advancing or _match_overlay.is_open():
+	if overlay.is_open() or _busy or _advancing or _match_overlay.is_open() \
+			or _transfer_centre_open:
 		return
 	_busy = true
 	if _tab_id() == "centre":
@@ -3040,7 +3167,7 @@ func exit_modal() -> UiModal:
 
 func open_settings() -> void:
 	if _settings_open or _busy or _advancing or _plan_open or _match_overlay.is_open() \
-			or overlay.is_open() or _intro.is_open() or _exit_modal_open:
+			or overlay.is_open() or _intro.is_open() or _exit_modal_open or _transfer_centre_open:
 		return
 	if _settings_screen == null or _career == null:
 		return
@@ -3197,6 +3324,10 @@ func _update_hints() -> void:
 	if _inbox_open and _inbox_view != null:
 		hints.setup(_inbox_view.hints())
 		hints.set_status(_inbox_view.status(), _inbox_view.status_error())
+		return
+	if _transfer_centre_open and transfers_view != null:
+		hints.setup(transfers_view.hints())
+		hints.set_status(transfers_view.status(), transfers_view.status_error())
 		return
 	if _squad_screen != null:
 		hints.setup(_squad_screen.hints() if _squad_screen.has_method("hints") else [])

@@ -239,8 +239,8 @@ func _run() -> void:
 	await _frames(2)
 	nav.moved.emit(Vector2i.UP)
 	await _frames(3)
-	_check(squad_view.current_view() == "overview",
-		"Up from the centre's tab strip returns to the squad overview")
+	_check(squad_view.current_view() == "overview" and squad_view.focused_id() == "tile:centre",
+		"Up from the centre's tab strip returns to the squad overview on Squad Centre")
 	nav.cancelled.emit()
 	await _frames(4)
 	_check(tab_bar.get_active_tab() == 0, "Back from another tab returns to Centre")
@@ -397,8 +397,8 @@ func _run() -> void:
 	await _frames(4)
 	_check(tab_bar.get_active_tab() == 0, "Back to Centre after the edge entry")
 
-	# The tile's badge counts unread offers: pressing it lands on them directly
-	# instead of the transfers landing.
+	# Pressing Transfer Centre on Centre opens it directly over Centre without
+	# switching to the Transfers tab; Back returns straight to Centre.
 	career.incoming_offers.append({
 		"id": "test-offer",
 		"player_id": str((catalog.career_squad(131)[0] as Dictionary).get("id", "")),
@@ -407,21 +407,77 @@ func _run() -> void:
 	hub.call("_apply_snapshot")
 	transfer_tile.pressed.emit()
 	await _frames(4)
-	_check(tab_bar.get_active_tab() == 2 and transfers_view.current_view() == "centre",
-		"pressing the tile with unread news opens Transfer Centre")
+	var tc_screen = transfers_view.get_node_or_null("Centre")
+	_check(tab_bar.get_active_tab() == 0 and career.hub_tab == "centre"
+		and transfers_view.visible and transfers_view.current_view() == "centre",
+		"pressing the tile with unread news opens Transfer Centre over Centre")
+	_check(tc_screen != null and tc_screen.tab() == "received",
+		"unread offers open Transfer Centre directly on RECEIVED")
+	_check(breadcrumb.visible and not tab_bar.visible
+		and breadcrumb.get_child_count() == 2
+		and (breadcrumb.get_child(1) as Label).text == "TRANSFER CENTRE",
+		"Centre overlay shows CAREER / TRANSFER CENTRE breadcrumb")
+	_check(transfer_hub == null or not transfer_hub.visible,
+		"Transfers landing hub stays hidden behind the Centre overlay")
 	career.incoming_offers.clear()
 	hub.call("_apply_snapshot")
 	nav.cancelled.emit()
 	await _frames(4)
+	_check(tab_bar.get_active_tab() == 0 and grid.visible and not transfers_view.visible
+		and tab_bar.visible and not breadcrumb.visible and transfer_tile.has_focus(),
+		"single Back from Transfer Centre returns straight to Centre on the tile")
+
+	# Pressing Transfer Centre with no unread offers also opens directly over
+	# Centre, and opening Offer from inside it returns to Transfer Centre first
+	# and then straight back to Centre.
+	transfer_tile.pressed.emit()
+	await _frames(4)
+	_check(tab_bar.get_active_tab() == 0 and transfers_view.visible
+		and transfers_view.current_view() == "centre",
+		"pressing the tile without unread offers still opens Transfer Centre over Centre")
+	var sample_target := str((catalog.career_squad(11)[0] as Dictionary).get("id", ""))
+	tc_screen.navigate.emit("offer", {"player_id": sample_target, "kind": "transfer"})
+	await _frames(4)
+	_check(transfers_view.current_view() == "offer" and tab_bar.get_active_tab() == 0,
+		"opening Offer from Centre's Transfer Centre stays over Centre")
+	var offer_screen = transfers_view.get_node_or_null("Offer")
+	if offer_screen != null:
+		offer_screen.closed.emit()
+	await _frames(4)
+	_check(transfers_view.current_view() == "centre" and transfers_view.visible,
+		"Back from Offer returns to Transfer Centre")
 	nav.cancelled.emit()
 	await _frames(4)
-	_check(tab_bar.get_active_tab() == 0, "Back from Transfer Centre returns to Centre")
+	_check(tab_bar.get_active_tab() == 0 and grid.visible and not transfers_view.visible,
+		"Back from Transfer Centre returns directly to Centre after sub-flow")
 
 	# Leaving the tabs for a path fades instead of popping. Headless runs the
 	# swap instantly, so this check flips the transition off for one pass and
 	# watches the frames a tween needs.
 	var transition := root.get_node("UiTransition")
 	transition.set("instant", false)
+	# Also verify windowed crossfade from Centre -> Transfer Centre never flashes
+	# the Transfers tab hub even after visiting Transfers earlier.
+	transfer_tile.pressed.emit()
+	var hub_flashed := false
+	for step in 150:
+		await process_frame
+		if transfer_hub != null and transfer_hub.visible:
+			hub_flashed = true
+			break
+		if not bool(hub.get("_busy")) and transfers_view.visible \
+				and transfers_view.current_view() == "centre":
+			break
+	_check(not hub_flashed and tab_bar.get_active_tab() == 0
+		and transfers_view.current_view() == "centre",
+		"windowed Centre -> Transfer Centre crossfade never shows Transfers hub")
+	nav.cancelled.emit()
+	for step in 150:
+		await process_frame
+		if not bool(hub.get("_busy")) and grid.visible and not transfers_view.visible:
+			break
+	_check(tab_bar.get_active_tab() == 0 and grid.visible and not transfers_view.visible,
+		"windowed Back returns smoothly to Centre")
 	hub.call("_set_section", 2, 1)
 	await create_timer(0.5).timeout
 	transfer_hub.emit_signal("navigate", "filters", {})

@@ -47,6 +47,7 @@ var _filters: Dictionary = {}
 var _screens: Dictionary = {}
 var _current := "hub"
 var _back_view := ""
+var _return_hub_index := -1
 var _return_route: Dictionary = {}
 var _busy := false
 var _open := false
@@ -68,8 +69,10 @@ func open(career: Career, catalog: TeamCatalog, start := "hub",
 	var translated := payload.duplicate(true)
 	if translated.has("return_route") and translated["return_route"] is Dictionary:
 		_return_route = (translated["return_route"] as Dictionary).duplicate(true)
-	elif start == "hub":
+	else:
 		_return_route = {}
+	_back_view = ""
+	_return_hub_index = -1
 	var subtab := str(translated.get("subtab", ""))
 	if not subtab.is_empty():
 		if start == "centre" and not translated.has("tab"):
@@ -82,6 +85,9 @@ func open(career: Career, catalog: TeamCatalog, start := "hub",
 func close() -> void:
 	_open = false
 	_busy = false
+	_back_view = ""
+	_return_hub_index = -1
+	_return_route = {}
 	_fade_token += 1
 	_cancel_crossfade()
 	_freeze_hub(false)
@@ -94,12 +100,10 @@ func close() -> void:
 		scr.modulate.a = 1.0
 		scr.scale = Vector2.ONE
 		scr.z_index = 0
-		if scr != current_screen and scr.visible:
-			scr.visible = false
-			if scr.has_method("close"):
-				scr.close()
-	if current_screen != null and current_screen.has_method("close"):
-		current_screen.close()
+		var was_visible := scr.visible
+		scr.visible = false
+		if (was_visible or scr == current_screen) and scr.has_method("close"):
+			scr.close()
 
 
 func _exit_tree() -> void:
@@ -148,6 +152,10 @@ func hints() -> Array:
 func breadcrumb(view := _current) -> Array[String]:
 	if view == "hub":
 		return []
+	if str(_return_route.get("tab", "")) == "centre":
+		if view == "centre":
+			return ["CAREER", "TRANSFER CENTRE"]
+		return ["CAREER", "TRANSFER CENTRE", str(CRUMBS.get(view, str(view).to_upper()))]
 	return ["CAREER", "TRANSFERS", str(CRUMBS.get(view, str(view).to_upper()))]
 
 
@@ -254,9 +262,15 @@ func _show(view: String, payload: Dictionary) -> void:
 		_configure(screen, view, payload)
 		view_changed.emit()
 		return
+	var from_view := _current
 	var previous := _current_screen()
 	if previous != null and not previous.visible:
 		previous = null
+	var return_index := -1
+	if view == "hub" and previous != null and from_view != "hub":
+		return_index = _return_hub_index if _return_hub_index >= 0 \
+			else _hub_index_for(from_view)
+		_return_hub_index = -1
 	var tr := get_node_or_null("/root/UiTransition") if is_inside_tree() else null
 	if tr == null or bool(tr.get("instant")) or previous == null or not is_inside_tree():
 		_busy = true
@@ -274,8 +288,11 @@ func _show(view: String, payload: Dictionary) -> void:
 		screen.visible = true
 		screen.modulate.a = 1.0
 		screen.scale = Vector2.ONE
-		if not _shell_focused and screen.has_method("focus_initial"):
-			screen.focus_initial()
+		if not _shell_focused:
+			if view == "hub" and return_index >= 0 and screen.has_method("focus_index"):
+				screen.call("focus_index", return_index)
+			elif screen.has_method("focus_initial"):
+				screen.focus_initial()
 		_busy = false
 		view_changed.emit()
 		return
@@ -303,8 +320,12 @@ func _show(view: String, payload: Dictionary) -> void:
 	screen.visible = true
 	screen.modulate.a = 0.0
 	screen.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
-	if not _shell_focused and screen.has_method("focus_initial"):
-		screen.focus_initial()
+	if not _shell_focused:
+		if view == "hub" and return_index >= 0 and screen.has_method("focus_index"):
+			screen.call("focus_index", return_index)
+			_freeze_hub(false)
+		elif screen.has_method("focus_initial"):
+			screen.focus_initial()
 	_run_crossfade(tr, previous, screen, view)
 
 
@@ -355,9 +376,24 @@ func _reference() -> Dictionary:
 	return reference
 
 
+func _hub_index_for(view: String, payload: Dictionary = {}) -> int:
+	match view:
+		"filters", "results":
+			return 1
+		"centre":
+			return 2
+		"network":
+			return 0 if str(payload.get("mode", "")) == "reports" else 3
+		"history":
+			return 4
+	return 0
+
+
 func _on_navigate(view: String, payload: Dictionary) -> void:
 	if _busy:
 		return
+	if _current == "hub":
+		_return_hub_index = _hub_index_for(view, payload)
 	match view:
 		"filters":
 			_show("filters", {})
@@ -387,21 +423,23 @@ func _on_closed() -> void:
 	if _current == "hub":
 		exit_requested.emit()
 		return
-	if _current in ["offer", "contract"] and not _return_route.is_empty():
+	# The offer / contract screens return where they were opened from (the
+	# search results or the Transfer Centre); if none was recorded (direct route
+	# from Season or Centre), honour return_route back to the caller.
+	if _current in ["offer", "contract"] and not _back_view.is_empty():
+		var back_view := _back_view
+		_back_view = ""
+		_show(back_view, {"resume": true})
+		return
+	if not _return_route.is_empty():
 		var route := _return_route.duplicate(true)
 		_return_route = {}
 		_back_view = ""
 		return_requested.emit(route)
 		return
-	# The offer / contract screens return where they were opened from (the
-	# search results or the Transfer Centre); the rest keep their fixed parent.
 	var back := str(PARENT.get(_current, "hub"))
-	var resume := false
-	if _current in ["offer", "contract"] and not _back_view.is_empty():
-		back = _back_view
-		resume = true
 	_back_view = ""
-	_show(back, {"resume": true} if resume else {})
+	_show(back, {})
 
 
 func _on_changed() -> void:

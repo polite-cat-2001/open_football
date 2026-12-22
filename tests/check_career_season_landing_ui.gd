@@ -200,6 +200,20 @@ func _run() -> void:
 	await _frames(4)
 	_check(season_view.current_view() == "hub" and header_bar.visible,
 		"Esc from SEASON subscreen returns to SEASON landing with header visible")
+	_check(season_view.player_stats_tile().has_focus(),
+		"Esc from PLAYER STATS restores focus on PLAYER STATS tile")
+	season_view.team_stats_tile().pressed.emit()
+	await _frames(4)
+	season_view.call("_on_sub_closed")
+	await _frames(4)
+	_check(season_view.team_stats_tile().has_focus(),
+		"Back from TEAM STATS restores focus on TEAM STATS tile")
+	season_view.fixtures_tile().pressed.emit()
+	await _frames(4)
+	season_view.call("_on_sub_closed")
+	await _frames(4)
+	_check(season_view.fixtures_tile().has_focus(),
+		"Back from FIXTURES restores focus on FIXTURES tile")
 
 	# 3. Geometry of 6 tiles in 1480 x 626.4 without overlaps
 	var tiles := season_view.landing_tiles()

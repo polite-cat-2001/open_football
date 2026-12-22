@@ -363,7 +363,11 @@ func close() -> void:
 	if _sort_modal != null:
 		_sort_modal.call("dismiss")
 	set_process(false)
-	release_focus()
+	var vp := get_viewport()
+	if vp != null:
+		var owner := vp.gui_get_focus_owner()
+		if owner != null and (owner == self or is_ancestor_of(owner)):
+			vp.gui_release_focus()
 
 
 func focus_initial() -> void:

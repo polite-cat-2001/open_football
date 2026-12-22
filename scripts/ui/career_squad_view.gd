@@ -97,6 +97,7 @@ var _actions_player_id := ""
 
 var _elements: Array = []
 var _focus_id := ""
+var _return_overview_focus := "team"
 var _last_player_id := ""
 var _tab_items: Array = []
 var _centre_tabs_bar: UiTabBar
@@ -200,6 +201,7 @@ func setup(next_career: Career, next_catalog: TeamCatalog) -> void:
 	_status_error = false
 	refresh()
 	_focus_id = "team"
+	_return_overview_focus = "team"
 	_rebuild_elements()
 	_sync_overview_lifts(false)
 	queue_redraw()
@@ -241,6 +243,7 @@ func open() -> void:
 	_status_error = false
 	refresh()
 	_focus_id = "team"
+	_return_overview_focus = "team"
 	_rebuild_elements()
 	_sync_overview_lifts(false)
 	state_changed.emit()
@@ -2841,6 +2844,7 @@ func _step_schemes(direction: Vector2i) -> bool:
 # State actions ------------------------------------------------------------
 
 func _open_plan() -> void:
+	_return_overview_focus = "team"
 	view = View.PLAN
 	plan_tab = "squad"
 	details_page = 0
@@ -2864,8 +2868,10 @@ func _open_overview() -> void:
 	bench_open = false
 	_status = ""
 	_status_error = false
-	_focus_id = "team"
+	_focus_id = _return_overview_focus if not _return_overview_focus.is_empty() else "team"
 	_rebuild_elements()
+	_ensure_focus()
+	_sync_overview_lifts(false)
 	_marker_ready = false
 	_update_lineup_preview()
 	view_changed.emit(-1)
@@ -2880,6 +2886,7 @@ func open_centre(player_id := "") -> void:
 
 
 func _open_centre(player_id := "") -> void:
+	_return_overview_focus = "tile:centre"
 	view = View.CENTRE
 	centre_tab = 0
 	centre_player = 0
