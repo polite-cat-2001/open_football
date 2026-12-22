@@ -196,6 +196,7 @@ public:
     bool net_join(const String &address, int port, const String &name);
     bool net_leave();
     Dictionary net_lobby();
+    void set_lobby_datapack(const String &datapack_id, const String &datapack_hash);
     // An e_NetLobbyAction type (int) or its name ("set_side", "set_ready", ...).
     bool net_action(const Variant &action_type, int side, int value, int value2);
     // In-match game-plan commit: a flat list of op triples [type, a, b]

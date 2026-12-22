@@ -561,6 +561,8 @@ func _human_team_of(snap: Dictionary, display_player_id: int) -> int:
 		for entry in _runtime.get_player_ids():
 			if int(entry.get("id", -1)) == display_player_id:
 				return int(entry.get("team", -1))
+		if bool(_runtime.is_net_active()):
+			return NetShell.local_team_id(_runtime.net_lobby())
 	elif snap.has("human_team"):
 		return int(snap.get("human_team", -1))
 	return -1

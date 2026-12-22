@@ -34,6 +34,9 @@ var _last_revision := -1
 var _start_vote := false
 var _last_options: Dictionary = {}
 var _plan_team := -1
+var _datapack_mismatch := false
+var _datapack_info: Dictionary = {}
+var _dp_banner: PanelContainer = null
 
 
 func _ready() -> void:
@@ -45,6 +48,7 @@ func _ready() -> void:
 	view.option_changed.connect(_on_option_changed)
 	view.exit_requested.connect(_on_exit_requested)
 	_setup_back_vote()
+	_dp_banner = NET_SHELL.build_datapack_banner(self, _on_switch_datapack)
 	_load_data()
 	# START MATCH is a few seconds away at best: load the heavy match scene in the
 	# background now, so the curtain does not freeze on it.
@@ -70,7 +74,11 @@ func _back_vote_parent() -> Control:
 
 
 func _load_data() -> void:
-
+	var info := NET_SHELL.lobby(get_tree())
+	if not info.is_empty():
+		_update_datapack_check(info, info.get("lobby", {}))
+		if _datapack_mismatch:
+			return
 	if not catalog.load_data_root(data_root):
 		_leave_session()
 		return
@@ -176,6 +184,7 @@ func _poll_lobby() -> void:
 	_lobby = info.get("lobby", {})
 	_host = bool(info.get("is_host", false))
 	_local_id = int(info.get("local_id", -1))
+	_update_datapack_check(info, _lobby)
 	_apply_plan_team()
 	var phase := int(_lobby.get("phase", -1))
 	if phase == 0:
@@ -192,6 +201,8 @@ func _poll_lobby() -> void:
 		return
 	if phase != 2:
 		_leave_session()
+		return
+	if _datapack_mismatch:
 		return
 	var options := _lobby_options()
 	if not _last_options.is_empty() and options != _last_options and _start_vote:
@@ -210,6 +221,30 @@ func _poll_lobby() -> void:
 			var setup: Dictionary = runtime.net_take_match_setup()
 			if not setup.is_empty():
 				_start_client(setup)
+
+
+func _update_datapack_check(info: Dictionary, lobby: Dictionary) -> void:
+	if bool(info.get("is_host", false)):
+		_datapack_mismatch = false
+		_datapack_info = {}
+		NET_SHELL.update_datapack_banner(_dp_banner, {"mismatch": false})
+		return
+	_datapack_info = NET_SHELL.check_lobby_datapack(lobby)
+	_datapack_mismatch = bool(_datapack_info.get("mismatch", false))
+	NET_SHELL.update_datapack_banner(_dp_banner, _datapack_info)
+
+
+func _on_switch_datapack() -> void:
+	var host_id := str(_datapack_info.get("host_id", ""))
+	if host_id.is_empty():
+		return
+	if NET_SHELL.switch_to_datapack(host_id):
+		_datapack_mismatch = false
+		_datapack_info = {}
+		_last_revision = -1
+		NET_SHELL.update_datapack_banner(_dp_banner, {"mismatch": false})
+		_load_data()
+		_refresh_state()
 
 
 func _refresh_state() -> void:
@@ -260,7 +295,7 @@ func _refresh_state() -> void:
 			"editable": _host and not _match_started,
 		},
 		"flags": {
-			"can_start": not _match_started,
+			"can_start": not _match_started and not _datapack_mismatch,
 			"can_manage": true,
 			"can_options": true,
 			"network": true,
@@ -313,7 +348,7 @@ func _side_index(controller: Dictionary) -> int:
 
 
 func _on_start_requested(_input: Dictionary) -> void:
-	if _match_started:
+	if _match_started or _datapack_mismatch:
 		return
 	if _start_vote:
 		_withdraw_start_vote()
