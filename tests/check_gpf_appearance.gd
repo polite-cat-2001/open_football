@@ -5,7 +5,7 @@ extends SceneTree
 #
 # Run:  godot --headless --path . -s res://tests/check_gpf_appearance.gd
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data"
+const DATA_ROOT := ""
 const BODY_SCENE := "res://assets/models/gpf_fullbody.glb"
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 

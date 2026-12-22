@@ -3,7 +3,7 @@ extends SceneTree
 # reaches the shared MatchData (so Start uses the edited lineup) and in-match
 # PlanSwap edits the live runtime formation.
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/open_football_career/data"
+const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 const PORT := 28293
 
@@ -24,7 +24,6 @@ func _init() -> void:
 		return
 	runtime.set("manual_step", true)
 	runtime.set("auto_start_match", false)
-	runtime.set("data_root", DATA_ROOT)
 	get_root().add_child(runtime)
 	runtime.start_runtime_now()
 	if not runtime.is_runtime_ready():
@@ -85,7 +84,7 @@ func _run() -> void:
 	# builds the package; that split is what the peers actually field.
 	var catalog := TeamCatalog.new()
 	_check(catalog.load_data_root(DATA_ROOT), "the catalog loads for the hub mirror")
-	var lineup := MatchLineup.from_squad(catalog.load_squad(4))
+	var lineup := MatchLineup.from_squad(catalog.load_squad(4941))
 	lineup.apply_plan(plan)
 	var plan_roles: PackedInt32Array = plan.get("roles", PackedInt32Array())
 	_check(lineup.lineup.size() == MatchLineup.SLOT_COUNT,

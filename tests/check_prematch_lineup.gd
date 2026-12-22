@@ -5,7 +5,7 @@ extends SceneTree
 #
 # Run:  godot --headless --path . -s res://tests/check_prematch_lineup.gd
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/open_football_career/data"
+const DATA_ROOT := ""
 const HOME_ID := 4941
 const AWAY_ID := 4035
 const EDITED_SLOT := 5
@@ -140,7 +140,6 @@ func _check_runtime(package: Dictionary, home: MatchLineup) -> void:
 		return
 	runtime.set("manual_step", true)
 	runtime.set("human_control", false)
-	runtime.set("data_root", DATA_ROOT)
 	_check(bool(runtime.set_match_package(package)), "the runtime accepts the edited package")
 	get_root().add_child(runtime)
 	runtime.start_runtime_now()

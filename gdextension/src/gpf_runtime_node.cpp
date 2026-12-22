@@ -8,6 +8,7 @@
 #include <godot_cpp/classes/audio_stream_wav.hpp>
 #include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/os.hpp>
+#include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
@@ -84,6 +85,11 @@ blunted::Vector3 goal_net_dir_to_local(int goal, const blunted::Vector3 &world) 
 godot::Vector3 goal_net_local_to_scene(int goal, const blunted::Vector3 &p) {
     return (goal == 0) ? godot::Vector3(pitchHalfW + p.coords[2], p.coords[1], p.coords[0])
                        : godot::Vector3(-pitchHalfW - p.coords[2], p.coords[1], p.coords[0]);
+}
+
+bool is_existing_file(const std::filesystem::path &path) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path, ec);
 }
 
 bool is_nonempty_file(const std::filesystem::path &path) {
@@ -1266,15 +1272,38 @@ bool GpfRuntimeNode::start_runtime() {
     last_error = "";
     String root = data_root;
     if (root.is_empty()) {
-        root = OS::get_singleton()->get_environment("GPF_DATA_ROOT");
+        root = OS::get_singleton()->get_environment("GPF_CORE_DATA_ROOT");
     }
     if (root.is_empty()) {
-        root = "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data";
+        root = "res://gpf_data";
     }
-    std::filesystem::path data_path(root.utf8().get_data());
-    if (!is_nonempty_file(data_path / "databases" / "default" / "database.sqlite")) {
+    String resolved_root = root;
+    if (resolved_root.begins_with("res://") || resolved_root.begins_with("user://")) {
+        if (ProjectSettings *ps = ProjectSettings::get_singleton()) {
+            resolved_root = ps->globalize_path(resolved_root);
+        }
+    }
+    std::filesystem::path data_path(resolved_root.utf8().get_data());
+    if (!is_existing_file(data_path / "football.config") ||
+        !is_nonempty_file(data_path / "media" / "animations" / "base.anim.util")) {
+        // Standalone fallback: look for gpf_data next to the executable.
+        if (OS *os = OS::get_singleton()) {
+            const String exe_dir = os->get_executable_path().get_base_dir();
+            if (!exe_dir.is_empty()) {
+                std::filesystem::path exe_candidate =
+                    std::filesystem::path(exe_dir.utf8().get_data()) / "gpf_data";
+                if (is_existing_file(exe_candidate / "football.config") &&
+                    is_nonempty_file(exe_candidate / "media" / "animations" / "base.anim.util")) {
+                    data_path = exe_candidate;
+                    resolved_root = String::utf8(exe_candidate.string().c_str());
+                }
+            }
+        }
+    }
+    if (!is_existing_file(data_path / "football.config") ||
+        !is_nonempty_file(data_path / "media" / "animations" / "base.anim.util")) {
         runtime_failed = true;
-        last_error = "GPF data root not found: " + root;
+        last_error = "GPF core data root not found (missing football.config or media/animations/base.anim.util): " + resolved_root;
         UtilityFunctions::printerr(last_error);
         return false;
     }
