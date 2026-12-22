@@ -204,12 +204,24 @@ func _team_package(squad: Dictionary, lineup: MatchLineup, side: String,
 func _asset_url(value) -> String:
 	# TeamData's database loader prefixes the asset directory; the package has to
 	# carry the same paths because C++ no longer touches the teams table.
-	return "databases/default/" + str(value)
+	var text := str(value).strip_edges()
+	if text.is_empty():
+		return ""
+	if text.begins_with("databases/default/"):
+		return text
+	return "databases/default/" + text
 
 
 func _color(value) -> Vector3:
-	# Same rule as the original GetVectorFromString: comma-separated floats.
-	var parts := str(value).split(",", false)
+	# Support hex strings from patch overlays ("#RRGGBB" / "RRGGBB") alongside
+	# the original comma-separated float format ("r, g, b").
+	var text := str(value).strip_edges()
+	if not text.is_empty() and not text.contains(","):
+		var hex := text if text.begins_with("#") else ("#" + text)
+		if (hex.length() == 7 or hex.length() == 9) and Color.html_is_valid(hex):
+			var c := Color.html(hex)
+			return Vector3(c.r, c.g, c.b)
+	var parts := text.split(",", false)
 	var color := Vector3.ZERO
 	if parts.size() > 0:
 		color.x = parts[0].strip_edges().to_float()

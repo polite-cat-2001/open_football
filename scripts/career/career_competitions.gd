@@ -18,12 +18,17 @@ static var _records: Dictionary = {}
 
 static func records() -> Dictionary:
 	if _records.is_empty():
-		if not FileAccess.file_exists(RECORDS_PATH):
+		var path := PatchRegistry.resolve_data_json("competitions.json")
+		if not FileAccess.file_exists(path):
 			return {}
-		var raw = JSON.parse_string(FileAccess.get_file_as_string(RECORDS_PATH))
+		var raw = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if raw is Dictionary and raw.get("competitions") is Dictionary:
 			_records = raw["competitions"]
 	return _records
+
+
+static func reload() -> void:
+	_records.clear()
 
 
 static func build_season(catalog: TeamCatalog, league_id: String, club_ids: Array,

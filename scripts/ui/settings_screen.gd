@@ -522,7 +522,7 @@ func _build_page() -> void:
 				0.01, "percent", "audio:music")
 			var music := get_node_or_null("/root/UiMusic")
 			if music == null or not music.has_tracks():
-				_add_note_row("no tracks found in assets/music")
+				_add_note_row("no tracks found (add .mp3 in a patch or assets/music)")
 		"graphics":
 			_build_graphics_rows()
 		"options":

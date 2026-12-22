@@ -18,6 +18,9 @@ const BUILTIN_DATABASE_ID := PatchStore.BUILTIN_DATABASE_ID
 const DEFAULT_USER_PATCHES := "user://patches"
 const LOAD_ORDER_FILE := "load_order.json"
 const HASH_CACHE_FILE := "hash_cache.json"
+const BASE_DB_REL := "databases/default/open_football.sqlite"
+const BASE_ELIGIBILITY_REL := "databases/default/open_football_eligibility.json"
+const BASE_MANIFEST_REL := "databases/default/open_football_manifest.json"
 
 # Canonical continental tournament aliases from spec §3.4.
 const CONTINENTAL_ALIASES := {
@@ -163,6 +166,16 @@ static func active_database_id() -> String:
 	return shared()._active_database_id
 
 
+static func active_database_name() -> String:
+	ensure_manifest_ready()
+	var inst := shared()
+	if inst._active_database_id == BUILTIN_DATABASE_ID:
+		return "Built-in Clean Base"
+	var p: Dictionary = inst._patches_by_id.get(inst._active_database_id, {})
+	var n := str(p.get("name", "")).strip_edges()
+	return n if not n.is_empty() else inst._active_database_id
+
+
 static func active_database_hash(base_root: String = "") -> String:
 	ensure_manifest_ready()
 	var inst := shared()
@@ -170,7 +183,7 @@ static func active_database_hash(base_root: String = "") -> String:
 		return inst._active_database_hash
 	if inst._active_database_id == BUILTIN_DATABASE_ID:
 		var resolved_root := _resolve_base_root(base_root)
-		var sqlite_path := resolved_root.path_join(TeamCatalog.DATABASE_RELATIVE_PATH)
+		var sqlite_path := resolved_root.path_join(BASE_DB_REL)
 		if FileAccess.file_exists(sqlite_path):
 			inst._active_database_hash = PatchStore.compute_file_hash16(
 				sqlite_path, inst._local_root.path_join(HASH_CACHE_FILE)
@@ -184,9 +197,9 @@ static func active_database_paths(base_root: String) -> Dictionary:
 	var resolved_root := _resolve_base_root(base_root)
 	if inst._active_database_id == BUILTIN_DATABASE_ID:
 		return {
-			"sqlite": resolved_root.path_join(TeamCatalog.DATABASE_RELATIVE_PATH),
-			"eligibility": resolved_root.path_join(TeamCatalog.ELIGIBILITY_RELATIVE_PATH),
-			"manifest": resolved_root.path_join(TeamCatalog.MANIFEST_RELATIVE_PATH),
+			"sqlite": resolved_root.path_join(BASE_DB_REL),
+			"eligibility": resolved_root.path_join(BASE_ELIGIBILITY_REL),
+			"manifest": resolved_root.path_join(BASE_MANIFEST_REL),
 		}
 	var pack: Dictionary = inst._patches_by_id.get(inst._active_database_id, {})
 	var pack_path := str(pack.get("path", ""))
@@ -1643,7 +1656,7 @@ static func _parse_players_json_into(path: String, out: Dictionary) -> void:
 # apply_and_reload & helpers
 # ---------------------------------------------------------------------------
 
-func _apply_and_reload_impl(draft_order: Dictionary, _clear_shell_state: bool) -> bool:
+func _apply_and_reload_impl(draft_order: Dictionary, clear_shell_state: bool) -> bool:
 	# Always finish any running player-load job before mutating state.
 	_finish_job_silently()
 	# Rescan disk first so patches just added via PatchImporter are visible to _clean_load_order().
@@ -1661,10 +1674,64 @@ func _apply_and_reload_impl(draft_order: Dictionary, _clear_shell_state: bool) -
 		PatchConflicts.clear_cache()
 
 	_ensure_players_ready_impl()
-	TournamentNames.reload()
 	_revision += 1
+
+	var shell_script := load("res://scripts/data/shell_state.gd")
+	if shell_script != null:
+		if clear_shell_state:
+			shell_script.call("clear")
+		else:
+			(shell_script.get("home_team") as Dictionary).clear()
+			(shell_script.get("away_team") as Dictionary).clear()
+			(shell_script.get("preview_team") as Dictionary).clear()
+			(shell_script.get("kit_home") as Dictionary).clear()
+			(shell_script.get("kit_away") as Dictionary).clear()
+			(shell_script.get("match_package") as Dictionary).clear()
+
+	for rel_script in [
+		"res://scripts/data/tournament_names.gd",
+		"res://scripts/data/league_regulations.gd",
+		"res://scripts/career/career_competitions.gd",
+		"res://scripts/career/career_berths.gd",
+		"res://scripts/career/career_pyramids.gd",
+		"res://scripts/career/career_europe.gd",
+		"res://scripts/career/career_confederation.gd",
+		"res://scripts/career/career_coefficients.gd",
+		"res://scripts/career/career_country_coefficients.gd",
+		"res://scripts/data/intl_calendar.gd",
+	]:
+		_call_script_static(rel_script, "reload")
+
+	var tc_script := load("res://scripts/data/team_catalog.gd")
+	if tc_script != null:
+		var tc_shared = tc_script.call("shared")
+		if tc_shared != null and tc_shared.has_method("reload_patches"):
+			tc_shared.call("reload_patches")
+
+	for cache_script in [
+		"res://scripts/data/kit_catalog.gd",
+		"res://scripts/data/kit_texture.gd",
+		"res://scripts/ui/kit_thumbnail_3d.gd",
+		"res://scripts/data/ui_assets.gd",
+	]:
+		_call_script_static(cache_script, "clear_cache")
+
+	var main_loop := Engine.get_main_loop()
+	if main_loop is SceneTree:
+		var music := (main_loop as SceneTree).root.get_node_or_null("UiMusic")
+		if music != null and music.has_method("reload_tracks"):
+			music.call("reload_tracks")
+
 	patches_reloaded.emit(_revision)
 	return true
+
+
+static func _call_script_static(script_path: String, method: String) -> void:
+	if not ResourceLoader.exists(script_path):
+		return
+	var script_res := load(script_path)
+	if script_res != null and script_res.has_method(method):
+		script_res.call(method)
 
 
 func _clean_load_order(draft: Dictionary) -> Dictionary:
@@ -1734,7 +1801,18 @@ static func _resolve_base_root(base_root: String) -> String:
 
 
 static func canonical_tournament_id(comp_id: String, confederation: String = "") -> String:
-	return TournamentNames.canonical_id(comp_id, confederation)
+	var raw := comp_id.strip_edges()
+	if raw.is_empty():
+		return ""
+	var conf := confederation.strip_edges().to_upper()
+	if not conf.is_empty():
+		var prefixed := "%s:%s" % [conf, raw.to_upper()]
+		if CONTINENTAL_ALIASES.has(prefixed):
+			return str(CONTINENTAL_ALIASES[prefixed])
+	var upper := raw.to_upper()
+	if CONTINENTAL_ALIASES.has(upper):
+		return str(CONTINENTAL_ALIASES[upper])
+	return raw
 
 
 static func normalize_hex_color(raw: String) -> String:

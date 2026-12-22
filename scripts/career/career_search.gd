@@ -53,6 +53,12 @@ const ROW_COLUMNS := "p.id AS id, p.team_id AS team_id, p.name AS name, " \
 	+ "p.position AS position, p.position_other AS position_other, p.height AS height, " \
 	+ "p.height_cm AS height_cm, p.foot AS foot, p.citizenship AS citizenship, " \
 	+ "p.market_value AS market_value, p.overall AS overall"
+const ROW_COLUMNS_WITH_BDAY := "p.id AS id, p.team_id AS team_id, p.name AS name, " \
+	+ "COALESCE(bd.birth_date, p.birth_date) AS birth_date, p.role AS role, " \
+	+ "p.career_role AS career_role, p.position AS position, " \
+	+ "p.position_other AS position_other, p.height AS height, " \
+	+ "p.height_cm AS height_cm, p.foot AS foot, p.citizenship AS citizenship, " \
+	+ "p.market_value AS market_value, p.overall AS overall"
 
 
 static func filters_default() -> Dictionary:
@@ -127,7 +133,9 @@ static func search(catalog: TeamCatalog, career: Career, filters: Dictionary,
 	var page_size := maxi(1, int(limit))
 	var start := maxi(0, int(offset))
 	var gen_rows := _matching_generated_rows(catalog, career, filters)
-	var query := _build_query(career, filters)
+	PatchRegistry.ensure_players_ready()
+	var has_bdays := PatchRegistry.has_player_birth_date_overrides()
+	var query := _build_query(career, filters, has_bdays)
 	var sql_total := 0
 	var sql_rows: Array = []
 	if not query.is_empty():
@@ -137,6 +145,10 @@ static func search(catalog: TeamCatalog, career: Career, filters: Dictionary,
 		var count_from := "FROM players p"
 		if bool(query.get("needs_names", false)):
 			count_from += " JOIN of_names n ON n.id = p.id"
+		if has_bdays:
+			from += " LEFT JOIN temp.of_birth_dates bd ON bd.id = p.id"
+			if bool(query.get("needs_age_filter", false)):
+				count_from += " LEFT JOIN temp.of_birth_dates bd ON bd.id = p.id"
 		if bool(query["join"]):
 			from += " LEFT JOIN teams t ON t.id = p.team_id"
 			count_from += " LEFT JOIN teams t ON t.id = p.team_id"
@@ -165,8 +177,14 @@ static func search(catalog: TeamCatalog, career: Career, filters: Dictionary,
 		for row in id_rows:
 			ids.append(_int((row as Dictionary).get("id")))
 		if not ids.is_empty():
-			var rows: Array = db.call("select", "SELECT %s FROM players p WHERE p.id IN (%s)"
-				% [ROW_COLUMNS, _placeholders(ids.size())], ids)
+			var page_sql := (
+				"SELECT %s FROM players p LEFT JOIN temp.of_birth_dates bd ON bd.id = p.id WHERE p.id IN (%s)"
+				% [ROW_COLUMNS_WITH_BDAY, _placeholders(ids.size())]
+			) if has_bdays else (
+				"SELECT %s FROM players p WHERE p.id IN (%s)"
+				% [ROW_COLUMNS, _placeholders(ids.size())]
+			)
+			var rows: Array = db.call("select", page_sql, ids)
 			var page_error := str(db.call("last_error_message"))
 			if not page_error.is_empty():
 				last_error = page_error
@@ -177,7 +195,9 @@ static func search(catalog: TeamCatalog, career: Career, filters: Dictionary,
 			for player_id in ids:
 				var row: Dictionary = by_id.get(player_id, {})
 				if not row.is_empty():
-					sql_rows.append(normalized_row(row))
+					var norm := normalized_row(row)
+					catalog._apply_player_overlay(norm)
+					sql_rows.append(norm)
 	var clubs: Dictionary = {}
 	var items: Array = []
 	var total := sql_total + gen_rows.size()
@@ -210,7 +230,9 @@ static func search(catalog: TeamCatalog, career: Career, filters: Dictionary,
 # WHERE/ORDER for one filter set, built once for the page and its count. An
 # empty dictionary means the filters can never match (an unknown group, or a
 # status nobody in the career has).
-static func _build_query(career: Career, filters: Dictionary) -> Dictionary:
+static func _build_query(career: Career, filters: Dictionary, has_bdays := false) -> Dictionary:
+	var bday_col := "COALESCE(bd.birth_date, p.birth_date)" if has_bdays else "p.birth_date"
+	var age_expr := "CAST((julianday(?) - julianday(%s)) / 365.2425 AS INTEGER)" % bday_col
 	var clauses: Array[String] = []
 	var params: Array = []
 	var name := str(filters.get("name", "")).strip_edges().to_lower()
@@ -239,14 +261,15 @@ static func _build_query(career: Career, filters: Dictionary) -> Dictionary:
 		params.append(foot)
 	var age_min := _as_int(filters.get("age_min", 0))
 	if age_min > 0:
-		clauses.append("COALESCE(%s, -1) >= ?" % AGE_EXPR)
+		clauses.append("COALESCE(%s, -1) >= ?" % age_expr)
 		params.append(career.date)
 		params.append(age_min)
 	var age_max := _as_int(filters.get("age_max", 0))
 	if age_max > 0:
-		clauses.append("COALESCE(%s, -1) <= ?" % AGE_EXPR)
+		clauses.append("COALESCE(%s, -1) <= ?" % age_expr)
 		params.append(career.date)
 		params.append(age_max)
+	var needs_age_filter := age_min > 0 or age_max > 0
 	var height_min := _as_int(filters.get("height_min", 0))
 	if height_min > 0:
 		clauses.append("%s >= ?" % HEIGHT_EXPR)
@@ -295,13 +318,14 @@ static func _build_query(career: Career, filters: Dictionary) -> Dictionary:
 			"order_params": [],
 			"join": join_teams,
 			"needs_names": not name.is_empty(),
+			"needs_age_filter": needs_age_filter,
 		}
 	var order_expr := "p.overall"
 	var order_params: Array = []
 	match sort_key:
 		"age":
-			order_expr = "CASE WHEN p.birth_date IS NULL OR p.birth_date = '' " \
-				+ "THEN NULL ELSE %s END" % AGE_EXPR
+			order_expr = "CASE WHEN %s IS NULL OR %s = '' THEN NULL ELSE %s END" \
+				% [bday_col, bday_col, age_expr]
 			order_params.append(career.date)
 		"position":
 			order_expr = role_order_expr()
@@ -310,10 +334,12 @@ static func _build_query(career: Career, filters: Dictionary) -> Dictionary:
 		"value":
 			order_expr = "p.market_value"
 		"wage":
-			order_expr = ("CASE WHEN p.market_value IS NULL OR p.birth_date IS NULL " \
-				+ "OR p.birth_date = '' THEN NULL ELSE p.market_value * (CASE " \
+			order_expr = ("CASE WHEN p.market_value IS NULL OR %s IS NULL " \
+				+ "OR %s = '' THEN NULL ELSE p.market_value * (CASE " \
 				+ "WHEN %s <= 23 THEN 1.1 WHEN %s <= 28 THEN 1.0 " \
-				+ "WHEN %s <= 31 THEN 0.9 ELSE 0.8 END) END") % [AGE_EXPR, AGE_EXPR, AGE_EXPR]
+				+ "WHEN %s <= 31 THEN 0.9 ELSE 0.8 END) END") % [
+					bday_col, bday_col, age_expr, age_expr, age_expr,
+				]
 			order_params.append_array([career.date, career.date, career.date])
 	# Nulls sort last in both directions, then the rating breaks ties inside the
 	# chosen category, then the lowercased name and the id (the engine compares
@@ -327,6 +353,7 @@ static func _build_query(career: Career, filters: Dictionary) -> Dictionary:
 		"order_params": order_params + order_params,
 		"join": join_teams,
 		"needs_names": not name.is_empty(),
+		"needs_age_filter": needs_age_filter,
 	}
 
 

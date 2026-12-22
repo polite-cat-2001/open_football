@@ -18,12 +18,13 @@ static func load_all() -> Dictionary:
 	if not _data.is_empty():
 		return _data
 	_error = ""
-	if not FileAccess.file_exists(PATH):
-		_error = "league regulations missing: " + PATH
+	var path := PatchRegistry.resolve_data_json("league_regulations.json")
+	if not FileAccess.file_exists(path):
+		_error = "league regulations missing: " + path
 		return {}
-	var file := FileAccess.open(PATH, FileAccess.READ)
+	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		_error = "cannot open " + PATH
+		_error = "cannot open " + path
 		return {}
 	var parsed = JSON.parse_string(file.get_as_text())
 	if not (parsed is Dictionary):
@@ -31,6 +32,11 @@ static func load_all() -> Dictionary:
 		return {}
 	_data = parsed
 	return _data
+
+
+static func reload() -> void:
+	_data.clear()
+	_error = ""
 
 
 static func last_error() -> String:

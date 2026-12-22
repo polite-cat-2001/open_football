@@ -46,6 +46,8 @@ func meta_path_for(career_id: String) -> String:
 
 
 static func meta_for(career: Career, save_mtime: int) -> Dictionary:
+	var dp: Dictionary = (career.data.get("datapack") as Dictionary).duplicate(true) \
+		if career.data.get("datapack") is Dictionary else {}
 	return {
 		"version": career.version,
 		"id": career.id,
@@ -55,7 +57,10 @@ static func meta_for(career: Career, save_mtime: int) -> Dictionary:
 		"date": career.date,
 		"season_start": career.season_start,
 		"club_id": career.club_id,
+		"club_name": str(career.data.get("club_name", "")),
 		"league_id": career.league_id,
+		"league_name": str(career.data.get("league_name", "")),
+		"datapack": dp,
 		"unemployed": bool(career.data.get("unemployed", false)) or career.club_id.is_empty(),
 		"manager": career.manager.to_save(),
 		"save_mtime": save_mtime,

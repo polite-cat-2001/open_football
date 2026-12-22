@@ -42,6 +42,7 @@ func _exit_tree() -> void:
 	if _runtime_node != null and is_instance_valid(_runtime_node):
 		_runtime_node.set_process(true)
 	_runtime_node = null
+	PatchRegistry.finish_background_players_load()
 
 
 static func _should_skip() -> bool:
@@ -62,14 +63,17 @@ func _run_warmup() -> void:
 	if not is_inside_tree():
 		return
 
-	# Step 1: lightweight config, theme & shared catalog open (+ background clubs job).
+	# Step 1: lightweight config, theme, patch manifest (Phase 1) & shared catalog open
+	# (+ background clubs job & Phase 2 player-overlay job).
 	UiTheme.load_or_build()
 	SettingsStore.apply_graphics_once()
 	SettingsStore.apply_audio()
 	ShellState.set_match_options(SettingsStore.match_options())
+	PatchRegistry.ensure_manifest_ready()
 	var cat := TeamCatalog.shared()
 	cat.load_data_root()
 	cat.warm_clubs()
+	PatchRegistry.start_background_players_load()
 	await tree.process_frame
 	if not is_inside_tree():
 		return
@@ -162,6 +166,13 @@ func _run_warmup() -> void:
 	if _runtime_node != null and is_instance_valid(_runtime_node):
 		_runtime_node.set_process(true)
 	_runtime_node = null
+
+	# Wait cleanly for background player overlays (Phase 2) before entering MainMenu.
+	while not PatchRegistry.is_players_load_done():
+		await tree.process_frame
+		if not is_inside_tree():
+			return
+	PatchRegistry.finish_background_players_load()
 
 	# Final handoff to MainMenu (MainMenu._ready closes &"scene_load").
 	await tree.process_frame

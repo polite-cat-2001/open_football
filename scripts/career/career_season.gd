@@ -629,6 +629,9 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 	career.data["season_start"] = new_start
 	career.data["date"] = new_start
 	career.data["league_id"] = new_league_id
+	var _next_lg := catalog.league_by_id(new_league_id)
+	if not _next_lg.is_empty():
+		career.data["league_name"] = str(_next_lg.get("name", ""))
 	career.data["seasons_completed"] = int(career.data.get("seasons_completed", 0)) + 1
 	career.data["league_club_ids"] = next_ids_unique
 	var history := {}
@@ -957,6 +960,9 @@ static func next_season_async(tree: SceneTree, career: Career, catalog: TeamCata
 	career.data["season_start"] = new_start
 	career.data["date"] = new_start
 	career.data["league_id"] = new_league_id
+	var _next_lg := catalog.league_by_id(new_league_id)
+	if not _next_lg.is_empty():
+		career.data["league_name"] = str(_next_lg.get("name", ""))
 	career.data["seasons_completed"] = int(career.data.get("seasons_completed", 0)) + 1
 	career.data["league_club_ids"] = next_ids_unique
 	var history := {}

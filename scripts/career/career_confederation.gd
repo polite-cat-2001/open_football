@@ -151,14 +151,20 @@ static func confederation_of(country: String) -> String:
 	return str(_countries.get(country, ""))
 
 
+static func reload() -> void:
+	_first_season.clear()
+	_countries.clear()
+
+
 static func first_season(confederation: String, season_start: String) -> Dictionary:
 	# The 2026 field of a calendar-year confederation, used by the first career
 	# season. Clubs are already database ids; `missing` lists the real entrants
 	# whose association has no league in the database.
 	if _first_season.is_empty():
-		if not FileAccess.file_exists(FIRST_SEASON_PATH):
+		var path := PatchRegistry.resolve_data_json("continental_2026.json")
+		if not FileAccess.file_exists(path):
 			return {}
-		var raw = JSON.parse_string(FileAccess.get_file_as_string(FIRST_SEASON_PATH))
+		var raw = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if not (raw is Dictionary):
 			return {}
 		_first_season = raw

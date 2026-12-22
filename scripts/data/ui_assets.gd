@@ -26,42 +26,48 @@ static func data_root() -> String:
 	return _data_root
 
 
+static func clear_cache(reset_roots: bool = false) -> void:
+	_textures.clear()
+	_mipmapped_textures.clear()
+	_faces.clear()
+	if reset_roots:
+		_data_root = ""
+		_face_root = ""
+		_fallback = null
+		_fallback_loaded = false
+
+
+static func _load_abs_image(abs_path: String, mipmapped: bool) -> Texture2D:
+	if abs_path.is_empty():
+		return null
+	var cache := _mipmapped_textures if mipmapped else _textures
+	if cache.has(abs_path):
+		return cache[abs_path]
+	if not FileAccess.file_exists(abs_path):
+		cache[abs_path] = null
+		return null
+	var image := Image.new()
+	if image.load(abs_path) != OK:
+		cache[abs_path] = null
+		return null
+	if mipmapped:
+		image.convert(Image.FORMAT_RGBA8)
+		image.generate_mipmaps()
+	var texture := ImageTexture.create_from_image(image)
+	cache[abs_path] = texture
+	return texture
+
+
 static func load_texture(relative_path: String) -> Texture2D:
 	if relative_path.is_empty():
 		return null
-	var path := data_root().path_join(relative_path)
-	if _textures.has(path):
-		return _textures[path]
-	if not FileAccess.file_exists(path):
-		_textures[path] = null
-		return null
-	var image := Image.new()
-	if image.load(path) != OK:
-		_textures[path] = null
-		return null
-	var texture := ImageTexture.create_from_image(image)
-	_textures[path] = texture
-	return texture
+	return _load_abs_image(data_root().path_join(relative_path), false)
 
 
 static func load_texture_mipmapped(relative_path: String) -> Texture2D:
 	if relative_path.is_empty():
 		return null
-	var path := data_root().path_join(relative_path)
-	if _mipmapped_textures.has(path):
-		return _mipmapped_textures[path]
-	if not FileAccess.file_exists(path):
-		_mipmapped_textures[path] = null
-		return null
-	var image := Image.new()
-	if image.load(path) != OK:
-		_mipmapped_textures[path] = null
-		return null
-	image.convert(Image.FORMAT_RGBA8)
-	image.generate_mipmaps()
-	var texture := ImageTexture.create_from_image(image)
-	_mipmapped_textures[path] = texture
-	return texture
+	return _load_abs_image(data_root().path_join(relative_path), true)
 
 
 static func orange_fallback() -> Texture2D:
@@ -113,11 +119,18 @@ static func country_flag(country: Dictionary) -> Texture2D:
 
 
 static func league_logo(league: Dictionary) -> Texture2D:
-	# The legacy league files are the old prototype set: several are federation
-	# crests or retired competition logos. The Transfermarkt raster is the
-	# current competition logo, so prefer it when the league has one.
+	# Priority: NetworkMatchAssets -> PatchRegistry (overlay -> active DB cosmetics)
+	# -> base data_root (raster/tournaments_outline -> raster/tournaments -> legacy).
 	var public_id := str(league.get("id", ""))
 	if not public_id.is_empty():
+		var net_tex := NetworkMatchAssets.tournament_logo(public_id)
+		if net_tex != null:
+			return net_tex
+		var patch_path := PatchRegistry.resolve_media("tournament_logos", public_id, true)
+		if not patch_path.is_empty():
+			var patch_tex := usable_texture(_load_abs_image(patch_path, true))
+			if patch_tex != null:
+				return patch_tex
 		var current_outlined := load_texture_mipmapped(
 			"raster/tournaments_outline/%s.png" % public_id)
 		if current_outlined != null:
@@ -152,6 +165,14 @@ static func tournament_logo(competition_id: String) -> Texture2D:
 	# file is a monogram in the UI, not a placeholder picture.
 	if competition_id.is_empty():
 		return null
+	var net_tex := NetworkMatchAssets.tournament_logo(competition_id)
+	if net_tex != null:
+		return net_tex
+	var patch_path := PatchRegistry.resolve_media("tournament_logos", competition_id, false)
+	if not patch_path.is_empty():
+		var patch_tex := usable_texture(_load_abs_image(patch_path, true))
+		if patch_tex != null:
+			return patch_tex
 	return load_texture_mipmapped("raster/tournaments/%s.png" % competition_id)
 
 
@@ -172,10 +193,22 @@ static func _load_image(relative_path: String, mipmapped: bool) -> Texture2D:
 static func _resolve_team_crest(team: Dictionary, mipmapped: bool,
 		allow_emblem_id_fallback: bool) -> Texture2D:
 	# Single crest source of truth shared by career, shell menus, and match HUD:
+	# 0. NetworkMatchAssets -> PatchRegistry (overlay -> active DB cosmetics).
+	var raw_id = team.get("id", team.get("database_id", 0))
+	var team_id := int(raw_id) if raw_id != null else 0
+	if team_id > 0:
+		var net_tex := NetworkMatchAssets.team_crest(team_id)
+		if net_tex != null:
+			return net_tex
+		var patch_path := PatchRegistry.resolve_media("emblems", str(team_id), false)
+		if not patch_path.is_empty():
+			var patch_tex := usable_texture(_load_abs_image(patch_path, mipmapped))
+			if patch_tex != null:
+				return patch_tex
 	# 1. National teams: country flag (by country_id), else their own logo_url.
 	var raw_country = team.get("country_id")
 	var country_id := int(raw_country) if raw_country != null else 0
-	if str(team.get("league_id", "")) == "NAT" and country_id > 0:
+	if str(team.get("league_id", "")) == TeamCatalog.NATIONAL_LEAGUE_ID and country_id > 0:
 		var flag := usable_texture(_load_image(
 			"databases/default/images_countries/%d.png" % country_id,
 			mipmapped))
@@ -201,23 +234,31 @@ static func _resolve_team_crest(team: Dictionary, mipmapped: bool,
 			return texture
 	# 4. Minimal package dicts (e.g. ui_lab stubs) that only carry database_id:
 	#    look up the unified Transfermarkt emblem, never the stale images_teams/<id>.png.
-	if allow_emblem_id_fallback:
-		var raw_id = team.get("database_id")
-		var team_id := int(raw_id) if raw_id != null else 0
-		if team_id > 0:
-			var emblem := usable_texture(
-				_load_image("raster/teams_emblems/%d.png" % team_id, mipmapped))
-			if emblem != null:
-				return emblem
+	if allow_emblem_id_fallback and team_id > 0:
+		var emblem := usable_texture(
+			_load_image("raster/teams_emblems/%d.png" % team_id, mipmapped))
+		if emblem != null:
+			return emblem
 	return null
 
 
 static func player_face(tm_id: int) -> Texture2D:
-	# Player portraits live under res://assets/faces, which is gitignored and
-	# marked .gdignore so Godot never imports the 60k source PNGs. Read them as
-	# raw images and cache the resulting textures.
+	# Player portraits live in active patches (faces/<id>.png) or res://assets/faces.
 	if tm_id <= 0:
 		return null
+	var patch_path := PatchRegistry.resolve_media("faces", str(tm_id), false)
+	if not patch_path.is_empty():
+		if _faces.has(patch_path):
+			var cached_patch: Texture2D = _faces[patch_path]
+			if cached_patch != null:
+				return cached_patch
+		elif FileAccess.file_exists(patch_path):
+			var p_img := Image.new()
+			if p_img.load(patch_path) == OK:
+				var p_tex := ImageTexture.create_from_image(p_img)
+				_faces[patch_path] = p_tex
+				return p_tex
+			_faces[patch_path] = null
 	if _face_root.is_empty():
 		if OS.has_feature("standalone"):
 			_face_root = OS.get_executable_path().get_base_dir().path_join("assets/faces")
