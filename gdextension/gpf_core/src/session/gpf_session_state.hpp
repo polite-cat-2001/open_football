@@ -17,7 +17,7 @@ class NetClient;
 
 struct SideSelection {
   int controllerID = 0;
-  SDL_JoystickID joystickID = 0; // stable device key, 0 for keyboard
+  GpfJoystickId joystickID = 0; // stable device key, 0 for keyboard
   int side = 0; // -1, 0, 1
   bool confirmed = false;
 };

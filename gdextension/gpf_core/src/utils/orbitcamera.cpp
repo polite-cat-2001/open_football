@@ -66,10 +66,10 @@ namespace blunted {
 
     // OrbitCamera
 
-    bool left = UserEventManager::GetInstance().GetKeyboardState(SDLK_A);
-    bool right = UserEventManager::GetInstance().GetKeyboardState(SDLK_D);
-    bool up = UserEventManager::GetInstance().GetKeyboardState(SDLK_W);
-    bool down = UserEventManager::GetInstance().GetKeyboardState(SDLK_S);
+    bool left = UserEventManager::GetInstance().GetKeyboardState(GPF_KEY_A);
+    bool right = UserEventManager::GetInstance().GetKeyboardState(GPF_KEY_D);
+    bool up = UserEventManager::GetInstance().GetKeyboardState(GPF_KEY_W);
+    bool down = UserEventManager::GetInstance().GetKeyboardState(GPF_KEY_S);
 
     Vector3 mouse = UserEventManager::GetInstance().GetMouseRelativePos();
 

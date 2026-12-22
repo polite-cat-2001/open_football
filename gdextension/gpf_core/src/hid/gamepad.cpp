@@ -13,13 +13,9 @@
 HIDGamepad::HIDGamepad(int gamepadID) : gamepadID(gamepadID) {
 
   deviceType = e_HIDeviceType_Gamepad;
-  std::string name = "unknown";
+  std::string name = UserEventManager::GetInstance().GetGamepadName(gamepadID);
+  if (name.empty()) name = "unknown";
   joystickID = UserEventManager::GetInstance().GetJoystickID(gamepadID);
-  SDL_Gamepad *pad = UserEventManager::GetInstance().GetGamepad(gamepadID);
-  if (pad) {
-    const char *n = SDL_GetGamepadName(pad);
-    if (n) name = n;
-  }
   identifier = name + " #" + int_to_str(gamepadID);
 
   LoadConfig();

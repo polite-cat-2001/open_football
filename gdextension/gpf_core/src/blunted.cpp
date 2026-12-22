@@ -186,8 +186,6 @@ namespace blunted {
     EnvironmentManager::GetInstance().Pause_ms(1000);
     EnvironmentManager::GetInstance().Destroy();
 
-    SDL_Quit();
-
     LogClose();
   }
 

@@ -33,8 +33,6 @@
 
 #include "managers/usereventmanager.hpp"
 
-#include "SDL3/SDL.h"
-
 using namespace blunted;
 
 GraphicsSystem *graphicsSystem;

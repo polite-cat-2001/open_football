@@ -19,17 +19,19 @@
 
 #include "environmentmanager.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 namespace blunted {
 
   template<> UserEventManager* Singleton<UserEventManager>::singleton = 0;
 
   UserEventManager::UserEventManager() {
     lastKeyTime_ms = 0;
+    keyModifiers = GPF_KMOD_NONE;
+    nextVirtualGamepadId = 1;
 
-    //SDL_EnableKeyRepeat(0, SDL_DEFAULT_REPEAT_INTERVAL);
-
-    // yes, SDL starts mousebuttons at 1...
-    for (int i = 1; i < 8; i++) {
+    for (int i = 0; i < 8; i++) {
       mousePressed[i] = false;
     }
 
@@ -38,121 +40,39 @@ namespace blunted {
         joyButtonPressed[j][i] = false;
       }
       for (int i = 0; i < _JOYSTICK_MAXAXES; i++) {
-        joyAxis[j][i] = 0.0;
+        joyAxis[j][i] = 0.0f;
       }
-      gamepad[j] = 0;
       joystickID[j] = 0;
+      gamepadName[j].clear();
     }
     gamepadCount = 0;
-
-    SDL_InitSubSystem(SDL_INIT_GAMEPAD);
-    RescanGamepads();
   }
 
   UserEventManager::~UserEventManager() {
-    for (int i = 0; i < _JOYSTICK_MAX; i++) {
-      if (gamepad[i]) SDL_CloseGamepad(gamepad[i]);
-      gamepad[i] = 0;
-    }
   }
 
   void UserEventManager::Exit() {
   }
 
-  void UserEventManager::RescanGamepads() {
-    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
-    for (int i = 0; i < _JOYSTICK_MAX; i++) {
-      if (gamepad[i]) SDL_CloseGamepad(gamepad[i]);
-      gamepad[i] = 0;
-      joystickID[i] = 0;
-    }
-    int joystickCount = 0;
-    SDL_JoystickID *joystickIDs = SDL_GetJoysticks(&joystickCount);
-    gamepadCount = joystickCount;
-    if (gamepadCount > _JOYSTICK_MAX) gamepadCount = _JOYSTICK_MAX;
-    for (int i = 0; i < joystickCount && i < _JOYSTICK_MAX; i++) {
-      gamepad[i] = SDL_OpenGamepad(joystickIDs[i]);
-      joystickID[i] = gamepad[i] ? joystickIDs[i] : 0;
-    }
-    if (joystickIDs) SDL_free(joystickIDs);
-  }
-
-  void UserEventManager::InputSDLEvent(const SDL_Event &event) {
-    switch (event.type) {
-      case SDL_EVENT_KEY_DOWN:
-        keyPressedMutex.lock();
-        keyPressed[event.key.key].pressTime_ms = EnvironmentManager::GetInstance().GetTime_ms();
-        lastKeyTime_ms = keyPressed[event.key.key].pressTime_ms;
-        keyPressedMutex.unlock();
-        break;
-      case SDL_EVENT_KEY_UP:
-        keyPressedMutex.lock();
-        keyPressed.erase(event.key.key);
-        keyPressedMutex.unlock();
-        break;
-      case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        mousePressedMutex.lock();
-        mousePressed[event.button.button] = true;
-        mousePressedMutex.unlock();
-        break;
-      case SDL_EVENT_MOUSE_BUTTON_UP:
-        mousePressedMutex.lock();
-        mousePressed[event.button.button] = false;
-        mousePressedMutex.unlock();
-        break;
-      case SDL_EVENT_GAMEPAD_ADDED:
-        RescanGamepads();
-        break;
-      case SDL_EVENT_GAMEPAD_REMOVED:
-        RescanGamepads();
-        break;
-      case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
-        joyButtonPressedMutex.lock();
-        int slot = GetSlotForJoystickID(event.gaxis.which);
-        if (slot != -1) {
-          float value = event.gaxis.value;
-          bool trigger = (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ||
-                          event.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
-          if (trigger) {
-            value = (value < 0.0f) ? 0.0f : value / 32767.0f;   // 0..1
-          } else {
-            value /= 32767.0f;                                   // -1..1
-            if (value < -1.0f) value = -1.0f;
-            if (value > 1.0f) value = 1.0f;
-          }
-          joyAxis[slot][event.gaxis.axis] = value;
-        }
-        joyButtonPressedMutex.unlock();
-        break;
-      }
-      case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-      case SDL_EVENT_GAMEPAD_BUTTON_UP: {
-        joyButtonPressedMutex.lock();
-        int slot = GetSlotForJoystickID(event.gbutton.which);
-        if (slot != -1) joyButtonPressed[slot][event.gbutton.button] = (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
-        joyButtonPressedMutex.unlock();
-        break;
-      }
-    }
-  }
-
-  bool UserEventManager::GetKeyboardState(SDL_Keycode code) const {
+  bool UserEventManager::GetKeyboardState(GpfKey code) const {
     boost::mutex::scoped_lock lock(keyPressedMutex);
     return keyPressed.count(code) > 0;
   }
 
-  std::map<SDL_Keycode, TimedKeyPress> UserEventManager::GetKeyboardState() const {
+  std::map<GpfKey, TimedKeyPress> UserEventManager::GetKeyboardState() const {
     boost::mutex::scoped_lock lock(keyPressedMutex);
     return keyPressed;
   }
 
-  void UserEventManager::SetKeyboardState(SDL_Keycode key, bool newState) {
-      boost::mutex::scoped_lock lock(keyPressedMutex);
-      if (!newState) {
-          keyPressed.erase(key);
-      } else {
-          keyPressed[key].pressTime_ms = EnvironmentManager::GetInstance().GetTime_ms();
-      }
+  void UserEventManager::SetKeyboardState(GpfKey key, bool newState) {
+    boost::mutex::scoped_lock lock(keyPressedMutex);
+    if (!newState) {
+      keyPressed.erase(key);
+    } else {
+      const unsigned long now = EnvironmentManager::GetInstance().GetTime_ms();
+      keyPressed[key].pressTime_ms = now;
+      lastKeyTime_ms = now;
+    }
   }
 
   unsigned long UserEventManager::GetLastKeyPressDiff_ms() {
@@ -160,64 +80,154 @@ namespace blunted {
     return EnvironmentManager::GetInstance().GetTime_ms() - lastKeyTime_ms;
   }
 
-  unsigned long UserEventManager::GetLastKeyPressDiff_ms(SDL_Keycode key) {
+  unsigned long UserEventManager::GetLastKeyPressDiff_ms(GpfKey key) {
     boost::mutex::scoped_lock lock(keyPressedMutex);
     return EnvironmentManager::GetInstance().GetTime_ms() - keyPressed[key].pressTime_ms;
   }
 
-  bool UserEventManager::GetMouseButtonState(int sdlButtonID) const {
+  void UserEventManager::SetKeyModifiers(uint32_t mods) {
+    boost::mutex::scoped_lock lock(keyPressedMutex);
+    keyModifiers = mods;
+  }
+
+  uint32_t UserEventManager::GetKeyModifiers() const {
+    boost::mutex::scoped_lock lock(keyPressedMutex);
+    return keyModifiers;
+  }
+
+  bool UserEventManager::GetMouseButtonState(int buttonID) const {
+    if (buttonID < 0 || buttonID >= 8) return false;
     boost::mutex::scoped_lock lock(mousePressedMutex);
-    return mousePressed[sdlButtonID];
+    return mousePressed[buttonID];
   }
 
   Vector3 UserEventManager::GetMouseRelativePos() const {
-    Vector3 mousePos;
-    mousePos.coords[2] = 0;
-    float x, y;
-    SDL_GetRelativeMouseState(&x, &y);
-    mousePos.coords[0] = x;
-    mousePos.coords[1] = y;
-    return mousePos;
+    return Vector3(0, 0, 0);
   }
 
-
-  bool UserEventManager::GetJoyButtonState(int joyID, int sdlJoyButtonID) const {
+  GpfJoystickId UserEventManager::RegisterVirtualGamepad(const std::string &name) {
     boost::mutex::scoped_lock lock(joyButtonPressedMutex);
-    return joyButtonPressed[joyID][sdlJoyButtonID];
+    if (gamepadCount >= _JOYSTICK_MAX) return 0;
+    const int slot = gamepadCount;
+    const GpfJoystickId id = nextVirtualGamepadId++;
+    joystickID[slot] = id;
+    gamepadName[slot] = name;
+    for (int i = 0; i < _JOYSTICK_MAXBUTTONS; i++) {
+      joyButtonPressed[slot][i] = false;
+    }
+    for (int i = 0; i < _JOYSTICK_MAXAXES; i++) {
+      joyAxis[slot][i] = 0.0f;
+    }
+    gamepadCount++;
+    return id;
   }
 
-  void UserEventManager::SetJoyButtonState(int joyID, int sdlJoyButtonID, bool newState) {
+  void UserEventManager::UnregisterVirtualGamepad(GpfJoystickId id) {
+    if (id == 0) return;
     boost::mutex::scoped_lock lock(joyButtonPressedMutex);
-    joyButtonPressed[joyID][sdlJoyButtonID] = newState;
+    int slot = -1;
+    for (int i = 0; i < gamepadCount; i++) {
+      if (joystickID[i] == id) {
+        slot = i;
+        break;
+      }
+    }
+    if (slot == -1) return;
+    // Compact active slots [0..gamepadCount-1] so RefreshGamepads() keeps its dense invariant.
+    for (int j = slot; j + 1 < gamepadCount; j++) {
+      joystickID[j] = joystickID[j + 1];
+      gamepadName[j] = gamepadName[j + 1];
+      for (int i = 0; i < _JOYSTICK_MAXBUTTONS; i++) {
+        joyButtonPressed[j][i] = joyButtonPressed[j + 1][i];
+      }
+      for (int i = 0; i < _JOYSTICK_MAXAXES; i++) {
+        joyAxis[j][i] = joyAxis[j + 1][i];
+      }
+    }
+    gamepadCount--;
+    joystickID[gamepadCount] = 0;
+    gamepadName[gamepadCount].clear();
+    for (int i = 0; i < _JOYSTICK_MAXBUTTONS; i++) {
+      joyButtonPressed[gamepadCount][i] = false;
+    }
+    for (int i = 0; i < _JOYSTICK_MAXAXES; i++) {
+      joyAxis[gamepadCount][i] = 0.0f;
+    }
   }
 
-  SDL_Gamepad *UserEventManager::GetGamepad(int slot) {
-    if (slot < 0 || slot >= _JOYSTICK_MAX) return 0;
-    return gamepad[slot];
+  std::string UserEventManager::GetGamepadName(int slot) const {
+    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    if (slot < 0 || slot >= gamepadCount) return std::string();
+    return gamepadName[slot];
   }
 
-  SDL_JoystickID UserEventManager::GetJoystickID(int slot) {
-    if (slot < 0 || slot >= _JOYSTICK_MAX) return 0;
+  void UserEventManager::SetJoyButtonStateById(GpfJoystickId id, int button, bool pressed) {
+    if (id == 0 || button < 0 || button >= _JOYSTICK_MAXBUTTONS) return;
+    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    for (int i = 0; i < gamepadCount; i++) {
+      if (joystickID[i] == id) {
+        joyButtonPressed[i][button] = pressed;
+        return;
+      }
+    }
+  }
+
+  void UserEventManager::SetJoyAxisStateById(GpfJoystickId id, int axis, float normalizedValue) {
+    if (id == 0 || axis < 0 || axis >= _JOYSTICK_MAXAXES) return;
+    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    for (int i = 0; i < gamepadCount; i++) {
+      if (joystickID[i] == id) {
+        const bool trigger = (axis == GPF_AXIS_LEFT_TRIGGER || axis == GPF_AXIS_RIGHT_TRIGGER);
+        const float clamped = trigger ? std::clamp(normalizedValue, 0.0f, 1.0f)
+                                      : std::clamp(normalizedValue, -1.0f, 1.0f);
+        joyAxis[i][axis] = clamped;
+        return;
+      }
+    }
+  }
+
+  int UserEventManager::GetJoystickCount() const {
+    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    return gamepadCount;
+  }
+
+  GpfJoystickId UserEventManager::GetJoystickID(int slot) const {
+    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    if (slot < 0 || slot >= gamepadCount) return 0;
     return joystickID[slot];
   }
 
-  int UserEventManager::GetSlotForJoystickID(SDL_JoystickID id) {
-    for (int i = 0; i < _JOYSTICK_MAX; i++) {
+  int UserEventManager::GetSlotForJoystickID(GpfJoystickId id) const {
+    if (id == 0) return -1;
+    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    for (int i = 0; i < gamepadCount; i++) {
       if (joystickID[i] == id) return i;
     }
     return -1;
   }
 
-  bool UserEventManager::HasAxis(int slot, SDL_GamepadAxis axis) {
-    SDL_Gamepad *pad = GetGamepad(slot);
-    if (!pad) return false;
-    return SDL_GamepadHasAxis(pad, axis);
+  bool UserEventManager::HasAxis(int slot, int axis) const {
+    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    return slot >= 0 && slot < gamepadCount && axis >= 0 && axis < GPF_GAMEPAD_AXIS_COUNT;
+  }
+
+  bool UserEventManager::GetJoyButtonState(int joyID, int joyButtonID) const {
+    if (joyID < 0 || joyID >= _JOYSTICK_MAX || joyButtonID < 0 || joyButtonID >= _JOYSTICK_MAXBUTTONS) return false;
+    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    return joyButtonPressed[joyID][joyButtonID];
+  }
+
+  void UserEventManager::SetJoyButtonState(int joyID, int joyButtonID, bool newState) {
+    if (joyID < 0 || joyID >= _JOYSTICK_MAX || joyButtonID < 0 || joyButtonID >= _JOYSTICK_MAXBUTTONS) return;
+    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    joyButtonPressed[joyID][joyButtonID] = newState;
   }
 
   float UserEventManager::GetJoystickAxis(int joyID, int axisID, bool deadzone) const {
+    if (joyID < 0 || joyID >= _JOYSTICK_MAX || axisID < 0 || axisID >= _JOYSTICK_MAXAXES) return 0.0f;
     boost::mutex::scoped_lock lock(joyButtonPressedMutex);
     float value = joyAxis[joyID][axisID];
-    if (deadzone && fabs(value) < 0.05f) value = 0.0f;
+    if (deadzone && std::fabs(value) < 0.05f) value = 0.0f;
     return value;
   }
 

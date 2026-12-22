@@ -1662,7 +1662,7 @@ void GpfRuntimeNode::apply_controller_setup() {
                 const ShellController &entry = shell_controllers[i];
                 SideSelection selection;
                 selection.controllerID = (int)i;
-                selection.joystickID = (SDL_JoystickID)entry.stable_id;
+                selection.joystickID = (blunted::GpfJoystickId)entry.stable_id;
                 selection.side = entry.side;
                 selection.confirmed = true;
                 sides.push_back(selection);
@@ -3087,36 +3087,15 @@ int GpfRuntimeNode::register_gamepad(int godot_device_id) {
         return found->second;
     }
 
-    // Extension-owned virtual joystick: the original runtime already knows how
-    // to enumerate SDL gamepads, so no GameplayFootball source change is needed.
-    SDL_VirtualJoystickDesc desc;
-    SDL_INIT_INTERFACE(&desc);
-    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
-    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
-    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
-    desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1u;
-    desc.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1u;
-    desc.vendor_id = 0x1209;
-    desc.product_id = 0x0001;
-    desc.name = "OpenFootball Shell Gamepad";
-    const SDL_JoystickID virtual_id = SDL_AttachVirtualJoystick(&desc);
+    // Register a virtual gamepad directly in UserEventManager and sync HIDGamepad wrappers.
+    const blunted::GpfJoystickId virtual_id =
+        UserEventManager::GetInstance().RegisterVirtualGamepad("OpenFootball Shell Gamepad");
     if (virtual_id == 0) {
-        last_error = "SDL_AttachVirtualJoystick failed: ";
-        last_error += String(SDL_GetError());
+        last_error = "RegisterVirtualGamepad failed: maximum gamepad slots reached";
         UtilityFunctions::printerr(last_error);
         return -1;
     }
     gamepad_virtual_ids[godot_device_id] = (int)virtual_id;
-
-    // The original input manager rescans on SDL's gamepad-added event; then
-    // RefreshGamepads creates the HIDGamepad wrapper. Do both immediately: the
-    // match reads its controllers on construction, not on the next game tick.
-    SDL_UpdateJoysticks();
-    SDL_Event event;
-    SDL_zero(event);
-    event.type = SDL_EVENT_GAMEPAD_ADDED;
-    event.gdevice.which = virtual_id;
-    UserEventManager::GetInstance().InputSDLEvent(event);
     RefreshGamepads();
     return (int)virtual_id;
 }
@@ -3171,35 +3150,17 @@ Array GpfRuntimeNode::get_controller_setup() const {
 }
 
 void GpfRuntimeNode::set_gamepad_button(int slot, int button, bool pressed) {
-    if (!runtime_ready || slot <= 0 || button < 0 || button >= SDL_GAMEPAD_BUTTON_COUNT) {
+    if (!runtime_ready || slot <= 0 || button < 0 || button >= blunted::GPF_GAMEPAD_BUTTON_COUNT) {
         return;
     }
-    // Feed the original input manager through its public SDL event path, exactly
-    // like a real gamepad event. `slot` here is the virtual joystick id.
-    SDL_Event event;
-    SDL_zero(event);
-    event.type = pressed ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_GAMEPAD_BUTTON_UP;
-    event.gbutton.which = (SDL_JoystickID)slot;
-    event.gbutton.button = (Uint8)button;
-    event.gbutton.down = pressed;
-    UserEventManager::GetInstance().InputSDLEvent(event);
+    UserEventManager::GetInstance().SetJoyButtonStateById((blunted::GpfJoystickId)slot, button, pressed);
 }
 
 void GpfRuntimeNode::set_gamepad_axis(int slot, int axis, double value) {
-    if (!runtime_ready || slot <= 0 || axis < 0 || axis >= SDL_GAMEPAD_AXIS_COUNT) {
+    if (!runtime_ready || slot <= 0 || axis < 0 || axis >= blunted::GPF_GAMEPAD_AXIS_COUNT) {
         return;
     }
-    const bool trigger = axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ||
-                         axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
-    const double clamped = trigger ? std::clamp(value, 0.0, 1.0)
-                                   : std::clamp(value, -1.0, 1.0);
-    SDL_Event event;
-    SDL_zero(event);
-    event.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
-    event.gaxis.which = (SDL_JoystickID)slot;
-    event.gaxis.axis = (Uint8)axis;
-    event.gaxis.value = (Sint16)std::lround(clamped * 32767.0);
-    UserEventManager::GetInstance().InputSDLEvent(event);
+    UserEventManager::GetInstance().SetJoyAxisStateById((blunted::GpfJoystickId)slot, axis, (float)value);
 }
 
 void GpfRuntimeNode::debug_set_ball(const Vector3 &position, const Vector3 &momentum) {

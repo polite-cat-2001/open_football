@@ -213,7 +213,6 @@ target_link_libraries(open_football_gdext PRIVATE
     ${GPF_VCPKG}/lib/boost_date_time-vc143-mt-x64-1_92.lib
     ${GPF_VCPKG}/lib/boost_container-vc143-mt-x64-1_92.lib
     ${GPF_VCPKG}/lib/sqlite3.lib
-    ${GPF_VCPKG}/lib/SDL3.lib
     ws2_32.lib synchronization.lib dbghelp.lib
     kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib
     uuid.lib comdlg32.lib advapi32.lib
