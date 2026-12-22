@@ -24,6 +24,7 @@ enum Zone { GRID, TABS }
 @onready var settings_grid: BentoGrid = $Design/PanelWrap/SettingsGrid
 @onready var hints: UiHintsBar = $Design/PanelWrap/Hints
 @onready var settings_screen: SettingsScreen = $Design/SettingsScreen
+@onready var patch_manager: PatchManagerView = $Design/PatchManagerView
 @onready var quick_tile: BentoTile = $Design/PanelWrap/PlayGrid/QuickMatchTile
 @onready var continue_tile: BentoTile = $Design/PanelWrap/PlayGrid/ContinueCareerTile
 @onready var career_tile: BentoTile = $Design/PanelWrap/PlayGrid/CareerTile
@@ -34,10 +35,12 @@ enum Zone { GRID, TABS }
 @onready var audio_tile: BentoTile = $Design/PanelWrap/SettingsGrid/AudioTile
 @onready var camera_tile: BentoTile = $Design/PanelWrap/SettingsGrid/CameraTile
 @onready var options_tile: BentoTile = $Design/PanelWrap/SettingsGrid/MatchOptionsTile
+@onready var datapacks_tile: BentoTile = $Design/PanelWrap/SettingsGrid/DatapacksTile
 
 var _zone := Zone.GRID
 var _last_tab := PLAY_TAB
 var _settings_open := false
+var _patch_manager_open := false
 var _settings_opener: BentoTile
 var _latest_career_id := ""
 var _latest_career_meta: Dictionary = {}
@@ -87,11 +90,13 @@ func _ready() -> void:
 	audio_tile.pressed.connect(_open_settings_page.bind("audio", audio_tile))
 	camera_tile.pressed.connect(_open_settings_page.bind("camera", camera_tile))
 	options_tile.pressed.connect(_open_settings_page.bind("options", options_tile))
+	datapacks_tile.pressed.connect(_open_patch_manager)
 	settings_screen.closed.connect(_on_settings_closed)
 	settings_screen.match_options_changed.connect(_on_match_option_changed)
+	patch_manager.closed.connect(_on_patch_manager_closed)
 	for tile in [quick_tile, continue_tile, career_tile, network_tile,
 			gameplay_tile, controls_tile, graphics_tile, audio_tile,
-			camera_tile, options_tile]:
+			camera_tile, options_tile, datapacks_tile]:
 		tile.focus_entered.connect(_on_tile_focused)
 
 	_compat_modal = UI_MODAL.new()
@@ -158,14 +163,16 @@ func _setup_grids() -> void:
 	play_grid.add_cell(career_tile, 3, 2, 1, 1)
 	play_grid.add_cell(network_tile, 4, 2, 1, 1)
 
-	# Six logical columns, two per tile: three tiles per row.
-	settings_grid.columns = 6
-	settings_grid.add_cell(gameplay_tile, 1, 1, 2, 1)
-	settings_grid.add_cell(controls_tile, 3, 1, 2, 1)
-	settings_grid.add_cell(graphics_tile, 5, 1, 2, 1)
-	settings_grid.add_cell(audio_tile, 1, 2, 2, 1)
-	settings_grid.add_cell(camera_tile, 3, 2, 2, 1)
-	settings_grid.add_cell(options_tile, 5, 2, 2, 1)
+	# 4x2 grid (matches SettingsScreen): 7 1x1 tiles, bottom-right slot (4,2) open.
+	settings_grid.columns = 4
+	settings_grid.rows = 2
+	settings_grid.add_cell(gameplay_tile, 1, 1, 1, 1)
+	settings_grid.add_cell(controls_tile, 2, 1, 1, 1)
+	settings_grid.add_cell(graphics_tile, 3, 1, 1, 1)
+	settings_grid.add_cell(audio_tile, 4, 1, 1, 1)
+	settings_grid.add_cell(camera_tile, 1, 2, 1, 1)
+	settings_grid.add_cell(options_tile, 2, 2, 1, 1)
+	settings_grid.add_cell(datapacks_tile, 3, 2, 1, 1)
 
 
 func _layout() -> void:
@@ -216,6 +223,9 @@ func _focus_initial() -> void:
 func _on_nav_moved(direction: Vector2i) -> void:
 	if _compat_modal != null and _compat_modal.is_open():
 		_compat_modal.move_focus(direction)
+		return
+	if _patch_manager_open:
+		patch_manager.handle_nav(direction)
 		return
 	if _settings_open:
 		settings_screen.handle_nav(direction)
@@ -275,6 +285,9 @@ func _on_nav_confirmed() -> void:
 	if _compat_modal != null and _compat_modal.is_open():
 		_compat_modal.activate_focused()
 		return
+	if _patch_manager_open:
+		patch_manager.handle_confirm()
+		return
 	if _settings_open:
 		settings_screen.handle_confirm()
 		return
@@ -290,18 +303,21 @@ func _on_nav_cancelled() -> void:
 	if _compat_modal != null and _compat_modal.is_open():
 		_compat_modal.close()
 		return
+	if _patch_manager_open:
+		patch_manager.handle_cancel()
+		return
 	if _settings_open:
 		settings_screen.handle_cancel()
 		return
 
 
 func _on_nav_tab_previous() -> void:
-	if not _settings_open:
+	if not _settings_open and not _patch_manager_open:
 		_switch_tab(-1)
 
 
 func _on_nav_tab_next() -> void:
-	if not _settings_open:
+	if not _settings_open and not _patch_manager_open:
 		_switch_tab(1)
 
 
@@ -608,6 +624,37 @@ func _on_settings_closed() -> void:
 		_finish_settings_close()
 
 
+func _open_patch_manager() -> void:
+	if _patch_manager_open or _settings_open:
+		return
+	_patch_manager_open = true
+	panel_wrap.visible = false
+	patch_manager.open()
+	var transition := get_node_or_null("/root/UiTransition")
+	if transition != null:
+		transition.show_target(patch_manager)
+
+
+func _on_patch_manager_closed() -> void:
+	if not _patch_manager_open:
+		return
+	_patch_manager_open = false
+	var transition := get_node_or_null("/root/UiTransition")
+	if transition != null:
+		transition.hide_target(patch_manager, _finish_patch_manager_close)
+	else:
+		_finish_patch_manager_close()
+
+
+func _finish_patch_manager_close() -> void:
+	patch_manager.dismiss()
+	panel_wrap.visible = true
+	_apply_view_state()
+	if datapacks_tile != null:
+		datapacks_tile.grab_focus()
+	_zone = Zone.GRID
+
+
 func _finish_settings_close() -> void:
 	settings_screen.dismiss()
 	settings_screen.visible = false
@@ -627,6 +674,8 @@ func _on_match_option_changed(field: String, value: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if _patch_manager_open:
+		return
 	if _settings_open:
 		if not settings_screen.is_capturing():
 			return
