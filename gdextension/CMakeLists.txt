@@ -28,7 +28,6 @@ add_subdirectory(godot-cpp)
 set(GPF_COMMON_INCLUDES
     ${GPF_CORE_SRC}
     ${GPF_VCPKG}/include
-    ${GPF_VCPKG}/include/AL
 )
 
 set(GPF_COMMON_DEFS
@@ -45,7 +44,6 @@ set(GPF_COMMON_DEFS
 add_library(gpf_core STATIC
     # Base / math / geometry
     ${GPF_CORE_SRC}/base/log.cpp
-    ${GPF_CORE_SRC}/base/sdl_surface.cpp
     ${GPF_CORE_SRC}/base/utils.cpp
     ${GPF_CORE_SRC}/base/properties.cpp
     ${GPF_CORE_SRC}/base/exception.cpp
@@ -66,19 +64,16 @@ add_library(gpf_core STATIC
     ${GPF_CORE_SRC}/systems/graphics/objects/graphics_geometry.cpp
     ${GPF_CORE_SRC}/systems/graphics/objects/graphics_camera.cpp
     ${GPF_CORE_SRC}/systems/graphics/objects/graphics_light.cpp
-    ${GPF_CORE_SRC}/systems/graphics/objects/graphics_overlay2d.cpp
     ${GPF_CORE_SRC}/systems/graphics/graphics_scene.cpp
     ${GPF_CORE_SRC}/systems/graphics/resources/vertexbuffer.cpp
     ${GPF_CORE_SRC}/systems/graphics/resources/texture.cpp
     ${GPF_CORE_SRC}/systems/graphics/rendering/r3d_messages.cpp
-    ${GPF_CORE_SRC}/systems/graphics/rendering/opengl_renderer3d.cpp
     ${GPF_CORE_SRC}/systems/graphics/graphics_system.cpp
     ${GPF_CORE_SRC}/systems/audio/audio_system.cpp
     ${GPF_CORE_SRC}/systems/audio/audio_scene.cpp
     ${GPF_CORE_SRC}/systems/audio/objects/audio_audioreceiver.cpp
     ${GPF_CORE_SRC}/systems/audio/objects/audio_sound.cpp
     ${GPF_CORE_SRC}/systems/audio/resources/audio_soundbuffer.cpp
-    ${GPF_CORE_SRC}/systems/audio/rendering/openal_renderer.cpp
     ${GPF_CORE_SRC}/systems/audio/rendering/audio_messages.cpp
     ${GPF_CORE_SRC}/systems/audio/audio_object.cpp
     # Loaders
@@ -98,7 +93,6 @@ add_library(gpf_core STATIC
     ${GPF_CORE_SRC}/scene/objectfactory.cpp
     ${GPF_CORE_SRC}/scene/scene2d/scene2d.cpp
     ${GPF_CORE_SRC}/scene/scene.cpp
-    ${GPF_CORE_SRC}/scene/objects/image2d.cpp
     ${GPF_CORE_SRC}/scene/objects/sound.cpp
     ${GPF_CORE_SRC}/scene/objects/light.cpp
     ${GPF_CORE_SRC}/scene/objects/audioreceiver.cpp
@@ -158,7 +152,6 @@ add_library(gpf_core STATIC
     ${GPF_CORE_SRC}/onthepitch/net/netsim.cpp
     ${GPF_CORE_SRC}/onthepitch/AIsupport/mentalimage.cpp
     ${GPF_CORE_SRC}/onthepitch/AIsupport/AIfunctions.cpp
-    ${GPF_CORE_SRC}/onthepitch/proceduralpitch.cpp
     ${GPF_CORE_SRC}/onthepitch/team.cpp
     ${GPF_CORE_SRC}/onthepitch/teamAIcontroller.cpp
     # HID / Data / Session / Network / Context / Misc
@@ -220,10 +213,8 @@ target_link_libraries(open_football_gdext PRIVATE
     ${GPF_VCPKG}/lib/boost_date_time-vc143-mt-x64-1_92.lib
     ${GPF_VCPKG}/lib/boost_container-vc143-mt-x64-1_92.lib
     ${GPF_VCPKG}/lib/sqlite3.lib
-    ${GPF_VCPKG}/lib/SDL3_image.lib
     ${GPF_VCPKG}/lib/SDL3.lib
-    ${GPF_VCPKG}/lib/OpenAL32.lib
-    opengl32.lib glu32.lib ws2_32.lib synchronization.lib dbghelp.lib
+    ws2_32.lib synchronization.lib dbghelp.lib
     kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib
     uuid.lib comdlg32.lib advapi32.lib
 )

@@ -8,7 +8,6 @@
 #include "types/thread.hpp"
 #include "types/resource.hpp"
 
-#include "base/sdl_surface.hpp"
 #include "base/math/vector3.hpp"
 
 #include "../resources/vertexbuffer.hpp"
@@ -239,8 +238,6 @@ namespace blunted {
 
       // textures
       virtual int CreateTexture(e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, int width, int height, bool alpha = false, bool repeat = true, bool mipmaps = true, bool filter = true, bool multisample = false, bool compareDepth = false) = 0;
-      virtual void ResizeTexture(int textureID, SDL_Surface *source, e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, bool alpha = false, bool mipmaps = true) = 0;
-      virtual void UpdateTexture(int textureID, SDL_Surface *source, bool alpha = false, bool mipmaps = true) = 0;
       virtual void DeleteTexture(int textureID) = 0;
       virtual void CopyFrameBufferToTexture(int textureID, int width, int height) = 0;
       virtual void BindTexture(int textureID) = 0;

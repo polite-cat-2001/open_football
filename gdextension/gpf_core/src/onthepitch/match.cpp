@@ -6,8 +6,6 @@
 
 #include "../main.hpp"
 
-#include "proceduralpitch.hpp"
-
 #include "setpiece/setpiecepresentation.hpp"
 
 #include "scene/objectfactory.hpp"
@@ -339,8 +337,7 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
 
   Log(e_Notice, "Match", "Match", "Creating referee/linesmen models");
 
-  std::string kitFilename = "media/objects/players/textures/referee_kit.png";
-  boost::intrusive_ptr < Resource<Surface> > kit = ResourceManagerPool::GetInstance().GetManager<Surface>(e_ResourceType_Surface)->Fetch(kitFilename);
+  boost::intrusive_ptr < Resource<Surface> > kit;
   officials = new Officials(this, fullbodyNode, colorCoords, kit, anims);
 
   dynamicNode->AddObject(officials->GetYellowCardGeom());
@@ -377,59 +374,7 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   setPieceCameraFarCap = 220.0f;
 
 
-  // stadium
-
-  Log(e_Notice, "Match", "Match", "Loading stadium");
-
-  boost::intrusive_ptr<Node> tmpStadiumNode;
-  if (!SuperDebug()) {
-    tmpStadiumNode = loader.LoadObject(GetScene3D(), "media/objects/stadiums/test/test.object");
-    RandomizeAdboards(tmpStadiumNode);
-  }
-  if (SuperDebug()) tmpStadiumNode = loader.LoadObject(GetScene3D(), "media/objects/stadiums/test/pitchonly.object");
-  std::list < boost::intrusive_ptr<Geometry> > stadiumGeoms;
-
-  // split stadium geometry into multiple geometry objects, for more efficient culling
-  tmpStadiumNode->GetObjects<Geometry>(e_ObjectType_Geometry, stadiumGeoms);
-  assert(stadiumGeoms.size() != 0);
-
-  stadiumNode = boost::intrusive_ptr<Node>(new Node("stadium"));
-
-  std::list < boost::intrusive_ptr<Geometry> >::iterator iter = stadiumGeoms.begin();
-  while (iter != stadiumGeoms.end()) {
-    boost::intrusive_ptr<Node> tmpNode = SplitGeometry(GetScene3D(), *iter, 24);
-    tmpNode->SetLocalMode(e_LocalMode_Absolute);
-    stadiumNode->AddNode(tmpNode);
-
-    iter++;
-  }
-  tmpStadiumNode->Exit();
-  tmpStadiumNode.reset();
-
-  stadiumNode->SetLocalMode(e_LocalMode_Absolute);
-  GetScene3D()->AddNode(stadiumNode);
-
-
-  // goal netting
-
-  Log(e_Notice, "Match", "Match", "Preparing goal netting");
-
-  goalsNode = loader.LoadObject(GetScene3D(), "media/objects/stadiums/goals.object");
-  goalsNode->SetLocalMode(e_LocalMode_Absolute);
-  GetScene3D()->AddNode(goalsNode);
-  PrepareGoalNetting();
-
-
-  // pitch
-
-  Log(e_Notice, "Match", "Match", "Generating pitch");
-
-  if (IsReleaseVersion()) {
-    GeneratePitch(2048, 1024, 1024, 512, 2048, 1024);
-  } else {
-    GeneratePitch(1024, 512, 1024, 512, 2048, 1024);
-  }
-
+  // stadium, goals, and procedural pitch are rendered by Godot (not gpf_core)
 
   // sun
 
@@ -620,8 +565,8 @@ void Match::Exit() {
   GetDynamicNode()->RemoveObject(GetLargeDebugCircle());
 
   scene3D->DeleteNode(GetDynamicNode());
-  scene3D->DeleteNode(stadiumNode);
-  scene3D->DeleteNode(goalsNode);
+  if (stadiumNode) scene3D->DeleteNode(stadiumNode);
+  if (goalsNode) scene3D->DeleteNode(goalsNode);
 
   scene3D->DeleteObject(crowd01);
   scene3D->DeleteObject(crowd02);
@@ -867,65 +812,7 @@ void Match::BroadcastMatchOptions() {
   server->BroadcastMessage(e_NetMessage_MatchEnvironment, buffer);
 }
 
-void Match::RandomizeAdboards(boost::intrusive_ptr<Node> stadiumNode) {
-
-  if (Verbose()) printf("randomizing adboards..\n");
-
-
-  // collect texture files
-
-  DirectoryParser parser;
-  std::vector<std::string> files;
-  parser.Parse("media/textures/adboards", "png", files, false);
-
-  std::vector < boost::intrusive_ptr < Resource<Surface> > > adboardSurfaces;
-  for (unsigned int i = 0; i < files.size(); i++) {
-    Log(e_Notice, "Match", "RandomizeAdboards", "loading adboard file " + files.at(i));
-    adboardSurfaces.push_back(ResourceManagerPool::GetInstance().GetManager<Surface>(e_ResourceType_Surface)->Fetch(files.at(i)));
-  }
-  if (Verbose()) printf("%lu adboards loaded (out of %lu files)\n", adboardSurfaces.size(), files.size());
-  if (adboardSurfaces.empty()) return;
-
-
-  // collect adboard geoms
-
-  std::list < boost::intrusive_ptr<Geometry> > stadiumGeoms;
-  stadiumNode->GetObjects<Geometry>(e_ObjectType_Geometry, stadiumGeoms, true);
-  if (Verbose()) printf("number of stadium objects: %lu\n", stadiumGeoms.size());
-
-
-  // replace
-
-  std::list < boost::intrusive_ptr<Geometry> >::const_iterator stadiumGeomsIter = stadiumGeoms.begin();
-  while (stadiumGeomsIter != stadiumGeoms.end()) {
-
-    boost::intrusive_ptr<Geometry> geomObject = *stadiumGeomsIter;
-    assert(geomObject != boost::intrusive_ptr<Object>());
-    boost::intrusive_ptr< Resource<GeometryData> > adboardGeom = geomObject->GetGeometryData();
-
-    adboardGeom->resourceMutex.lock();
-
-    std::vector < MaterializedTriangleMesh > &tmesh = adboardGeom->GetResource()->GetTriangleMeshesRef();
-
-    for (unsigned int i = 0; i < tmesh.size(); i++) {
-      if (tmesh.at(i).material.diffuseTexture != boost::intrusive_ptr< Resource<Surface> >()) {
-        std::string identString = tmesh.at(i).material.diffuseTexture->GetIdentString();
-        //printf("%s\n", identString.c_str());
-        if (identString.find("ad_placeholder") == 0) {
-          tmesh.at(i).material.diffuseTexture = adboardSurfaces.at(int(floor(random(0, adboardSurfaces.size() - 1.001f))));
-          tmesh.at(i).material.specular_amount = 0.2f;
-          tmesh.at(i).material.shininess = 0.1f;
-        }
-      } else if (Verbose()) printf("no diffuse texture\n");
-    }
-
-    adboardGeom->resourceMutex.unlock();
-
-    geomObject->OnUpdateGeometryData();
-
-    stadiumGeomsIter++;
-  }
-
+void Match::RandomizeAdboards(boost::intrusive_ptr<Node> /*stadiumNode*/) {
 }
 
 void Match::UpdateControllerSetup() {
@@ -2688,10 +2575,6 @@ void Match::Put() {
     teams[0]->Put2D();
     teams[1]->Put2D();
 
-    // Goal net is presentation-only and driven locally on every peer from the ball pose
-    // (interpolated on a thin client): spec В§13.3/В§13.4.
-    UpdateGoalNetting();
-
     // Record replay frames on every peer. A thin client records its own
     // snapshot-driven motion so it can play the (goal) replay locally; the
     // goals are triggered on all peers and skipping is synced separately.
@@ -2700,9 +2583,6 @@ void Match::Put() {
   } else {
     teams[0]->Hide2D();
     teams[1]->Hide2D();
-    // During a replay the ball pose comes from the recorded frames, so the net is driven from that
-    // motion (UpdateGoalNetting derives the velocity from the position delta).
-    UpdateGoalNetting();
   }
 
   UpdateSetPieceTakerHint();
@@ -3780,92 +3660,12 @@ void Match::ProcessReplayMessages() {
 }
 
 void Match::PrepareGoalNetting() {
-
-  boost::intrusive_ptr<Geometry> goalsGeom = boost::static_pointer_cast<Geometry>(goalsNode->GetObject("goals"));
-  boost::intrusive_ptr < Resource<GeometryData> > geometry = goalsGeom->GetGeometryData();
-
-  // Replace the imported .ase netting with a procedural NetSim grid (spec В§13): drop the netting
-  // meshes (identified by their material), remembering the material for the new mesh.
-  Material netMaterial;
-  bool haveMaterial = false;
-  geometry->resourceMutex.lock();
-  std::vector < MaterializedTriangleMesh > &meshes = geometry->GetResource()->GetTriangleMeshesRef();
-  for (int i = (signed int)meshes.size() - 1; i >= 0; i--) {
-    boost::intrusive_ptr < Resource<Surface> > texture = meshes[i].material.diffuseTexture;
-    const std::string ident = texture ? texture->GetIdentString() : std::string();
-    if (ident.find("goalnetting") != std::string::npos) {
-      if (!haveMaterial) { netMaterial = meshes[i].material; haveMaterial = true; }
-      delete [] meshes[i].vertices;
-      meshes.erase(meshes.begin() + i);
-    }
-  }
-  geometry->resourceMutex.unlock();
-  if (!haveMaterial) return; // no imported netting to replace; leave the goals untouched
-
-  goalNetParams = DefaultGoalNetParams();
-  for (int goal = 0; goal < 2; goal++) {
-    goalNets[goal] = netsim::BuildBoxNet(goalHalfWidth * 2.0f, goalHeight, NET_DEPTH,
-                                         NET_WIDTH_DIV, NET_HEIGHT_DIV, NET_DEPTH_DIV, NET_SLACK);
-  }
-
-  std::vector<GoalNetVertex> verts;
-  BuildGoalNetVertices(goalNets[0], verts);
-  goalNetNodeIndices.resize(verts.size());
-  for (unsigned int i = 0; i < verts.size(); i++) goalNetNodeIndices[i] = verts[i].node;
-
-  geometry->resourceMutex.lock();
-  for (int goal = 0; goal < 2; goal++) {
-    const int dataSize = static_cast<int>(verts.size()) * 3 * GetTriangleMeshElementCount();
-    float *meshVertices = new float[dataSize];
-    WriteGoalNetMesh(goal, goalNets[goal], verts, meshVertices);
-    geometry->GetResource()->AddTriangleMesh(netMaterial, meshVertices, dataSize, std::vector<unsigned int>());
-    goalNetMeshVertices[goal] = meshVertices;
-  }
-  geometry->GetResource()->InvalidateAABB();
-  geometry->resourceMutex.unlock();
-
-  goalNetReady = true;
-  goalsGeom->OnUpdateGeometryData(false);
-
 }
 
 void Match::UpdateGoalNetting() {
-
-  nettingHasChanged = false;
-  if (!goalNetReady) return;
-
-  // Presentation-only, one-way: the ball pose drives the net; nothing feeds back (spec В§13.4).
-  // The ball velocity is taken from its motion over the frame, not Ball::GetMovement() - which on
-  // the tick the ball is stopped by the net is already damped, so a fast shot would not press it.
-  const Vector3 ballWorld = ball->GetBallGeom()->GetPosition();
-  const float dt = clamp(timeSincePreviousPut_ms * 0.001f, 0.001f, 0.1f);
-  Vector3 motion = ballWorld - goalNetPrevBallPos;
-  if (motion.GetLength() > 2.0f) motion = Vector3(0); // ignore a teleport (post-goal kickoff reset)
-  const Vector3 ballPrev = ballWorld - motion;
-  const Vector3 ballVel = motion / dt;
-  goalNetPrevBallPos = ballWorld;
-
-  for (int goal = 0; goal < 2; goal++) {
-    netsim::Integrate(goalNets[goal], GoalNetBallToLocal(goal, ballWorld),
-                      GoalNetBallToLocal(goal, ballPrev), GoalNetDirToLocal(goal, ballVel),
-                      goalNetParams, NET_SIM_STEP);
-    float *pos = goalNetMeshVertices[goal];
-    for (unsigned int v = 0; v < goalNetNodeIndices.size(); v++) {
-      const Vector3 wp = GoalNetLocalToWorld(goal, goalNets[goal].pos[goalNetNodeIndices[v]]);
-      pos[v * 3 + 0] = wp.coords[0];
-      pos[v * 3 + 1] = wp.coords[1];
-      pos[v * 3 + 2] = wp.coords[2];
-    }
-  }
-
-  nettingHasChanged = true;
-
 }
 
 void Match::UploadGoalNetting() {
-  if (nettingHasChanged) {
-    boost::static_pointer_cast<Geometry>(goalsNode->GetObject("goals"))->OnUpdateGeometryData(false);
-  }
 }
 
 /*

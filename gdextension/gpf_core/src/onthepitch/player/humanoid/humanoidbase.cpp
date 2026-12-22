@@ -107,27 +107,10 @@ HumanoidBase::HumanoidBase(PlayerBase *player, Match *match, boost::intrusive_pt
   humanoidNode = bla;
   humanoidNode->SetLocalMode(e_LocalMode_Absolute);
 
-  boost::intrusive_ptr < Resource<Surface> > skin;
-  skin = ResourceManagerPool::GetInstance().GetManager<Surface>(e_ResourceType_Surface)->Fetch("media/objects/players/textures/skin0" + int_to_str(player->GetPlayerData()->GetSkinColor()) + ".png", true, true);
-
   boost::intrusive_ptr<Node> bla2(new Node(*fullbodySourceNode.get(), int_to_str(player->GetID()), GetScene3D()));
   fullbodyNode = bla2;
   fullbodyNode->SetLocalMode(e_LocalMode_Absolute);
   fullbodyTargetNode->AddNode(fullbodyNode);
-
-  boost::intrusive_ptr< Resource<GeometryData> > bodyGeom = boost::static_pointer_cast<Geometry>(fullbodyNode->GetObject("fullbody"))->GetGeometryData();
-  bodyGeom->resourceMutex.lock();
-  std::vector < MaterializedTriangleMesh > &tmesh = bodyGeom->GetResource()->GetTriangleMeshesRef();
-  for (unsigned int i = 0; i < tmesh.size(); i++) {
-    if (tmesh.at(i).material.diffuseTexture != boost::intrusive_ptr< Resource<Surface> >()) {
-      if (tmesh.at(i).material.diffuseTexture->GetIdentString() == "skin.jpg") {
-        tmesh.at(i).material.diffuseTexture = skin;
-        tmesh.at(i).material.specular_amount = 0.002f;
-        tmesh.at(i).material.shininess = 0.2f;
-      }
-    }
-  }
-  bodyGeom->resourceMutex.unlock();
 
   boost::static_pointer_cast<Geometry>(fullbodyNode->GetObject("fullbody"))->OnUpdateGeometryData();
 
@@ -143,31 +126,8 @@ HumanoidBase::HumanoidBase(PlayerBase *player, Match *match, boost::intrusive_pt
   PrepareFullbodyModel(colorCoords);
   buf_bodyUpdatePhase = 0;
 
-
-  // hairstyle
-
-  boost::intrusive_ptr < Resource<GeometryData> > geometry = ResourceManagerPool::GetInstance().GetManager<GeometryData>(e_ResourceType_GeometryData)->Fetch("media/objects/players/hairstyles/" + player->GetPlayerData()->GetHairStyle() + ".ase", true, true);
-  hairStyle = static_pointer_cast<Geometry>(ObjectFactory::GetInstance().CreateObject("hairstyle", e_ObjectType_Geometry));
-
-  scene3D->CreateSystemObjects(hairStyle);
-  hairStyle->SetLocalMode(e_LocalMode_Absolute);
-  hairStyle->SetGeometryData(geometry);
-  fullbodyTargetNode->AddObject(hairStyle);
-
-  boost::intrusive_ptr < Resource<Surface> > hairTexture;
-  hairTexture = ResourceManagerPool::GetInstance().GetManager<Surface>(e_ResourceType_Surface)->Fetch("media/objects/players/textures/hair/" + player->GetPlayerData()->GetHairColor() + ".png", true, true);
-
-  std::vector < MaterializedTriangleMesh > &hairtmesh = hairStyle->GetGeometryData()->GetResource()->GetTriangleMeshesRef();
-
-  for (unsigned int i = 0; i < hairtmesh.size(); i++) {
-    if (hairtmesh.at(i).material.diffuseTexture != boost::intrusive_ptr<Resource <Surface> >()) {
-      hairtmesh.at(i).material.diffuseTexture = hairTexture;
-      hairtmesh.at(i).material.specular_amount = 0.01f;
-      hairtmesh.at(i).material.shininess = 0.05f;
-    }
-  }
-  hairStyle->OnUpdateGeometryData();
-
+  // Decorative hairstyle geometry and textures are rendered by Godot.
+  hairStyle.reset();
 
   ResetPosition(Vector3(0), Vector3(0));
 
@@ -184,7 +144,7 @@ HumanoidBase::~HumanoidBase() {
   humanoidNode->Exit();
   humanoidNode.reset();
   fullbodyTargetNode->DeleteNode(fullbodyNode);
-  fullbodyTargetNode->DeleteObject(hairStyle);
+  if (hairStyle) fullbodyTargetNode->DeleteObject(hairStyle);
 
   buf_TemporalHumanoidNodes.clear();
 
@@ -413,20 +373,11 @@ void HumanoidBase::UpdateFullbodyNodes() {
     joints[i].position = joints[i].node->GetDerivedPosition() - fullbodyOffset;
   }
 
-  // todo: something is wrong with the hairdo update logic, so just always update now
-  /*
-  if (NeedsModelUpdate()) {
+  if (hairStyle) {
     hairStyle->SetRotation(joints[2].orientation, false);
     hairStyle->SetPosition(joints[2].position * zMultiplier + fullbodyOffset, false);
     hairStyle->RecursiveUpdateSpatialData(e_SpatialDataType_Both);
-  } else {
-    hairStyle->SetPosition(hairStyle->GetPosition() + (fullbodyOffset - previousFullbodyOffset), false);
-    hairStyle->RecursiveUpdateSpatialData(e_SpatialDataType_Both);
   }
-  */
-  hairStyle->SetRotation(joints[2].orientation, false);
-  hairStyle->SetPosition(joints[2].position * zMultiplier + fullbodyOffset, false);
-  hairStyle->RecursiveUpdateSpatialData(e_SpatialDataType_Both);
 
   //hairStyle->SetRotation(nodeMap.find("neck")->second->GetDerivedRotation());
   //hairStyle->SetPosition(nodeMap.find("neck")->second->GetDerivedPosition() + joints[2].orientation * Vector3(0, 0, player->GetPlayerData()->GetHeight() - defaultPlayerHeight));

@@ -8,7 +8,6 @@
 #include "base/utils.hpp"
 
 #include "scene/objects/camera.hpp"
-#include "scene/objects/image2d.hpp"
 #include "scene/objects/geometry.hpp"
 #include "scene/objects/skybox.hpp"
 #include "scene/objects/light.hpp"
@@ -38,7 +37,6 @@ namespace blunted {
   boost::intrusive_ptr<Object> ObjectFactory::CreateObject(const std::string &name, std::string objectTypeStr, std::string postfix) {
     e_ObjectType objectType = e_ObjectType_Geometry;
     if (objectTypeStr == "Camera") objectType = e_ObjectType_Camera; else
-    if (objectTypeStr == "Image2D") objectType = e_ObjectType_Image2D; else
     if (objectTypeStr == "Geometry") objectType = e_ObjectType_Geometry; else
     if (objectTypeStr == "Skybox") objectType = e_ObjectType_Skybox; else
     if (objectTypeStr == "Light") objectType = e_ObjectType_Light; else
@@ -67,9 +65,6 @@ namespace blunted {
     switch (source->GetObjectType()) {
       case e_ObjectType_Camera:
         bla = new Camera(*static_cast<Camera*>(source.get()));
-        break;
-      case e_ObjectType_Image2D:
-        bla = new Image2D(*static_cast<Image2D*>(source.get()));
         break;
       case e_ObjectType_Geometry:
         bla = new Geometry(*static_cast<Geometry*>(source.get()), postfix);

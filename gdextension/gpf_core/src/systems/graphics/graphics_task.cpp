@@ -96,14 +96,6 @@ namespace blunted {
     TaskManager *taskManager = TaskManager::GetInstancePtr();
     Renderer3D *renderer3D = graphicsSystem->GetRenderer3D();
 
-
-    // poke all image2D objects
-
-    boost::intrusive_ptr<GraphicsTaskCommand_RenderImage2D> renderImage2D(new GraphicsTaskCommand_RenderImage2D());
-    taskManager->EnqueueWork(renderImage2D, true);
-    //taskManager->NotifyWorkers();
-
-
     // collect visibles
 
     bool success;
@@ -135,8 +127,6 @@ namespace blunted {
       }
 
     }
-
-    renderImage2D->Wait();
   }
 
   void GraphicsTask::ProcessPhase() {
@@ -350,16 +340,6 @@ namespace blunted {
       //boost::static_pointer_cast<Scene3D>(scene)->GetObjects<Geometry>(e_ObjectType_Geometry, visibleGeometry);
       light->EnqueueShadowMap(camera, visibleGeometry);
     }
-  }
-
-  bool GraphicsTaskCommand_RenderImage2D::Execute(void *caller) {
-    bool success;
-    boost::shared_ptr<IScene> scene = SceneManager::GetInstance().GetScene("scene2D", success);
-    if (success) {
-      scene->PokeObjects(e_ObjectType_Image2D, e_SystemType_Graphics);
-    }
-
-    return true;
   }
 
   bool GraphicsTaskCommand_RenderShadowMaps::Execute(void *caller) {

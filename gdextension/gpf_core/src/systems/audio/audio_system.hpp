@@ -9,7 +9,7 @@
 
 #include "systems/isystem.hpp"
 #include "systems/isystemscene.hpp"
-#include "systems/audio/rendering/openal_renderer.hpp"
+#include "systems/audio/rendering/interface_audiorenderer.hpp"
 
 #include "scene/iscene.hpp"
 

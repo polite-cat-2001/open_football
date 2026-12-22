@@ -9,7 +9,6 @@
 #include "managers/systemmanager.hpp"
 
 #include "objects/graphics_camera.hpp"
-#include "objects/graphics_overlay2d.hpp"
 #include "objects/graphics_geometry.hpp"
 #include "objects/graphics_light.hpp"
 
@@ -53,11 +52,6 @@ namespace blunted {
     if (object->GetObjectType() == e_ObjectType_Camera) {
       GraphicsCamera *graphicsObject = new GraphicsCamera(this);
       object->Attach(graphicsObject->GetInterpreter(e_ObjectType_Camera));
-      return graphicsObject;
-    }
-    if (object->GetObjectType() == e_ObjectType_Image2D) {
-      GraphicsOverlay2D *graphicsObject = new GraphicsOverlay2D(this);
-      object->Attach(graphicsObject->GetInterpreter(e_ObjectType_Image2D));
       return graphicsObject;
     }
     if (object->GetObjectType() == e_ObjectType_Geometry) {

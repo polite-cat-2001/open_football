@@ -106,18 +106,7 @@ void Team::InitPlayers(boost::intrusive_ptr<Node> fullbodyNode, std::map<Vector3
 }
 
 void Team::ActivatePlayer(Player *player) {
-  std::string kitFilename;
-  if (GetFormationEntry(player->GetID()).role != e_PlayerRole_GK) {
-    // Use the live kit number: SetKitNumber may have changed it mid-match, and a
-    // substituted-in player must wear the same kit as the rest of the team.
-    std::string kitNumberString = int_to_str(kitNumber);
-    if (kitNumberString.size() < 2) kitNumberString = "0" + kitNumberString;
-    kitFilename = GetTeamData()->GetKitUrl() + "_kit_" + kitNumberString + ".png";
-    if (!boost::filesystem::exists(kitFilename)) kitFilename = (GetID() == 0) ? "media/textures/almost_white.png" : "media/textures/almost_black.png";
-  } else {
-    kitFilename = "media/objects/players/textures/goalie_kit.png";
-  }
-  kit = ResourceManagerPool::GetInstance().GetManager<Surface>(e_ResourceType_Surface)->Fetch(kitFilename);
+  kit.reset();
   player->Activate(playerNode, fullbodyNode, *colorCoords, kit, match->GetAnimCollection());
 }
 
@@ -735,23 +724,5 @@ Player *Team::GetGoalie() {
 
 void Team::SetKitNumber(int num) {
   kitNumber = num;
-  std::string kitNumberString = int_to_str(num);
-  if (kitNumberString.size() < 2) kitNumberString = "0" + kitNumberString;
-  std::string kitFilename = GetTeamData()->GetKitUrl() + "_kit_" + kitNumberString + ".png";
-  if (!boost::filesystem::exists(kitFilename)) kitFilename = GetID() == 0 ? "media/textures/white.png" : "media/textures/black.png";
-
-  // new kits on the block!
-  boost::intrusive_ptr < Resource<Surface> > newKit = ResourceManagerPool::GetInstance().GetManager<Surface>(e_ResourceType_Surface)->Fetch(kitFilename);
-
-  // HumanoidBase::SetKit edits the shared fullbody geometry, so it must not run
-  // while the graphics task traverses the scene (same lock as substitutions).
-  GetGraphicsSystem()->getPhaseMutex.lock();
-  for (unsigned int i = 0; i < players.size(); i++) {
-    if (players.at(i)->IsActive()) {
-      if (players.at(i)->GetFormationEntry().role != e_PlayerRole_GK) players.at(i)->SetKit(newKit);
-    }
-  }
-  GetGraphicsSystem()->getPhaseMutex.unlock();
-
-  kit = newKit;
+  kit.reset();
 }
