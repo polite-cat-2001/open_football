@@ -118,7 +118,7 @@ struct NetLobbyPlayer {
 // Canonical, host-authoritative lobby state. Mirrored to every peer so that side
 // changes and the team cursor are visible live on all devices.
 struct NetLobbyState {
-  NetLobbyState() : revision(0), phase(e_NetLobbyPhase_Sides), sideSelect(false), hubVote(0) {
+  NetLobbyState() : revision(0), phase(e_NetLobbyPhase_Sides), sideSelect(false), hubVote(0), careerMode(false) {
     teamId[0] = -1;
     teamId[1] = -1;
     countryId[0] = -1;
@@ -155,6 +155,8 @@ struct NetLobbyState {
   // Host-chosen kickoff options, mirrored so clients can display them.
   float matchDifficulty;
   float matchDuration;
+  // True when hosting a Career 3D Match: Team Select is skipped and teamId/teamReady stay locked.
+  bool careerMode;
 };
 
 // Client intent. The server attributes it to the connection (playerId is filled in
@@ -304,6 +306,10 @@ struct NetKeepalive {
 
 void WriteKeepalive(NetBuffer &buffer, const NetKeepalive &keepalive);
 NetKeepalive ReadKeepalive(NetBuffer &buffer);
+
+const uint32_t net_maxCareerPayloadBytes = 524288;
+void WriteCareerPayload(NetBuffer &buffer, const std::string &payloadJson);
+std::string ReadCareerPayload(NetBuffer &buffer);
 
 #endif
 

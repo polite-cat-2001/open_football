@@ -35,6 +35,7 @@ class NetClient {
     NetServerHello GetServerHello() const;
     NetLobbyState GetLobbyState() const;
     std::vector<NetCatalogEntry> GetCatalog() const;
+    std::string GetCareerPayload() const;
     uint32_t GetPlayerId() const { return playerId.load(); }
 
     // Round-trip time to the host (-1 until the first ping is echoed).
@@ -128,6 +129,7 @@ class NetClient {
     NetServerHello serverHello;
     NetLobbyState lobbyState;
     std::vector<NetCatalogEntry> catalog;
+    std::string careerPayload;
     std::string playerName;
     std::atomic<uint32_t> playerId;
 

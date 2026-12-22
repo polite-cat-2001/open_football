@@ -99,6 +99,11 @@ class NetServer {
     NetLobbyState GetLobbyState();
     void ApplyLobbyAction(const NetLobbyAction &action);
 
+    bool SetCareerPayload(const std::string &payloadJson, int homeTeamId, int awayTeamId, float difficulty, float duration);
+    void ClearCareerPayload();
+    bool IsCareerMode() const { return careerMode.load(); }
+    std::string GetCareerPayload();
+
     void SetCatalog(const std::vector<NetCatalogEntry> &catalog);
     std::vector<NetCatalogEntry> GetCatalog();
     void SetHostName(const std::string &name);
@@ -235,6 +240,8 @@ class NetServer {
     std::mutex lobbyMutex;
     NetLobbyState lobbyState;
     std::vector<NetCatalogEntry> catalog;
+    std::atomic<bool> careerMode{false};
+    std::string careerPayload; // guarded by lobbyMutex
 
     std::mutex pauseMutex;
     bool pauseRequestPending;

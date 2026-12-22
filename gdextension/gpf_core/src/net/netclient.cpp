@@ -39,6 +39,10 @@ NetClient::~NetClient() {
 bool NetClient::Connect(const NetAddress &address) {
   if (running.load()) return true;
 
+  {
+    std::unique_lock<std::mutex> lock(stateMutex);
+    careerPayload.clear();
+  }
   this->address = address;
   running.store(true);
   state.store(e_NetConnectionState_Connecting);
@@ -51,7 +55,11 @@ bool NetClient::Connect(const NetAddress &address) {
 }
 
 void NetClient::Disconnect() {
-  if (!running.load()) return;
+  if (!running.load()) {
+    std::unique_lock<std::mutex> lock(stateMutex);
+    careerPayload.clear();
+    return;
+  }
 
   running.store(false);
   if (pingTimer) {
@@ -69,6 +77,10 @@ void NetClient::Disconnect() {
   ioContext.stop();
   if (ioThread.joinable()) ioThread.join();
   ioContext.restart();
+  {
+    std::unique_lock<std::mutex> lock(stateMutex);
+    careerPayload.clear();
+  }
   state.store(e_NetConnectionState_Disconnected);
 }
 
@@ -350,6 +362,10 @@ void NetClient::Dispatch(e_NetMessageType type, NetBuffer &buffer) {
   } else if (type == e_NetMessage_Catalog) {
     std::unique_lock<std::mutex> lock(stateMutex);
     catalog = ReadCatalog(buffer);
+  } else if (type == e_NetMessage_CareerPayload) {
+    std::string payload = ReadCareerPayload(buffer);
+    std::unique_lock<std::mutex> lock(stateMutex);
+    careerPayload = std::move(payload);
   } else if (type == e_NetMessage_MatchSetup) {
     std::unique_lock<std::mutex> lock(pendingMutex);
     matchSetup = ReadMatchSetup(buffer);
@@ -480,6 +496,11 @@ NetLobbyState NetClient::GetLobbyState() const {
 std::vector<NetCatalogEntry> NetClient::GetCatalog() const {
   std::unique_lock<std::mutex> lock(stateMutex);
   return catalog;
+}
+
+std::string NetClient::GetCareerPayload() const {
+  std::unique_lock<std::mutex> lock(stateMutex);
+  return careerPayload;
 }
 
 void NetClient::DoWrite() {
