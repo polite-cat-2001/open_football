@@ -177,7 +177,7 @@ static func tournament_logo(competition_id: String) -> Texture2D:
 
 
 static func team_logo(team: Dictionary) -> Texture2D:
-	var texture := _resolve_team_crest(team, false, false)
+	var texture := _resolve_team_crest(team, false, true)
 	if texture != null:
 		return texture
 	# No legacy images_teams/<id>.png fallback on purpose: those copies were made
@@ -232,9 +232,11 @@ static func _resolve_team_crest(team: Dictionary, mipmapped: bool,
 		var texture := usable_texture(_load_image(rel, mipmapped))
 		if texture != null:
 			return texture
-	# 4. Minimal package dicts (e.g. ui_lab stubs) that only carry database_id:
-	#    look up the unified Transfermarkt emblem, never the stale images_teams/<id>.png.
-	if allow_emblem_id_fallback and team_id > 0:
+	# 4. Clubs without an explicit career_logo/logo_url (clean base, ui_lab stubs,
+	#    or custom datapacks): look up the unified raster/teams_emblems/<id>.png,
+	#    never the stale images_teams/<id>.png and never for NAT teams.
+	if allow_emblem_id_fallback and team_id > 0 \
+			and str(team.get("league_id", "")) != TeamCatalog.NATIONAL_LEAGUE_ID:
 		var emblem := usable_texture(
 			_load_image("raster/teams_emblems/%d.png" % team_id, mipmapped))
 		if emblem != null:
@@ -294,17 +296,20 @@ static func draw_player_placeholder(target: CanvasItem, rect: Rect2, ink: Color)
 	var texture := player_placeholder()
 	if texture == null:
 		return
-	# Cover the portrait box (real cut-outs are ~0.77 wide, the mask is square),
-	# but keep a little headroom: portraits sit a touch lower than the slot top.
+	# Fit the bust mask inside the portrait box (contain, bottom-aligned) so wide
+	# slots never crop the top of the head while keeping subtle headroom.
 	var shrink := rect.size * PLACEHOLDER_INSET
 	var inner := Rect2(rect.position + Vector2(shrink.x * 0.5, shrink.y), rect.size - shrink)
 	var texture_size := Vector2(texture.get_size())
-	var scale := maxf(inner.size.x / texture_size.x, inner.size.y / texture_size.y)
-	var region := inner.size / scale
-	var source := Rect2(
-		Vector2((texture_size.x - region.x) * 0.5, texture_size.y - region.y),
-		region)
-	target.draw_texture_rect_region(texture, inner, source, ink.lerp(Color.WHITE, 0.7))
+	if texture_size.x <= 0.0 or texture_size.y <= 0.0:
+		return
+	var scale := minf(inner.size.x / texture_size.x, inner.size.y / texture_size.y)
+	var draw_size := texture_size * scale
+	var dest := Rect2(
+		Vector2(inner.position.x + (inner.size.x - draw_size.x) * 0.5,
+			inner.end.y - draw_size.y),
+		draw_size)
+	target.draw_texture_rect(texture, dest, false, ink.lerp(Color.WHITE, 0.7))
 
 
 static func kit_texture(team: Dictionary, kit: int) -> Texture2D:
