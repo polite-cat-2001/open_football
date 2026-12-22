@@ -36,6 +36,10 @@ struct PlayerDataRaw {
   // age, so the match package is authoritative. Empty = derive from the profile
   // (database path).
   std::map<std::string, float> stats;
+  // Starting match condition (0.05..1.0; default 1.0 preserves Quick Match).
+  float initialFatigue = 1.0f;
+  // Unavailable in career (injured/suspended): kept in reserve tail, blocked from swaps/subs.
+  bool blocked = false;
 };
 
 class PlayerData {
@@ -63,6 +67,7 @@ class PlayerData {
     bool IsLeftFooted() const { return raw.strongFoot == 1; }
 
     const PlayerDataRaw &GetRaw() const { return raw; }
+    bool IsBlocked() const { return raw.blocked; }
 
   protected:
     void Init();

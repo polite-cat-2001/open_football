@@ -4,6 +4,8 @@
 
 #include "player.hpp"
 
+#include <algorithm>
+
 #include "../match.hpp"
 
 #include "controller/elizacontroller.hpp"
@@ -21,7 +23,7 @@ PlayerBase::PlayerBase(Match *match, PlayerData *playerData) : match(match), pla
   remoteOwnerId = -1;
   lastTouchTime_ms = 0;
   lastTouchType = e_TouchType_None;
-  fatigueFactorInv = 1.0;
+  fatigueFactorInv = playerData ? std::clamp(playerData->GetRaw().initialFatigue, 0.05f, 1.0f) : 1.0f;
   confidenceFactor = 1.0;
 
   averageStat = GetStat("physical_balance") +

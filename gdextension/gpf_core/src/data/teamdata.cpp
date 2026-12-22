@@ -301,21 +301,23 @@ int TeamData::SuggestRoleSlot(e_TeamRole role) {
   return best;
 }
 
-void TeamData::SwitchPlayers(int databaseID1, int databaseID2) {
+bool TeamData::SwitchPlayers(int databaseID1, int databaseID2) {
   int index1 = -1;
   int index2 = -1;
   for (int i = 0; i < (signed int)playerData.size(); i++) {
     if (playerData.at(i)->GetDatabaseID() == databaseID1) index1 = i;
     if (playerData.at(i)->GetDatabaseID() == databaseID2) index2 = i;
   }
-  assert(index1 != -1);
-  assert(index2 != -1);
-  //printf("old id on index1 %i\n", playerData.at(index1)->GetDatabaseID());
-  //printf("swapping players %i and %i\n", index1, index2);
+  if (index1 == -1 || index2 == -1 || index1 == index2) {
+    return false;
+  }
+  if (playerData.at(index1)->IsBlocked() || playerData.at(index2)->IsBlocked()) {
+    return false;
+  }
   PlayerData *tmp = playerData.at(index1);
   playerData.at(index1) = playerData.at(index2);
   playerData.at(index2) = tmp;
-  //printf("new id on index1 %i\n", playerData.at(index1)->GetDatabaseID());
+  return true;
 }
 
 PlayerData *TeamData::GetPlayerDataByDatabaseID(int id) {

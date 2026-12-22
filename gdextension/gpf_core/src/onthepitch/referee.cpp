@@ -242,28 +242,59 @@ void Referee::Process() {
             match->SetMatchPhase(e_MatchPhase_1stHalf);
           } else {
             // game over conditions
-            if (match->GetMatchPhase() == e_MatchPhase_1stExtraTime) {
-              if (match->GetScore(0) != match->GetScore(1)) {
-                match->GameOver();
-                return;
-              }
-            }
-            if (match->GetMatchPhase() == e_MatchPhase_Penalties) {
-              // A draw after extra time goes to the shootout series instead of ending the match.
-              // A decisive result (or an already running series) keeps the original game-over.
-              if (!match->IsShootoutActive() && match->GetScore(0) == match->GetScore(1)) {
-                if (!match->IsShootoutOrderPending()) {
-                  // Park the series once so the shell can show the host/P1 order
-                  // screen; the confirm path clears this flag and starts it.
+            const MatchRules &rules = match->GetMatchRules();
+            if (rules.strictRules) {
+              if (match->GetMatchPhase() == e_MatchPhase_1stExtraTime) {
+                match->RecordScoreAt90();
+                if (rules.allowDraw || !match->IsTieLevel(false)) {
+                  match->SetEndedInRegularTime(true);
+                  match->GameOver();
+                  return;
+                }
+                if (rules.tiebreakMethod == 2) {
+                  match->SetMatchPhase(e_MatchPhase_Penalties);
                   match->SetShootoutOrderPending(true);
                   match->Pause(true);
                   return;
                 }
-                match->StartShootout(true);
+              }
+              if (match->GetMatchPhase() == e_MatchPhase_Penalties) {
+                if (!match->IsShootoutActive() && match->IsTieLevel(true)) {
+                  if (!match->IsShootoutOrderPending()) {
+                    match->SetShootoutOrderPending(true);
+                    match->Pause(true);
+                    return;
+                  }
+                  match->StartShootout(true);
+                  return;
+                }
+                match->GameOver();
                 return;
               }
-              match->GameOver();
-              return;
+            } else {
+              if (match->GetMatchPhase() == e_MatchPhase_1stExtraTime) {
+                if (match->GetScore(0) != match->GetScore(1)) {
+                  match->GameOver();
+                  return;
+                }
+              }
+              if (match->GetMatchPhase() == e_MatchPhase_Penalties) {
+                // A draw after extra time goes to the shootout series instead of ending the match.
+                // A decisive result (or an already running series) keeps the original game-over.
+                if (!match->IsShootoutActive() && match->GetScore(0) == match->GetScore(1)) {
+                  if (!match->IsShootoutOrderPending()) {
+                    // Park the series once so the shell can show the host/P1 order
+                    // screen; the confirm path clears this flag and starts it.
+                    match->SetShootoutOrderPending(true);
+                    match->Pause(true);
+                    return;
+                  }
+                  match->StartShootout(true);
+                  return;
+                }
+                match->GameOver();
+                return;
+              }
             }
             match->sig_OnMatchPhaseChange(match);
           }
@@ -274,6 +305,11 @@ void Referee::Process() {
       }
 
       if (buffer.startTime == match->GetActualTime_ms()) {
+        // Record extra time as actually played for ALL matches (Quick Match and career)
+        // when the 1st extra time kickoff starts, so Penalties clocks stay accurate.
+        if (match->GetMatchPhase() == e_MatchPhase_1stExtraTime) {
+          match->MarkExtraTimePlayed();
+        }
         // Pending substitutions take effect as play resumes: the new players
         // come on at the restart, then set-piece positions are recomputed for
         // the updated XI (including a possibly new taker).

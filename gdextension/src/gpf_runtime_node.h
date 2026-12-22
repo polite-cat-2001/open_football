@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include "data/matchdata.hpp"
 #include "data/teamdata.hpp"
 #include "onthepitch/net/netsim.hpp"
 
@@ -66,6 +67,7 @@ private:
     int package_roles[2][6];
     float package_duration = 1.0f;
     float package_difficulty = 0.8f;
+    MatchRules package_rules;
 
     // Shell-owned controller setup. The shell (Godot) enumerates its input devices,
     // registers gamepads here and routes their raw buttons/axes. C++ keeps the
@@ -95,7 +97,6 @@ private:
     // to Match when the match starts; otherwise this node deletes it.
     MatchData *prematch_plan_data = nullptr;
     void ensure_prematch_plan_data();
-    void clear_prematch_plan_data();
 
     // LAN session. The original MenuTask owns the pointers the C++ runtime
     // checks; this node holds the same objects so the Godot shell can drive the
@@ -178,6 +179,8 @@ public:
     bool finish_match_build();
     bool set_match_package(const Dictionary &package);
     bool has_match_package() const;
+    void clear_prematch_plan_data();
+    Dictionary get_match_report() const;
 
     // System settings bridged from the Godot shell (SettingsStore). Gameplay
     // and camera values are read by the original runtime itself; gamepad
@@ -295,6 +298,8 @@ public:
     void debug_set_ball(const Vector3 &position, const Vector3 &momentum);
     void debug_set_last_touch_team(int team_id);
     void debug_give_yellow_card(int team_id, bool prefer_goalie = false);
+    void debug_give_red_card(int team_id, bool prefer_goalie = false);
+    void debug_simulate_touch(int team_id, int player_slot, int touch_type);
     // Test hook: feed Match::SpamMessage directly. The relay to a thin client
     // is the same one a real goal/referee call uses (snapshot message/counter),
     // without forcing a goal that would leave the match in a kickoff.
