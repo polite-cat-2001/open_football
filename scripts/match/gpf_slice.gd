@@ -93,7 +93,7 @@ func _ready() -> void:
 	# package. There is no built-in team pair to fall back to.
 	if not ShellState.has_package():
 		push_error("GpfSlice: no match package; choose teams in the shell first")
-		_drop_loader_after_draw()
+		_end_loader_now()
 		_return_to_team_select.call_deferred()
 		return
 	# Headless checks mount this scene and count frames, so they keep the old
@@ -107,7 +107,7 @@ func _ready() -> void:
 	if runtime == null or not start_runtime(runtime):
 		push_error("GpfRuntime failed: "
 			+ (str(runtime.get_last_error()) if runtime != null else "runtime unavailable"))
-		_drop_loader_after_draw()
+		_end_loader_now()
 		# Do not strand the player on an empty frozen scene.
 		_return_to_team_select.call_deferred()
 		return
@@ -309,18 +309,25 @@ func _await_match_build() -> bool:
 	return bool(runtime.finish_match_build())
 
 
+func _end_loader_now() -> void:
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy != null:
+		busy.call("end_named", &"scene_load")
+
+
 # The shell raises the loader curtain before the match is built. Drop it one
 # drawn frame late: its fade-out then plays over a live picture instead of the
 # shader warm-up.
 func _drop_loader_after_draw() -> void:
-	var connecting := get_node_or_null("/root/UiConnecting")
-	if connecting == null or not bool(connecting.is_open()):
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy == null or not bool(busy.call("has_named", &"scene_load")):
 		return
 	await get_tree().process_frame
-	connecting.call("close")
+	busy.call("end_named", &"scene_load")
 
 
 func _exit_tree() -> void:
+	_end_loader_now()
 	# The runtime node stays under the tree root for the next match; park it stopped.
 	if runtime != null and is_instance_valid(runtime):
 		runtime.stop_match()
@@ -1716,9 +1723,9 @@ func _start_fresh_match() -> void:
 	# from the new match's player list (F4 debug key and the end-of-match menu).
 	# The build runs on the runtime's worker: the curtain stays up and animates
 	# instead of freezing the frame.
-	var connecting := get_node_or_null("/root/UiConnecting")
-	if connecting != null:
-		connecting.call("open", Callable(), "LOADING MATCH", true)
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy != null:
+		busy.call("begin_named", &"scene_load", -1, Color(-1.0, 0.0, 0.0, 0.0), true, true)
 	# Nothing may tick or read the runtime while the worker builds the match.
 	started = false
 	# Input is dropped while `started` is false, so a button released during the

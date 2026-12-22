@@ -51,6 +51,11 @@ func current_kit() -> Dictionary:
 	return kit
 
 
+static func set_preloaded_scene(scene: PackedScene) -> void:
+	if scene != null and _shirt_source == null:
+		_shirt_source = scene
+
+
 static func warm() -> void:
 	if _shirt_source == null and ResourceLoader.exists(SHIRT_SCENE):
 		_shirt_source = load(SHIRT_SCENE) as PackedScene

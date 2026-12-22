@@ -390,7 +390,8 @@ static func _backfill_events_async(tree: SceneTree, career: Career, catalog: Tea
 
 
 static func finish_season(career: Career, catalog: TeamCatalog, league_id: String,
-		finished_sk: String, persist_if_new := false) -> Dictionary:
+		finished_sk: String, persist_if_new := false,
+		base_strengths: Dictionary = {}) -> Dictionary:
 	if catalog == null or league_id.is_empty():
 		return {}
 	var existing_state := {}
@@ -443,7 +444,8 @@ static func finish_season(career: Career, catalog: TeamCatalog, league_id: Strin
 	var rosters_cache := {}
 	var strengths_cache := {}
 	var use_full_roster := has_existing or persist_if_new
-	_ensure_strengths(career, catalog, club_ids, rosters_cache, strengths_cache, use_full_roster)
+	_ensure_strengths(career, catalog, club_ids, rosters_cache, strengths_cache,
+		use_full_roster, base_strengths)
 	var record_events := has_existing and not match_events.is_empty()
 
 	var state_ref := {
@@ -543,7 +545,8 @@ static func ensure_country_pyramid_current(career: Career, catalog: TeamCatalog,
 
 
 static func rollover_country_pyramid(career: Career, catalog: TeamCatalog,
-		country_name: String, season_year: int, precomputed: Dictionary = {}) -> void:
+		country_name: String, season_year: int, precomputed: Dictionary = {},
+		base_strengths: Dictionary = {}) -> void:
 	if career == null or catalog == null or country_name.is_empty():
 		return
 	var country_leagues := _country_leagues(catalog, country_name)
@@ -579,8 +582,6 @@ static func rollover_country_pyramid(career: Career, catalog: TeamCatalog,
 
 	# Cache finished season summaries for all leagues participating in boundaries.
 	var finished_cache := {}
-	for lid in precomputed:
-		finished_cache[str(lid)] = precomputed[lid]
 
 	var moved_clubs := {}
 	for edge in boundaries:
@@ -597,7 +598,14 @@ static func rollover_country_pyramid(career: Career, catalog: TeamCatalog,
 		for lid in upper_lids + lower_lids:
 			if not finished_cache.has(lid):
 				var sk := season_key_for(lid, season_year)
-				finished_cache[lid] = finish_season(career, catalog, lid, sk, false)
+				var ckey := "%s|%s" % [sk, lid]
+				if precomputed.has(ckey):
+					finished_cache[lid] = precomputed[ckey]
+				elif precomputed.has(lid):
+					finished_cache[lid] = precomputed[lid]
+				else:
+					finished_cache[lid] = finish_season(
+						career, catalog, lid, sk, false, base_strengths)
 
 		var down_alloc := _distribute_slots(slots, upper_lids, rosters)
 		var up_alloc := _distribute_slots(slots, lower_lids, rosters)
@@ -648,6 +656,130 @@ static func rollover_country_pyramid(career: Career, catalog: TeamCatalog,
 			moved_clubs[up_cid] = true
 
 	# Persist updated rosters into career.data["world_league_rosters"].
+	if not (career.data.get("world_league_rosters") is Dictionary):
+		career.data["world_league_rosters"] = {}
+	var wlr: Dictionary = career.data["world_league_rosters"]
+	for lid in rosters:
+		var arr: Array = rosters[lid]
+		wlr[lid] = arr.duplicate()
+	_mark_pyramid_rolled(career, country_name, season_year)
+
+
+static func rollover_country_pyramid_async(tree: SceneTree, career: Career, catalog: TeamCatalog,
+		country_name: String, season_year: int, precomputed: Dictionary = {},
+		base_strengths: Dictionary = {}, budget_ms := 5.0, force_slice := false) -> void:
+	if tree == null or budget_ms <= 0.0 \
+			or (not force_slice and DisplayServer.get_name() == "headless"):
+		rollover_country_pyramid(career, catalog, country_name, season_year,
+			precomputed, base_strengths)
+		return
+	if career == null or catalog == null or country_name.is_empty():
+		return
+	var country_leagues := _country_leagues(catalog, country_name)
+	if country_leagues.is_empty():
+		_mark_pyramid_rolled(career, country_name, season_year)
+		return
+
+	var levels := {}
+	var rosters := {}
+	for lg in country_leagues:
+		var lid := str(lg.get("id", ""))
+		if lid.is_empty():
+			continue
+		var p_rec := CareerPyramids.record(lid)
+		var lvl := int(p_rec.get("level", lg.get("tier", 1)))
+		if lvl >= 90:
+			continue
+		if not levels.has(lvl):
+			levels[lvl] = []
+		(levels[lvl] as Array).append(lid)
+		rosters[lid] = league_roster(career, catalog, lid).duplicate()
+
+	for lvl in levels:
+		(levels[lvl] as Array).sort()
+
+	var boundaries := _country_boundaries(country_name, levels)
+	if boundaries.is_empty():
+		_mark_pyramid_rolled(career, country_name, season_year)
+		return
+
+	var finished_cache := {}
+	var moved_clubs := {}
+	var budget_usec := int(budget_ms * 1000.0)
+	var slice_start := Time.get_ticks_usec()
+	for edge in boundaries:
+		var upper_lvl := int(edge.get("upper", 0))
+		var lower_lvl := int(edge.get("lower", 0))
+		var slots := CareerPyramids._total(edge, "up_total", "down_total")
+		if slots <= 0:
+			continue
+		var upper_lids := _open_leagues_at(levels.get(upper_lvl, []), false)
+		var lower_lids := _open_leagues_at(levels.get(lower_lvl, []), true)
+		if upper_lids.is_empty() or lower_lids.is_empty():
+			continue
+
+		for lid in upper_lids + lower_lids:
+			if not finished_cache.has(lid):
+				var sk := season_key_for(lid, season_year)
+				var ckey := "%s|%s" % [sk, lid]
+				if precomputed.has(ckey):
+					finished_cache[lid] = precomputed[ckey]
+				elif precomputed.has(lid):
+					finished_cache[lid] = precomputed[lid]
+				else:
+					if Time.get_ticks_usec() - slice_start >= budget_usec:
+						await tree.process_frame
+						slice_start = Time.get_ticks_usec()
+					finished_cache[lid] = finish_season(
+						career, catalog, lid, sk, false, base_strengths)
+
+		var down_alloc := _distribute_slots(slots, upper_lids, rosters)
+		var up_alloc := _distribute_slots(slots, lower_lids, rosters)
+
+		var down_picks: Array = []
+		for i in range(upper_lids.size()):
+			var lid: String = upper_lids[i]
+			var need: int = int(down_alloc[i])
+			if need <= 0:
+				continue
+			var chosen := _pick_relegated(lid, finished_cache.get(lid, {}),
+				rosters[lid], need, moved_clubs)
+			for cid in chosen:
+				down_picks.append({"lid": lid, "club_id": cid})
+
+		var up_picks: Array = []
+		for i in range(lower_lids.size()):
+			var lid: String = lower_lids[i]
+			var need: int = int(up_alloc[i])
+			if need <= 0:
+				continue
+			var chosen := _pick_promoted(lid, finished_cache.get(lid, {}),
+				rosters[lid], need, moved_clubs)
+			for cid in chosen:
+				up_picks.append({"lid": lid, "club_id": cid})
+
+		var swap_count := mini(down_picks.size(), up_picks.size())
+		if swap_count <= 0:
+			continue
+
+		for k in range(swap_count):
+			var d_entry: Dictionary = down_picks[k]
+			var u_entry: Dictionary = up_picks[k]
+			var u_lid: String = d_entry["lid"]
+			var l_lid: String = u_entry["lid"]
+			var down_cid: String = d_entry["club_id"]
+			var up_cid: String = u_entry["club_id"]
+			var upper_list: Array = rosters[u_lid]
+			var lower_list: Array = rosters[l_lid]
+			upper_list.erase(down_cid)
+			if not upper_list.has(up_cid):
+				upper_list.append(up_cid)
+			lower_list.erase(up_cid)
+			if not lower_list.has(down_cid):
+				lower_list.append(down_cid)
+			moved_clubs[down_cid] = true
+			moved_clubs[up_cid] = true
+
 	if not (career.data.get("world_league_rosters") is Dictionary):
 		career.data["world_league_rosters"] = {}
 	var wlr: Dictionary = career.data["world_league_rosters"]
@@ -730,7 +862,8 @@ static func archive_league(career: Career, catalog: TeamCatalog, season_key: Str
 
 
 static func archive_expired(career: Career, catalog: TeamCatalog,
-		cutoff_date: String) -> void:
+		cutoff_date: String, precomputed: Dictionary = {},
+		base_strengths: Dictionary = {}) -> void:
 	if career == null or catalog == null or cutoff_date.is_empty():
 		return
 	var wl = career.data.get("world_leagues")
@@ -753,11 +886,16 @@ static func archive_expired(career: Career, catalog: TeamCatalog,
 		return
 
 	# Archive each expired league (finishing it first), and collect country/year pairs to roll over.
+	var local_finished := precomputed.duplicate()
 	var country_years := {}
 	for item in expired:
 		var sk: String = item["sk"]
 		var lid: String = item["lid"]
-		var fin := finish_season(career, catalog, lid, sk, false)
+		var ckey := "%s|%s" % [sk, lid]
+		var fin: Dictionary = local_finished.get(ckey, local_finished.get(lid, {}))
+		if fin.is_empty():
+			fin = finish_season(career, catalog, lid, sk, false, base_strengths)
+			local_finished[ckey] = fin
 		archive_league(career, catalog, sk, lid, fin.get("table", []),
 			fin.get("state", {}).get("player_stats", {}),
 			fin.get("stage_tables_full", {}), fin.get("decided", {}))
@@ -777,7 +915,74 @@ static func archive_expired(career: Career, catalog: TeamCatalog,
 		var sy: int = int(pair["year"])
 		var last_r := int(rolled.get(country, int(Career.START_DATE.substr(0, 4)) - 1))
 		if sy > last_r:
-			rollover_country_pyramid(career, catalog, country, sy)
+			rollover_country_pyramid(career, catalog, country, sy, local_finished, base_strengths)
+			rolled = career.data.get("world_pyramid_rolled", {})
+
+
+static func archive_expired_async(tree: SceneTree, career: Career, catalog: TeamCatalog,
+		cutoff_date: String, precomputed: Dictionary = {},
+		base_strengths: Dictionary = {}, budget_ms := 5.0, force_slice := false) -> void:
+	if tree == null or budget_ms <= 0.0 \
+			or (not force_slice and DisplayServer.get_name() == "headless"):
+		archive_expired(career, catalog, cutoff_date, precomputed, base_strengths)
+		return
+	if career == null or catalog == null or cutoff_date.is_empty():
+		return
+	var wl = career.data.get("world_leagues")
+	if not (wl is Dictionary) or (wl as Dictionary).is_empty():
+		return
+	var expired: Array = []
+	for sk in (wl as Dictionary).keys():
+		var season_map = wl[sk]
+		if not (season_map is Dictionary):
+			continue
+		for lid in (season_map as Dictionary).keys():
+			var end_date := season_end_for(str(lid), str(sk))
+			if end_date <= cutoff_date:
+				var country := _country_of_league(catalog, str(lid))
+				var sy := season_year_of(str(lid), str(sk))
+				expired.append({
+					"sk": str(sk), "lid": str(lid), "country": country, "year": sy,
+				})
+	if expired.is_empty():
+		return
+
+	var local_finished := precomputed.duplicate()
+	var country_years := {}
+	var budget_usec := int(budget_ms * 1000.0)
+	var slice_start := Time.get_ticks_usec()
+	for item in expired:
+		if Time.get_ticks_usec() - slice_start >= budget_usec:
+			await tree.process_frame
+			slice_start = Time.get_ticks_usec()
+		var sk: String = item["sk"]
+		var lid: String = item["lid"]
+		var ckey := "%s|%s" % [sk, lid]
+		var fin: Dictionary = local_finished.get(ckey, local_finished.get(lid, {}))
+		if fin.is_empty():
+			fin = finish_season(career, catalog, lid, sk, false, base_strengths)
+			local_finished[ckey] = fin
+		archive_league(career, catalog, sk, lid, fin.get("table", []),
+			fin.get("state", {}).get("player_stats", {}),
+			fin.get("stage_tables_full", {}), fin.get("decided", {}))
+		var country: String = item["country"]
+		var sy: int = int(item["year"])
+		if not country.is_empty():
+			var key := "%s|%d" % [country, sy]
+			country_years[key] = {"country": country, "year": sy}
+
+	var rolled: Dictionary = career.data.get("world_pyramid_rolled", {}) \
+		if career.data.get("world_pyramid_rolled") is Dictionary else {}
+	var pairs := country_years.values()
+	pairs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["year"]) < int(b["year"]))
+	for pair in pairs:
+		var country: String = pair["country"]
+		var sy: int = int(pair["year"])
+		var last_r := int(rolled.get(country, int(Career.START_DATE.substr(0, 4)) - 1))
+		if sy > last_r:
+			await rollover_country_pyramid_async(tree, career, catalog, country, sy,
+				local_finished, base_strengths, budget_ms, force_slice)
 			rolled = career.data.get("world_pyramid_rolled", {})
 
 
@@ -890,21 +1095,34 @@ static func _active_league_adapter(career: Career, league_id: String) -> Diction
 
 static func _ensure_strengths(career: Career, catalog: TeamCatalog, club_ids: Array,
 		rosters_cache: Dictionary, strengths_cache: Dictionary,
-		full_roster: bool) -> void:
+		full_roster: bool, base_strengths: Dictionary = {}) -> void:
 	var deltas: Dictionary = career.club_deltas if career != null else {}
+	var roster_cids: Array = []
 	for raw_cid in club_ids:
 		var cid := str(raw_cid)
 		if cid.is_empty() or strengths_cache.has(cid):
 			continue
 		if full_roster or (career != null and deltas.has(cid)):
-			var roster := CareerSquad.roster(catalog, career, int(cid), false) \
-				if cid.is_valid_int() else []
+			if cid.is_valid_int():
+				roster_cids.append(cid)
+			else:
+				rosters_cache[cid] = []
+				strengths_cache[cid] = CareerSeason.squad_strength([])
+		else:
+			if base_strengths.has(cid):
+				strengths_cache[cid] = float(base_strengths[cid])
+			elif not base_strengths.is_empty():
+				strengths_cache[cid] = 55.0
+			else:
+				strengths_cache[cid] = float(
+					catalog.load_team_rating(int(cid)).get("average", 55.0)) \
+					if cid.is_valid_int() else 55.0
+	if not roster_cids.is_empty():
+		var batched := CareerSquad.rosters_batch(catalog, career, roster_cids, false)
+		for cid in roster_cids:
+			var roster: Array = batched.get(cid, [])
 			rosters_cache[cid] = roster
 			strengths_cache[cid] = CareerSeason.squad_strength(roster)
-		else:
-			strengths_cache[cid] = float(
-				catalog.load_team_rating(int(cid)).get("average", 55.0)) \
-				if cid.is_valid_int() else 55.0
 
 
 static func _record_state_events(career: Career, catalog: TeamCatalog, sk: String,
@@ -1200,8 +1418,8 @@ static func _build_archive_leaders(catalog: TeamCatalog, stats_map: Dictionary) 
 		"yellow": "yellow",
 		"red": "red",
 	}
-	var out := {}
-	var name_cache := {}
+	var sliced_by_cat := {}
+	var top_pids: Array = []
 	for cat_key in cats:
 		var stat_field: String = cats[cat_key]
 		var rows: Array = []
@@ -1226,15 +1444,20 @@ static func _build_archive_leaders(catalog: TeamCatalog, stats_map: Dictionary) 
 			if int(a["minutes"]) != int(b["minutes"]):
 				return int(a["minutes"]) < int(b["minutes"])
 			return str(a["player_id"]) < str(b["player_id"]))
+		var sliced := rows.slice(0, mini(ARCHIVE_LEADERS_LIMIT, rows.size()))
+		sliced_by_cat[cat_key] = sliced
+		for row in sliced:
+			top_pids.append(row["player_id"])
+	var briefs := catalog.career_player_briefs(top_pids)
+	var out := {}
+	for cat_key in cats:
 		var top: Array = []
-		for row in rows.slice(0, mini(ARCHIVE_LEADERS_LIMIT, rows.size())):
+		for row in sliced_by_cat[cat_key]:
 			var pid: String = row["player_id"]
-			if not name_cache.has(pid):
-				var pinfo := catalog.career_player(int(pid)) if pid.is_valid_int() else {}
-				name_cache[pid] = str(pinfo.get("name", pid))
+			var pinfo: Dictionary = briefs.get(pid, {})
 			var item := {
 				"player_id": pid,
-				"name": str(name_cache[pid]),
+				"name": str(pinfo.get("name", pid)),
 				"club_id": row["club_id"],
 				"apps": int(row["apps"]),
 				"minutes": int(row["minutes"]),

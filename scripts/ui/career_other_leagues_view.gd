@@ -10,6 +10,7 @@ extends Control
 
 signal closed
 signal changed
+signal world_changed
 signal state_changed
 signal transfer_route_requested(view: String, payload: Dictionary)
 signal squad_player_requested(player_id: String)
@@ -22,6 +23,7 @@ const TOP_LEAGUES: Array[String] = [
 ]
 const TABS: Array[String] = ["STANDINGS", "FIXTURES", "TOP SCORERS"]
 const ARCHIVE_FIXTURES_NOTE := "Match-by-match schedule is archived for completed seasons"
+const FLAG_BUDGET_MS := 4.0
 
 var _career: Career
 var _catalog: TeamCatalog
@@ -61,20 +63,64 @@ var _content_host: Control
 var _tournament_view: CareerTournamentView
 var _fixtures_view: CareerFixturesView
 var _scorers_view: CareerPlayerStatsView
-var _loading_overlay: Panel
-var _loading_label: Label
 var _load_gen := 0
 var _busy_token := -1
 var _rendered_tabs: Dictionary = {}
 var _world_dirty := false
+var _nav_cache_key := ""
+var _flag_queue: Array[Dictionary] = []
+var _flag_frame_box: StyleBoxFlat
+var _nav_style_cache: Dictionary = {}
+var _font_inter_600: Font
+var _font_inter_700: Font
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	set_process(false)
 	_build()
 	_connect_nav()
 	resized.connect(_layout)
 	call_deferred("_layout")
+
+
+func _process(_delta: float) -> void:
+	if _flag_queue.is_empty():
+		set_process(false)
+		return
+	if modulate.a < 0.99:
+		return
+	var deadline := Time.get_ticks_usec() + int(FLAG_BUDGET_MS * 1000.0)
+	var scroll_rect := _nav_scroll.get_global_rect() \
+		if (_nav_scroll != null and _nav_scroll.is_visible_in_tree()) else Rect2()
+	while not _flag_queue.is_empty():
+		var pick := -1
+		if scroll_rect.size.x > 0.0 and scroll_rect.size.y > 0.0:
+			for i in range(_flag_queue.size()):
+				var rect: Variant = _flag_queue[i].get("rect")
+				if is_instance_valid(rect) and (rect as Control).is_visible_in_tree():
+					if scroll_rect.intersects((rect as Control).get_global_rect()):
+						pick = i
+						break
+		if pick < 0:
+			pick = 0
+		var item: Dictionary = _flag_queue[pick]
+		_flag_queue.remove_at(pick)
+		var flag_rect: Variant = item.get("rect")
+		if is_instance_valid(flag_rect):
+			var tex: Texture2D = null
+			if item.has("league"):
+				tex = UiAssets.usable_texture(
+					UiAssets.league_logo(item.get("league", {}) as Dictionary))
+			else:
+				tex = UiAssets.usable_texture(
+					UiAssets.country_flag(item.get("country", {}) as Dictionary))
+			if tex != null:
+				(flag_rect as TextureRect).texture = tex
+		if Time.get_ticks_usec() >= deadline:
+			break
+	if _flag_queue.is_empty():
+		set_process(false)
 
 
 func open(career: Career, catalog: TeamCatalog, payload: Dictionary = {}) -> void:
@@ -89,7 +135,14 @@ func open(career: Career, catalog: TeamCatalog, payload: Dictionary = {}) -> voi
 	_tab = clampi(int(payload.get("tab", 0)), 0, TABS.size() - 1)
 	_tab_bar.select_tab(_tab, false)
 	_selected_season_key = str(payload.get("season_key", ""))
-	_rebuild_navigator()
+	var nav_key := "%d:%s" % [_career.get_instance_id() if _career != null else 0, _my_country_name()]
+	if nav_key != _nav_cache_key or _nav_buttons.is_empty():
+		_nav_cache_key = nav_key
+		_rebuild_navigator()
+	else:
+		_apply_nav_focus_styles()
+		if not _flag_queue.is_empty() and DisplayServer.get_name() != "headless":
+			set_process(true)
 
 	var initial_lid := str(payload.get("league_id", ""))
 	if initial_lid.is_empty():
@@ -103,6 +156,8 @@ func open(career: Career, catalog: TeamCatalog, payload: Dictionary = {}) -> voi
 func close() -> void:
 	_load_gen += 1
 	_loading = false
+	_flag_queue.clear()
+	set_process(false)
 	_busy_end()
 	_open = false
 	visible = false
@@ -112,12 +167,14 @@ func close() -> void:
 		_scorers_view.close()
 	if _world_dirty:
 		_world_dirty = false
-		changed.emit()
+		world_changed.emit()
 
 
 func _exit_tree() -> void:
 	_load_gen += 1
 	_loading = false
+	_flag_queue.clear()
+	set_process(false)
 	_busy_end()
 
 
@@ -252,14 +309,14 @@ func toggle_country(country_name: String) -> void:
 	var entry = _country_nodes.get(country_name)
 	if entry is Dictionary:
 		var cbtn: Button = entry["btn"]
-		var clip: Control = entry["clip"]
-		var cbox: VBoxContainer = entry["box"]
 		var clbl: Label = cbtn.get_meta("label", null)
 		if clbl != null:
 			clbl.text = "%s %s" % ["▾" if expanded else "▸", country_name]
 		else:
 			cbtn.text = "%s %s" % ["▾" if expanded else "▸", country_name]
 		if expanded and not bool(entry["built"]):
+			_ensure_country_clip(entry, true)
+			var cbox: VBoxContainer = entry["box"]
 			var clist: Array = _by_country.get(country_name, [])
 			var lbtns: Array[Button] = []
 			var lmeta: Array[Dictionary] = []
@@ -272,12 +329,39 @@ func toggle_country(country_name: String) -> void:
 			entry["leagues_meta"] = lmeta
 			entry["built"] = true
 		_sync_visible_nav_lists()
+		if not _flag_queue.is_empty() and DisplayServer.get_name() != "headless":
+			set_process(true)
 		_focus_nav_button(_resolve_nav_focus_idx())
-		_animate_country_disclosure(country_name, entry, expanded)
+		if entry.get("clip") != null:
+			_animate_country_disclosure(country_name, entry, expanded)
 	else:
 		_rebuild_navigator()
 		_focus_nav_button(_resolve_nav_focus_idx())
 	state_changed.emit()
+
+
+func _ensure_country_clip(entry: Dictionary, visible_now: bool) -> void:
+	if entry.get("clip") != null:
+		return
+	var cbtn: Button = entry["btn"]
+	var clip := Control.new()
+	clip.clip_contents = true
+	clip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clip.mouse_filter = Control.MOUSE_FILTER_PASS
+	clip.visible = visible_now
+	clip.custom_minimum_size.y = 0.0
+	clip.modulate.a = 0.0
+	_nav_box.add_child(clip)
+	if cbtn != null and cbtn.get_parent() == _nav_box:
+		_nav_box.move_child(clip, cbtn.get_index() + 1)
+
+	var cbox := VBoxContainer.new()
+	cbox.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	cbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cbox.add_theme_constant_override(&"separation", int(COUNTRY_LEAGUE_GAP))
+	clip.add_child(cbox)
+	entry["clip"] = clip
+	entry["box"] = cbox
 
 
 func _country_full_height(entry: Dictionary) -> float:
@@ -467,21 +551,6 @@ func _build() -> void:
 	if _scorers_view.actions_modal() != null:
 		_scorers_view.actions_modal().closed.connect(_arm_modal_guard)
 
-	_loading_overlay = Panel.new()
-	_loading_overlay.name = "LoadingOverlay"
-	_loading_overlay.visible = false
-	_loading_overlay.z_index = 20
-	var lbox := StyleBoxFlat.new()
-	lbox.bg_color = Color(0.05, 0.08, 0.14, 0.88)
-	_loading_overlay.add_theme_stylebox_override(&"panel", lbox)
-	_main_area.add_child(_loading_overlay)
-
-	_loading_label = _label(22, UiTheme.barlow(700), UiTokens.FOCUS_MARK)
-	_loading_label.text = "SIMULATING LEAGUE…"
-	_loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_loading_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_loading_overlay.add_child(_loading_label)
-
 
 func _layout() -> void:
 	if _nav_panel == null or size.x <= 0.0 or size.y <= 0.0:
@@ -521,11 +590,6 @@ func _layout() -> void:
 	_fixtures_view.size = Vector2(mw, ch)
 	_scorers_view.position = Vector2.ZERO
 	_scorers_view.size = Vector2(mw, ch)
-
-	_loading_overlay.position = Vector2(0.0, cy)
-	_loading_overlay.size = Vector2(mw, ch)
-	_loading_label.position = Vector2.ZERO
-	_loading_label.size = Vector2(mw, ch)
 
 
 # Navigator ------------------------------------------------------------------
@@ -572,6 +636,11 @@ func _my_country_name() -> String:
 
 
 func _rebuild_navigator() -> void:
+	_flag_queue.clear()
+	set_process(false)
+	var detached := _nav_scroll != null and _nav_box != null and _nav_box.get_parent() == _nav_scroll
+	if detached:
+		_nav_scroll.remove_child(_nav_box)
 	for c in _nav_box.get_children():
 		_nav_box.remove_child(c)
 		c.queue_free()
@@ -583,6 +652,8 @@ func _rebuild_navigator() -> void:
 	_country_order.clear()
 	_by_country.clear()
 	if _catalog == null:
+		if detached:
+			_nav_scroll.add_child(_nav_box)
 		return
 
 	var cmap := _country_name_map()
@@ -640,22 +711,21 @@ func _rebuild_navigator() -> void:
 		var expanded := bool(_expanded_countries.get(cname, false))
 		var cbtn := _country_nav_button(cname, country_by_name.get(cname, {"name": cname}), expanded)
 		_nav_box.add_child(cbtn)
-		var clip := Control.new()
-		clip.clip_contents = true
-		clip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		clip.mouse_filter = Control.MOUSE_FILTER_PASS
-		clip.visible = expanded
-		_nav_box.add_child(clip)
-
-		var cbox := VBoxContainer.new()
-		cbox.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-		cbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cbox.add_theme_constant_override(&"separation", int(COUNTRY_LEAGUE_GAP))
-		clip.add_child(cbox)
-
 		var lbtns: Array[Button] = []
 		var lmeta: Array[Dictionary] = []
+		var entry := {
+			"btn": cbtn,
+			"clip": null,
+			"box": null,
+			"tween": null,
+			"built": expanded,
+			"leagues_btns": lbtns,
+			"leagues_meta": lmeta,
+		}
 		if expanded:
+			_ensure_country_clip(entry, true)
+			var cbox: VBoxContainer = entry["box"]
+			var clip: Control = entry["clip"]
 			for lg in _by_country[cname]:
 				var pair := _create_league_nav_button(lg as Dictionary, true)
 				cbox.add_child(pair["btn"])
@@ -665,20 +735,38 @@ func _rebuild_navigator() -> void:
 				+ float(maxi(0, lbtns.size() - 1)) * COUNTRY_LEAGUE_GAP
 			clip.custom_minimum_size.y = init_h
 			clip.modulate.a = 1.0
-		else:
-			clip.custom_minimum_size.y = 0.0
-			clip.modulate.a = 0.0
-		_country_nodes[cname] = {
-			"btn": cbtn,
-			"clip": clip,
-			"box": cbox,
-			"tween": null,
-			"built": expanded,
-			"leagues_btns": lbtns,
-			"leagues_meta": lmeta,
-		}
+		_country_nodes[cname] = entry
 
+	if detached:
+		_nav_scroll.add_child(_nav_box)
 	_sync_visible_nav_lists()
+	if not _flag_queue.is_empty() and DisplayServer.get_name() != "headless":
+		# Pre-drain the top visible sidebar items (MY COUNTRY + TOP LEAGUES + first
+		# countries) before the crossfade starts so visible icons never pop in mid-fade.
+		_drain_initial_flags(16, 12.0)
+		if not _flag_queue.is_empty():
+			set_process(true)
+
+
+func _drain_initial_flags(max_count: int, budget_ms: float) -> void:
+	var deadline := Time.get_ticks_usec() + int(budget_ms * 1000.0)
+	var done := 0
+	while not _flag_queue.is_empty() and done < max_count:
+		var item: Dictionary = _flag_queue.pop_front()
+		var flag_rect: Variant = item.get("rect")
+		if is_instance_valid(flag_rect):
+			var tex: Texture2D = null
+			if item.has("league"):
+				tex = UiAssets.usable_texture(
+					UiAssets.league_logo(item.get("league", {}) as Dictionary))
+			else:
+				tex = UiAssets.usable_texture(
+					UiAssets.country_flag(item.get("country", {}) as Dictionary))
+			if tex != null:
+				(flag_rect as TextureRect).texture = tex
+		done += 1
+		if Time.get_ticks_usec() >= deadline:
+			break
 
 
 func _sync_visible_nav_lists() -> void:
@@ -708,6 +796,22 @@ func _nav_section_header(txt: String, node_name: String) -> Label:
 	return l
 
 
+func _apply_initial_nav_idle_style(b: Button, lbl: Label, indented: bool,
+		is_country: bool) -> void:
+	if _font_inter_600 == null:
+		_font_inter_600 = UiTheme.inter(600)
+	var pair := _nav_style_pair("idle", indented, is_country)
+	var sb: StyleBoxFlat = pair[0]
+	var sb_hover: StyleBoxFlat = pair[1]
+	lbl.add_theme_font_override(&"font", _font_inter_600)
+	lbl.add_theme_color_override(&"font_color", UiTokens.INK)
+	b.add_theme_stylebox_override(&"normal", sb)
+	b.add_theme_stylebox_override(&"focus", sb)
+	b.add_theme_stylebox_override(&"hover", sb_hover)
+	b.add_theme_stylebox_override(&"pressed", sb_hover)
+	b.set_meta("nav_state", "idle")
+
+
 func _create_league_nav_button(lg: Dictionary, indented := false) -> Dictionary:
 	var lid := str(lg.get("id", ""))
 	var b := Button.new()
@@ -716,38 +820,33 @@ func _create_league_nav_button(lg: Dictionary, indented := false) -> Dictionary:
 	b.focus_mode = Control.FOCUS_ALL
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
-	var row := HBoxContainer.new()
-	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	row.offset_left = 18.0 if indented else 10.0
-	row.offset_right = -8.0
-	row.alignment = BoxContainer.ALIGNMENT_BEGIN
-	row.add_theme_constant_override(&"separation", 8)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(row)
-
+	var left_pad := 18.0 if indented else 10.0
 	var logo := TextureRect.new()
-	logo.custom_minimum_size = Vector2(20.0, 20.0)
-	logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	logo.position = Vector2(left_pad, 6.0)
+	logo.size = Vector2(20.0, 20.0)
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	logo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var icon := UiAssets.usable_texture(UiAssets.league_logo(lg))
-	if icon != null:
-		logo.texture = icon
-	row.add_child(logo)
+	_flag_queue.append({"rect": logo, "league": lg})
+	b.add_child(logo)
 
 	var lbl := Label.new()
 	lbl.text = str(lg.get("name", lid))
-	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lbl.anchor_left = 0.0
+	lbl.anchor_top = 0.0
+	lbl.anchor_right = 1.0
+	lbl.anchor_bottom = 1.0
+	lbl.offset_left = left_pad + 28.0
+	lbl.offset_right = -8.0
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.clip_text = true
 	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	lbl.add_theme_font_size_override(&"font_size", 13)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(lbl)
+	b.add_child(lbl)
 	b.set_meta("label", lbl)
+	_apply_initial_nav_idle_style(b, lbl, indented, false)
 
 	b.pressed.connect(func() -> void:
 		var idx := _nav_buttons.find(b)
@@ -766,52 +865,47 @@ func _country_nav_button(country_name: String, country_dict: Dictionary, expande
 	b.focus_mode = Control.FOCUS_ALL
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
-	var row := HBoxContainer.new()
-	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	row.offset_left = 10.0
-	row.offset_right = -8.0
-	row.alignment = BoxContainer.ALIGNMENT_BEGIN
-	row.add_theme_constant_override(&"separation", 8)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(row)
-
 	# Fixed 24x16 (3:2) flag slot so every country flag has identical dimensions
 	# and every country name aligns in a single vertical column.
-	var flag_frame := PanelContainer.new()
-	flag_frame.custom_minimum_size = Vector2(24.0, 16.0)
-	flag_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var flag_frame := Panel.new()
+	flag_frame.position = Vector2(10.0, 7.0)
+	flag_frame.size = Vector2(24.0, 16.0)
 	flag_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var fbox := StyleBoxFlat.new()
-	fbox.bg_color = Color(UiTokens.INK, 0.08)
-	fbox.set_border_width_all(1)
-	fbox.border_color = Color(UiTokens.INK, 0.16)
-	flag_frame.add_theme_stylebox_override(&"panel", fbox)
-	row.add_child(flag_frame)
+	if _flag_frame_box == null:
+		_flag_frame_box = StyleBoxFlat.new()
+		_flag_frame_box.bg_color = Color(UiTokens.INK, 0.08)
+		_flag_frame_box.set_border_width_all(1)
+		_flag_frame_box.border_color = Color(UiTokens.INK, 0.16)
+	flag_frame.add_theme_stylebox_override(&"panel", _flag_frame_box)
+	b.add_child(flag_frame)
 
 	var flag_rect := TextureRect.new()
-	flag_rect.custom_minimum_size = Vector2(22.0, 14.0)
+	flag_rect.position = Vector2(1.0, 1.0)
+	flag_rect.size = Vector2(22.0, 14.0)
 	flag_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	flag_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	flag_rect.clip_contents = true
 	flag_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	flag_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var flag := UiAssets.usable_texture(UiAssets.country_flag(country_dict))
-	if flag != null:
-		flag_rect.texture = flag
+	_flag_queue.append({"rect": flag_rect, "country": country_dict})
 	flag_frame.add_child(flag_rect)
 
 	var lbl := Label.new()
 	lbl.text = "%s %s" % ["▾" if expanded else "▸", country_name]
-	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lbl.anchor_left = 0.0
+	lbl.anchor_top = 0.0
+	lbl.anchor_right = 1.0
+	lbl.anchor_bottom = 1.0
+	lbl.offset_left = 42.0
+	lbl.offset_right = -8.0
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.clip_text = true
 	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	lbl.add_theme_font_override(&"font", UiTheme.inter(600))
 	lbl.add_theme_font_size_override(&"font_size", 13)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(lbl)
+	b.add_child(lbl)
 	b.set_meta("label", lbl)
+	_apply_initial_nav_idle_style(b, lbl, false, true)
 
 	b.pressed.connect(func() -> void: toggle_country(country_name))
 	b.focus_entered.connect(_on_nav_button_node_focused.bind(b))
@@ -824,6 +918,43 @@ func _on_nav_button_node_focused(btn: Button) -> void:
 		_on_nav_button_focused(idx)
 
 
+func _nav_style_pair(state: String, indented: bool, is_country: bool) -> Array:
+	var key := "%s|%d|%d" % [state, 1 if indented else 0, 1 if is_country else 0]
+	if _nav_style_cache.has(key):
+		return _nav_style_cache[key]
+	var sb := StyleBoxFlat.new()
+	sb.content_margin_left = 14 if indented else 10
+	sb.content_margin_right = 8
+	var sb_hover := sb.duplicate() as StyleBoxFlat
+	if state == "focused_selected":
+		sb.bg_color = UiTokens.FOCUS_FILL
+		sb.border_width_left = 4
+		sb.border_color = UiTokens.RAIL
+		sb_hover.bg_color = UiTokens.FOCUS_FILL
+		sb_hover.border_width_left = 4
+		sb_hover.border_color = UiTokens.RAIL
+	elif state == "focused":
+		sb.bg_color = UiTokens.FOCUS_FILL
+		sb.border_width_left = 4
+		sb.border_color = UiTokens.FOCUS_MARK
+		sb_hover.bg_color = UiTokens.FOCUS_FILL
+		sb_hover.border_width_left = 4
+		sb_hover.border_color = UiTokens.FOCUS_MARK
+	elif state == "selected":
+		sb.bg_color = Color("dde2ec")
+		sb.border_width_left = 4
+		sb.border_color = UiTokens.RAIL
+		sb_hover.bg_color = Color("d2d8e6")
+		sb_hover.border_width_left = 4
+		sb_hover.border_color = UiTokens.RAIL
+	else:
+		sb.bg_color = Color(UiTokens.INK, 0.06) if is_country else Color("f3f5f9")
+		sb_hover.bg_color = Color(UiTokens.INK, 0.13)
+	var pair := [sb, sb_hover]
+	_nav_style_cache[key] = pair
+	return pair
+
+
 func _style_nav_button(idx: int) -> void:
 	if idx < 0 or idx >= _nav_buttons.size() or idx >= _nav_meta.size():
 		return
@@ -833,49 +964,45 @@ func _style_nav_button(idx: int) -> void:
 	var is_focused := (_focus_zone == "nav" and idx == _nav_focus_idx)
 	var is_selected := (kind == "league" and str(meta.get("id", "")) == _selected_league_id)
 	var indented := bool(meta.get("indented", false))
-
-	var sb := StyleBoxFlat.new()
-	sb.content_margin_left = 14 if indented else 10
-	sb.content_margin_right = 8
-	var sb_hover := sb.duplicate() as StyleBoxFlat
+	var state := "idle"
+	if is_focused:
+		state = "focused_selected" if is_selected else "focused"
+	elif is_selected:
+		state = "selected"
+	if str(b.get_meta("nav_state", "")) == state:
+		return
+	b.set_meta("nav_state", state)
+	var pair := _nav_style_pair(state, indented, kind == "country")
+	var sb: StyleBoxFlat = pair[0]
+	var sb_hover: StyleBoxFlat = pair[1]
+	if _font_inter_600 == null:
+		_font_inter_600 = UiTheme.inter(600)
+	if _font_inter_700 == null:
+		_font_inter_700 = UiTheme.inter(700)
 
 	var lbl: Label = b.get_meta("label", null)
 	if is_focused:
-		sb.bg_color = UiTokens.FOCUS_FILL
-		sb.border_width_left = 4
-		sb.border_color = UiTokens.RAIL if is_selected else UiTokens.FOCUS_MARK
-		sb_hover.bg_color = UiTokens.FOCUS_FILL
-		sb_hover.border_width_left = 4
-		sb_hover.border_color = sb.border_color
 		if lbl != null:
-			lbl.add_theme_font_override(&"font", UiTheme.inter(700))
+			lbl.add_theme_font_override(&"font", _font_inter_700)
 			lbl.add_theme_color_override(&"font_color", UiTokens.FOCUS_MARK)
 		else:
-			b.add_theme_font_override(&"font", UiTheme.inter(700))
+			b.add_theme_font_override(&"font", _font_inter_700)
 			for ck in [&"font_color", &"font_hover_color", &"font_focus_color", &"font_pressed_color"]:
 				b.add_theme_color_override(ck, UiTokens.FOCUS_MARK)
 	elif is_selected:
-		sb.bg_color = Color("dde2ec")
-		sb.border_width_left = 4
-		sb.border_color = UiTokens.RAIL
-		sb_hover.bg_color = Color("d2d8e6")
-		sb_hover.border_width_left = 4
-		sb_hover.border_color = UiTokens.RAIL
 		if lbl != null:
-			lbl.add_theme_font_override(&"font", UiTheme.inter(700))
+			lbl.add_theme_font_override(&"font", _font_inter_700)
 			lbl.add_theme_color_override(&"font_color", UiTokens.INK)
 		else:
-			b.add_theme_font_override(&"font", UiTheme.inter(700))
+			b.add_theme_font_override(&"font", _font_inter_700)
 			for ck in [&"font_color", &"font_hover_color", &"font_focus_color", &"font_pressed_color"]:
 				b.add_theme_color_override(ck, UiTokens.INK)
 	else:
-		sb.bg_color = Color(UiTokens.INK, 0.06) if kind == "country" else Color("f3f5f9")
-		sb_hover.bg_color = Color(UiTokens.INK, 0.13)
 		if lbl != null:
-			lbl.add_theme_font_override(&"font", UiTheme.inter(600))
+			lbl.add_theme_font_override(&"font", _font_inter_600)
 			lbl.add_theme_color_override(&"font_color", UiTokens.INK)
 		else:
-			b.add_theme_font_override(&"font", UiTheme.inter(600))
+			b.add_theme_font_override(&"font", _font_inter_600)
 			for ck in [&"font_color", &"font_hover_color", &"font_focus_color", &"font_pressed_color"]:
 				b.add_theme_color_override(ck, UiTokens.INK)
 
@@ -971,7 +1098,6 @@ func _load_league_async(league_id: String, archive_season_key: String,
 			_career, league_id, _career.date, true)
 		if needs_sim and not _is_instant() and is_inside_tree():
 			_loading = true
-			_loading_overlay.visible = false
 			_busy_begin()
 			used_busy = true
 			var cancel_cb := func() -> bool:
@@ -995,7 +1121,6 @@ func _load_league_async(league_id: String, archive_season_key: String,
 			_league_state = CareerWorldLeagues.ensure_up_to(
 				_career, _catalog, league_id, _career.date, true)
 			_loading = false
-			_loading_overlay.visible = false
 		if needs_sim and not _league_state.is_empty():
 			# Persist once on closing OTHER LEAGUES (or immediately in headless)
 			# so browsing leagues never stalls a frame rewriting a multi-MB save.

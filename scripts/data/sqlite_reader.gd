@@ -245,9 +245,10 @@ func _load_schema() -> bool:
 			if not _index_lookup.has(table_name):
 				_index_lookup[table_name] = {}
 			var index_columns: PackedStringArray = index["columns"]
-			for column in index_columns:
-				if not _index_lookup[table_name].has(column):
-					_index_lookup[table_name][column] = name
+			if not index_columns.is_empty():
+				var leading := index_columns[0]
+				if not _index_lookup[table_name].has(leading):
+					_index_lookup[table_name][leading] = name
 	return not _tables.is_empty()
 
 
@@ -261,10 +262,50 @@ func _parse_index(sql: String) -> Dictionary:
 	if open_parenthesis < 0:
 		return {}
 	var table_name := after_on.substr(0, open_parenthesis).strip_edges()
-	var columns := _parse_columns(_split_definitions(after_on))
-	if table_name.is_empty() or columns.is_empty():
+	if table_name.is_empty():
 		return {}
-	return {"table": table_name, "columns": columns}
+	# Skip partial indexes (WHERE ...): _walk_index expects a full-table index.
+	var close_parenthesis := _find_matching_paren(after_on, open_parenthesis)
+	if close_parenthesis < 0:
+		return {}
+	var tail := after_on.substr(close_parenthesis + 1).strip_edges()
+	if not tail.is_empty():
+		return {}
+	var definitions := _split_definitions(after_on)
+	if definitions.is_empty():
+		return {}
+	# _walk_index only binary-searches the leading ASC plain column.
+	var leading_def := definitions[0].strip_edges()
+	var leading_upper := leading_def.to_upper()
+	if leading_def.contains("(") or leading_def.contains(")") \
+			or leading_upper.begins_with("CASE ") or leading_upper.contains(" DESC"):
+		return {}
+	var leading_col := _column_name(leading_def)
+	if leading_col.is_empty():
+		return {}
+	return {"table": table_name, "columns": PackedStringArray([leading_col])}
+
+
+func _find_matching_paren(text: String, open_index: int) -> int:
+	var depth := 0
+	var quote := ""
+	for i in range(open_index, text.length()):
+		var ch := text[i]
+		if not quote.is_empty():
+			if ch == quote:
+				quote = ""
+			continue
+		if ch == "'" or ch == "\"" or ch == "`":
+			quote = ch
+		elif ch == "[":
+			quote = "]"
+		elif ch == "(":
+			depth += 1
+		elif ch == ")":
+			depth -= 1
+			if depth == 0:
+				return i
+	return -1
 
 
 func _walk_table(page_no: int, out_rows: Array, columns: PackedStringArray,
@@ -429,13 +470,15 @@ func _walk_index(page_no: int, value, rowids: Array, visited: Dictionary) -> boo
 		var cell = _read_index_interior_cell(page, offset)
 		if cell == null:
 			return false
-		var comparison := _compare_keys(_index_entry(cell[1])[0], value)
+		var entry := _index_entry(cell[1])
+		var comparison := _compare_keys(entry[0], value)
 		if comparison < 0:
 			continue
 		if comparison > 0:
 			return _walk_index(cell[0], value, rowids, visited)
 		if not _walk_index(cell[0], value, rowids, visited):
 			return false
+		rowids.append(entry[1])
 	return _walk_index(_u32(page, 8), value, rowids, visited)
 
 
@@ -502,8 +545,14 @@ func _walk_index_counts(page_no: int, counts: Dictionary, visited: Dictionary) -
 		return false
 	for i in cell_count:
 		var offset := _u16(page, 12 + i * 2)
-		if not _walk_index_counts(_u32(page, offset), counts, visited):
+		var cell = _read_index_interior_cell(page, offset)
+		if cell == null:
 			return false
+		if not _walk_index_counts(cell[0], counts, visited):
+			return false
+		var entry := _index_entry(cell[1])
+		var key = entry[0]
+		counts[key] = int(counts.get(key, 0)) + 1
 	return _walk_index_counts(_u32(page, 8), counts, visited)
 
 

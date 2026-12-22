@@ -16,7 +16,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 config/name="OpenFootball"
 config/description="A football simulation game"
-run/main_scene="res://scenes/main_menu.tscn"
+run/main_scene="res://scenes/boot.tscn"
 config/features=PackedStringArray("4.7")
 
 [autoload]
@@ -26,7 +26,6 @@ UiNav="*res://scripts/ui/ui_nav.gd"
 UiTransition="*res://scripts/ui/ui_transition.gd"
 UiSfx="*res://scripts/ui/ui_sfx.gd"
 UiMusic="*res://scripts/ui/ui_music.gd"
-UiConnecting="*res://scripts/ui/ui_connecting.gd"
 UiBusy="*res://scripts/ui/ui_busy.gd"
 godot_mcp_runtime="*res://addons/godot-mcp/runtime_bridge.gd"
 UiHarness="*res://scripts/ui/ui_harness.gd"

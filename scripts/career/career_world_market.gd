@@ -32,6 +32,7 @@ static var _clubs: Array = []
 static var _by_id: Dictionary = {}
 static var _role_stats: Dictionary = {}
 static var _market_stats: Dictionary = {}
+static var _stats_loaded := false
 static var _free_agents: Array = []
 
 
@@ -368,6 +369,7 @@ static func club_role_stats(catalog: TeamCatalog) -> Dictionary:
 	if catalog == null:
 		return {}
 	_ensure_cache(catalog)
+	_ensure_stats(catalog)
 	return _role_stats
 
 
@@ -375,6 +377,7 @@ static func club_market_stats(catalog: TeamCatalog) -> Dictionary:
 	if catalog == null:
 		return {}
 	_ensure_cache(catalog)
+	_ensure_stats(catalog)
 	return _market_stats
 
 
@@ -412,6 +415,7 @@ static func _ensure_cache(catalog: TeamCatalog) -> void:
 	_by_id = {}
 	_role_stats = {}
 	_market_stats = {}
+	_stats_loaded = false
 	_free_agents = []
 	# The club list comes from the catalog's warmed club map (all teams except
 	# the synthetic national-team competition), so the market never walks the
@@ -457,11 +461,17 @@ static func _ensure_cache(catalog: TeamCatalog) -> void:
 		return
 	# canon.free_agents: ORDER BY p.id (a TEXT column) LIMIT 2000.
 	var free_rows: Array = db.call("select",
-		"SELECT %s FROM players p WHERE COALESCE(p.team_id, 0) = 0 "
+		"SELECT %s FROM players p WHERE (p.team_id IS NULL OR p.team_id = 0) "
 			% CareerSearch.ROW_COLUMNS + "ORDER BY CAST(p.id AS TEXT) LIMIT ?",
 		[FREE_AGENT_LIMIT])
 	for row in free_rows:
 		_free_agents.append(CareerSearch.normalized_row(row))
+
+
+static func _ensure_stats(catalog: TeamCatalog) -> void:
+	if _stats_loaded:
+		return
+	_stats_loaded = true
 	_load_stats(catalog)
 
 
@@ -472,25 +482,31 @@ static func _load_stats(catalog: TeamCatalog) -> void:
 	if db == null:
 		return
 	var rows: Array = db.call("select",
-		"SELECT COALESCE(p.team_id, 0) AS club, %s AS role, COUNT(*) AS count, "
+		"SELECT p.team_id AS club, %s AS role, COUNT(*) AS count, "
 			% CareerSearch.ROLE_EXPR
 		+ "SUM(COALESCE(p.market_value, 0)) AS value, MAX(p.overall) AS best "
-		+ "FROM players p WHERE COALESCE(p.team_id, 0) > 0 GROUP BY club, role")
+		+ "FROM players p WHERE p.team_id > 0 GROUP BY p.team_id, role")
+	var cur_cid := -1
+	var cur_stats: Dictionary = {}
+	var cur_roles: Dictionary = {}
 	for row in rows:
 		var entry: Dictionary = row
-		var club := str(int(entry.get("club", 0)))
+		var cid := int(entry.get("club", 0))
+		if cid != cur_cid:
+			cur_cid = cid
+			var club := str(cid)
+			cur_stats = {"count": 0, "value": 0, "best": 0.0}
+			cur_roles = {}
+			_market_stats[club] = cur_stats
+			_role_stats[club] = cur_roles
 		var count := int(entry.get("count", 0))
 		var best_raw = entry.get("best")
 		var best := 0.0 if best_raw == null else float(best_raw)
-		var stats: Dictionary = _market_stats.get(club,
-			{"count": 0, "value": 0, "best": 0.0})
-		stats["count"] = int(stats["count"]) + count
-		stats["value"] = int(stats["value"]) + int(entry.get("value", 0))
-		stats["best"] = maxf(float(stats["best"]), best)
-		_market_stats[club] = stats
-		var roles: Dictionary = _role_stats.get(club, {})
-		roles[str(entry.get("role", ""))] = {"count": count, "best": best}
-		_role_stats[club] = roles
+		cur_stats["count"] = int(cur_stats["count"]) + count
+		cur_stats["value"] = int(cur_stats["value"]) + int(entry.get("value", 0))
+		if best > float(cur_stats["best"]):
+			cur_stats["best"] = best
+		cur_roles[str(entry.get("role", ""))] = {"count": count, "best": best}
 
 
 static func _load_squads(career: Career, catalog: TeamCatalog, club_ids: Array) -> Dictionary:

@@ -164,9 +164,29 @@ static func build(career: Career, catalog: TeamCatalog, competition_id: String,
 	var values_override: Dictionary = career.data.get("player_values", {}) \
 		if career.data.get("player_values") is Dictionary else {}
 
+	var rosters := CareerSquad.rosters_batch(catalog, career, club_ids, false)
+	var gen_players: Dictionary = career.data.get("generated_players", {}) \
+		if career.data.get("generated_players") is Dictionary else {}
+	var top_scorer_by_club := {}
+	var scorer_db_ids: Array = []
+	for cid in club_ids:
+		var s: Dictionary = stats[cid]
+		var top_pid := ""
+		var top_goals := 0
+		var sg: Dictionary = s["scorer_goals"]
+		for pid in sg:
+			var gcount := int(sg[pid])
+			if gcount > top_goals or (gcount == top_goals and str(pid) < top_pid):
+				top_goals = gcount
+				top_pid = str(pid)
+		if not top_pid.is_empty() and top_goals > 0:
+			top_scorer_by_club[cid] = {"pid": top_pid, "goals": top_goals}
+			if not gen_players.has(top_pid) and top_pid.is_valid_int():
+				scorer_db_ids.append(top_pid)
+	var scorer_briefs := catalog.career_player_briefs(scorer_db_ids)
+
 	var rows: Array = []
 	var summaries := {}
-	var player_name_cache := {}
 
 	for cid in club_ids:
 		var s: Dictionary = stats[cid]
@@ -178,8 +198,7 @@ static func build(career: Career, catalog: TeamCatalog, competition_id: String,
 		var chrono: Array = s["results_chrono"]
 		var form: Array = chrono.slice(maxi(0, chrono.size() - 5), chrono.size())
 
-		var roster := CareerSquad.roster(catalog, career, int(cid), false) \
-			if str(cid).is_valid_int() else []
+		var roster: Array = rosters.get(cid, []) if str(cid).is_valid_int() else []
 		var avg_ovr := CareerSeason.squad_strength(roster)
 		var age_sum := 0.0
 		var age_n := 0
@@ -226,22 +245,19 @@ static func build(career: Career, catalog: TeamCatalog, competition_id: String,
 		var last_five: Array = matches.slice(maxi(0, matches.size() - 5), matches.size())
 		last_five.reverse()
 
-		var top_pid := ""
-		var top_goals := 0
-		var sg: Dictionary = s["scorer_goals"]
-		for pid in sg:
-			var gcount := int(sg[pid])
-			if gcount > top_goals or (gcount == top_goals and str(pid) < top_pid):
-				top_goals = gcount
-				top_pid = str(pid)
 		var top_scorer := {}
-		if not top_pid.is_empty() and top_goals > 0:
-			if not player_name_cache.has(top_pid):
-				var pinfo := CareerPlayers.by_id(career, catalog, top_pid)
-				player_name_cache[top_pid] = str(pinfo.get("name", top_pid))
+		if top_scorer_by_club.has(cid):
+			var ts: Dictionary = top_scorer_by_club[cid]
+			var top_pid: String = ts["pid"]
+			var top_goals: int = ts["goals"]
+			var top_name := top_pid
+			if gen_players.has(top_pid) and gen_players[top_pid] is Dictionary:
+				top_name = str((gen_players[top_pid] as Dictionary).get("name", top_pid))
+			elif scorer_briefs.has(top_pid):
+				top_name = str((scorer_briefs[top_pid] as Dictionary).get("name", top_pid))
 			top_scorer = {
 				"player_id": top_pid,
-				"name": str(player_name_cache[top_pid]),
+				"name": top_name,
 				"goals": top_goals,
 			}
 

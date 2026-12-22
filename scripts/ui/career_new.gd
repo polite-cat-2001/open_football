@@ -69,7 +69,7 @@ func _ready() -> void:
 	panel_wrap.add_to_group(&"ui_transition_target")
 	theme = UiTheme.load_or_build()
 	CareerWarmup.start(self, CareerWarmup.ENTRY + CareerWarmup.TRANSFERS)
-	_catalog = CareerSession.catalog if CareerSession.catalog != null else TeamCatalog.new()
+	_catalog = CareerSession.catalog if CareerSession.catalog != null else TeamCatalog.shared()
 	if not _catalog.is_loaded():
 		_catalog.load_data_root()
 	_store = CareerSession.store if CareerSession.store != null else CareerSaveStore.new()
@@ -747,13 +747,19 @@ func _on_osk_closed() -> void:
 	_name_row.grab_focus()
 
 
+var _creating := false
+
+
 func _create_career() -> void:
+	if _creating or UiTransition.is_busy():
+		return
 	if not _can_create():
 		hints.set_status("Enter a manager name first.", true)
 		return
 	if _clubs.is_empty():
 		hints.set_status("Pick a club first.", true)
 		return
+	_creating = true
 	hints.set_status("Creating career...", false)
 	var club_id := int(_clubs[_club_index].get("id", 0))
 	var nationality_id := int(_countries[_nationality_index].get("id", 0))
@@ -762,20 +768,39 @@ func _create_career() -> void:
 	if _country_is_uefa():
 		europe_mode = EUROPE_MODES[_europe_index]
 		country_mode = COUNTRY_MODES[_ranking_index]
-	var career := CareerFactory.create(
-		_catalog, club_id, _manager_name, nationality_id, fixed_seed,
+	var busy := get_node_or_null("/root/UiBusy")
+	var tok := -1
+	if busy != null:
+		tok = int(busy.call("begin", -1, Color(-1.0, 0.0, 0.0, 0.0), true))
+	var career := await CareerFactory.create_async(
+		get_tree(), _catalog, club_id, _manager_name, nationality_id, fixed_seed,
 		europe_mode, country_mode)
+	if not is_inside_tree():
+		if busy != null and tok >= 0:
+			busy.call("end", tok)
+		_creating = false
+		return
 	if career == null:
 		hints.set_status(CareerFactory.last_error, true)
+		if busy != null and tok >= 0:
+			busy.call("end", tok)
+		_creating = false
 		return
 	var store := CareerSaveStore.new()
 	if not store.save(career):
 		hints.set_status(store.last_error, true)
+		if busy != null and tok >= 0:
+			busy.call("end", tok)
+		_creating = false
 		return
 	CareerSession.career = career
 	CareerSession.store = store
 	CareerSession.catalog = _catalog
-	UiTransition.change_scene(HUB_SCENE)
+	var ok := UiTransition.change_scene_loading(HUB_SCENE)
+	if busy != null and tok >= 0:
+		busy.call("end", tok)
+	if not ok:
+		_creating = false
 
 
 func _keyboard_hints() -> Array:

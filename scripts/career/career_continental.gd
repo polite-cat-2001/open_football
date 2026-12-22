@@ -15,7 +15,7 @@ static var last_error := ""
 
 static func build(catalog: TeamCatalog, berths: Dictionary, seed: int,
 		title_holders: Dictionary = {}, forced: Dictionary = {},
-		focus_club: String = "") -> Dictionary:
+		focus_club: String = "", base_strengths: Dictionary = {}) -> Dictionary:
 	last_error = ""
 	var access = CareerBerths.access()
 	var uefa = access.get("uefa", {})
@@ -61,11 +61,15 @@ static func build(catalog: TeamCatalog, berths: Dictionary, seed: int,
 				bucket[path] = list
 				state[comp]["direct"][slot] = bucket
 	_apply_title_holders(state, title_holders)
-	var ratings := {}
+	var all_club_ids: Array = []
 	for comp in COMPETITIONS:
 		for club_id in state[comp]["clubs"]:
-			ratings[str(club_id)] = float(
-				catalog.load_team_rating(int(club_id)).get("average", 55.0))
+			all_club_ids.append(str(club_id))
+	var bs := base_strengths if not base_strengths.is_empty() \
+		else catalog.batch_club_strengths(all_club_ids)
+	var ratings := {}
+	for club_id in all_club_ids:
+		ratings[club_id] = float(bs.get(club_id, 55.0))
 	for comp in COMPETITIONS:
 		_build_competition(comp, state, uefa, seed, ratings, forced)
 	var rebalanced := _rebalance_all(state, ratings)
@@ -325,7 +329,7 @@ static func table(career: Career, competition: String) -> Array:
 
 
 static func finish(catalog: TeamCatalog, career: Career, block: Dictionary,
-		seed: int) -> Dictionary:
+		seed: int, base_strengths: Dictionary = {}) -> Dictionary:
 	# Resolve every European competition of a finished season: use the career's
 	# own league-phase table where it was played, simulate the others from their
 	# fields, then play the knockout. The winners and the season's coefficient
@@ -352,18 +356,18 @@ static func finish(catalog: TeamCatalog, career: Career, block: Dictionary,
 			league_fixtures = _career_stage(career, comp, comp)
 			knockout_rounds = _career_rounds(career, comp)
 			if champion.is_empty():
-				var played := _play_knockout(catalog, table_rows, seed, rules)
+				var played := _play_knockout(catalog, table_rows, seed, rules, base_strengths)
 				if played.is_empty():
 					continue
 				champion = str(played.get("winner", ""))
 				knockout_rounds = played.get("rounds", [])
 				competition["knockout"] = knockout_rounds
 		else:
-			var simulated := _simulated_table(catalog, competition, field, seed, comp)
+			var simulated := _simulated_table(catalog, competition, field, seed, comp, base_strengths)
 			table_rows = simulated.get("table", [])
 			league_fixtures = simulated.get("fixtures", [])
 			league_results = simulated.get("results", {})
-			var played := _play_knockout(catalog, table_rows, seed, rules)
+			var played := _play_knockout(catalog, table_rows, seed, rules, base_strengths)
 			if played.is_empty():
 				continue
 			champion = str(played.get("winner", ""))
@@ -418,13 +422,13 @@ static func _association_points(season_points: Dictionary) -> Dictionary:
 
 
 static func _play_knockout(catalog: TeamCatalog, table_rows: Array, seed: int,
-		rules: Dictionary) -> Dictionary:
+		rules: Dictionary, base_strengths: Dictionary = {}) -> Dictionary:
 	if table_rows.size() < 24:
 		return {}
 	var ordered: Array = []
 	for row in table_rows:
 		ordered.append(str(row.get("id", "")))
-	return CareerKnockout.play(catalog, ordered, seed, rules)
+	return CareerKnockout.play(catalog, ordered, seed, rules, base_strengths)
 
 
 static func _career_stage(career: Career, competition: String, stage: String) -> Array:
@@ -525,7 +529,7 @@ static func _add_result(stats: Dictionary, fixture: Dictionary,
 
 
 static func _simulated_table(catalog: TeamCatalog, competition: Dictionary,
-		field: Array, seed: int, comp: String) -> Dictionary:
+		field: Array, seed: int, comp: String, base_strengths: Dictionary = {}) -> Dictionary:
 	var fixtures: Array = []
 	var draw: Array = competition.get("draw", [])
 	var rounds := int(competition.get("round_count", 8))
@@ -550,10 +554,12 @@ static func _simulated_table(catalog: TeamCatalog, competition: Dictionary,
 				"away": str(row.get("away", "")),
 				"round": index / 18 + 1, "stage_round": index / 18 + 1,
 			})
+	var bs := base_strengths if not base_strengths.is_empty() \
+		else catalog.batch_club_strengths(field)
 	var ratings := {}
 	for club_id in field:
-		ratings[str(club_id)] = float(
-			catalog.load_team_rating(int(club_id)).get("average", 55.0))
+		var cid := str(club_id)
+		ratings[cid] = float(bs.get(cid, 55.0))
 	var results := {}
 	for fixture in fixtures:
 		results[str(fixture.get("id", ""))] = CareerSeason.simulate(seed, fixture, ratings)

@@ -354,6 +354,76 @@ static func resolve_choice(career: Career, catalog: TeamCatalog, msg_id: String,
 	return out
 
 
+static func resolve_choice_async(tree: SceneTree, career: Career, catalog: TeamCatalog,
+		msg_id: String, option_id: String,
+		budget_ms := 5.0, force_slice := false) -> Dictionary:
+	if tree == null or budget_ms <= 0.0 \
+			or (not force_slice and DisplayServer.get_name() == "headless"):
+		return resolve_choice(career, catalog, msg_id, option_id)
+	var msg := get_message(career, msg_id)
+	if msg.is_empty():
+		return {"ok": false, "error": "message not found", "note": ""}
+	var action = msg.get("action")
+	if not (action is Dictionary) or str(action.get("kind", "")) != "choices":
+		return {"ok": false, "error": "message has no choices", "note": ""}
+	if bool(action.get("resolved", false)):
+		return {"ok": false, "error": "decision already made", "note": ""}
+
+	var handler := str(action.get("handler", ""))
+	if handler != "jobs.offer" or option_id != "accept" or _handlers.has(handler):
+		return resolve_choice(career, catalog, msg_id, option_id)
+
+	var options := refresh_options(career, catalog, msg)
+	var matched: Dictionary = {}
+	for opt in options:
+		if opt is Dictionary and str(opt.get("id", "")) == option_id:
+			matched = opt
+			break
+	if matched.is_empty():
+		return {"ok": false, "error": "invalid option", "note": ""}
+	if not bool(matched.get("enabled", true)):
+		var reason := str(matched.get("reason", ""))
+		return {
+			"ok": false,
+			"error": reason if not reason.is_empty() else "option unavailable",
+			"note": "",
+		}
+
+	var payload: Dictionary = action.get("payload", {}) \
+		if action.get("payload") is Dictionary else {}
+	var oid := str(payload.get("offer_id", ""))
+	var offer := CareerJobs.find_offer(career, oid)
+	if offer.is_empty():
+		return {"ok": false, "error": "offer expired", "note": ""}
+	if CareerJobs.needs_retention_offer(career):
+		return resolve_choice(career, catalog, msg_id, option_id)
+
+	var result := await CareerJobs.switch_club_async(
+		tree, career, catalog, str(offer.get("club_id", "")), offer, budget_ms, force_slice)
+	if not bool(result.get("ok", false)):
+		return {
+			"ok": false,
+			"error": str(result.get("error", "action failed")),
+			"note": str(result.get("note", "")),
+		}
+	action["resolved"] = true
+	action["chosen_id"] = option_id
+	action["chosen_label"] = str(matched.get("label", option_id))
+	action["resolved_at"] = career.date
+	action["resolution_note"] = str(result.get("note", ""))
+	msg["read"] = true
+	var out := {
+		"ok": true,
+		"error": "",
+		"note": str(result.get("note", "")),
+	}
+	if bool(result.get("switched_club", false)):
+		out["switched_club"] = true
+		out["club_id"] = str(result.get("club_id", ""))
+		out["club_name"] = str(result.get("club_name", ""))
+	return out
+
+
 static func resolve_external(career: Career, msg_id: String, chosen_id: String,
 		chosen_label: String, note := "") -> bool:
 	var msg := get_message(career, msg_id)

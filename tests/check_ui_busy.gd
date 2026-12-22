@@ -71,6 +71,98 @@ func _run() -> void:
 	_check(not busy.visible and is_equal_approx(busy._root.modulate.a, 0.0),
 		"Fade-out finishes cleanly and hides overlay")
 
+	# 1b. Named channels: begin_named / end_named / has_named / idempotency / cleanup.
+	busy.begin_named(&"scene_load", UiBusyScript.Symbol.PITCH)
+	var tok_count_1: int = busy._tokens.size()
+	busy.begin_named(&"scene_load", UiBusyScript.Symbol.CIRCLE)
+	_check(busy.has_named(&"scene_load") and busy._tokens.size() == tok_count_1
+		and busy.active_symbol() == UiBusyScript.Symbol.CIRCLE,
+		"Repeated begin_named updates existing token idempotently without leaking")
+	var raw_named_tok: int = int(busy._named_tokens[&"scene_load"])
+	busy.end(raw_named_tok)
+	_check(not busy.has_named(&"scene_load") and busy._named_tokens.is_empty() and not busy.is_busy(),
+		"end(tok) cleans up matching _named_tokens entry")
+	busy.begin_named(&"net_connect")
+	busy.end_named(&"net_connect")
+	busy.end_named(&"net_connect") # idempotent second call
+	_check(not busy.has_named(&"net_connect") and not busy.is_busy(),
+		"end_named is idempotent and clears channel")
+	busy.begin_named(&"scene_load")
+	busy.hide_now()
+	_check(busy._tokens.is_empty() and busy._named_tokens.is_empty() and not busy.has_named(&"scene_load"),
+		"hide_now clears both _tokens and _named_tokens")
+
+	# 1c. is_opaque() and instant reveal (from idle and over closing overlay).
+	_check(busy.is_opaque(), "is_opaque() returns true in headless")
+	busy._apply_instant_reveal()
+	_check(busy.visible and busy._shown and not busy._closing
+		and is_equal_approx(busy._fade_t, 1.0) and is_equal_approx(busy._root.modulate.a, 1.0)
+		and busy._emblem.scale == Vector2.ONE,
+		"instant reveal from idle sets full opacity, scale 1, visible immediately")
+	busy._closing = true
+	busy._fade_dir = -1
+	busy._fade_t = 0.4
+	busy._hold_remaining = 0.25
+	busy._apply_instant_reveal()
+	_check(busy.visible and busy._shown and not busy._closing
+		and is_equal_approx(busy._hold_remaining, 0.0) and is_equal_approx(busy._fade_t, 1.0)
+		and busy._fade_dir == 0 and is_equal_approx(busy._root.modulate.a, 1.0),
+		"instant reveal over closing overlay snaps back to full opacity")
+	busy.hide_now()
+
+	# 1d. cancel callback: ESC, Backspace, JOY_BUTTON_B, single-fire, keeps token active.
+	var cancel_hits := [0]
+	var on_cancel := func() -> void: cancel_hits[0] = int(cancel_hits[0]) + 1
+	busy.begin_named(&"net_connect", -1, Color(-1.0, 0.0, 0.0, 0.0), false, false, on_cancel)
+	_check(busy._cancel_label != null and busy._cancel_label.visible,
+		"cancel hint label is visible when top token has valid cancel")
+	var ev_esc := InputEventKey.new()
+	ev_esc.keycode = KEY_ESCAPE
+	ev_esc.pressed = true
+	busy._input(ev_esc)
+	busy._input(ev_esc) # second press must NOT double-fire
+	_check(int(cancel_hits[0]) == 1, "cancel callback fires once on KEY_ESCAPE")
+	_check(busy.is_busy() and busy.has_named(&"net_connect"),
+		"cancel callback keeps busy token active until caller ends it")
+	_check(not busy._cancel_label.visible,
+		"cancel hint hides after cancel callback fires")
+	busy.end_named(&"net_connect")
+
+	cancel_hits[0] = 0
+	var tok_bs: int = busy.begin(-1, Color(-1.0, 0.0, 0.0, 0.0), false, false, on_cancel)
+	var ev_bs := InputEventKey.new()
+	ev_bs.keycode = KEY_BACKSPACE
+	ev_bs.pressed = true
+	busy._input(ev_bs)
+	_check(int(cancel_hits[0]) == 1 and busy.is_busy(),
+		"cancel callback fires on KEY_BACKSPACE during SHOW_DELAY / headless")
+	busy.end(tok_bs)
+
+	cancel_hits[0] = 0
+	var tok_b: int = busy.begin(-1, Color(-1.0, 0.0, 0.0, 0.0), false, false, on_cancel)
+	var ev_b := InputEventJoypadButton.new()
+	ev_b.button_index = JOY_BUTTON_B
+	ev_b.pressed = true
+	busy._input(ev_b)
+	_check(int(cancel_hits[0]) == 1 and busy.is_busy(),
+		"cancel callback fires on JOY_BUTTON_B")
+	busy.end(tok_b)
+
+	var tok_clean: int = busy.begin()
+	_check(not busy._cancel_label.visible,
+		"cancel hint stays hidden when no cancel callable is provided")
+	busy.end(tok_clean)
+
+	# 1e. UiTransition.change_scene_loading returns false when _busy without raising &"scene_load".
+	var tr := root.get_node_or_null("UiTransition")
+	var autoload_busy := root.get_node_or_null("UiBusy")
+	if tr != null and autoload_busy != null:
+		tr.set("_busy", true)
+		var rejected: bool = bool(tr.call("change_scene_loading", "res://scenes/main_menu.tscn"))
+		tr.set("_busy", false)
+		_check(not rejected and not bool(autoload_busy.call("has_named", &"scene_load")),
+			"UiTransition.change_scene_loading returns false when busy without leaking scene_load")
+
 	# 2. Time-sliced CareerWorldLeagues.ensure_up_to_async parity vs sync ensure_up_to.
 	var catalog := TeamCatalog.new()
 	_check(catalog.load_data_root(), "catalog loads: " + catalog.error)

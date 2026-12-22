@@ -134,12 +134,16 @@ static func search(catalog: TeamCatalog, career: Career, filters: Dictionary,
 		if not _prepare_names(catalog, db):
 			return empty
 		var from := "FROM players p JOIN of_names n ON n.id = p.id"
+		var count_from := "FROM players p"
+		if bool(query.get("needs_names", false)):
+			count_from += " JOIN of_names n ON n.id = p.id"
 		if bool(query["join"]):
 			from += " LEFT JOIN teams t ON t.id = p.team_id"
+			count_from += " LEFT JOIN teams t ON t.id = p.team_id"
 		var where := str(query["where"])
 		var where_params: Array = query["params"]
 		var counted: Array = db.call("select",
-			"SELECT COUNT(*) AS total %s WHERE %s" % [from, where], where_params)
+			"SELECT COUNT(*) AS total %s WHERE %s" % [count_from, where], where_params)
 		if not counted.is_empty():
 			sql_total = int((counted[0] as Dictionary).get("total", 0))
 		var g := gen_rows.size()
@@ -290,6 +294,7 @@ static func _build_query(career: Career, filters: Dictionary) -> Dictionary:
 			"order": "n.low %s, CAST(n.id AS TEXT) ASC" % direction,
 			"order_params": [],
 			"join": join_teams,
+			"needs_names": not name.is_empty(),
 		}
 	var order_expr := "p.overall"
 	var order_params: Array = []
@@ -321,6 +326,7 @@ static func _build_query(career: Career, filters: Dictionary) -> Dictionary:
 			% [order_expr, order_expr, direction, overall_break]),
 		"order_params": order_params + order_params,
 		"join": join_teams,
+		"needs_names": not name.is_empty(),
 	}
 
 

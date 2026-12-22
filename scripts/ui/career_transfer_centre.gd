@@ -2051,7 +2051,7 @@ func _on_visibility_changed() -> void:
 	var owner := get_viewport().gui_get_focus_owner()
 	if owner == null or not is_ancestor_of(owner):
 		_focus_tab(_tab_index(_tab))
-	if _instant():
+	if _instant() or modulate.a < 0.99:
 		return
 	var nodes: Array = [_tabs_panel, _tab_bar]
 	for box in [_short_box, _offers_box, _listed_box, _empty]:

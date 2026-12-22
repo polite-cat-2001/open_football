@@ -19,7 +19,7 @@ static var last_error := ""
 
 
 static func play(catalog: TeamCatalog, table: Array, seed: int,
-		rules: Dictionary = {}) -> Dictionary:
+		rules: Dictionary = {}, base_strengths: Dictionary = {}) -> Dictionary:
 	last_error = ""
 	var entrants: Array = []
 	for club_id in table:
@@ -29,10 +29,11 @@ static func play(catalog: TeamCatalog, table: Array, seed: int,
 	if entrants.size() < PLAYOFF_CLUBS:
 		last_error = "the league phase has fewer than 24 clubs"
 		return {}
+	var bs := base_strengths if not base_strengths.is_empty() \
+		else catalog.batch_club_strengths(entrants)
 	var ratings := {}
 	for club_id in entrants:
-		ratings[club_id] = float(
-			catalog.load_team_rating(int(club_id)).get("average", 55.0))
+		ratings[club_id] = float(bs.get(club_id, 55.0))
 	var stage := {"rounds": ROUNDS}
 	var played: Array = []
 	var current := entrants.slice(0, PLAYOFF_CLUBS)

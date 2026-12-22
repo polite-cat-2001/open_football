@@ -125,6 +125,52 @@ static func roster(catalog: TeamCatalog, career: Career, club_id, with_stats := 
 			return CareerPlayers.by_ids(career, catalog, ids, with_stats))
 
 
+static func rosters_batch(catalog: TeamCatalog, career: Career, club_ids: Array,
+		with_stats := false) -> Dictionary:
+	# Batch equivalent of calling roster() per club: one native SQLite read for
+	# all base squads and one pass for incoming club_deltas players.
+	if catalog == null or career == null or club_ids.is_empty():
+		return {}
+	var base_by_club := catalog.career_squads_batch(club_ids, with_stats)
+	var deltas = career.data.get("club_deltas", {})
+	var incoming_ids: Array = []
+	var incoming_seen := {}
+	if deltas is Dictionary:
+		for raw_cid in club_ids:
+			var cid := str(raw_cid)
+			var base: Array = base_by_club.get(cid, [])
+			if base.is_empty():
+				continue
+			var delta = (deltas as Dictionary).get(cid)
+			if delta is Dictionary:
+				for raw_pid in (delta as Dictionary).get("in", []):
+					var pid := str(raw_pid)
+					if not pid.is_empty() and not incoming_seen.has(pid):
+						incoming_seen[pid] = true
+						incoming_ids.append(pid)
+	var incoming_map := {}
+	if not incoming_ids.is_empty():
+		for player in CareerPlayers.by_ids(career, catalog, incoming_ids, with_stats):
+			if player is Dictionary:
+				incoming_map[str((player as Dictionary).get("id", ""))] = player
+	var lookup := func(ids: Array) -> Array:
+		var found: Array = []
+		for raw_id in ids:
+			var key := str(raw_id)
+			if incoming_map.has(key):
+				found.append(incoming_map[key])
+		return found
+	var out := {}
+	for raw_cid in club_ids:
+		var cid := str(raw_cid)
+		var base: Array = base_by_club.get(cid, [])
+		if base.is_empty():
+			out[cid] = []
+		else:
+			out[cid] = CareerWorldMarket.effective_players(career, cid, base, lookup)
+	return out
+
+
 static func snapshot(catalog: TeamCatalog, career: Career) -> Dictionary:
 	last_error = ""
 	if catalog == null or career == null:

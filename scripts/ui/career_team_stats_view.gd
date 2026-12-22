@@ -8,6 +8,7 @@ extends Control
 
 signal closed
 signal changed
+signal world_changed
 signal state_changed
 
 const TABS: Array[String] = ["FORM & STANDING", "ATTACK & DEFENCE", "DISCIPLINE & SQUAD"]
@@ -137,7 +138,7 @@ func close() -> void:
 		_league_picker.close()
 	if _world_dirty:
 		_world_dirty = false
-		changed.emit()
+		world_changed.emit()
 
 
 func _exit_tree() -> void:

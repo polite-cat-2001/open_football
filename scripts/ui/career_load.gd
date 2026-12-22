@@ -54,7 +54,7 @@ func _ready() -> void:
 
 func _refresh() -> void:
 	_store = CareerSession.store if CareerSession.store != null else CareerSaveStore.new()
-	_catalog = CareerSession.catalog if CareerSession.catalog != null else TeamCatalog.new()
+	_catalog = CareerSession.catalog if CareerSession.catalog != null else TeamCatalog.shared()
 	if not _catalog.is_loaded():
 		_catalog.load_data_root()
 	_entries = CareerFactory.list_entries(_store, _catalog)
@@ -248,14 +248,29 @@ func _load_entry(index: int) -> void:
 	if not bool(entry.get("compatible", false)):
 		hints.set_status(str(entry.get("problem", "This save cannot be loaded.")), true)
 		return
+	if UiTransition.is_busy():
+		return
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy != null:
+		busy.call("begin_named", &"scene_load", -1, Color(-1.0, 0.0, 0.0, 0.0), true, true)
+	if DisplayServer.get_name() != "headless":
+		await get_tree().process_frame
+		if not is_inside_tree():
+			if busy != null:
+				busy.call("end_named", &"scene_load")
+			return
 	var career := _store.load_career(str(entry.get("id", "")))
 	if career == null:
+		if busy != null:
+			busy.call("end_named", &"scene_load")
 		hints.set_status(_store.last_error, true)
 		return
 	CareerSession.career = career
 	CareerSession.store = _store
 	CareerSession.catalog = _catalog
-	UiTransition.change_scene(HUB_SCENE)
+	if not UiTransition.change_scene_loading(HUB_SCENE):
+		if busy != null:
+			busy.call("end_named", &"scene_load")
 
 
 func _back() -> void:

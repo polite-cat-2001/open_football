@@ -59,6 +59,7 @@ var _disabled_box: StyleBoxFlat
 var _base_rect := Rect2()
 var _push := Vector2.ZERO
 var _selected := false
+var _visual_frozen := false
 var _tween: Tween
 var _entrance_tween: Tween
 var _glyph_size := UiTokens.GLYPH_SMALL
@@ -440,7 +441,35 @@ func play_entrance(direction: int, delay: float) -> void:
 		.set_delay(delay)
 
 
+func set_visual_frozen(frozen: bool) -> void:
+	_visual_frozen = frozen
+	if frozen:
+		if _tween != null and _tween.is_valid():
+			_tween.kill()
+			_tween = null
+		if _entrance_tween != null and _entrance_tween.is_valid():
+			_entrance_tween.kill()
+			_entrance_tween = null
+			modulate.a = 1.0
+
+
+func snap_selection() -> void:
+	_visual_frozen = false
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+		_tween = null
+	if _entrance_tween != null and _entrance_tween.is_valid():
+		_entrance_tween.kill()
+		_entrance_tween = null
+		modulate.a = 1.0
+	_selected = has_focus() and not disabled
+	if is_node_ready():
+		_apply_state(false)
+
+
 func _on_focus_changed() -> void:
+	if _visual_frozen:
+		return
 	var now_selected := has_focus() and not disabled
 	if now_selected == _selected:
 		return

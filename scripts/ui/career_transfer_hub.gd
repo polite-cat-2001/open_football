@@ -123,6 +123,13 @@ class ReportsCard extends Control:
 	var _pager_rects: Array[Rect2] = []
 	var _normal_box: StyleBoxFlat
 	var _focus_box: StyleBoxFlat
+	var _visual_frozen := false
+
+
+	func set_visual_frozen(frozen: bool) -> void:
+		_visual_frozen = frozen
+		if not frozen and _bg != null:
+			_apply_state()
 
 
 	func _init() -> void:
@@ -283,7 +290,7 @@ class ReportsCard extends Control:
 
 
 	func _apply_state() -> void:
-		if _bg == null:
+		if _bg == null or _visual_frozen:
 			return
 		var focused := has_focus()
 		_bg.add_theme_stylebox_override(&"panel", _focus_box if focused else _normal_box)
@@ -355,6 +362,13 @@ class Card extends Control:
 	var _icon: TextureRect
 	var _normal_box: StyleBoxFlat
 	var _focus_box: StyleBoxFlat
+	var _visual_frozen := false
+
+
+	func set_visual_frozen(frozen: bool) -> void:
+		_visual_frozen = frozen
+		if not frozen and _bg != null:
+			_apply_state()
 
 
 	func _init(data: Dictionary) -> void:
@@ -444,7 +458,7 @@ class Card extends Control:
 
 
 	func _apply_state() -> void:
-		if _bg == null:
+		if _bg == null or _visual_frozen:
 			return
 		var focused := has_focus()
 		_bg.add_theme_stylebox_override(&"panel", _focus_box if focused else _normal_box)
@@ -683,6 +697,14 @@ func suppress_event() -> void:
 	_skip_event = true
 
 
+func set_visual_frozen(frozen: bool) -> void:
+	if _reports != null:
+		_reports.set_visual_frozen(frozen)
+	for card in _cards:
+		if card != null:
+			card.set_visual_frozen(frozen)
+
+
 func _ui_nav() -> Node:
 	return get_node_or_null("/root/UiNav")
 
@@ -774,7 +796,7 @@ func _on_visibility_changed() -> void:
 	if owner == null:
 		focus_index(_focus)
 	var transition := get_node_or_null("/root/UiTransition")
-	if transition != null and bool(transition.get("instant")):
+	if (transition != null and bool(transition.get("instant"))) or modulate.a < 0.99:
 		return
 	var nodes: Array = [_reports]
 	nodes.append_array(_cards)
