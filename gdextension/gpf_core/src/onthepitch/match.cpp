@@ -166,8 +166,6 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
 
   Log(e_Notice, "Match", "Match", "Starting Match");
 
-  _positionLogging = false;
-
   // shared ptr to sessionState, because sessionState shouldn't die before match does
   sessionState = GetSessionState();
 
@@ -512,8 +510,6 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   }
 
 
-  if (_positionLogging) positionLogFile.open("positions.log", std::ios::out);
-
   if (Verbose()) printf("ready..\n");
   sig_OnCreatedMatch(this);
   if (Verbose()) printf("set..\n");
@@ -592,8 +588,6 @@ void Match::Exit() {
     missingAnims.clear();
   }
 */
-
-  if (_positionLogging) positionLogFile.close();
 
   sig_OnExitedMatch(this);
 }
@@ -2127,34 +2121,6 @@ void Match::Process() {
 
   // end if !pause
 
-
-  // log
-
-  if (!pause && _positionLogging) {
-    std::string frame = "frame" + int_to_str(GetActualTime_ms() / 10) + ":\n";
-    positionLogFile << frame.c_str();
-
-    Vector3 pos = ball->Predict(0);
-    std::string bla = "    ball: " + real_to_str(pos.coords[0]) + ", " + real_to_str(pos.coords[1]) + ", " + real_to_str(pos.coords[2]) + "\n";
-    positionLogFile << bla.c_str();
-
-    std::vector<Player*> playas;
-    int count = 1;
-    for (int teamID = 0; teamID < 2; teamID++) {
-      bla = "    team" + int_to_str(teamID + 1) + ":\n";
-      positionLogFile << bla.c_str();
-      GetActiveTeamPlayers(teamID, playas);
-      for (unsigned int i = 0; i < playas.size(); i++) {
-        Vector3 pos = playas.at(i)->GetPosition();
-        bla = "        player" + int_to_str(count) + ": " + real_to_str(pos.coords[0]) + ", " + real_to_str(pos.coords[1]) + ", 0\n";
-        positionLogFile << bla.c_str();
-        count++;
-      }
-      playas.clear();
-    }
-
-    positionLogFile << bla.c_str();
-  }
 
   iterations.Lock();
   iterations.data++;

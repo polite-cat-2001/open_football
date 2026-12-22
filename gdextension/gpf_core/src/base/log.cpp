@@ -4,22 +4,19 @@
 
 #include "log.hpp"
 
-#include <iostream>
-#include <fstream>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
 
 namespace blunted {
 
   signal_LogCallback callback;
-
-  std::ofstream logFile;
   std::mutex mutex;
 
   void LogOpen() {
-    logFile.open("log.txt", std::ios::out);
   }
 
   void LogClose() {
-    if (logFile.is_open()) logFile.close();
   }
 
   Connection BindLog(const signal_LogCallback::slot_type &slot) {
@@ -37,13 +34,14 @@ namespace blunted {
     }
 
     char bla[2048];
-    sprintf(bla, "[%s] in [%s::%s]: %s\n", logTypeString.c_str(), className.c_str(), methodName.c_str(), message.c_str());
+    snprintf(bla, sizeof(bla), "[%s] in [%s::%s]: %s\n", logTypeString.c_str(), className.c_str(), methodName.c_str(), message.c_str());
     callback(logType, className.c_str(), methodName.c_str(), message.c_str());
 
     mutex.lock();
     printf("%s", bla);
-    if (logFile.is_open()) logFile << bla;
-    logFile.flush();
+    if (logType >= e_Error) {
+      fflush(stdout);
+    }
     mutex.unlock();
 
     if (logType == e_FatalError) {

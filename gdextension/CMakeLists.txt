@@ -52,6 +52,7 @@ add_library(gpf_core STATIC
     ${GPF_CORE_SRC}/base/log.cpp
     ${GPF_CORE_SRC}/base/sha1.cpp
     ${GPF_CORE_SRC}/base/utils.cpp
+    ${GPF_CORE_SRC}/base/vfs.cpp
     ${GPF_CORE_SRC}/base/properties.cpp
     ${GPF_CORE_SRC}/base/exception.cpp
     ${GPF_CORE_SRC}/base/geometry/triangle.cpp
@@ -196,6 +197,7 @@ set(GPF_RUNTIME_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/register_types.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/match_node.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/gpf_runtime_node.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/gpf_vfs_godot.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/godot_audio_renderer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/procedural_pitch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/sqlite_query.cpp

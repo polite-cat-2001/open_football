@@ -7,8 +7,6 @@
 
 #include "defines.hpp"
 
-#include <filesystem>
-
 #include "base/log.hpp"
 
 namespace blunted {
@@ -19,7 +17,7 @@ namespace blunted {
       DirectoryParser();
       virtual ~DirectoryParser();
 
-      void Parse(std::filesystem::path path, const std::string &extension, std::vector<std::string> &files, bool recurse = true);
+      void Parse(const std::string &path, const std::string &extension, std::vector<std::string> &files, bool recurse = true);
 
     protected:
 

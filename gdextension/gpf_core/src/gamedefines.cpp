@@ -6,6 +6,9 @@
 
 #include "base/log.hpp"
 #include "base/utils.hpp"
+#include "base/vfs.hpp"
+
+#include <sstream>
 
 #include "main.hpp"
 
@@ -21,13 +24,14 @@ void GetVertexColors(std::map<Vector3, Vector3> &colorCoords) {
   std::vector<index3> colorFaces;
 
   char line[32767];
-  std::ifstream file;
-
   std::string filename = "media/objects/players/models/fullbody.ase";
 
-  file.open(filename.c_str(), std::ios::in);
-
-  if (file.fail()) Log(e_FatalError, "", "GetVertexColors", "file not found or empty: " + filename);
+  std::vector<uint8_t> bytes;
+  if (!GetVfs().read_file(filename, bytes)) {
+    Log(e_FatalError, "", "GetVertexColors", "file not found or empty: " + filename);
+  }
+  std::string raw(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+  std::istringstream file(raw);
 
   while (file.getline(line, 32767)) {
     std::string line_str;
@@ -103,8 +107,6 @@ void GetVertexColors(std::map<Vector3, Vector3> &colorCoords) {
       }
     }
   }
-
-  file.close();
 
   if (Verbose()) printf("1\n");
 }

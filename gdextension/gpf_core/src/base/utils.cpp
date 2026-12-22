@@ -5,9 +5,12 @@
 #include "utils.hpp"
 
 #include "log.hpp"
+#include "vfs.hpp"
 
 #include "math/vector3.hpp"
 #include "math/quaternion.hpp"
+
+#include <sstream>
 
 namespace blunted {
 
@@ -22,20 +25,17 @@ namespace blunted {
   // ----- load .ase file into a tree
 
   s_tree *tree_load(const std::string asefile) {
-    std::ifstream datafile(asefile.c_str(), std::ios::in);
-    if (datafile.fail()) {
+    std::vector<uint8_t> bytes;
+    if (!GetVfs().read_file(asefile, bytes)) {
       Log(e_FatalError, "tree_load", "", "could not open " + asefile);
       return NULL;
     }
-
-    s_tree *tree = tree_readblock(datafile);
-
-    datafile.close();
-
-    return tree;
+    std::string content(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+    std::istringstream datafile(content);
+    return tree_readblock(datafile);
   }
 
-  s_tree *tree_readblock(std::ifstream &datafile) {
+  s_tree *tree_readblock(std::istream &datafile) {
     s_tree *content = new s_tree();
 
     bool quit = false;
@@ -143,14 +143,14 @@ namespace blunted {
   }
 
   std::string file_to_string(std::string filename) {
+    std::vector<uint8_t> bytes;
+    if (!GetVfs().read_file(filename, bytes)) {
+      Log(e_FatalError, "utils", "file_to_vector", "file not found or empty: " + filename);
+    }
 
+    std::string raw(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+    std::istringstream file(raw);
     char line[1024];
-    std::ifstream file;
-
-    file.open(filename.c_str(), std::ios::in);
-
-    if (file.fail()) Log(e_FatalError, "utils", "file_to_vector", "file not found or empty: " + filename);
-
     std::string source;
     while (file.getline(line, 1024)) {
       source.append(line);
@@ -159,20 +159,18 @@ namespace blunted {
     // remove possible windows CR
     source.erase( std::remove(source.begin(), source.end(), '\r'), source.end() );
 
-    file.close();
-
     return source;
   }
 
   void file_to_vector(std::string filename, std::vector<std::string> &destination) {
+    std::vector<uint8_t> bytes;
+    if (!GetVfs().read_file(filename, bytes)) {
+      Log(e_FatalError, "utils", "file_to_vector", "file not found or empty: " + filename);
+    }
 
+    std::string raw(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+    std::istringstream file(raw);
     char line[32767];
-    std::ifstream file;
-
-    file.open(filename.c_str(), std::ios::in);
-
-    if (file.fail()) Log(e_FatalError, "utils", "file_to_vector", "file not found or empty: " + filename);
-
     while (file.getline(line, 32767)) {
       std::string line_str;
       line_str.assign(line);
@@ -180,8 +178,6 @@ namespace blunted {
       line_str.erase( std::remove(line_str.begin(), line_str.end(), '\r'), line_str.end() );
       destination.push_back(line_str);
     }
-
-    file.close();
   }
 
   std::string get_file_name(const std::string &filename) {
@@ -269,46 +265,6 @@ namespace blunted {
       if (c >= 'a' && c <= 'z') c = static_cast<char>(c - ('a' - 'A'));
     }
     return out;
-  }
-
-  // 1 == src dir illegal
-  // 2 == dest already exists
-  // 3 == could not create dest
-  // 4 == could not copy file (disk full?)
-  int CopyDirectory(std::filesystem::path const &source, std::filesystem::path const &destination) {
-    std::error_code error;
-
-    namespace fs = std::filesystem;
-
-    if (!fs::exists(source) || !fs::is_directory(source, error)) return 1; // source dir not found
-    if (fs::exists(destination)) return 2; // destination exists
-    if (!fs::create_directory(destination, error)) return 3; // could not create dir
-
-    for (fs::directory_iterator file(source); file != fs::directory_iterator(); ++file) {
-      fs::path current(file->path());
-      if (fs::is_directory(current, error)) {
-        // found directory: recursion
-        int retCode = CopyDirectory(current, destination / current.filename());
-        if (retCode != 0) return retCode;
-      } else {
-        // found file: copy
-        fs::copy_file(current, destination / current.filename(), error);
-        if (error) return 4;
-      }
-    }
-    return 0;
-  }
-
-  bool CreateDirectory(std::filesystem::path const &dir) {
-    namespace fs = std::filesystem;
-    return fs::create_directory(dir);
-  }
-
-  bool CopyFile(std::filesystem::path const &source, std::filesystem::path const &destinationDir) {
-    std::error_code error;
-    namespace fs = std::filesystem;
-    fs::copy_file(source, destinationDir / source.filename(), error);
-    if (error.value() != 0) return false; else return true;
   }
 
   // http://stackoverflow.com/questions/2535284/how-can-i-hash-a-string-to-an-int-using-c
