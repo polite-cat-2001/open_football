@@ -14,8 +14,10 @@
 - `scenes/ui/side_select_view.tscn` / `scripts/ui/side_select_view.gd` (`SideSelectView`) —
   общий визуал/раскладка/ввод: шапка `SIDE SELECT` 56 px, body 691.2 px с градиентом,
   вертикальные `HOME`/`AWAY`, трек устройств 112×112 с edge inset 260 px и tween 340 мс
-  (крупнее и с меньшим ходом, чем в прототипе), ready-бейдж на устройстве. Тема — только на
-  корне экранов, не глобально.
+  (крупнее и с меньшим ходом, чем в прототипе), ready-бейдж на устройстве. В карьерном режиме
+  поддерживает опцию `options["teams"]` и идемпотентный метод `set_teams(teams)` (герб 44×44,
+  название клуба и чип `YOUR CLUB` в колонках `HOME`/`AWAY` без изменения геометрии трека
+  устройств). Тема — только на корне экранов, не глобально.
 - `scenes/controller_select.tscn` / `scripts/ui/controller_select.gd` — локальный адаптер:
   `InputSetup.available_devices()` + `ShellState.controllers`, одинокий keyboard стартует home,
   несколько устройств — в центре, ready требуется от каждой не-центральной строки. Управление:
@@ -54,9 +56,12 @@
 - Иконки — белые SVG `assets/ui/icons/{keyboard,gamepad}.svg`, тонируются по номеру участника
   (`UiTokens.SIDE_TONES`: blue/magenta/orange/green); старые PNG `assets/ui/controller/*` и
   Alegreya на этом экране больше не используются.
-- Поток: **Quick Match → Controller Select → Team Select → Kit Select → Match Hub**. Controller
-  Select всегда ведёт в Team Select: выбранная ранее пара восстанавливается на экране команд, но
-  не пропускает его.
+- Поток Quick Match: **Quick Match → Controller Select → Team Select → Kit Select → Match Hub**.
+  Controller Select в Quick Match всегда ведёт в Team Select: выбранная ранее пара
+  восстанавливается на экране команд, но не пропускает его.
+- Поток карьерного 3D-матча (при непустом `CareerSession.pending_match` или `lobby["career_mode"]`):
+  - **Локальный (`mode == "local"`):** `CareerHub (PLAY → LOCAL MATCH) → Controller Select → Kit Select → Match Hub → GpfSlice` (экран `Team Select` пропускается; `Back` из `Kit Select` ведёт в `Controller Select`, `Back`/`Exit` в `Controller Select`/`Match Hub` очищают `pending_match` и возвращают в `CareerHub`). `SettingsSideSelect` также передаёт `options["teams"]` в `SideSelectView`.
+  - **Сетевой (`mode == "online_host"` / клиент через обычный `Network → Join`):** `CareerHub (PLAY → PLAY ONLINE) → Network Host → Network Sides → Network Kit Select → Network Match Hub → GpfSlice` (экран `network_lobby` пропускается; `network_sides` идемпотентно вызывает `view.set_teams()` в `_poll_lobby()`/`_poll_resume()`, условно синхронизирует `ShellState` без сброса китов при `Back`; `NetworkBackVote` в `network_kit_select`/`network_match_hub` использует `VOTE_BACK_TO_SIDES` со статусом `"GOING BACK TO SIDE SELECT..."`; `rejoin` и старт клиента строят пакет из `CareerPayloadCodec.decode_package` без SQLite).
 - `scenes/kit_select.tscn` / `scripts/ui/kit_select.gd` — локальный адаптер общего
   `KitSelectView`: 1P по очереди выбирает home и away, 2P — каждое устройство свою; `Left/Right`
   — комплект, `A/Enter` — ready, `B/Esc` — снять/назад. Сетевой адаптер —
