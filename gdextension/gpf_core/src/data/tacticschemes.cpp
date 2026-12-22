@@ -11,7 +11,7 @@
 
 #include "../misc/hungarian.h"
 
-#include "../data/teamdata.hpp"
+#include "teamdata.hpp"
 #include "../onthepitch/team.hpp"
 #include "../onthepitch/player/player.hpp"
 

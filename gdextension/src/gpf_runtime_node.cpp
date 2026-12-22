@@ -19,9 +19,8 @@
 #include "hid/ihidevice.hpp"
 #include "hid/gamepad.hpp"
 #include "main.hpp"
-#include "menu/menutask.hpp"
-#include "menu/pagefactory.hpp"
-#include "menu/tacticschemes.hpp"
+#include "session/gpf_session_state.hpp"
+#include "data/tacticschemes.hpp"
 #include "net/netassets.hpp"
 #include "net/netbuffer.hpp"
 #include "net/netclient.hpp"
@@ -39,8 +38,6 @@
 #include "base/math/bluntmath.hpp"
 #include "managers/usereventmanager.hpp"
 #include "gamedefines.hpp"
-
-#include "SDL3_ttf/SDL_ttf.h"
 
 #include <algorithm>
 #include <cmath>
@@ -738,7 +735,7 @@ void GpfRuntimeNode::silence_audio_voices() {
 }
 
 void GpfRuntimeNode::refresh_human_controllers() {
-    if (!runtime_ready || !menuTask || !match) {
+    if (!runtime_ready || !sessionState || !match) {
         return;
     }
     // Network sides are authoritative on the host (NetMatchSession).
@@ -762,7 +759,7 @@ bool GpfRuntimeNode::is_net_client() const {
 }
 
 bool GpfRuntimeNode::net_host(int port, const String &name) {
-    if (!runtime_ready || !menuTask) {
+    if (!runtime_ready || !sessionState) {
         last_error = "net_host called before the runtime started";
         UtilityFunctions::printerr(last_error);
         return false;
@@ -789,14 +786,14 @@ bool GpfRuntimeNode::net_host(int port, const String &name) {
 
     net_server = server;
     net_client.reset();
-    menuTask->SetNetClient(boost::shared_ptr<NetClient>());
-    menuTask->SetNetServer(server);
+    sessionState->SetNetClient(boost::shared_ptr<NetClient>());
+    sessionState->SetNetServer(server);
     last_error = "";
     return true;
 }
 
 bool GpfRuntimeNode::net_join(const String &address, int port, const String &name) {
-    if (!runtime_ready || !menuTask) {
+    if (!runtime_ready || !sessionState) {
         last_error = "net_join called before the runtime started";
         UtilityFunctions::printerr(last_error);
         return false;
@@ -827,8 +824,8 @@ bool GpfRuntimeNode::net_join(const String &address, int port, const String &nam
 
     net_client = client;
     net_server.reset();
-    menuTask->SetNetServer(boost::shared_ptr<NetServer>());
-    menuTask->SetNetClient(client);
+    sessionState->SetNetServer(boost::shared_ptr<NetServer>());
+    sessionState->SetNetClient(client);
     last_error = "";
     return true;
 }
@@ -846,9 +843,9 @@ bool GpfRuntimeNode::net_leave() {
         net_client->Disconnect();
         net_client.reset();
     }
-    if (menuTask) {
-        menuTask->SetNetServer(boost::shared_ptr<NetServer>());
-        menuTask->SetNetClient(boost::shared_ptr<NetClient>());
+    if (sessionState) {
+        sessionState->SetNetServer(boost::shared_ptr<NetServer>());
+        sessionState->SetNetClient(boost::shared_ptr<NetClient>());
     }
     last_error = "";
     return was_active;
@@ -859,7 +856,7 @@ Dictionary GpfRuntimeNode::net_lobby() {
     // queued plan edits here so pre-match swaps/schemes/roles apply and relay.
     // Wait until the pre-match MatchData exists, otherwise an early poll would
     // consume a queued swap with nowhere to apply it.
-    if (menuTask && menuTask->GetMatchData()) menuTask->ProcessNetworkPlanEditsNow();
+    if (sessionState && sessionState->GetMatchData()) sessionState->ProcessNetworkPlanEditsNow();
     Dictionary result;
     const bool host = net_server != nullptr;
     const bool client = net_client != nullptr;
@@ -988,7 +985,7 @@ bool GpfRuntimeNode::net_action(const Variant &action_type, int side, int value,
 }
 
 bool GpfRuntimeNode::net_commit_plan(int team_id, const PackedInt32Array &ops) {
-    if (!runtime_ready || !menuTask || team_id < 0 || team_id > 1) {
+    if (!runtime_ready || !sessionState || team_id < 0 || team_id > 1) {
         return false;
     }
     if (ops.size() % 3 != 0) {
@@ -1013,16 +1010,16 @@ bool GpfRuntimeNode::net_commit_plan(int team_id, const PackedInt32Array &ops) {
         return true;
     }
     if (net_server) {
-        menuTask->CommitPlanFromHost(team_id, commit.ops);
+        sessionState->CommitPlanFromHost(team_id, commit.ops);
         return true;
     }
     // Offline match: the same net plan, applied locally (no peers to relay).
-    menuTask->CommitPlanLocal(team_id, commit.ops);
+    sessionState->CommitPlanLocal(team_id, commit.ops);
     return true;
 }
 
 bool GpfRuntimeNode::net_start() {
-    if (!runtime_ready || !menuTask || !gameTask) {
+    if (!runtime_ready || !sessionState || !gameTask) {
         last_error = "net_start called before the runtime started";
         UtilityFunctions::printerr(last_error);
         return false;
@@ -1067,7 +1064,7 @@ bool GpfRuntimeNode::net_start() {
     WriteMatchSetup(buffer, setup);
     net_server->BroadcastMessage(e_NetMessage_MatchSetup, buffer);
 
-    menuTask->SetTeamIDs(std::to_string(setup.teamId[0]), std::to_string(setup.teamId[1]));
+    sessionState->SetTeamIDs(std::to_string(setup.teamId[0]), std::to_string(setup.teamId[1]));
     if (!start_match()) {
         return false;
     }
@@ -1091,7 +1088,7 @@ Dictionary GpfRuntimeNode::net_take_match_setup() {
 }
 
 bool GpfRuntimeNode::net_side_select_open() {
-    if (!runtime_ready || !menuTask || !gameTask || !match) {
+    if (!runtime_ready || !sessionState || !gameTask || !match) {
         last_error = "net_side_select_open called before the match started";
         UtilityFunctions::printerr(last_error);
         return false;
@@ -1111,7 +1108,7 @@ bool GpfRuntimeNode::net_side_select_open() {
 }
 
 bool GpfRuntimeNode::net_side_select_commit() {
-    if (!runtime_ready || !menuTask || !gameTask || !match) {
+    if (!runtime_ready || !sessionState || !gameTask || !match) {
         last_error = "net_side_select_commit called before the match started";
         UtilityFunctions::printerr(last_error);
         return false;
@@ -1129,7 +1126,7 @@ bool GpfRuntimeNode::net_side_select_commit() {
 }
 
 bool GpfRuntimeNode::net_side_select_cancel() {
-    if (!runtime_ready || !menuTask || !gameTask || !match) {
+    if (!runtime_ready || !sessionState || !gameTask || !match) {
         last_error = "net_side_select_cancel called before the match started";
         UtilityFunctions::printerr(last_error);
         return false;
@@ -1216,12 +1213,12 @@ void GpfRuntimeNode::clear_prematch_plan_data() {
     if (!prematch_plan_data) return;
     delete prematch_plan_data;
     prematch_plan_data = nullptr;
-    if (menuTask) menuTask->SetMatchData(0);
+    if (sessionState) sessionState->SetMatchData(0);
 }
 
 
 void GpfRuntimeNode::ensure_prematch_plan_data() {
-    if (!menuTask || match || !match_package_ready) return;
+    if (!sessionState || match || !match_package_ready) return;
     if (prematch_plan_data) {
         // Keep plan edits when the shell re-sets the same fixture (network
         // start sends the package again). Replace only on a different fixture.
@@ -1240,7 +1237,7 @@ void GpfRuntimeNode::ensure_prematch_plan_data() {
         }
     }
     prematch_plan_data = data;
-    menuTask->SetMatchData(data);
+    sessionState->SetMatchData(data);
 }
 
 
@@ -1353,24 +1350,13 @@ bool GpfRuntimeNode::start_runtime() {
     }
 
     gameTask = boost::shared_ptr<GameTask>(new GameTask());
-
-    std::string font_file = config->Get("font_filename", "media/fonts/alegreya/AlegreyaSansSC-ExtraBold.ttf");
-    TTF_Font *font = TTF_OpenFont(font_file.c_str(), 32);
-    if (!font) {
-        runtime_failed = true;
-        last_error = "cannot open GPF font: " + String(font_file.c_str());
-        UtilityFunctions::printerr(last_error);
-        return false;
-    }
-    TTF_Font *outline = TTF_OpenFont(font_file.c_str(), 32);
-    TTF_SetFontOutline(outline, 2);
-    menuTask = boost::shared_ptr<MenuTask>(new MenuTask(5.0f / 4.0f, 0, font, outline));
+    sessionState = boost::shared_ptr<GpfSessionState>(new GpfSessionState());
 
     boost::shared_ptr<TaskSequence> game_sequence(new TaskSequence("game", 10, false));
-    game_sequence->AddUserTaskEntry(menuTask, e_TaskPhase_Get);
+    game_sequence->AddUserTaskEntry(gameTask, e_TaskPhase_Get);
     GetScheduler()->RegisterTaskSequence(game_sequence);
 
-    menuTask->SetTeamIDs("3", "8");
+    sessionState->SetTeamIDs("3", "8");
     runtime_ready = true;
     ensure_prematch_plan_data();
 
@@ -1407,7 +1393,7 @@ bool GpfRuntimeNode::start_match() {
 }
 
 bool GpfRuntimeNode::start_match_prepare() {
-    if (!runtime_ready || !gameTask || !menuTask) {
+    if (!runtime_ready || !gameTask || !sessionState) {
         return false;
     }
     // Starting a second match on top of a live one would trip GameTask's
@@ -1447,7 +1433,7 @@ bool GpfRuntimeNode::start_match_prepare() {
 
     // Everything the match needs is in the package: construct the match model
     // straight from it (no database queries).
-    menuTask->SetTeamIDs(std::to_string(match_package[0].databaseID),
+    sessionState->SetTeamIDs(std::to_string(match_package[0].databaseID),
                          std::to_string(match_package[1].databaseID));
     // Reuse the hub's pre-match MatchData so lineup / scheme / role edits (and
     // network plan swaps already applied to it) carry into the match. Build a
@@ -1465,16 +1451,10 @@ bool GpfRuntimeNode::start_match_prepare() {
             }
         }
     }
-    menuTask->SetMatchData(match_data);
+    sessionState->SetMatchData(match_data);
     UtilityFunctions::print("GpfRuntimeNode: match built from package: ",
         String::utf8(match_package[0].name.c_str()), " vs ",
         String::utf8(match_package[1].name.c_str()));
-
-    // Match's constructor assumes the most recently created page is its
-    // LoadingMatchPage and closes it; create a fresh one for every match.
-    Properties loading_props;
-    menuTask->GetWindowManager()->GetPageFactory()->CreatePage(
-        (int)e_PageID_LoadingMatch, loading_props, 0);
 
     // The match reads the queued fixture in its constructor, so set it last.
     // It is re-applied every tick too: the original menu pages clear this
@@ -1483,7 +1463,7 @@ bool GpfRuntimeNode::start_match_prepare() {
     // lobby devices in NetMatchSession::StartMatch, while a thin client keeps
     // none (the host is authoritative).
     if (is_net_active()) {
-        menuTask->ClearControllerSetup();
+        sessionState->ClearControllerSetup();
     }
     apply_controller_setup();
 
@@ -1658,7 +1638,7 @@ bool GpfRuntimeNode::restart_match() {
 }
 
 void GpfRuntimeNode::apply_controller_setup() {
-    if (!runtime_ready || !menuTask) {
+    if (!runtime_ready || !sessionState) {
         return;
     }
     // A thin client has no local gamers, but it still samples its own pad for
@@ -1673,7 +1653,6 @@ void GpfRuntimeNode::apply_controller_setup() {
                 SideSelection keyboard;
                 keyboard.controllerID = 0;
                 keyboard.joystickID = 0;
-                keyboard.controllerImage = 0;
                 keyboard.side = -1;
                 keyboard.confirmed = true;
                 sides.push_back(keyboard);
@@ -1684,14 +1663,13 @@ void GpfRuntimeNode::apply_controller_setup() {
                 SideSelection selection;
                 selection.controllerID = (int)i;
                 selection.joystickID = (SDL_JoystickID)entry.stable_id;
-                selection.controllerImage = 0;
                 selection.side = entry.side;
                 selection.confirmed = true;
                 sides.push_back(selection);
             }
         }
     }
-    menuTask->SetControllerSetup(sides);
+    sessionState->SetControllerSetup(sides);
 }
 
 void GpfRuntimeNode::step_one_tick() {
@@ -1719,7 +1697,7 @@ void GpfRuntimeNode::step_one_tick() {
     gameTask->ProcessPhase();
     // The menu task is not ticking during a match, so drain queued in-match
     // plan commits/broadcasts on the game thread here.
-    if (menuTask) menuTask->ProcessNetworkPlanEditsNow();
+    if (sessionState) sessionState->ProcessNetworkPlanEditsNow();
     // F2 debug, matching Match::Process: keep the non-human outfield team
     // parked off the pitch for every processed tick while the toggle is on.
     if (park_opponents && !match->GetPause()) {
@@ -2145,10 +2123,10 @@ Array GpfRuntimeNode::debug_get_formation(int team_id) const {
 
 Dictionary GpfRuntimeNode::debug_get_plan(int team_id) const {
     Dictionary result;
-    if (!menuTask || team_id < 0 || team_id > 1) {
+    if (!sessionState || team_id < 0 || team_id > 1) {
         return result;
     }
-    MatchData *data = menuTask->GetMatchData();
+    MatchData *data = sessionState->GetMatchData();
     if (!data) {
         return result;
     }
@@ -3021,8 +2999,8 @@ bool GpfRuntimeNode::swap_squad_players(int team_id, int first_player_id, int se
 
 PackedInt32Array GpfRuntimeNode::debug_get_plan_order(int team_id) {
     PackedInt32Array result;
-    if (!menuTask || team_id < 0 || team_id > 1) return result;
-    MatchData *data = menuTask->GetMatchData();
+    if (!sessionState || team_id < 0 || team_id > 1) return result;
+    MatchData *data = sessionState->GetMatchData();
     if (!data) return result;
     TeamData *team = data->GetTeamData(team_id);
     if (!team) return result;
@@ -3485,8 +3463,8 @@ void open_football_shutdown_runtime() {
     // globals (a live Match included) while the managers and systems their
     // destructors reach into are still alive. Releasing them later, during CRT
     // teardown after blunted::Exit(), faults when a match was left running.
-    gameTask.reset();  // GameTask::Exit() stops the match and menu scene
-    menuTask.reset();
+    gameTask.reset();  // GameTask::Exit() stops the match
+    sessionState.reset();
     if (greenPilon) { greenPilon->Exit(); greenPilon.reset(); }
     if (bluePilon) { bluePilon->Exit(); bluePilon.reset(); }
     if (yellowPilon) { yellowPilon->Exit(); yellowPilon.reset(); }
@@ -3494,8 +3472,6 @@ void open_football_shutdown_runtime() {
     if (smallDebugCircle1) { smallDebugCircle1->Exit(); smallDebugCircle1.reset(); }
     if (smallDebugCircle2) { smallDebugCircle2->Exit(); smallDebugCircle2.reset(); }
     if (largeDebugCircle) { largeDebugCircle->Exit(); largeDebugCircle.reset(); }
-    debugImage.reset();
-    debugOverlay.reset();
     scene2D.reset();
     scene3D.reset();
     ShutdownGameContext();  // controllers, config, db

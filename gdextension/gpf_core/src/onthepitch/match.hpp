@@ -18,12 +18,7 @@
 #include "keeper/keeperlogic.hpp"
 #include "net/netsim.hpp"
 
-#include "../menu/menutask.hpp"
-
-#include "utils/gui2/widgets/caption.hpp"
-#include "../menu/ingame/scoreboard.hpp"
-#include "../menu/ingame/radar.hpp"
-#include "../menu/ingame/tacticsdebug.hpp"
+#include "../session/gpf_session_state.hpp"
 
 #include "scene/objects/camera.hpp"
 #include "scene/objects/sound.hpp"
@@ -620,18 +615,10 @@ class Match {
 
     std::vector<MentalImage*> mentalImages; // [index] == index * 10 ms ago ([0] == now)
 
-    Gui2ScoreBoard *scoreboard;
-    Gui2Radar *radar;
-    Gui2TacticsDebug *tacticsDebug;
-    Gui2Caption *messageCaption;
     unsigned long messageCaptionRemoveTime_ms;
-    // Set-piece taker menu prompt (#30): a plain-text hint over the pitch while a local human takes
-    // a set piece and has not started the kick yet.
-    Gui2Caption *setPieceTakerHintCaption;
     bool setPieceTakerHintVisible;
     std::string setPieceTakerHintText;
     static const int substitutionCaptionCount = 6;
-    Gui2Caption *substitutionCaptions[substitutionCaptionCount];
     unsigned long substitutionCaptionRemoveTime_ms;
     std::string lastSpamMessage;      // host: last SpamMessage, relayed in snapshots
     int lastSpamMessageTime_ms;
@@ -734,7 +721,7 @@ class Match {
 
     SetPiecePresentation *setPiecePresentation;
 
-    boost::shared_ptr<MenuTask> menuTask;
+    boost::shared_ptr<GpfSessionState> sessionState;
 
     boost::shared_ptr<Scene3D> scene3D;
 

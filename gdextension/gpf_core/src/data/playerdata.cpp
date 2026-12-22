@@ -4,49 +4,9 @@
 
 #include "playerdata.hpp"
 
-#include "utils/database.hpp"
-
 #include "base/utils.hpp"
 
 #include "../main.hpp"
-
-PlayerData::PlayerData(int playerDatabaseID) : databaseID(playerDatabaseID) {
-
-  DatabaseResult *result = GetDB()->Query("select firstname, lastname, role, base_stat, profile_xml, age, skincolor, hairstyle, haircolor, height, tm_id, strong_foot from players where id = " + int_to_str(databaseID) + " limit 1");
-
-  raw.databaseID = playerDatabaseID;
-  raw.baseStat = 0.0f;
-  raw.age = 15;
-  raw.skinColor = int(round(random(1, 4)));
-  raw.hairStyle = "short01";
-  raw.hairColor = "darkblonde";
-  raw.height = 1.8f;
-
-  for (unsigned int c = 0; c < result->data.at(0).size(); c++) {
-    if (result->header.at(c).compare("firstname") == 0) raw.firstName = result->data.at(0).at(c);
-    if (result->header.at(c).compare("lastname") == 0) raw.lastName = result->data.at(0).at(c);
-    if (result->header.at(c).compare("role") == 0) raw.roleString = result->data.at(0).at(c);
-    if (result->header.at(c).compare("base_stat") == 0) raw.baseStat = atof(result->data.at(0).at(c).c_str());
-    if (result->header.at(c).compare("profile_xml") == 0) raw.profileXml = result->data.at(0).at(c);
-    if (result->header.at(c).compare("age") == 0) raw.age = atoi(result->data.at(0).at(c).c_str());
-    if (result->header.at(c).compare("skincolor") == 0) raw.skinColor = atoi(result->data.at(0).at(c).c_str());
-    if (result->header.at(c).compare("hairstyle") == 0) raw.hairStyle = result->data.at(0).at(c);
-    if (result->header.at(c).compare("haircolor") == 0) raw.hairColor = result->data.at(0).at(c);
-    if (result->header.at(c).compare("tm_id") == 0) raw.tmId = atoi(result->data.at(0).at(c).c_str());
-    if (result->header.at(c).compare("strong_foot") == 0) raw.strongFoot = atoi(result->data.at(0).at(c).c_str());
-    if (result->header.at(c).compare("height") == 0) {
-      float parsedHeight = atof(result->data.at(0).at(c).c_str());
-      // NULL/empty or implausible values (scraper artifacts) would give
-      // zMultiplier == 0 and collapse the fullbody model: invisible body with
-      // the hairstyle lying flat on the pitch. Keep the default instead.
-      if (parsedHeight >= 1.4f && parsedHeight <= 2.3f) raw.height = parsedHeight;
-    }
-  }
-
-  delete result;
-
-  Init();
-}
 
 PlayerData::PlayerData(const PlayerDataRaw &source) : databaseID(source.databaseID), raw(source) {
   Init();

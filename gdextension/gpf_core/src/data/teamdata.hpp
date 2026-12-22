@@ -56,7 +56,6 @@ struct TeamDataRaw {
 class TeamData {
 
   public:
-    TeamData(int teamDatabaseID);
     TeamData(const TeamDataRaw &raw);
     virtual ~TeamData();
 
@@ -88,10 +87,6 @@ class TeamData {
     int SuggestRoleSlot(e_TeamRole role);
 
     const TeamDataRaw &GetRaw() const { return raw; }
-
-    void SaveLineup();
-    void SaveTactics();
-    void Save();
 
   protected:
     void InitFromRaw();

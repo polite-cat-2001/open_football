@@ -9,12 +9,11 @@
 #include "types/thread.hpp"
 
 #include "onthepitch/match.hpp"
-#include "menu/menuscene.hpp"
 
 #include "hid/keyboard.hpp"
 #include "hid/gamepad.hpp"
 
-#include "menu/menutask.hpp"
+#include "session/gpf_session_state.hpp"
 
 #include "net/netmatchsession.hpp"
 
@@ -64,8 +63,6 @@ class UploadFullbodyModel : public Command {
 enum e_GameTaskMessage {
   e_GameTaskMessage_StartMatch,
   e_GameTaskMessage_StopMatch,
-  e_GameTaskMessage_StartMenuScene,
-  e_GameTaskMessage_StopMenuScene,
   e_GameTaskMessage_None
 };
 
@@ -84,7 +81,6 @@ class GameTask : public IUserTask {
     virtual void PutPhase();
 
     Match *GetMatch() { return match; }
-    MenuScene *GetMenuScene() { return menuScene; }
     // Read-only view of the network match state for the menu layer (overlay).
     NetMatchSession *GetNetSession() { return &netSession; }
 
@@ -102,10 +98,8 @@ class GameTask : public IUserTask {
 
   protected:
     Match *match;
-    MenuScene *menuScene;
 
     boost::timed_mutex matchPutBufferMutex;
-    boost::mutex menuSceneLifetimeMutex;
 
     boost::shared_ptr<Scene3D> scene3D;
 

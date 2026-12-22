@@ -40,10 +40,6 @@
 #include "loaders/imageloader.hpp"
 #include "loaders/wavloader.hpp"
 
-#include "utils/console.hpp"
-
-#include "SDL3_ttf/SDL_ttf.h"
-
 namespace boost {
   void assertion_failed(char const * expr, char const * function, char const * file, long line) {
     char errorString[256];
@@ -119,8 +115,6 @@ namespace blunted {
     wavLoader = new WAVLoader();
     soundBufferResourceManager->RegisterLoader("wav", wavLoader);
 
-    TTF_Init();
-
 
     // initialize scheduler
 
@@ -193,7 +187,6 @@ namespace blunted {
     EnvironmentManager::GetInstance().Pause_ms(1000);
     EnvironmentManager::GetInstance().Destroy();
 
-    TTF_Quit();
     SDL_Quit();
 
     LogClose();

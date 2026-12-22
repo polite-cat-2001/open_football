@@ -41,7 +41,6 @@ struct PlayerDataRaw {
 class PlayerData {
 
   public:
-    PlayerData(int playerDatabaseID);
     PlayerData(const PlayerDataRaw &raw);
     PlayerData();
     virtual ~PlayerData();

@@ -8,15 +8,13 @@
 #include "blunted.hpp"
 
 #include "gametask.hpp"
-#include "menu/menutask.hpp"
+#include "session/gpf_session_state.hpp"
+#include "scene/scene2d/scene2d.hpp"
 #include "hid/ihidevice.hpp"
 
 #include "systems/graphics/graphics_system.hpp"
 
 #include "base/properties.hpp"
-
-#include "utils/database.hpp"
-#include "sqlite3.h"
 
 enum e_DebugMode {
   e_DebugMode_Off,
@@ -49,31 +47,23 @@ boost::shared_ptr<Scene2D> GetScene2D();
 boost::shared_ptr<Scene3D> GetScene3D();
 GraphicsSystem *GetGraphicsSystem();
 boost::shared_ptr<GameTask> GetGameTask();
-boost::shared_ptr<MenuTask> GetMenuTask();
+boost::shared_ptr<GpfSessionState> GetSessionState();
 
 bool IsReleaseVersion();
 bool Verbose();
 bool UpdateNonImportableDB();
 
-Database *GetDB();
 Properties *GetConfiguration();
 std::string GetActiveSaveDirectory();
 void SetActiveSaveDirectory(const std::string &dir);
 bool SuperDebug();
 e_DebugMode GetDebugMode();
-boost::intrusive_ptr<Image2D> GetDebugImage();
-boost::intrusive_ptr<Image2D> GetDebugOverlay();
-void GetDebugOverlayCoord(Match *match, const Vector3 &worldPos, int &x, int &y);
-
-extern boost::intrusive_ptr<Image2D> debugImage;
-extern boost::intrusive_ptr<Image2D> debugOverlay;
 
 extern GraphicsSystem *graphicsSystem;
 extern boost::shared_ptr<Scene2D> scene2D;
 extern boost::shared_ptr<Scene3D> scene3D;
 extern boost::shared_ptr<GameTask> gameTask;
-extern boost::shared_ptr<MenuTask> menuTask;
-extern Database *db;
+extern boost::shared_ptr<GpfSessionState> sessionState;
 extern Properties *config;
 extern std::vector<IHIDevice*> controllers;
 extern std::string configFile;

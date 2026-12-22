@@ -77,7 +77,7 @@ void Team::InitPlayers(boost::intrusive_ptr<Node> fullbodyNode, std::map<Vector3
   playerNode->SetLocalMode(e_LocalMode_Absolute);
 
   activePlayerCount = playerNum;
-  kitNumber = GetMenuTask()->GetTeamKitNum(GetID());
+  kitNumber = GetSessionState()->GetTeamKitNum(GetID());
 
   Log(e_Notice, "Team", "Team", "Creating players");
 

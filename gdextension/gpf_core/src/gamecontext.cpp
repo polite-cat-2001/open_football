@@ -44,7 +44,7 @@ boost::shared_ptr<Scene2D> scene2D;
 boost::shared_ptr<Scene3D> scene3D;
 
 boost::shared_ptr<GameTask> gameTask;
-boost::shared_ptr<MenuTask> menuTask;
+boost::shared_ptr<GpfSessionState> sessionState;
 
 boost::intrusive_ptr<Geometry> greenPilon;
 boost::intrusive_ptr<Geometry> bluePilon;
@@ -55,11 +55,7 @@ boost::intrusive_ptr<Geometry> smallDebugCircle1;
 boost::intrusive_ptr<Geometry> smallDebugCircle2;
 boost::intrusive_ptr<Geometry> largeDebugCircle;
 
-Database *db = nullptr;
 Properties *config;
-
-boost::intrusive_ptr<Image2D> debugImage;
-boost::intrusive_ptr<Image2D> debugOverlay;
 
 std::vector<IHIDevice*> controllers;
 
@@ -89,12 +85,8 @@ boost::shared_ptr<GameTask> GetGameTask() {
   return gameTask;
 }
 
-boost::shared_ptr<MenuTask> GetMenuTask() {
-  return menuTask;
-}
-
-Database *GetDB() {
-  return db;
+boost::shared_ptr<GpfSessionState> GetSessionState() {
+  return sessionState;
 }
 
 Properties *GetConfiguration() {
@@ -128,25 +120,6 @@ bool SuperDebug() {
 
 e_DebugMode GetDebugMode() {
   return debugMode;
-}
-
-boost::intrusive_ptr<Image2D> GetDebugImage() {
-  return debugImage;
-}
-
-boost::intrusive_ptr<Image2D> GetDebugOverlay() {
-  return debugOverlay;
-}
-
-void GetDebugOverlayCoord(Match *match, const Vector3 &worldPos, int &x, int &y) {
-  Vector3 proj = GetProjectedCoord(worldPos, match->GetCamera());
-  int dud1, dud2;
-  GetMenuTask()->GetWindowManager()->GetCoordinates(proj.coords[0], proj.coords[1], 1, 1, x, y, dud1, dud2);
-
-  int contextW, contextH, bpp;
-  GetScene2D()->GetContextSize(contextW, contextH, bpp);
-  x = clamp(x, 0, contextW - 1);
-  y = clamp(y, 0, contextH - 1);
 }
 
 int PredictFrameTimeToGo_ms(int frameCount) {
@@ -198,7 +171,6 @@ bool InitGameSystems(Properties &cfg) {
 
 bool InitGameContext(Properties &cfg) {
   config = &cfg;
-  db = nullptr;
 
 #ifndef __APPLE__
   // macOS creates the graphics/audio systems (and the GL window) on the main
@@ -319,5 +291,4 @@ void ShutdownGameContext() {
   controllers.clear();
 
   if (config) delete config; config = NULL;
-  if (db) delete db; db = NULL;
 }
