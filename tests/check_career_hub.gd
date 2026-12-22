@@ -280,8 +280,48 @@ func _run() -> void:
 	hub._input(e_key)
 	await _frames(4)
 	var office_view = hub.get_node("Design/PanelWrap/Body/OfficeView")
+	var season_view = hub.get_node("Design/PanelWrap/Body/SeasonView")
 	_check(tab_bar.get_active_tab() == 3 and office_view.visible and not placeholder.visible,
 		"E on the transfers strip pages to Office")
+	_check(tab_bar.get_tab_button(3).has_focus() and not office_view.board_tile().has_focus(),
+		"paging from the strip onto Office keeps focus on the Office tab")
+	# Sideways navigation across the whole top strip must keep focus on the strip
+	# on every section, including Office and Season.
+	nav.moved.emit(Vector2i.RIGHT)
+	await _frames(4)
+	_check(tab_bar.get_active_tab() == 4 and season_view.visible
+		and tab_bar.get_tab_button(4).has_focus()
+		and not season_view.calendar_tile().has_focus(),
+		"Right on the strip onto Season keeps focus on the Season tab")
+	nav.moved.emit(Vector2i.LEFT)
+	await _frames(4)
+	_check(tab_bar.get_active_tab() == 3 and tab_bar.get_tab_button(3).has_focus()
+		and not office_view.board_tile().has_focus(),
+		"Left on the strip back to Office keeps focus on the Office tab")
+	nav.moved.emit(Vector2i.DOWN)
+	await _frames(3)
+	_check(office_view.board_tile().has_focus(),
+		"Down from the Office tab enters the first Office tile")
+	nav.moved.emit(Vector2i.UP)
+	await _frames(3)
+	_check(tab_bar.get_tab_button(3).has_focus(),
+		"Up from the top row of Office returns focus to the Office tab")
+	nav.moved.emit(Vector2i.RIGHT)
+	await _frames(4)
+	_check(tab_bar.get_active_tab() == 4 and tab_bar.get_tab_button(4).has_focus(),
+		"Right after returning to the Office tab moves to Season without stealing focus")
+	nav.moved.emit(Vector2i.DOWN)
+	await _frames(3)
+	_check(season_view.calendar_tile().has_focus(),
+		"Down from the Season tab enters the first Season tile")
+	nav.moved.emit(Vector2i.UP)
+	await _frames(3)
+	_check(tab_bar.get_tab_button(4).has_focus(),
+		"Up from the top row of Season returns focus to the Season tab")
+	nav.moved.emit(Vector2i.LEFT)
+	await _frames(4)
+	_check(tab_bar.get_active_tab() == 3 and tab_bar.get_tab_button(3).has_focus(),
+		"Left after returning to the Season tab moves to Office without stealing focus")
 	var q_key := InputEventKey.new()
 	q_key.keycode = KEY_Q
 	q_key.physical_keycode = KEY_Q
