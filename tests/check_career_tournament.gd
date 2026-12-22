@@ -56,7 +56,8 @@ func _run() -> void:
 	_check((league.get("rows", []) as Array).size() == 20,
 		"the league table lists all twenty clubs")
 	var markers: Array = league.get("markers", [])
-	_check(_has_marker(markers, "UCL"), "the league marks the UCL places")
+	_check(_has_marker(markers, TournamentNames.short_label("CL")),
+		"the league marks the top continental places")
 	_check(_has_marker(markers, "Relegation"), "the league marks relegation")
 	_check(str(league.get("note", "")).contains("Cup winner"),
 		"the cup winner goes in the legend note")
@@ -285,7 +286,7 @@ func _run() -> void:
 				"the regular table is marked final")
 			_check(_has_marker(split_qualifying.get("markers", []), "Relegation"),
 				"the qualifying table keeps its relegation zone")
-			_check(_has_marker(split_champ.get("markers", []), "UCL"),
+			_check(_has_marker(split_champ.get("markers", []), TournamentNames.short_label("CL")),
 				"the ranking table keeps the European zones")
 			_check((split_regular.get("markers", []) as Array).is_empty(),
 				"the regular table has no invented zones")

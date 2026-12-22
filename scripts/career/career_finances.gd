@@ -729,7 +729,12 @@ static func _club_prestige_estimate(career: Career, catalog: TeamCatalog) -> int
 static func _competition_info(career: Career, fixture: Dictionary) -> Dictionary:
 	var comp_id := str(fixture.get("competition", career.league_id))
 	if comp_id.is_empty() or comp_id == career.league_id:
-		return {"kind": "league", "id": career.league_id, "label": career.league_id, "entry": {}}
+		return {
+			"kind": "league",
+			"id": career.league_id,
+			"label": TournamentNames.label(career.league_id, career.league_id),
+			"entry": {},
+		}
 	var comps = career.data.get("competitions", [])
 	if comps is Array:
 		for item in comps:
@@ -738,7 +743,7 @@ static func _competition_info(career: Career, fixture: Dictionary) -> Dictionary
 				return {
 					"kind": k,
 					"id": comp_id,
-					"label": str(item.get("label", comp_id)),
+					"label": TournamentNames.label(comp_id, str(item.get("label", comp_id))),
 					"entry": item,
 				}
 	var stage := str(fixture.get("stage", ""))
@@ -748,11 +753,11 @@ static func _competition_info(career: Career, fixture: Dictionary) -> Dictionary
 		return {
 			"kind": "continental",
 			"id": comp_id,
-			"label": comp_id,
+			"label": TournamentNames.label(comp_id, comp_id, conf),
 			"confederation": conf,
 			"entry": {},
 		}
-	return {"kind": "cup", "id": comp_id, "label": comp_id, "entry": {}}
+	return {"kind": "cup", "id": comp_id, "label": TournamentNames.label(comp_id, comp_id), "entry": {}}
 
 
 static func _cup_prize(career: Career, catalog: TeamCatalog, comp_info: Dictionary,

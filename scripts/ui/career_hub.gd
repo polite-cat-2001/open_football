@@ -2855,24 +2855,19 @@ func _matchday_data() -> Dictionary:
 
 func _competition_name(comp_id: String) -> String:
 	if comp_id.is_empty() or comp_id == _career.league_id:
-		return _league_name()
-	match comp_id:
-		"UCL":
-			return "UEFA Champions League"
-		"UEL":
-			return "UEFA Europa League"
-		"UECL":
-			return "UEFA Conference League"
+		return TournamentNames.label(_career.league_id, _league_name())
+	var fallback := comp_id
 	for entry in _career.data.get("competitions", []):
 		if entry is Dictionary and str((entry as Dictionary).get("id", "")) == comp_id:
 			var lbl := str((entry as Dictionary).get("label", (entry as Dictionary).get("name", "")))
 			if not lbl.is_empty():
-				return lbl
-	if CareerSession.catalog != null:
+				fallback = lbl
+				break
+	if fallback == comp_id and CareerSession.catalog != null:
 		var lg := CareerSession.catalog.league_by_id(comp_id)
 		if not lg.is_empty() and not str(lg.get("name", "")).is_empty():
-			return str(lg.get("name", ""))
-	return comp_id
+			fallback = str(lg.get("name", ""))
+	return TournamentNames.label(comp_id, fallback)
 
 
 func _league_clubs() -> Array:

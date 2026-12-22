@@ -845,12 +845,14 @@ static func _is_league_fixture(career: Career, fixture: Dictionary) -> bool:
 
 
 static func _competition_label(career: Career, competition_id: String) -> String:
+	var fallback := competition_id
 	var entries = career.data.get("competitions")
 	if entries is Array:
 		for entry in entries:
 			if str(entry.get("id", "")) == competition_id:
-				return str(entry.get("label", competition_id))
-	return competition_id
+				fallback = str(entry.get("label", competition_id))
+				break
+	return TournamentNames.label(competition_id, fallback)
 
 
 static func _stage_fixtures(career: Career, stage_id: String, group := -1) -> Array:

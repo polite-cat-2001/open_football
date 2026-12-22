@@ -110,7 +110,7 @@ static func build_season(catalog: TeamCatalog, league_id: String, club_ids: Arra
 		var end := str(cup_window[1])
 		var entry := {
 			"id": str(competition_id), "kind": "cup",
-			"label": str(record.get("label", competition_id)),
+			"label": TournamentNames.label(str(competition_id), str(record.get("label", competition_id))),
 			"country": str(record.get("country", "")),
 			"entrants": field, "rounds": rounds, "winner": null,
 			"runner_up": null, "tiebreak": record.get("tiebreak", {}), "dates": [],
@@ -315,7 +315,7 @@ static func _super_entry(record: Dictionary, competition_id: String,
 		rounds = [{"name": "semi", "legs": 1}, {"name": "final", "legs": 1}]
 	return {
 		"id": str(competition_id), "kind": "super_cup",
-		"label": str(record.get("label", competition_id)),
+		"label": TournamentNames.label(str(competition_id), str(record.get("label", competition_id))),
 		"country": str(record.get("country", "")),
 		"entrants": entrants, "rounds": rounds, "winner": null,
 		"runner_up": null, "tiebreak": record.get("tiebreak", {}), "dates": [],

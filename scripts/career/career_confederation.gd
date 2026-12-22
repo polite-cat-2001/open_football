@@ -11,7 +11,7 @@ extends RefCounted
 
 const FORMATS := {
 	"CONCACAF:CCL": {
-		"label": "CONCACAF Champions Cup",
+		"label": "North Cup",
 		"rounds": [
 			{"name": "round_one", "legs": 2, "window": ["02-03", "02-26"]},
 			{"name": "round_of_16", "legs": 2, "window": ["03-10", "03-19"]},
@@ -21,7 +21,7 @@ const FORMATS := {
 		],
 	},
 	"AFC:ACLE": {
-		"label": "AFC Champions League Elite",
+		"label": "Asia Cup",
 		"rounds": [
 			{"name": "playoff", "legs": 1, "window": ["08-11", "08-12"],
 				"region_bracket": true,
@@ -40,7 +40,7 @@ const FORMATS := {
 		],
 	},
 	"AFC:ACL2": {
-		"label": "AFC Champions League Two",
+		"label": "Asia Shield",
 		"rounds": [
 			{"name": "preliminary", "legs": 1, "window": ["08-12", "08-20"],
 				"drop": {"to": "AFCP", "entry": "group_stage", "count": 3}},
@@ -59,7 +59,7 @@ const FORMATS := {
 		],
 	},
 	"AFC:AFCP": {
-		"label": "AFC Challenge League",
+		"label": "Asia Plate",
 		"rounds": [
 			{"name": "preliminary", "legs": 1, "window": ["08-12", "08-20"],
 				"region_bracket": true},
@@ -76,7 +76,7 @@ const FORMATS := {
 		],
 	},
 	"CONMEBOL:CLI": {
-		"label": "Copa Libertadores",
+		"label": "Copa Sur",
 		"rounds": [
 			{"name": "first_stage", "legs": 1, "window": ["02-03", "02-12"]},
 			{"name": "second_stage", "legs": 2, "window": ["02-17", "02-26"]},
@@ -92,13 +92,13 @@ const FORMATS := {
 		],
 	},
 	"CONMEBOL:RECO": {
-		"label": "Recopa Sudamericana",
+		"label": "Recopa Sur",
 		"rounds": [
 			{"name": "final", "legs": 2, "window": ["02-10", "02-24"]},
 		],
 	},
 	"CONMEBOL:CS": {
-		"label": "Copa Sudamericana",
+		"label": "Copa Plata",
 		"rounds": [
 			{"name": "first_stage", "legs": 1, "window": ["03-03", "03-05"]},
 			{"name": "group_stage", "legs": 0, "window": ["04-07", "05-28"],
@@ -172,7 +172,8 @@ static func first_season(confederation: String, season_start: String) -> Diction
 			"entries": entry.get("entries", {}),
 			"missing": entry.get("missing", []),
 			"regions": entry.get("regions", {}),
-			"label": str(entry.get("label", competition)),
+			"label": TournamentNames.label(format_key(confederation, str(competition)),
+				str(entry.get("label", competition)), confederation),
 		}
 	return {
 		"season": str(block.get("season", "")),
@@ -253,8 +254,9 @@ static func build(catalog: TeamCatalog, confederation: String, entries: Dictiona
 			var cid := str(club_id)
 			ratings[cid] = float(bs.get(cid, 55.0))
 		competitions[competition] = {
-			"label": str(FORMATS[format_key(confederation, competition)].get(
-				"label", competition)),
+			"label": TournamentNames.label(format_key(confederation, str(competition)),
+				str(FORMATS[format_key(confederation, competition)].get("label", competition)),
+				confederation),
 			"rounds": FORMATS[format_key(confederation, competition)].get("rounds", []),
 			"entries": clubs,
 			"ratings": ratings,

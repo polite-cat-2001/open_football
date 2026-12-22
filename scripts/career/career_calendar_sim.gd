@@ -422,12 +422,15 @@ static func _inbox_count(career: Career) -> int:
 
 
 static func _competition_label(career: Career, catalog: TeamCatalog, comp_id: String) -> String:
+	var fallback := comp_id
 	var entries = career.data.get("competitions")
 	if entries is Array:
 		for e in entries:
 			if e is Dictionary and str((e as Dictionary).get("id", "")) == comp_id:
-				return str((e as Dictionary).get("label", comp_id))
-	var lg := catalog.league_by_id(comp_id)
-	if not lg.is_empty():
-		return str(lg.get("name", comp_id))
-	return comp_id
+				fallback = str((e as Dictionary).get("label", comp_id))
+				break
+	if fallback == comp_id and catalog != null:
+		var lg := catalog.league_by_id(comp_id)
+		if not lg.is_empty():
+			fallback = str(lg.get("name", comp_id))
+	return TournamentNames.label(comp_id, fallback)
