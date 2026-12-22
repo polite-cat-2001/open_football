@@ -614,7 +614,8 @@ func _show(view: String, payload: Dictionary) -> void:
 		_open_screen(target, next, payload)
 		_layout()
 		view_changed.emit()
-		call_deferred("focus_initial")
+		if target != "hub" or not _shell_focused:
+			focus_initial()
 		return
 
 	var tr := get_node_or_null("/root/UiTransition") if is_inside_tree() else null
@@ -637,7 +638,8 @@ func _show(view: String, payload: Dictionary) -> void:
 			next.scale = Vector2.ONE
 		_busy = false
 		view_changed.emit()
-		call_deferred("focus_initial")
+		if target != "hub" or not _shell_focused:
+			focus_initial()
 		return
 
 	_busy = true
@@ -661,7 +663,7 @@ func _show(view: String, payload: Dictionary) -> void:
 	next.visible = true
 	next.modulate.a = 0.0
 	next.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
-	if not _shell_focused:
+	if target != "hub" or not _shell_focused:
 		focus_initial()
 	if next == _landing:
 		_snap_landing()

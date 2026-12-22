@@ -249,6 +249,10 @@ func _ready() -> void:
 		_career.hub_tab = "office"
 	_tab = maxi(0, CareerHubModel.TAB_IDS.find(_career.hub_tab))
 	tab_bar.select_tab(_tab, false)
+	_zone = Zone.TABS
+	transfers_view.set_shell_focused(true)
+	office_view.set_shell_focused(true)
+	season_view.set_shell_focused(true)
 	_apply_tab()
 	_layout()
 	get_viewport().size_changed.connect(_layout)
@@ -721,6 +725,9 @@ func _on_bar_focused() -> void:
 	_zone = Zone.TABS
 	if _tab_id() == "squad" and squad_view.visible:
 		squad_view.blur()
+	transfers_view.set_shell_focused(true)
+	office_view.set_shell_focused(true)
+	season_view.set_shell_focused(true)
 	_update_hints()
 
 func _on_tile_focused() -> void:
