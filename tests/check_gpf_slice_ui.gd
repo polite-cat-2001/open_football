@@ -134,11 +134,11 @@ func _run() -> void:
 		"Alt+X brings the text HUD back")
 	var nameplates: Dictionary = actors.get("player_labels")
 	var controlled_id := int(actors.get("controlled_id"))
-	var controlled_label := nameplates.get(controlled_id) as Label3D
-	var other_label: Label3D = null
+	var controlled_label := nameplates.get(controlled_id) as Label
+	var other_label: Label = null
 	for id in nameplates:
 		if int(id) != controlled_id:
-			other_label = nameplates[id] as Label3D
+			other_label = nameplates[id] as Label
 			break
 	_check(nameplates.size() == 22 and controlled_label != null
 		and not controlled_label.text.is_empty(), "nameplates carry player surnames")

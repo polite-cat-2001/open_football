@@ -692,7 +692,13 @@ func _process(delta: float) -> void:
 	replay.on_snapshot(snap)
 	actors.update_reticle(snap)
 	actors.apply_park_visibility(snap)
-	actors.set_labels_visible(not camera_rig.stadium)
+	actors.set_labels_visible(not camera_rig.stadium and not replay.is_active())
+	var piece := int(snap.get("set_piece_type", 0))
+	if piece == 0:
+		piece = int(snap.get("referee_set_piece", 0))
+	var close_labels := bool(snap.get("shootout_active", false)) \
+		or (bool(snap.get("in_set_piece", false)) and piece in [2, 3, 4, 6])
+	actors.update_labels(camera, close_labels)
 	hud.apply_snapshot(snap, actors.get_controlled(), actors.count(), camera_rig.stadium,
 		environment_view.lighting_name())
 	_update_charge_bar(snap, poses)
