@@ -1284,7 +1284,8 @@ bool GpfRuntimeNode::start_runtime() {
         root = "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data";
     }
     std::filesystem::path data_path(root.utf8().get_data());
-    if (!is_nonempty_file(data_path / "databases" / "default" / "database.sqlite")) {
+    if (!is_nonempty_file(data_path / "databases" / "default" / "open_football.sqlite") &&
+        !is_nonempty_file(data_path / "databases" / "default" / "database.sqlite")) {
         runtime_failed = true;
         last_error = "GPF data root not found: " + root;
         UtilityFunctions::printerr(last_error);

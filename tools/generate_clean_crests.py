@@ -15,10 +15,14 @@ Full build mode (Ticket 11) will invoke the same deterministic renderers for all
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import hashlib
+import json
 import math
 import os
 import re
+import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
@@ -933,16 +937,139 @@ def run_sample(sample_count: int, out_dir: Path) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------
+# Full Clean-Base Build (Ticket 11)
+# ---------------------------------------------------------------------------
+
+def _render_club_worker(task: tuple[int, str, str, str, str]) -> int:
+    tid, short, c1, c2, dst_str = task
+    img, _meta = render_club_crest(tid, short, c1, c2, CREST_SIZE)
+    img.save(dst_str, "PNG", optimize=False, compress_level=6)
+    return tid
+
+
+def _render_tournament_worker(task: tuple[str, str, str, str, str]) -> str:
+    cid, label, short_lbl, dst_norm, dst_out = task
+    normal, outlined = render_tournament_badge(cid, label, short_lbl, TOURNAMENT_SIZE)
+    normal.save(dst_norm, "PNG", optimize=False, compress_level=6)
+    outlined.save(dst_out, "PNG", optimize=False, compress_level=6)
+    return cid
+
+
+def _short_code_for_comp(comp_id: str, label: str, maps_short: str = "") -> str:
+    if maps_short:
+        return maps_short[:4]
+    cleaned = re.sub(r"[^A-Za-z0-9]", "", comp_id.upper())
+    if 1 <= len(cleaned) <= 4:
+        return cleaned
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", label) if w]
+    if len(words) >= 2:
+        return (words[0][0] + words[1][0] + (words[2][0] if len(words) >= 3 else "")).upper()[:4]
+    return (cleaned[:4] or "CUP")
+
+
+def run_full_build(
+    db_path: Path,
+    out_data: Path,
+    competitions_path: Path | None,
+    workers: int,
+) -> int:
+    t0 = time.perf_counter()
+    emblems_dir = out_data / "raster" / "teams_emblems"
+    tourn_dir = out_data / "raster" / "tournaments"
+    tourn_out_dir = out_data / "raster" / "tournaments_outline"
+    emblems_dir.mkdir(parents=True, exist_ok=True)
+    tourn_dir.mkdir(parents=True, exist_ok=True)
+    tourn_out_dir.mkdir(parents=True, exist_ok=True)
+
+    # Read clubs and leagues from the built clean SQLite (read-only)
+    uri = db_path.resolve().as_uri() + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        clubs = list(
+            conn.execute(
+                "SELECT id, name, shortname, color1, color2 FROM teams WHERE league_id != 'NAT' ORDER BY id"
+            )
+        )
+        leagues = list(
+            conn.execute("SELECT id, name FROM leagues WHERE id != 'NAT' ORDER BY id")
+        )
+    finally:
+        conn.close()
+
+    # Load clean tournament short codes from tournaments_top.json
+    tmaps_path = SCRIPT_DIR / "clean_base_maps" / "tournaments_top.json"
+    tmaps = json.loads(tmaps_path.read_text(encoding="utf-8")) if tmaps_path.is_file() else {}
+    top_leagues = tmaps.get("leagues", {})
+    top_cups = tmaps.get("cups", {})
+    continental = tmaps.get("continental", {})
+
+    # Collect unique tournaments: all leagues + all competitions.json + 14 continental
+    tourn_map: dict[str, tuple[str, str]] = {}
+    for cid, entry in continental.items():
+        tourn_map[str(cid)] = (str(entry.get("name", cid)), str(entry.get("short_name", cid)))
+    for r in leagues:
+        lid = str(r["id"])
+        lbl = str(r["name"] or lid)
+        sh = str(top_leagues.get(lid, {}).get("short_name", ""))
+        tourn_map[lid] = (lbl, _short_code_for_comp(lid, lbl, sh))
+    if competitions_path is not None and competitions_path.is_file():
+        comp_data = json.loads(competitions_path.read_text(encoding="utf-8"))
+        for cid, entry in (comp_data.get("competitions") or {}).items():
+            cid_s = str(cid)
+            lbl = str(entry.get("label", cid_s)) if isinstance(entry, dict) else cid_s
+            sh = str(top_cups.get(cid_s, {}).get("short_name", ""))
+            tourn_map[cid_s] = (lbl, _short_code_for_comp(cid_s, lbl, sh))
+
+    club_tasks: list[tuple[int, str, str, str, str]] = []
+    for r in clubs:
+        tid = int(r["id"])
+        short = str(r["shortname"] or "").strip()
+        if not short:
+            short = re.sub(r"[^A-Za-z]", "", str(r["name"] or "FC")).upper()[:3] or "FC"
+        c1 = str(r["color1"] or "#1A3C80")
+        c2 = str(r["color2"] or "#F2F4F8")
+        club_tasks.append((tid, short, c1, c2, str(emblems_dir / f"{tid}.png")))
+
+    tourn_tasks: list[tuple[str, str, str, str, str]] = [
+        (cid, lbl, sh, str(tourn_dir / f"{cid}.png"), str(tourn_out_dir / f"{cid}.png"))
+        for cid, (lbl, sh) in sorted(tourn_map.items())
+    ]
+
+    max_workers = max(1, workers or (os.cpu_count() or 4))
+    with concurrent.futures.ProcessPoolExecutor(max_workers=max_workers) as pool:
+        for _ in pool.map(_render_club_worker, club_tasks, chunksize=32):
+            pass
+        for _ in pool.map(_render_tournament_worker, tourn_tasks, chunksize=16):
+            pass
+
+    elapsed = time.perf_counter() - t0
+    print(
+        f"Generated {len(club_tasks)} club crests (256x256) and "
+        f"{len(tourn_tasks)} tournament badge pairs (139x181) into {out_data / 'raster'} "
+        f"in {elapsed:.1f}s (workers={max_workers})"
+    )
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sample", type=int, default=0, help="Generate N sample crests + 5 tournament badges + contact_sheet.png")
-    parser.add_argument("--out", type=Path, default=Path(".scratch/patch-system-and-clean-base/preview_crests"), help="Output directory")
+    parser.add_argument("--out", type=Path, default=Path(".scratch/patch-system-and-clean-base/preview_crests"), help="Sample output directory")
+    parser.add_argument("--db", type=Path, default=None, help="Clean open_football.sqlite path for full raster build")
+    parser.add_argument("--competitions", type=Path, default=None, help="Clean competitions.json path for domestic cup badges")
+    parser.add_argument("--out-data", type=Path, default=None, help="Output data/ directory (writes raster/teams_emblems, tournaments, tournaments_outline)")
+    parser.add_argument("--workers", type=int, default=0, help="Worker processes for full build (0 = CPU count)")
     args = parser.parse_args()
 
     if args.sample > 0:
         return run_sample(args.sample, args.out)
 
-    print("Full clean-base crest generation will be enabled in Ticket 11 after contact sheet approval. Use --sample 20.")
+    if args.db is not None and args.out_data is not None:
+        return run_full_build(args.db, args.out_data, args.competitions, args.workers)
+
+    parser.error("Pass --sample <N> or (--db <clean_sqlite> --out-data <data_dir>)")
     return 1
 
 
