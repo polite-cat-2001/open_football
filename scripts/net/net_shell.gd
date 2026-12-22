@@ -60,6 +60,137 @@ static func action(tree: SceneTree, action_type, side: int = 0, value: int = 0,
 	return bool(node.net_action(action_type, side, value, value2))
 
 
+static func set_lobby_datapack(tree: SceneTree, datapack_id: String, datapack_hash: String) -> void:
+	var node := active_runtime(tree)
+	if node != null and node.has_method("set_lobby_datapack"):
+		node.call("set_lobby_datapack", datapack_id, datapack_hash)
+
+
+static func check_lobby_datapack(lobby_dict: Dictionary) -> Dictionary:
+	var host_id := str(lobby_dict.get("datapack_id", "")).strip_edges()
+	var host_hash := str(lobby_dict.get("datapack_hash", "")).strip_edges()
+	if host_id.is_empty():
+		return {
+			"mismatch": false,
+			"host_id": "",
+			"host_hash": "",
+			"can_switch": false,
+			"message": "",
+		}
+	var local_id := PatchRegistry.active_database_id()
+	var local_hash := PatchRegistry.active_database_hash()
+	var id_ok := (host_id == local_id)
+	var hash_ok := host_hash.is_empty() or local_hash.is_empty() or (host_hash == local_hash)
+	if id_ok and hash_ok:
+		return {
+			"mismatch": false,
+			"host_id": host_id,
+			"host_hash": host_hash,
+			"can_switch": false,
+			"message": "",
+		}
+	var can_switch := _can_switch_datapack(host_id, host_hash)
+	var msg := "Host uses datapack '%s' (%s). Match cannot start until both players use the same datapack." % [
+		host_id, host_hash if not host_hash.is_empty() else "no hash",
+	]
+	return {
+		"mismatch": true,
+		"host_id": host_id,
+		"host_hash": host_hash,
+		"can_switch": can_switch,
+		"message": msg,
+	}
+
+
+static func _can_switch_datapack(host_id: String, host_hash: String) -> bool:
+	if not PatchRegistry.has_database(host_id):
+		return false
+	if host_hash.is_empty():
+		return true
+	var cache_path := PatchRegistry.local_patches_root().path_join(PatchRegistry.HASH_CACHE_FILE)
+	if host_id == PatchRegistry.BUILTIN_DATABASE_ID:
+		var base_db := TeamCatalog.new().resolve_data_root().path_join(TeamCatalog.DATABASE_RELATIVE_PATH)
+		if not FileAccess.file_exists(base_db):
+			return false
+		return PatchStore.compute_file_hash16(base_db, cache_path) == host_hash
+	var p: Dictionary = PatchRegistry.patches_by_id().get(host_id, {})
+	var db_path := str(p.get("path", "")).path_join("database/open_football.sqlite")
+	if not FileAccess.file_exists(db_path):
+		return false
+	return PatchStore.compute_file_hash16(db_path, cache_path) == host_hash
+
+
+static func switch_to_datapack(datapack_id: String) -> bool:
+	if not PatchRegistry.has_database(datapack_id):
+		return false
+	var draft := PatchRegistry.current_load_order()
+	draft["active_database"] = datapack_id
+	return PatchRegistry.apply_and_reload(draft, false)
+
+
+static func build_datapack_banner(parent: Node, on_switch: Callable) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.name = "DatapackMismatchBanner"
+	panel.visible = false
+	panel.z_index = 60
+	panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	panel.offset_left = 40.0
+	panel.offset_right = -40.0
+	panel.offset_top = 16.0
+	panel.offset_bottom = 84.0
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.58, 0.14, 0.18, 0.96)
+	style.border_color = Color(1.0, 0.78, 0.35, 0.95)
+	style.set_border_width_all(2)
+	style.content_margin_left = 18.0
+	style.content_margin_right = 18.0
+	style.content_margin_top = 10.0
+	style.content_margin_bottom = 10.0
+	panel.add_theme_stylebox_override(&"panel", style)
+
+	var hbox := HBoxContainer.new()
+	hbox.name = "Row"
+	hbox.add_theme_constant_override(&"separation", 16)
+	panel.add_child(hbox)
+
+	var lbl := Label.new()
+	lbl.name = "Message"
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.add_theme_font_override(&"font", UiTheme.inter(600))
+	lbl.add_theme_font_size_override(&"font_size", 16)
+	lbl.add_theme_color_override(&"font_color", Color.WHITE)
+	hbox.add_child(lbl)
+
+	var btn := Button.new()
+	btn.name = "SwitchButton"
+	btn.text = "SWITCH DATAPACK"
+	btn.custom_minimum_size = Vector2(200.0, 40.0)
+	btn.add_theme_font_override(&"font", UiTheme.barlow(700))
+	btn.add_theme_font_size_override(&"font_size", 18)
+	btn.pressed.connect(on_switch)
+	hbox.add_child(btn)
+
+	parent.add_child(panel)
+	return panel
+
+
+static func update_datapack_banner(banner: PanelContainer, dp_check: Dictionary) -> void:
+	if banner == null:
+		return
+	var mismatch := bool(dp_check.get("mismatch", false))
+	banner.visible = mismatch
+	if not mismatch:
+		return
+	var lbl := banner.get_node_or_null("Row/Message") as Label
+	if lbl != null:
+		lbl.text = str(dp_check.get("message", ""))
+	var btn := banner.get_node_or_null("Row/SwitchButton") as Button
+	if btn != null:
+		btn.visible = bool(dp_check.get("can_switch", false))
+
+
 static func note_local_device(tree: SceneTree, kind: String, device_id: int) -> void:
 	# Record the last device the peer used so the match binds it (the host's
 	# NetMatchSession chooses the lobby 'device' type; the shell forwards its

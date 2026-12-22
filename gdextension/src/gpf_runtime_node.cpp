@@ -292,6 +292,8 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("net_join", "address", "port", "name"), &GpfRuntimeNode::net_join);
     ClassDB::bind_method(D_METHOD("net_leave"), &GpfRuntimeNode::net_leave);
     ClassDB::bind_method(D_METHOD("net_lobby"), &GpfRuntimeNode::net_lobby);
+    ClassDB::bind_method(D_METHOD("set_lobby_datapack", "datapack_id", "datapack_hash"),
+                         &GpfRuntimeNode::set_lobby_datapack);
     ClassDB::bind_method(D_METHOD("net_action", "action_type", "side", "value", "value2"),
                          &GpfRuntimeNode::net_action);
     ClassDB::bind_method(D_METHOD("net_commit_plan", "team_id", "ops"),
@@ -947,8 +949,20 @@ Dictionary GpfRuntimeNode::net_lobby() {
     lobby["list_scroll"] = list_scroll;
     lobby["match_difficulty"] = state.matchDifficulty;
     lobby["match_duration"] = state.matchDuration;
+    lobby["datapack_id"] = String::utf8(state.datapackId.c_str());
+    lobby["datapack_hash"] = String::utf8(state.datapackHash.c_str());
     result["lobby"] = lobby;
     return result;
+}
+
+void GpfRuntimeNode::set_lobby_datapack(const String &datapack_id, const String &datapack_hash) {
+    if (!net_server) return;
+    const CharString id_utf8 = datapack_id.utf8();
+    const CharString hash_utf8 = datapack_hash.utf8();
+    net_server->SetLobbyDatapack(
+        std::string(id_utf8.get_data(), id_utf8.length()),
+        std::string(hash_utf8.get_data(), hash_utf8.length())
+    );
 }
 
 bool GpfRuntimeNode::net_action(const Variant &action_type, int side, int value, int value2) {

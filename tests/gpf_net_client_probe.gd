@@ -12,11 +12,22 @@ extends SceneTree
 # MatchSetup, build the paused match, join the mirrored side selection and
 # report the resumed match instead of playing through the lobby.
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/open_football_career/data"
+const FALLBACK_DATA_ROOT := "C:/Users/Egor/Desktop/projects/open_football_career/data"
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 const GpfHudScript := preload("res://scripts/match/gpf_hud.gd")
 
 var failures: Array[String] = []
+var _data_root := ""
+
+
+func _resolve_data_root() -> String:
+	var env := OS.get_environment("GPF_DATA_ROOT").strip_edges()
+	if not env.is_empty():
+		return env
+	var cat_root := TeamCatalog.new().resolve_data_root()
+	if not cat_root.is_empty() and DirAccess.dir_exists_absolute(cat_root):
+		return cat_root
+	return FALLBACK_DATA_ROOT
 var runtime: Node
 var probe_result: Dictionary = {}
 var match_setup: Dictionary = {}
@@ -222,7 +233,8 @@ func _run(address: String, port: int, running_marker: String = "",
 		mode: String = "", message_marker: String = "",
 		message_seen_marker: String = "") -> bool:
 	probe_result["stage"] = "runtime"
-	var package := MatchPackageFixture.build(DATA_ROOT, 7633, 8590)
+	_data_root = _resolve_data_root()
+	var package := MatchPackageFixture.build(_data_root, 7633, 8590)
 	if package.is_empty():
 		return _check(false, "client could not build the bootstrap package")
 
@@ -231,7 +243,7 @@ func _run(address: String, port: int, running_marker: String = "",
 		return _check(false, "GpfRuntimeNode is not registered")
 	runtime.set("manual_step", true)
 	runtime.set("human_control", false)
-	runtime.set("data_root", DATA_ROOT)
+	runtime.set("data_root", _data_root)
 	if not runtime.set_match_package(package):
 		return _check(false, "client bootstrap package rejected")
 	get_root().add_child(runtime)
@@ -251,6 +263,9 @@ func _run(address: String, port: int, running_marker: String = "",
 
 	var info: Dictionary = runtime.net_lobby()
 	probe_result["accepted"] = info.get("accepted", false)
+	var lobby_init: Dictionary = info.get("lobby", {})
+	probe_result["lobby_datapack_id"] = String(lobby_init.get("datapack_id", ""))
+	probe_result["lobby_datapack_hash"] = String(lobby_init.get("datapack_hash", ""))
 	if not _check(bool(info.get("accepted", false)), "the host rejected the client: " + String(info.get("reject_text", ""))):
 		probe_result["stage"] = "rejected"
 		return false
@@ -282,7 +297,7 @@ func _run(address: String, port: int, running_marker: String = "",
 		return false
 
 	probe_result["stage"] = "build-match"
-	var match_package := MatchPackageFixture.build(DATA_ROOT, int(ids[0]), int(ids[1]))
+	var match_package := MatchPackageFixture.build(_data_root, int(ids[0]), int(ids[1]))
 	if not _check(not match_package.is_empty(), "client could not build the match package"):
 		return false
 	if not _check(runtime.set_match_package(match_package), "client match package rejected"):
@@ -552,7 +567,7 @@ func _run_rejoin() -> bool:
 		return false
 
 	probe_result["stage"] = "rejoin-build"
-	var match_package := MatchPackageFixture.build(DATA_ROOT, int(ids[0]), int(ids[1]))
+	var match_package := MatchPackageFixture.build(_data_root, int(ids[0]), int(ids[1]))
 	if not _check(not match_package.is_empty(),
 			"rejoining client could not build the match package"):
 		return false

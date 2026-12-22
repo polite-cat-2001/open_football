@@ -5,7 +5,7 @@ extends SceneTree
 #
 # Run:  godot --headless --path . -s res://tests/check_gpf_net_two_process.gd
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/open_football_career/data"
+const FALLBACK_DATA_ROOT := "C:/Users/Egor/Desktop/projects/open_football_career/data"
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 const GpfHudScript := preload("res://scripts/match/gpf_hud.gd")
 const CLIENT_SCRIPT := "res://tests/gpf_net_client_probe.gd"
@@ -18,8 +18,19 @@ var client_result: Dictionary = {}
 var last_snapshot: Dictionary = {}
 
 
+func _resolve_data_root() -> String:
+	var env := OS.get_environment("GPF_DATA_ROOT").strip_edges()
+	if not env.is_empty():
+		return env
+	var cat_root := TeamCatalog.new().resolve_data_root()
+	if not cat_root.is_empty() and DirAccess.dir_exists_absolute(cat_root):
+		return cat_root
+	return FALLBACK_DATA_ROOT
+
+
 func _init() -> void:
-	var package := MatchPackageFixture.build(DATA_ROOT, 7633, 8590)
+	var data_root := _resolve_data_root()
+	var package := MatchPackageFixture.build(data_root, 7633, 8590)
 	if package.is_empty():
 		print("CHECK FAIL: package")
 		quit(1)
@@ -31,7 +42,7 @@ func _init() -> void:
 		return
 	runtime.set("manual_step", true)
 	runtime.set("human_control", false)
-	runtime.set("data_root", DATA_ROOT)
+	runtime.set("data_root", data_root)
 	if not runtime.set_match_package(package):
 		print("CHECK FAIL: match package rejected: ", runtime.get_last_error())
 		quit(1)
@@ -49,6 +60,8 @@ func _init() -> void:
 		print("CHECK FAIL: no free port: ", runtime.get_last_error())
 		quit(1)
 		return
+	if runtime.has_method("set_lobby_datapack"):
+		runtime.set_lobby_datapack("base", "0123456789abcdef")
 
 	var result_path := ProjectSettings.globalize_path("user://gpf_net_client_probe.json")
 	var running_path := ProjectSettings.globalize_path("user://gpf_net_client_running.json")
@@ -584,6 +597,10 @@ func _run(port: int, pid: int, result_path: String, running_path: String,
 
 	_check(String(client_result.get("status", "")) == "ok",
 		"client status is ok: " + str(client_result.get("failures", [])))
+	_check(String(client_result.get("lobby_datapack_id", "")) == "base"
+		and String(client_result.get("lobby_datapack_hash", "")) == "0123456789abcdef",
+		"the client received the host datapack id and hash over the wire: %s / %s" % [
+			client_result.get("lobby_datapack_id", ""), client_result.get("lobby_datapack_hash", "")])
 	_check(bool(client_result.get("accepted", false)), "the client was accepted")
 	var client_ids: Array = client_result.get("team_ids", [])
 	_check(client_ids.size() == 2 and int(client_ids[0]) == 7633 and int(client_ids[1]) == 8590,

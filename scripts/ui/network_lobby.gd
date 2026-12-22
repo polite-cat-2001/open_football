@@ -35,6 +35,9 @@ var _status_error := false
 var _leaving := false
 var _last_signature := ""
 var _back_status := ""
+var _datapack_mismatch := false
+var _datapack_info: Dictionary = {}
+var _dp_banner: PanelContainer = null
 
 
 func _ready() -> void:
@@ -47,6 +50,7 @@ func _ready() -> void:
 	view.back_requested.connect(_request_back)
 	view.retry_requested.connect(_reload)
 	_setup_back_vote()
+	_dp_banner = NET_SHELL.build_datapack_banner(self, _on_switch_datapack)
 	_load_catalog()
 	_poll_lobby()
 	set_process(true)
@@ -275,26 +279,52 @@ func _poll_lobby() -> void:
 		return
 
 	var lobby: Dictionary = info.get("lobby", {})
+	_update_datapack_check(info, lobby)
 	var phase := int(lobby.get("phase", -1))
 	if phase == 0:
 		_leaving = true
 		UiTransition.change_scene(SIDES_SCENE)
 		return
 	if phase == 2:
-		_enter_kits(lobby)
+		if not _datapack_mismatch:
+			_enter_kits(lobby)
 		return
 
 	var revision := int(lobby.get("revision", -1))
 	if revision != _last_revision:
 		_last_revision = revision
-		_apply_lobby_state(lobby)
+		if not _datapack_mismatch:
+			_apply_lobby_state(lobby)
 
 	_local_id = int(info.get("local_id", -1))
 	_chooser_sides = _chooser_sides_for(lobby, _local_id)
 	_update_owners(lobby)
-	for side in _chooser_sides:
-		_seed_defaults(int(side))
+	if not _datapack_mismatch:
+		for side in _chooser_sides:
+			_seed_defaults(int(side))
 	_refresh()
+
+
+func _update_datapack_check(info: Dictionary, lobby: Dictionary) -> void:
+	if bool(info.get("is_host", false)):
+		_datapack_mismatch = false
+		_datapack_info = {}
+		NET_SHELL.update_datapack_banner(_dp_banner, {"mismatch": false})
+		return
+	_datapack_info = NET_SHELL.check_lobby_datapack(lobby)
+	_datapack_mismatch = bool(_datapack_info.get("mismatch", false))
+	NET_SHELL.update_datapack_banner(_dp_banner, _datapack_info)
+
+
+func _on_switch_datapack() -> void:
+	var host_id := str(_datapack_info.get("host_id", ""))
+	if host_id.is_empty():
+		return
+	if NET_SHELL.switch_to_datapack(host_id):
+		_datapack_mismatch = false
+		_datapack_info = {}
+		NET_SHELL.update_datapack_banner(_dp_banner, {"mismatch": false})
+		_reload()
 
 
 func _chooser_sides_for(lobby: Dictionary, local_id: int) -> Array:
@@ -576,6 +606,9 @@ func _send_selection(side: int, field: String) -> void:
 
 func _on_side_confirm(side: int, input: Dictionary) -> void:
 	_note_input(input)
+	if _datapack_mismatch:
+		_set_status(str(_datapack_info.get("message", "Datapack mismatch.")), true)
+		return
 	var model: Dictionary = sides[side]
 	if _catalog_error:
 		_reload()
