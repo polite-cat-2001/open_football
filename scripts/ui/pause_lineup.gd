@@ -12,6 +12,8 @@ const PLATE := Color(0.031, 0.078, 0.059, 0.82)
 
 var _entries: Array = []
 var _kit: Dictionary = {}
+var _kit_key := ""
+var _thumb_tex: Texture2D = null
 var _shirts: Array[KitArt] = []
 var _cards: Array[Dictionary] = []
 
@@ -24,18 +26,35 @@ func _ready() -> void:
 	resized.connect(_layout)
 
 
+func _exit_tree() -> void:
+	KitThumbnail3D.cancel(self)
+
+
 func setup(entries: Array, kit: Dictionary) -> void:
+	KitThumbnail3D.cancel(self)
 	_entries = entries
 	_kit = kit
+	_kit_key = KitTexture.key_for(_kit) if not _kit.is_empty() else ""
+	_thumb_tex = KitThumbnail3D.request(_kit, _on_kit_thumb_ready, self) if not _kit.is_empty() else null
 	for shirt in _shirts:
 		shirt.queue_free()
 	_shirts.clear()
 	for i in _entries.size():
 		var shirt := KitArt.new()
 		shirt.set_kit(_kit)
+		shirt.visible = _thumb_tex == null
 		add_child(shirt)
 		_shirts.append(shirt)
 	_layout()
+
+
+func _on_kit_thumb_ready(tex: Texture2D, key: String) -> void:
+	if tex == null or key != _kit_key:
+		return
+	_thumb_tex = tex
+	for shirt in _shirts:
+		shirt.visible = false
+	queue_redraw()
 
 
 func card_count() -> int:
@@ -88,7 +107,7 @@ func _layout() -> void:
 
 	for i in _shirts.size():
 		var shirt := _shirts[i]
-		shirt.visible = i < _cards.size()
+		shirt.visible = _thumb_tex == null and i < _cards.size()
 		if shirt.visible:
 			shirt.position = (_cards[i]["shirt"] as Rect2).position
 			shirt.size = (_cards[i]["shirt"] as Rect2).size
@@ -103,6 +122,11 @@ func _draw() -> void:
 	_draw_pitch(pitch)
 
 	for card in _cards:
+		if _thumb_tex != null:
+			var sr: Rect2 = card["shirt"]
+			var side := minf(sr.size.x, sr.size.y)
+			var fit := Rect2(sr.position + (sr.size - Vector2(side, side)) * 0.5, Vector2(side, side))
+			draw_texture_rect(_thumb_tex, fit, false)
 		var entry: Dictionary = card["entry"]
 		var rating_rect: Rect2 = card["rating"]
 		var name_rect: Rect2 = card["name"]

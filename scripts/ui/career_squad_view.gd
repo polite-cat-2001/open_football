@@ -110,6 +110,8 @@ var _status := ""
 var _status_error := false
 var _club_logo: Texture2D
 var _kit: Dictionary = {}
+var _kit_thumb: Texture2D = null
+var _kit_thumb_key := ""
 var _lineup_preview: PauseLineup
 var _scheme_preview_id := ""
 var _scheme_preview: Dictionary = {}
@@ -207,6 +209,10 @@ func setup(next_career: Career, next_catalog: TeamCatalog) -> void:
 	queue_redraw()
 
 
+func _exit_tree() -> void:
+	KitThumbnail3D.cancel(self)
+
+
 func refresh() -> void:
 	if career != null and catalog != null:
 		CareerCondition.ensure_player_states(career, career.player_ids)
@@ -217,10 +223,18 @@ func refresh() -> void:
 	squad = CareerSquad.snapshot(catalog, career)
 	_club_logo = null
 	_kit = {}
+	_kit_thumb = null
+	_kit_thumb_key = ""
+	KitThumbnail3D.cancel(self)
 	if not squad.is_empty():
 		var club: Dictionary = catalog.career_club(int(career.club_id))
 		_club_logo = UiAssets.team_logo(club)
-		_kit = KitCatalog.new().default_kit(club, 0)
+		var kc := KitCatalog.new()
+		kc.load_data_root()
+		_kit = kc.default_kit(club, 0)
+		if not _kit.is_empty():
+			_kit_thumb_key = KitTexture.key_for(_kit)
+			_kit_thumb = KitThumbnail3D.request(_kit, _on_kit_thumb_ready, self)
 	_update_lineup_preview()
 	formation_index = CareerFormations.formation_index(career.formation)
 	formation_page = int(formation_index / 3.0)
@@ -2355,8 +2369,20 @@ func _draw_status_flag(rect: Rect2, alpha: float) -> void:
 		Color(UiTokens.FOCUS_INK, alpha), HORIZONTAL_ALIGNMENT_CENTER)
 
 
+func _on_kit_thumb_ready(tex: Texture2D, key: String) -> void:
+	if tex == null or key != _kit_thumb_key:
+		return
+	_kit_thumb = tex
+	queue_redraw()
+
+
 func _draw_shirt(rect: Rect2, alpha := 1.0) -> void:
 	if rect.size.x <= 2.0 or rect.size.y <= 2.0:
+		return
+	if _kit_thumb != null:
+		var side := minf(rect.size.x, rect.size.y)
+		var fit := Rect2(rect.position + (rect.size - Vector2(side, side)) * 0.5, Vector2(side, side))
+		draw_texture_rect(_kit_thumb, fit, false, Color(1.0, 1.0, 1.0, alpha))
 		return
 	var scale := minf(rect.size.x / 240.0, rect.size.y / 196.0)
 	var origin := rect.position + (rect.size - Vector2(240.0, 196.0) * scale) * 0.5

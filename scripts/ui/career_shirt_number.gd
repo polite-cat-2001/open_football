@@ -31,6 +31,8 @@ var _error := ""
 var _card: Panel
 var _shirt_bg: Panel
 var _shirt: KitArt
+var _shirt_thumb: TextureRect
+var _kit_key := ""
 var _number: Label
 var _kicker: Label
 var _name: Label
@@ -69,8 +71,12 @@ func open(career: Career, catalog: TeamCatalog, payload: Dictionary) -> void:
 	_play_enter()
 
 
+func _exit_tree() -> void:
+	KitThumbnail3D.cancel(self)
+
+
 func close() -> void:
-	pass
+	KitThumbnail3D.cancel(self)
 
 
 func hints() -> Array:
@@ -154,6 +160,14 @@ func _build() -> void:
 	_shirt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card.add_child(_shirt)
 
+	_shirt_thumb = TextureRect.new()
+	_shirt_thumb.name = "ShirtThumb"
+	_shirt_thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shirt_thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_shirt_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_shirt_thumb.visible = false
+	_card.add_child(_shirt_thumb)
+
 	_number = _make_label("Number", UiTheme.barlow(700), 62, UiTokens.INK)
 	_number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_number.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -203,18 +217,40 @@ func _refresh() -> void:
 	_note_b.text = "Current number: %s" % (str(current) if current > 0 else "—")
 	_error_label.text = _error
 	_error_label.visible = not _error.is_empty()
-	_shirt.set_kit(_club_kit())
+	var kit := _club_kit()
+	_shirt.set_kit(kit)
+	KitThumbnail3D.cancel(self)
+	_kit_key = KitTexture.key_for(kit) if not kit.is_empty() else ""
+	var tex := KitThumbnail3D.request(kit, _on_kit_thumb_ready, self) if not kit.is_empty() else null
+	if tex != null:
+		_shirt_thumb.texture = tex
+		_shirt_thumb.visible = true
+		_shirt.visible = false
+	else:
+		_shirt_thumb.texture = null
+		_shirt_thumb.visible = false
+		_shirt.visible = true
 	var focused_box := StyleBoxFlat.new()
 	focused_box.bg_color = UiTokens.FOCUS_FILL
 	_shirt_bg.add_theme_stylebox_override(&"panel", focused_box)
 	_layout()
 
 
+func _on_kit_thumb_ready(tex: Texture2D, key: String) -> void:
+	if tex == null or key != _kit_key:
+		return
+	_shirt_thumb.texture = tex
+	_shirt_thumb.visible = true
+	_shirt.visible = false
+
+
 func _club_kit() -> Dictionary:
 	if _career == null or _catalog == null:
 		return {}
 	var club := _catalog.career_club(int(_career.club_id))
-	return KitCatalog.new().default_kit(club, 0)
+	var kc := KitCatalog.new()
+	kc.load_data_root()
+	return kc.default_kit(club, 0)
 
 
 func _cycle(delta: int) -> void:
@@ -256,6 +292,9 @@ func _layout() -> void:
 	_shirt_bg.size = Vector2(SHIRT_W, SHIRT_H)
 	_shirt.position = _shirt_bg.position
 	_shirt.size = _shirt_bg.size
+	if _shirt_thumb != null:
+		_shirt_thumb.position = _shirt_bg.position
+		_shirt_thumb.size = _shirt_bg.size
 	_number.position = Vector2(CARD_PAD_X, shirt_y + SHIRT_H * 0.50)
 	_number.size = Vector2(SHIRT_W, SHIRT_H * 0.42)
 	var y := (card_h - 210.0) * 0.5

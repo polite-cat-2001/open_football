@@ -17,6 +17,8 @@ const float SLEEVE_HALF_U = 0.145;
 uniform sampler2D base_mask : source_color, filter_linear_mipmap;
 uniform sampler2D normal_map : hint_normal, filter_linear_mipmap;
 uniform bool has_normal_map = false;
+uniform bool has_custom_texture = false;
+uniform sampler2D custom_texture : source_color, filter_linear_mipmap;
 uniform vec4 shirt_color : source_color = vec4(1.0);
 uniform vec4 shorts_color : source_color = vec4(1.0);
 uniform vec4 socks_color : source_color = vec4(1.0);
@@ -30,7 +32,9 @@ void fragment() {
 	bool inside = max(srgb.r, max(srgb.g, srgb.b)) > 0.15;
 	vec3 color = vec3(0.0);
 	if (inside) {
-		if (UV.y < SHIRT_Y_END) {
+		if (has_custom_texture) {
+			color = texture(custom_texture, UV).rgb;
+		} else if (UV.y < SHIRT_Y_END) {
 			color = shirt_color.rgb;
 			bool on = false;
 			if (pattern == 1) {
