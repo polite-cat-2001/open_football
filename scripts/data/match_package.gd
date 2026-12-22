@@ -230,3 +230,239 @@ func _color(value) -> Vector3:
 	if parts.size() > 2:
 		color.z = parts[2].strip_edges().to_float()
 	return color
+
+
+# Wire serialization (Stage 2 / Ticket 12): explicitly encodes Godot Vector2
+# (`database_position`, `position`) and Vector3 (`color1`, `color2`) into plain
+# JSON-safe float arrays so JSON + GZIP round-trips preserve exact types.
+static func to_wire_dict(pkg: Dictionary) -> Dictionary:
+	if pkg.is_empty():
+		return {}
+	var opts_raw = pkg.get("options", {})
+	var opts: Dictionary = opts_raw if opts_raw is Dictionary else {}
+	return {
+		"version": int(pkg.get("version", VERSION)),
+		"options": {
+			"duration": float(opts.get("duration", DEFAULT_OPTIONS["duration"])),
+			"difficulty": float(opts.get("difficulty", DEFAULT_OPTIONS["difficulty"])),
+		},
+		"home": _team_to_wire(pkg.get("home", {})),
+		"away": _team_to_wire(pkg.get("away", {})),
+	}
+
+
+static func from_wire_dict(wire: Dictionary) -> Dictionary:
+	if wire.is_empty():
+		return {}
+	var opts_raw = wire.get("options", {})
+	var opts: Dictionary = opts_raw if opts_raw is Dictionary else {}
+	var home := _team_from_wire(wire.get("home", {}))
+	var away := _team_from_wire(wire.get("away", {}))
+	if home.is_empty() or away.is_empty():
+		return {}
+	return {
+		"version": int(wire.get("version", VERSION)),
+		"options": {
+			"duration": float(opts.get("duration", DEFAULT_OPTIONS["duration"])),
+			"difficulty": float(opts.get("difficulty", DEFAULT_OPTIONS["difficulty"])),
+		},
+		"home": home,
+		"away": away,
+	}
+
+
+static func encode_wire_gzip(pkg: Dictionary) -> PackedByteArray:
+	var wire := to_wire_dict(pkg)
+	if wire.is_empty():
+		return PackedByteArray()
+	var json_bytes := JSON.stringify(wire).to_utf8_buffer()
+	return json_bytes.compress(FileAccess.COMPRESSION_GZIP)
+
+
+static func decode_wire_gzip(compressed: PackedByteArray,
+		max_uncompressed: int = 8 * 1024 * 1024) -> Dictionary:
+	if compressed.is_empty():
+		return {}
+	var raw := compressed.decompress_dynamic(max_uncompressed, FileAccess.COMPRESSION_GZIP)
+	if raw.is_empty() or raw.size() > max_uncompressed:
+		return {}
+	var parsed = JSON.parse_string(raw.get_string_from_utf8())
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {}
+	return from_wire_dict(parsed as Dictionary)
+
+
+static func _vec2_to_wire(v) -> Array:
+	if v is Vector2:
+		var vv: Vector2 = v
+		return [vv.x, vv.y]
+	if v is Array and (v as Array).size() >= 2:
+		return [float(v[0]), float(v[1])]
+	return [0.0, 0.0]
+
+
+static func _vec2_from_wire(v) -> Vector2:
+	if v is Vector2:
+		return v
+	if v is Array and (v as Array).size() >= 2:
+		return Vector2(float(v[0]), float(v[1]))
+	return Vector2.ZERO
+
+
+static func _vec3_to_wire(v) -> Array:
+	if v is Vector3:
+		var vv: Vector3 = v
+		return [vv.x, vv.y, vv.z]
+	if v is Array and (v as Array).size() >= 3:
+		return [float(v[0]), float(v[1]), float(v[2])]
+	return [0.0, 0.0, 0.0]
+
+
+static func _vec3_from_wire(v) -> Vector3:
+	if v is Vector3:
+		return v
+	if v is Array and (v as Array).size() >= 3:
+		return Vector3(float(v[0]), float(v[1]), float(v[2]))
+	return Vector3.ZERO
+
+
+static func _team_to_wire(raw) -> Dictionary:
+	if not (raw is Dictionary) or (raw as Dictionary).is_empty():
+		return {}
+	var team: Dictionary = raw
+	var out_formation: Array = []
+	for entry_raw in team.get("formation", []):
+		if not (entry_raw is Dictionary):
+			continue
+		var entry: Dictionary = entry_raw
+		out_formation.append({
+			"slot": int(entry.get("slot", 0)),
+			"role": str(entry.get("role", "CM")),
+			"database_position": _vec2_to_wire(entry.get("database_position", Vector2.ZERO)),
+			"position": _vec2_to_wire(entry.get("position", Vector2.ZERO)),
+		})
+	var out_players: Array = []
+	for p_raw in team.get("players", []):
+		if not (p_raw is Dictionary):
+			continue
+		var p: Dictionary = p_raw
+		var stats_out := {}
+		var stats_in = p.get("stats", {})
+		if stats_in is Dictionary:
+			for k in (stats_in as Dictionary):
+				stats_out[str(k)] = float((stats_in as Dictionary)[k])
+		out_players.append({
+			"database_id": int(p.get("database_id", 0)),
+			"first_name": str(p.get("first_name", "")),
+			"last_name": str(p.get("last_name", "")),
+			"role": str(p.get("role", "")),
+			"skin_color": int(p.get("skin_color", 1)),
+			"hair_style": str(p.get("hair_style", "short01")),
+			"hair_color": str(p.get("hair_color", "darkblonde")),
+			"height": float(p.get("height", 1.8)),
+			"strong_foot": int(p.get("strong_foot", 0)),
+			"tm_id": int(p.get("tm_id", 0)),
+			"base_stat": float(p.get("base_stat", 0.0)),
+			"stats": stats_out,
+		})
+	var out_roles: Array = []
+	for r in team.get("roles", [-1, -1, -1, -1, -1, -1]):
+		out_roles.append(int(r))
+	var kit_raw = team.get("kit", {})
+	var kit_out: Dictionary = (kit_raw as Dictionary).duplicate(true) if kit_raw is Dictionary else {}
+	# Strip host-local filesystem paths from wire kit dict (actual PNG travels in bundle)
+	kit_out.erase("texture_path")
+	kit_out.erase("texture_mtime")
+	return {
+		"database_id": int(team.get("database_id", 0)),
+		"league_id": str(team.get("league_id", "")),
+		"country_id": int(team.get("country_id", 0)),
+		"name": str(team.get("name", "")),
+		"short_name": str(team.get("short_name", "")),
+		"league": str(team.get("league", "")),
+		"career_logo": str(team.get("career_logo", "")),
+		"logo_url": str(team.get("logo_url", "")),
+		"kit_url": str(team.get("kit_url", "")),
+		"kit": kit_out,
+		"color1": _vec3_to_wire(team.get("color1", Vector3.ZERO)),
+		"color2": _vec3_to_wire(team.get("color2", Vector3.ZERO)),
+		"formation_xml": str(team.get("formation_xml", "")),
+		"formation_factory_xml": str(team.get("formation_factory_xml", "")),
+		"tactics_xml": str(team.get("tactics_xml", "")),
+		"tactics_factory_xml": str(team.get("tactics_factory_xml", "")),
+		"formation": out_formation,
+		"roles": out_roles,
+		"players": out_players,
+	}
+
+
+static func _team_from_wire(raw) -> Dictionary:
+	if not (raw is Dictionary) or (raw as Dictionary).is_empty():
+		return {}
+	var team: Dictionary = raw
+	var team_id := int(team.get("database_id", 0))
+	if team_id <= 0:
+		return {}
+	var out_formation: Array[Dictionary] = []
+	for entry_raw in team.get("formation", []):
+		if not (entry_raw is Dictionary):
+			continue
+		var entry: Dictionary = entry_raw
+		out_formation.append({
+			"slot": int(entry.get("slot", 0)),
+			"role": str(entry.get("role", "CM")),
+			"database_position": _vec2_from_wire(entry.get("database_position", [0.0, 0.0])),
+			"position": _vec2_from_wire(entry.get("position", [0.0, 0.0])),
+		})
+	var out_players: Array[Dictionary] = []
+	for p_raw in team.get("players", []):
+		if not (p_raw is Dictionary):
+			continue
+		var p: Dictionary = p_raw
+		var stats_out := {}
+		var stats_in = p.get("stats", {})
+		if stats_in is Dictionary:
+			for k in (stats_in as Dictionary):
+				stats_out[str(k)] = float((stats_in as Dictionary)[k])
+		out_players.append({
+			"database_id": int(p.get("database_id", 0)),
+			"first_name": str(p.get("first_name", "")),
+			"last_name": str(p.get("last_name", "")),
+			"role": str(p.get("role", "")),
+			"skin_color": int(p.get("skin_color", 1)),
+			"hair_style": str(p.get("hair_style", "short01")),
+			"hair_color": str(p.get("hair_color", "darkblonde")),
+			"height": float(p.get("height", 1.8)),
+			"strong_foot": int(p.get("strong_foot", 0)),
+			"tm_id": int(p.get("tm_id", 0)),
+			"base_stat": float(p.get("base_stat", 0.0)),
+			"stats": stats_out,
+		})
+	var out_roles: Array = []
+	for r in team.get("roles", [-1, -1, -1, -1, -1, -1]):
+		out_roles.append(int(r))
+	var kit_raw = team.get("kit", {})
+	var kit_out: Dictionary = (kit_raw as Dictionary).duplicate(true) if kit_raw is Dictionary else {}
+	if not kit_out.is_empty() and not kit_out.has("team_id"):
+		kit_out["team_id"] = team_id
+	return {
+		"database_id": team_id,
+		"league_id": str(team.get("league_id", "")),
+		"country_id": int(team.get("country_id", 0)),
+		"name": str(team.get("name", "")),
+		"short_name": str(team.get("short_name", "")),
+		"league": str(team.get("league", "")),
+		"career_logo": str(team.get("career_logo", "")),
+		"logo_url": str(team.get("logo_url", "")),
+		"kit_url": str(team.get("kit_url", "")),
+		"kit": kit_out,
+		"color1": _vec3_from_wire(team.get("color1", [0.0, 0.0, 0.0])),
+		"color2": _vec3_from_wire(team.get("color2", [0.0, 0.0, 0.0])),
+		"formation_xml": str(team.get("formation_xml", "")),
+		"formation_factory_xml": str(team.get("formation_factory_xml", "")),
+		"tactics_xml": str(team.get("tactics_xml", "")),
+		"tactics_factory_xml": str(team.get("tactics_factory_xml", "")),
+		"formation": out_formation,
+		"roles": out_roles,
+		"players": out_players,
+	}
