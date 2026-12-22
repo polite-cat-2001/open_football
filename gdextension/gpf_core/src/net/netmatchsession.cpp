@@ -236,7 +236,15 @@ void NetMatchSession::HandleRosterChanges(Match *match) {
     rosterChanged = true;
     joinedIds.push_back(joinedId);
     // Hand the newcomer the current match so it can build the scene and then
-    // join the side selection like everyone else.
+    // join the side selection like everyone else. In career mode, ship the
+    // career payload strictly before MatchSetup so the client has the squad
+    // snapshot before building the match.
+    if (server->IsCareerMode()) {
+      NetBuffer payloadBuffer;
+      WriteCareerPayload(payloadBuffer, server->GetCareerPayload());
+      server->SendToPlayer(joinedId, e_NetMessage_CareerPayload, payloadBuffer);
+    }
+
     NetMatchSetup setup;
     setup.teamId[0] = GetSessionState()->GetTeamID(0);
     setup.teamId[1] = GetSessionState()->GetTeamID(1);

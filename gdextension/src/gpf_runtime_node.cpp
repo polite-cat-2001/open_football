@@ -323,6 +323,11 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("net_join", "address", "port", "name"), &GpfRuntimeNode::net_join);
     ClassDB::bind_method(D_METHOD("net_leave"), &GpfRuntimeNode::net_leave);
     ClassDB::bind_method(D_METHOD("net_lobby"), &GpfRuntimeNode::net_lobby);
+    ClassDB::bind_method(D_METHOD("net_set_career_payload", "payload_json", "home_team_id",
+                                  "away_team_id", "difficulty", "duration"),
+                         &GpfRuntimeNode::net_set_career_payload);
+    ClassDB::bind_method(D_METHOD("net_get_career_payload"),
+                         &GpfRuntimeNode::net_get_career_payload);
     ClassDB::bind_method(D_METHOD("net_action", "action_type", "side", "value", "value2"),
                          &GpfRuntimeNode::net_action);
     ClassDB::bind_method(D_METHOD("net_commit_plan", "team_id", "ops"),
@@ -811,6 +816,7 @@ bool GpfRuntimeNode::net_host(int port, const String &name) {
         return false;
     }
     const String host_name = name.is_empty() ? String("Host") : name;
+    server->ClearCareerPayload();
     server->SetHostName(to_std_string(host_name));
 
     net_server = server;
@@ -865,6 +871,7 @@ bool GpfRuntimeNode::net_leave() {
     // joined; a plain `if (match)` would leave that Match alive inside GameTask.
     stop_match();
     if (net_server) {
+        net_server->ClearCareerPayload();
         net_server->Stop();
         net_server.reset();
     }
@@ -938,6 +945,7 @@ Dictionary GpfRuntimeNode::net_lobby() {
     lobby["phase"] = state.phase;
     lobby["side_select"] = state.sideSelect;
     lobby["hub_vote"] = state.hubVote;
+    lobby["career_mode"] = state.careerMode;
 
     Array players;
     for (size_t i = 0; i < state.players.size(); ++i) {
@@ -983,6 +991,41 @@ Dictionary GpfRuntimeNode::net_lobby() {
     lobby["match_duration"] = state.matchDuration;
     result["lobby"] = lobby;
     return result;
+}
+
+bool GpfRuntimeNode::net_set_career_payload(const String &payload_json, int home_team_id,
+                                            int away_team_id, double difficulty, double duration) {
+    if (!runtime_ready || !net_server) {
+        last_error = "net_set_career_payload requires an active host session";
+        UtilityFunctions::printerr(last_error);
+        return false;
+    }
+    const std::string utf8 = to_std_string(payload_json);
+    if (utf8.size() > (size_t)net_maxCareerPayloadBytes) {
+        last_error = "career payload exceeds 524288 byte limit";
+        UtilityFunctions::printerr(last_error);
+        return false;
+    }
+    if (!net_server->SetCareerPayload(utf8, home_team_id, away_team_id,
+                                      (float)difficulty, (float)duration)) {
+        last_error = "SetCareerPayload failed";
+        UtilityFunctions::printerr(last_error);
+        return false;
+    }
+    last_error = "";
+    return true;
+}
+
+String GpfRuntimeNode::net_get_career_payload() const {
+    if (net_server) {
+        const std::string payload = net_server->GetCareerPayload();
+        return String::utf8(payload.c_str(), (int)payload.size());
+    }
+    if (net_client) {
+        const std::string payload = net_client->GetCareerPayload();
+        return String::utf8(payload.c_str(), (int)payload.size());
+    }
+    return String();
 }
 
 bool GpfRuntimeNode::net_action(const Variant &action_type, int side, int value, int value2) {

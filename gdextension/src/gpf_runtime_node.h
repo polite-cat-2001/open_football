@@ -199,6 +199,9 @@ public:
     bool net_join(const String &address, int port, const String &name);
     bool net_leave();
     Dictionary net_lobby();
+    bool net_set_career_payload(const String &payload_json, int home_team_id, int away_team_id,
+                                double difficulty, double duration);
+    String net_get_career_payload() const;
     // An e_NetLobbyAction type (int) or its name ("set_side", "set_ready", ...).
     bool net_action(const Variant &action_type, int side, int value, int value2);
     // In-match game-plan commit: a flat list of op triples [type, a, b]
