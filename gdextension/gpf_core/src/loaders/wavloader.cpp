@@ -5,8 +5,12 @@
 #include "wavloader.hpp"
 
 #include "base/log.hpp"
+#include "base/vfs.hpp"
 
-#include <fstream>
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <vector>
 
 namespace blunted {
 
@@ -16,74 +20,59 @@ namespace blunted {
   WAVLoader::~WAVLoader() {
   }
 
-  // load file into resource
+  // load file into resource from GpfVfs memory buffer
   void WAVLoader::Load(std::string filename, blunted::IntrusivePtr < Resource <SoundBuffer> > resource) {
-
-    int channels, bits;
-    unsigned int frequency;
-    long BUFFER_SIZE = 1024 * 1024 * 4;
-
-    FILE *f;
-    f = fopen(filename.c_str(), "rb");
-    if (!f) {
+    std::vector<uint8_t> fileBytes;
+    if (!GetVfs().read_file(filename, fileBytes)) {
       Log(e_FatalError, "WAVLoader", "Load", "Could not load " + filename + ": file not found");
+      return;
     }
 
-    unsigned char *buf;
-    buf = new unsigned char[BUFFER_SIZE];
+    // Standard RIFF/WAVE header is 44 bytes (12 + 8 + 16 + 8).
+    if (fileBytes.size() < 44) {
+      Log(e_FatalError, "WAVLoader", "Load", "Could not load " + filename + ": file too small");
+      return;
+    }
 
-    fread(buf, 1, 12, f); // ignore wave header
-    fread(buf, 1, 8, f); // 4 identifier, 4 chunk size (ignore)
-    if (buf[0] != 'f' || buf[1] != 'm' || buf[2] != 't' || buf[3] != ' ') {
-      fclose(f);
+    const uint8_t *p = fileBytes.data();
+    // Skip 12-byte RIFF header, check 8-byte "fmt " chunk header at offset 12
+    if (p[12] != 'f' || p[13] != 'm' || p[14] != 't' || p[15] != ' ') {
       Log(e_FatalError, "WAVLoader", "Load", "Could not load " + filename + ": format information header incorrect");
+      return;
     }
 
-    fread(buf, 1, 2, f);
-
-    if (buf[0] != 1 || buf[1] != 0) {
-      fclose(f);
+    // AudioFormat (offset 20..21) must be 1 (PCM)
+    if (p[20] != 1 || p[21] != 0) {
       Log(e_FatalError, "WAVLoader", "Load", "Could not load " + filename + ": not PCM");
+      return;
     }
 
-    fread(buf, 1, 2, f);
-    channels  = buf[1] << 8;
-    channels |= buf[0];
+    const int channels = (static_cast<int>(p[23]) << 8) | static_cast<int>(p[22]);
+    const unsigned int frequency = (static_cast<unsigned int>(p[27]) << 24) |
+                                   (static_cast<unsigned int>(p[26]) << 16) |
+                                   (static_cast<unsigned int>(p[25]) << 8) |
+                                   static_cast<unsigned int>(p[24]);
+    const int bits = (static_cast<int>(p[35]) << 8) | static_cast<int>(p[34]);
 
-    fread(buf, 1, 4, f);
-    frequency  = buf[3] << 24;
-    frequency |= buf[2] << 16;
-    frequency |= buf[1] << 8;
-    frequency |= buf[0];
-
-    fread(buf, 1, 6, f); // blocksize / bps (ignore)
-
-    fread(buf, 1, 2, f);
-    bits  = buf[1] << 8;
-    bits |= buf[0];
-
-    fread(buf, 1, 8, f); // 4 identifier, 4 chunk size (ignore)
-    if (buf[0] != 'd' || buf[1] != 'a' || buf[2] != 't' || buf[3] != 'a') {
-      fclose(f);
+    if (p[36] != 'd' || p[37] != 'a' || p[38] != 't' || p[39] != 'a') {
       Log(e_FatalError, "WAVLoader", "Load", "Could not load " + filename + ": data chunk not found");
+      return;
     }
 
-    int size = fread(buf, 1, BUFFER_SIZE, f);
+    const std::size_t maxBuf = 1024 * 1024 * 4;
+    const std::size_t payloadSize = std::min(fileBytes.size() - 44, maxBuf);
 
     WavData *data = new WavData();
-    data->data = new unsigned char[size];
-    memcpy(data->data, buf, size * sizeof(unsigned char));
-    data->size = size;
+    data->data = new unsigned char[payloadSize];
+    if (payloadSize > 0) {
+      std::memcpy(data->data, p + 44, payloadSize);
+    }
+    data->size = static_cast<int>(payloadSize);
     data->channels = channels;
     data->bits = bits;
     data->frequency = frequency;
 
-    //printf("wav data: %i bytes, %i channels, %i bits, %u freq\n", size * sizeof(unsigned char), channels, bits, frequency);
-
     resource->GetResource()->SetData(data);
-
-    fclose(f);
-    delete [] buf;
   }
 
 }

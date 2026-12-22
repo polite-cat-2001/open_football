@@ -157,16 +157,7 @@ namespace blunted {
   }
 
   void Properties::SaveFile(const std::string &filename) const {
-    ofstream cfile;
-    cfile.open(filename.c_str(), ios::out);
-    map_Properties::const_iterator iter = properties.begin();
-    while (iter != properties.end()) {
-      std::string bla = "\"" + iter->first + "\" \"" + iter->second + "\"\n";
-      cfile << bla.c_str();
-
-      iter++;
-    }
-    cfile.close();
+    (void)filename;
   }
 
   void Properties::Print() const {

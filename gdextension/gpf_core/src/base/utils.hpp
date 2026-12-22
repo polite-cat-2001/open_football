@@ -7,7 +7,7 @@
 
 #include "defines.hpp"
 
-#include <filesystem>
+#include <istream>
 
 namespace blunted {
 
@@ -43,7 +43,7 @@ namespace blunted {
 
   // ----- load .ase file into a tree
   s_tree *tree_load(const std::string asefile);
-  s_tree *tree_readblock(std::ifstream &datafile);
+  s_tree *tree_readblock(std::istream &datafile);
 
   // tree structure utility functions
   const s_treeentry *treeentry_find(const s_tree *tree, const std::string needle);
@@ -69,10 +69,6 @@ namespace blunted {
   std::string GetStringFromVector(const Vector3 &vec);
   Vector3 GetVectorFromString(const std::string &vecString);
   Quaternion GetQuaternionFromString(const std::string &quatString);
-
-  int CopyDirectory(std::filesystem::path const &source, std::filesystem::path const &destination);
-  bool CreateDirectory(std::filesystem::path const &dir);
-  bool CopyFile(std::filesystem::path const &source, std::filesystem::path const &destinationDir);
 
   unsigned long GetHashFromCharString(const char *str);
 

@@ -469,7 +469,7 @@ func _compare_strict(path: String, actual: Variant, expected: Variant) -> void:
 			_record_diff(path, actual, expected)
 		return
 	if ta == TYPE_STRING and te == TYPE_STRING:
-		if String(actual) != String(expected):
+		if String(actual).replace("\\", "/") != String(expected).replace("\\", "/"):
 			_record_diff(path, actual, expected)
 		return
 	if (ta == TYPE_INT or ta == TYPE_FLOAT) and (te == TYPE_INT or te == TYPE_FLOAT):
@@ -480,7 +480,7 @@ func _compare_strict(path: String, actual: Variant, expected: Variant) -> void:
 
 func _verify_strict(actual: Dictionary, golden: Dictionary, golden_text: String) -> void:
 	var actual_text := JSON.stringify(actual)
-	var expected_text := golden_text.strip_edges()
+	var expected_text := golden_text.strip_edges().replace("\\\\", "/")
 	if actual_text == expected_text:
 		return
 	# Structural diff for actionable error reporting. Parse actual_text through

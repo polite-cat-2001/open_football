@@ -5,8 +5,7 @@
 #include "directoryparser.hpp"
 
 #include "base/log.hpp"
-
-namespace fs = std::filesystem;
+#include "base/vfs.hpp"
 
 namespace blunted {
 
@@ -16,34 +15,19 @@ namespace blunted {
   DirectoryParser::~DirectoryParser() {
   }
 
-  void DirectoryParser::Parse(std::filesystem::path path, const std::string &extension, std::vector<std::string> &files, bool recurse) {
+  void DirectoryParser::Parse(const std::string &path, const std::string &extension, std::vector<std::string> &files, bool recurse) {
+    std::vector<std::string> entries;
+    if (!GetVfs().list_files(path, recurse, entries)) {
+      Log(e_Error, "DirectoryParser", "Parse", "Could not open directory " + path + " for reading");
+      return;
+    }
 
-    if (!fs::exists(path) || !fs::is_directory(path)) Log(e_Error, "DirectoryParser", "Parse", "Could not open directory " + path.string() + " for reading");
-
-    fs::directory_iterator dirIter(path);
-    fs::directory_iterator endIter;
-    while (dirIter != endIter) {
-      if (fs::is_directory(dirIter->status())) {
-
-        if (recurse) {
-          std::filesystem::path thePath(path);
-          thePath /= dirIter->path().filename();
-          Parse(thePath, extension, files);
-        }
-
-      } else {
-        std::filesystem::path thePath(path);
-        thePath /= dirIter->path().filename();
-
-        if (thePath.extension() == "." + extension) {
-
-          // add to results
-          files.push_back(path.string() + "/" + thePath.filename().string());
-
-        }
+    const std::string suffix = "." + extension;
+    for (const std::string &entry : entries) {
+      if (entry.size() >= suffix.size() &&
+          entry.compare(entry.size() - suffix.size(), suffix.size(), suffix) == 0) {
+        files.push_back(entry);
       }
-
-      dirIter++;
     }
   }
 

@@ -753,10 +753,6 @@ class Match {
 
     //blunted::IntrusivePtr<Light> lightTest[100];
 
-    // todo: this is temporary
-    bool _positionLogging;
-    std::ofstream positionLogFile;
-
     //std::vector<MissingAnim> missingAnims;
 
     float matchDifficulty;

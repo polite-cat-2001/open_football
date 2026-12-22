@@ -1198,49 +1198,7 @@ namespace blunted {
   }
 
   void Animation::Save(const std::string &filename) {
-    std::vector<std::string> fileData;
-    for (int i = 0; i < (signed int)nodeAnimations.size(); i++) {
-      std::string line;
-      line = nodeAnimations.at(i)->nodeName + ",";
-      std::map<int, KeyFrame>::iterator animIter = nodeAnimations.at(i)->animation.begin();
-      while (animIter != nodeAnimations.at(i)->animation.end()) {
-        line.append(int_to_str(animIter->first) + ","); // frame number
-        if (nodeAnimations.at(i)->nodeName != "player") {
-          line.append(real_to_str(animIter->second.orientation.elements[0]) + ","); // X element
-          line.append(real_to_str(animIter->second.orientation.elements[1]) + ","); // Y element
-          line.append(real_to_str(animIter->second.orientation.elements[2]) + ","); // Z element
-          line.append(real_to_str(animIter->second.orientation.elements[3]) + ","); // W element
-        } else {
-          line.append(real_to_str(animIter->second.position.coords[0]) + ","); // X pos
-          line.append(real_to_str(animIter->second.position.coords[1]) + ","); // Y pos
-          line.append(real_to_str(animIter->second.position.coords[2]) + ","); // Z pos
-        }
-        animIter++;
-      }
-      line = line.substr(0, line.length() - 1);
-      fileData.push_back(line);
-    }
-
-    FILE *file;
-    file = fopen(filename.c_str(), "w");
-    if (!file) {
-      Log(e_Error, "Animation", "Save", "Could not open file " + filename + " for writing");
-      return;
-    }
-    for (int i = 0; i < (signed int)fileData.size(); i++) {
-      fprintf(file, "%s\n", fileData.at(i).c_str());
-    }
-
-    std::map < std::string, std::shared_ptr<AnimationExtension> >::iterator extensionIter = extensions.begin();
-    while (extensionIter != extensions.end()) {
-      (*extensionIter).second->Save(file);
-      extensionIter++;
-    }
-
-    XMLLoader loader;
-    fprintf(file, "%s", loader.GetSource((*customData)).c_str());
-
-    fclose(file);
+    (void)filename;
   }
 
   void Animation::Mirror() {

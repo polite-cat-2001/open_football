@@ -180,7 +180,7 @@ class AnimCollection {
     virtual ~AnimCollection();
 
     void Clear();
-    void Load(std::filesystem::path directory);
+    void Load(const std::string &directory);
 
     const std::vector < Animation* > &GetAnimations() const;
 

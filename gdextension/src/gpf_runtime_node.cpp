@@ -1,5 +1,7 @@
 #include "gpf_runtime_node.h"
 #include "godot_audio_renderer.h"
+#include "gpf_vfs_godot.h"
+#include "base/vfs.hpp"
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/object.hpp>
@@ -1274,42 +1276,31 @@ bool GpfRuntimeNode::start_runtime() {
     if (root.is_empty()) {
         root = "res://gpf_data";
     }
-    String resolved_root = root;
-    if (resolved_root.begins_with("res://") || resolved_root.begins_with("user://")) {
-        if (ProjectSettings *ps = ProjectSettings::get_singleton()) {
-            resolved_root = ps->globalize_path(resolved_root);
-        }
-    }
-    std::filesystem::path data_path(resolved_root.utf8().get_data());
-    if (!is_existing_file(data_path / "football.config") ||
-        !is_nonempty_file(data_path / "media" / "animations" / "base.anim.util")) {
+
+    String vfs_error;
+    bool vfs_ok = open_football::install_godot_vfs(root, vfs_error);
+    if (!vfs_ok) {
         // Standalone fallback: look for gpf_data next to the executable.
         if (OS *os = OS::get_singleton()) {
             const String exe_dir = os->get_executable_path().get_base_dir();
             if (!exe_dir.is_empty()) {
-                std::filesystem::path exe_candidate =
-                    std::filesystem::path(exe_dir.utf8().get_data()) / "gpf_data";
-                if (is_existing_file(exe_candidate / "football.config") &&
-                    is_nonempty_file(exe_candidate / "media" / "animations" / "base.anim.util")) {
-                    data_path = exe_candidate;
-                    resolved_root = String::utf8(exe_candidate.string().c_str());
+                const String exe_candidate = exe_dir.path_join("gpf_data");
+                String fallback_error;
+                if (open_football::install_godot_vfs(exe_candidate, fallback_error)) {
+                    root = exe_candidate;
+                    vfs_ok = true;
                 }
             }
         }
     }
-    if (!is_existing_file(data_path / "football.config") ||
-        !is_nonempty_file(data_path / "media" / "animations" / "base.anim.util")) {
+    if (!vfs_ok ||
+        !blunted::GetVfs().file_exists("football.config") ||
+        !blunted::GetVfs().file_exists("media/animations/base.anim.util")) {
         runtime_failed = true;
-        last_error = "GPF core data root not found (missing football.config or media/animations/base.anim.util): " + resolved_root;
-        UtilityFunctions::printerr(last_error);
-        return false;
-    }
-
-    std::error_code ec;
-    std::filesystem::current_path(data_path, ec);
-    if (ec) {
-        runtime_failed = true;
-        last_error = "cannot chdir to GPF data root: " + root;
+        last_error = "GPF core data root not found (missing football.config or media/animations/base.anim.util): " + root;
+        if (!vfs_error.is_empty()) {
+            last_error += String(" (") + vfs_error + String(")");
+        }
         UtilityFunctions::printerr(last_error);
         return false;
     }
@@ -3440,6 +3431,7 @@ void open_football_shutdown_runtime() {
     // renderer and audio threads are joined and TTF/SDL quit. It sleeps 1 s
     // before destroying the environment manager; acceptable once, at exit.
     blunted::Exit();
+    open_football::clear_godot_vfs();
     blunted::AudioSystem::SetCustomRendererFactory(nullptr);
     GodotAudioBridge::clear();
 }
