@@ -37,6 +37,10 @@ var _plan_team := -1
 var _datapack_mismatch := false
 var _datapack_info: Dictionary = {}
 var _dp_banner: PanelContainer = null
+var _bundle_sync_status := ""
+var _bundle_sent_sig := ""
+var _bundle_received := false
+var _bundle_failed := false
 
 
 func _ready() -> void:
@@ -134,6 +138,28 @@ func _ensure_network_package() -> void:
 	ShellState.set_match_package(package)
 	if not bool(runtime.set_match_package(package)):
 		_status = runtime.get_last_error()
+	elif _host:
+		_broadcast_match_bundle(runtime, package)
+
+
+func _broadcast_match_bundle(runtime: Node, package: Dictionary) -> void:
+	if runtime == null or not runtime.has_method("net_send_match_bundle"):
+		return
+	var sig := "%d:%d:%d:%s" % [
+		int(package.get("home", {}).get("database_id", 0)),
+		int(package.get("away", {}).get("database_id", 0)),
+		int(_lobby.get("revision", -1)),
+		str(package.get("home", {}).get("kit", {}).get("id", "")) + "/" + str(package.get("away", {}).get("kit", {}).get("id", "")),
+	]
+	if sig == _bundle_sent_sig:
+		return
+	_bundle_sent_sig = sig
+	var bundle := NetworkMatchAssets.build_bundle(package, catalog, true)
+	if bundle.is_empty():
+		return
+	var bytes := NetworkMatchAssets.encode_bundle_bytes(bundle)
+	if not bytes.is_empty():
+		runtime.call("net_send_match_bundle", bytes)
 
 
 func _sync_plan_lineups(runtime) -> void:
@@ -189,12 +215,14 @@ func _poll_lobby() -> void:
 	var phase := int(_lobby.get("phase", -1))
 	if phase == 0:
 		_leaving = true
+		NetworkMatchAssets.clear()
 		if back_vote != null:
 			back_vote.withdraw()
 		UiTransition.change_scene(SIDES_SCENE)
 		return
 	if phase == 1:
 		_leaving = true
+		NetworkMatchAssets.clear()
 		if back_vote != null:
 			back_vote.withdraw()
 		UiTransition.change_scene(LOBBY_SCENE)
@@ -202,7 +230,9 @@ func _poll_lobby() -> void:
 	if phase != 2:
 		_leave_session()
 		return
-	if _datapack_mismatch:
+	if not _host:
+		_poll_host_bundle()
+	if _datapack_mismatch and not _bundle_received:
 		return
 	var options := _lobby_options()
 	if not _last_options.is_empty() and options != _last_options and _start_vote:
@@ -271,6 +301,8 @@ func _refresh_state() -> void:
 			"owner": owner,
 		})
 	var status := _back_status
+	if status.is_empty():
+		status = _bundle_sync_status
 	if status.is_empty():
 		status = _status
 	var votes := _start_vote_count()
@@ -422,8 +454,15 @@ func _start_client(setup: Dictionary) -> void:
 	if _match_started:
 		return
 	var runtime := NET_SHELL.active_runtime(get_tree())
-	# Rebuild from the host-applied plan so this peer fields the same lineup.
-	_ensure_network_package()
+	# If an ephemeral host MatchPackage arrived via NetworkMatchBundle, prefer it.
+	if NetworkMatchAssets.is_active() and not NetworkMatchAssets.match_package().is_empty():
+		var host_pkg := NetworkMatchAssets.match_package()
+		ShellState.set_match_package(host_pkg)
+		if runtime != null:
+			runtime.set_match_package(host_pkg)
+	else:
+		# Rebuild from the host-applied plan so this peer fields the same lineup.
+		_ensure_network_package()
 	await _raise_match_loader()
 	if not is_inside_tree() or _leaving:
 		_drop_match_loader()
@@ -471,6 +510,7 @@ func _on_back_requested(_input: Dictionary) -> void:
 	if back_vote != null:
 		back_vote.withdraw()
 	_leaving = true
+	NetworkMatchAssets.clear()
 	UiTransition.change_scene(KIT_SCENE)
 
 
@@ -524,6 +564,7 @@ func _on_exit_requested() -> void:
 
 
 func _do_exit_to_main_menu() -> void:
+	NetworkMatchAssets.clear()
 	if NET_SHELL.is_active(get_tree()):
 		NET_SHELL.leave(get_tree())
 	UiTransition.change_scene(MAIN_MENU_SCENE)
@@ -533,15 +574,73 @@ func _leave_session() -> void:
 	if _leaving:
 		return
 	_leaving = true
+	NetworkMatchAssets.clear()
 	if back_vote != null:
 		back_vote.withdraw()
 	call_deferred("_do_leave_session")
 
 
 func _do_leave_session() -> void:
+	NetworkMatchAssets.clear()
 	if NET_SHELL.is_active(get_tree()):
 		NET_SHELL.leave(get_tree())
 	UiTransition.change_scene(NETWORK_MENU_SCENE)
+
+
+func _poll_host_bundle() -> void:
+	var runtime := NET_SHELL.active_runtime(get_tree())
+	if runtime == null or not runtime.has_method("net_match_bundle_progress"):
+		return
+	var prog: Dictionary = runtime.call("net_match_bundle_progress")
+	var st := str(prog.get("state", "idle"))
+	var rec := int(prog.get("received_bytes", 0))
+	var tot := int(prog.get("total_bytes", 0))
+	if st == "receiving":
+		var msg := "SYNCING MATCH ASSETS · %d / %d KB" % [maxi(1, rec / 1024), maxi(1, tot / 1024)]
+		if msg != _bundle_sync_status:
+			_bundle_sync_status = msg
+			_refresh_state()
+		return
+	if st == "timeout" or st == "error":
+		if not _bundle_failed:
+			_bundle_failed = true
+			_bundle_sync_status = "ASSET SYNC FAILED — USING LOCAL ASSETS"
+			_refresh_state()
+		return
+	if st == "ready" and runtime.has_method("net_take_match_bundle"):
+		var raw: PackedByteArray = runtime.call("net_take_match_bundle")
+		if raw.is_empty():
+			return
+		var decoded := NetworkMatchAssets.decode_bundle_bytes(raw)
+		if decoded.is_empty():
+			_bundle_failed = true
+			_bundle_sync_status = "HOST ASSETS REJECTED — USING LOCAL ASSETS"
+			_refresh_state()
+			return
+		var accept_visuals := NET_SHELL.should_accept_host_visuals(_lobby)
+		if not accept_visuals:
+			decoded["emblems"] = {}
+			decoded["league_logos"] = {}
+			decoded["kits"] = {}
+			decoded["faces"] = {}
+		# Only activate RAM layer if visuals were accepted or DB datapacks differ.
+		if accept_visuals or _datapack_mismatch:
+			if NetworkMatchAssets.install(decoded):
+				_bundle_received = true
+				_bundle_sync_status = ""
+				var host_pkg := NetworkMatchAssets.match_package()
+				if not host_pkg.is_empty():
+					ShellState.set_match_package(host_pkg)
+					runtime.set_match_package(host_pkg)
+				_refresh_state()
+			else:
+				_bundle_failed = true
+				_bundle_sync_status = "HOST ASSETS REJECTED — USING LOCAL ASSETS"
+				_refresh_state()
+		else:
+			_bundle_received = true
+			_bundle_sync_status = ""
+			_refresh_state()
 
 
 func _process(_delta: float) -> void:

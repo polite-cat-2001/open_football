@@ -38,6 +38,8 @@ var _back_status := ""
 var _datapack_mismatch := false
 var _datapack_info: Dictionary = {}
 var _dp_banner: PanelContainer = null
+var _remote_catalog_index: Dictionary = {}
+var _catalog_index_sent := false
 
 
 func _ready() -> void:
@@ -280,6 +282,7 @@ func _poll_lobby() -> void:
 
 	var lobby: Dictionary = info.get("lobby", {})
 	_update_datapack_check(info, lobby)
+	_poll_catalog_index(info)
 	var phase := int(lobby.get("phase", -1))
 	if phase == 0:
 		_leaving = true
@@ -325,6 +328,23 @@ func _on_switch_datapack() -> void:
 		_datapack_info = {}
 		NET_SHELL.update_datapack_banner(_dp_banner, {"mismatch": false})
 		_reload()
+
+
+func _poll_catalog_index(info: Dictionary) -> void:
+	var runtime := NET_SHELL.active_runtime(get_tree())
+	if runtime == null:
+		return
+	if bool(info.get("is_host", false)):
+		if not _catalog_index_sent and not _catalog_error and runtime.has_method("net_send_catalog_index"):
+			_catalog_index_sent = true
+			var idx_bytes := NET_SHELL.build_catalog_index_bytes(catalog)
+			if not idx_bytes.is_empty():
+				runtime.call("net_send_catalog_index", idx_bytes)
+		return
+	if _remote_catalog_index.is_empty() and runtime.has_method("net_take_catalog_index"):
+		var raw: PackedByteArray = runtime.call("net_take_catalog_index")
+		if not raw.is_empty():
+			_remote_catalog_index = NET_SHELL.decode_catalog_index_bytes(raw)
 
 
 func _chooser_sides_for(lobby: Dictionary, local_id: int) -> Array:
