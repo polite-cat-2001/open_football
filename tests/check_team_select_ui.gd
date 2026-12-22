@@ -71,11 +71,14 @@ func _run() -> void:
 		== ShellState.DEFAULT_AWAY_TEAM_ID,
 		"Real Madrid is the default away team")
 
-	# The picker must show the shipped emblem (`career_logo`), not the stale
+	# The picker must show the shipped emblem (`career_logo`, or unified
+	# `raster/teams_emblems/<id>.png` in the clean base), never the stale
 	# id-keyed copy under databases/default/images_teams.
 	var home_team: Dictionary = sides[0].get("team", {})
-	var home_emblem := UI_ASSETS.load_texture(
-		str(home_team.get("career_logo", "")).trim_prefix("/"))
+	var home_emblem_path := str(home_team.get("career_logo", "")).trim_prefix("/")
+	if home_emblem_path.is_empty():
+		home_emblem_path = "raster/teams_emblems/%d.png" % int(home_team.get("id", 0))
+	var home_emblem := UI_ASSETS.load_texture(home_emblem_path)
 	_check(home_emblem != null and UI_ASSETS.team_logo(home_team) == home_emblem,
 		"the home club card shows its shipped emblem")
 
