@@ -197,6 +197,15 @@ static func from_own_match(fixture: Dictionary, setup: Dictionary,
 					"a": aid,
 					"pen": str(ev.get("type", "")) == "penalty",
 				})
+			"own_goal":
+				goals.append({
+					"m": minute,
+					"t": side,
+					"p": pid,
+					"a": "",
+					"pen": false,
+					"og": true,
+				})
 			"yellow":
 				var key := "%s:%s" % [side, pid]
 				var prev := int(yellow_counts.get(key, 0)) + 1
@@ -206,6 +215,15 @@ static func from_own_match(fixture: Dictionary, setup: Dictionary,
 					"t": side,
 					"p": pid,
 					"k": "yr" if prev >= 2 else "y",
+				})
+			"yellow_red":
+				var key := "%s:%s" % [side, pid]
+				yellow_counts[key] = maxi(2, int(yellow_counts.get(key, 0)) + 1)
+				cards.append({
+					"m": minute,
+					"t": side,
+					"p": pid,
+					"k": "yr",
 				})
 			"red":
 				cards.append({"m": minute, "t": side, "p": pid, "k": "r"})
@@ -274,6 +292,8 @@ static func apply_to_player_stats(stats_map: Dictionary, fixture: Dictionary,
 
 	var event: Dictionary = sim_out.get("event", {})
 	for g in event.get("goals", []):
+		if bool(g.get("og", false)):
+			continue
 		var pid := str(g.get("p", ""))
 		var club_id := home_club if str(g.get("t", "h")) == "h" else away_club
 		if not pid.is_empty() and stats_map.has(pid):

@@ -1751,7 +1751,8 @@ static func _unique_ids(club_ids: Array) -> Array:
 
 
 static func play_next_match(career: Career, league_clubs: Array,
-		strengths: Dictionary, catalog: TeamCatalog = null) -> Dictionary:
+		strengths: Dictionary, catalog: TeamCatalog = null,
+		preset_own_result: Dictionary = {}) -> Dictionary:
 	last_error = ""
 	var club_ids: Array = []
 	for club in league_clubs:
@@ -1772,12 +1773,16 @@ static func play_next_match(career: Career, league_clubs: Array,
 		career.data["results"] = {}
 	var results: Dictionary = career.data["results"]
 	var round_no := int(fixture.get("round", 0))
+	var own_fixture_id := str(fixture.get("id", ""))
 	var newly_played_ai: Array = []
 	for match in career.schedule:
 		var fixture_id := str(match.get("id", ""))
 		if int(match.get("round", 0)) != round_no or results.has(fixture_id):
 			continue
-		results[fixture_id] = simulate(career.seed, match, strengths)
+		if fixture_id == own_fixture_id and not preset_own_result.is_empty():
+			results[fixture_id] = preset_own_result.duplicate(true)
+		else:
+			results[fixture_id] = simulate(career.seed, match, strengths)
 		if not (career.club_id in [str(match.get("home", "")), str(match.get("away", ""))]):
 			newly_played_ai.append(match)
 
@@ -1815,10 +1820,11 @@ static func play_next_match(career: Career, league_clubs: Array,
 
 static func play_next_match_async(tree: SceneTree, career: Career, league_clubs: Array,
 		strengths: Dictionary, catalog: TeamCatalog = null,
-		budget_ms := 5.0, force_slice := false) -> Dictionary:
+		budget_ms := 5.0, force_slice := false,
+		preset_own_result: Dictionary = {}) -> Dictionary:
 	if tree == null or budget_ms <= 0.0 \
 			or (not force_slice and DisplayServer.get_name() == "headless"):
-		return play_next_match(career, league_clubs, strengths, catalog)
+		return play_next_match(career, league_clubs, strengths, catalog, preset_own_result)
 	last_error = ""
 	var club_ids: Array = []
 	for club in league_clubs:
@@ -1839,6 +1845,7 @@ static func play_next_match_async(tree: SceneTree, career: Career, league_clubs:
 		career.data["results"] = {}
 	var results: Dictionary = career.data["results"]
 	var round_no := int(fixture.get("round", 0))
+	var own_fixture_id := str(fixture.get("id", ""))
 	var budget_usec := int(budget_ms * 1000.0)
 	var slice_start := Time.get_ticks_usec()
 	var newly_played_ai: Array = []
@@ -1849,7 +1856,10 @@ static func play_next_match_async(tree: SceneTree, career: Career, league_clubs:
 		if Time.get_ticks_usec() - slice_start >= budget_usec:
 			await tree.process_frame
 			slice_start = Time.get_ticks_usec()
-		results[fixture_id] = simulate(career.seed, match, strengths)
+		if fixture_id == own_fixture_id and not preset_own_result.is_empty():
+			results[fixture_id] = preset_own_result.duplicate(true)
+		else:
+			results[fixture_id] = simulate(career.seed, match, strengths)
 		if not (career.club_id in [str(match.get("home", "")), str(match.get("away", ""))]):
 			newly_played_ai.append(match)
 
