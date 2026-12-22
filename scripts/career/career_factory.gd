@@ -142,6 +142,162 @@ static func create(
 	return career
 
 
+static func create_async(
+	tree: SceneTree,
+	catalog: TeamCatalog,
+	club_id: int,
+	manager_name: String,
+	nationality_id: int,
+	seed := -1,
+	europe_mode := "none",
+	country_mode := "static",
+	budget_ms := 5.0,
+	force_slice := false
+) -> Career:
+	if tree == null or budget_ms <= 0.0 \
+			or (not force_slice and DisplayServer.get_name() == "headless"):
+		return create(catalog, club_id, manager_name, nationality_id, seed,
+			europe_mode, country_mode)
+	last_error = ""
+	var budget_usec := int(budget_ms * 1000.0)
+	var slice_start := Time.get_ticks_usec()
+	var manager := manager_name.strip_edges()
+	if manager.is_empty():
+		last_error = "Manager name must not be blank."
+		return null
+	var club := catalog.career_club(club_id)
+	if club.is_empty():
+		last_error = "Club not found."
+		return null
+	var nationality := catalog.country_by_id(nationality_id)
+	if nationality.is_empty():
+		last_error = "Manager nationality not found."
+		return null
+	var squad := catalog.career_squad(club_id)
+	if squad.is_empty():
+		last_error = "Selected club has no players in the database."
+		return null
+
+	var league_clubs := catalog.all_teams_for_league(str(club.get("league_id", "")))
+	var league_ids: Array = []
+	for team in league_clubs:
+		league_ids.append(str(team.get("id", "")))
+	if not league_ids.has(str(club_id)):
+		league_ids.append(str(club_id))
+	league_ids.sort()
+
+	var player_ids: Array = []
+	for player in squad:
+		player_ids.append(str(player.get("id", "")))
+
+	var league_id := str(club.get("league_id", ""))
+	var season_start := LeagueRegulations.nearest_boundary(league_id, Career.START_DATE)
+	if season_start.is_empty():
+		season_start = Career.START_DATE
+	var country_name := str(catalog.country_by_id(
+		int(catalog.league_by_id(league_id).get("country_id", 0))).get("name", ""))
+	var confederation := CareerConfederation.confederation_of(country_name)
+	if not confederation.is_empty():
+		var continental_start := CareerConfederation.earliest_start(confederation,
+			season_start)
+		if not continental_start.is_empty():
+			var wished := CareerSeason.add_days(continental_start, -7)
+			if wished < season_start:
+				season_start = wished
+	if force_slice or Time.get_ticks_usec() - slice_start >= budget_usec:
+		await tree.process_frame
+		slice_start = Time.get_ticks_usec()
+
+	var continental := {}
+	if europe_mode != "none":
+		if CareerEurope.uefa_association(country_name):
+			continental = CareerEurope.first_season(europe_mode, str(club_id))
+			if not CareerEurope.last_error.is_empty():
+				last_error = CareerEurope.last_error
+				return null
+		else:
+			europe_mode = "none"
+	if Time.get_ticks_usec() - slice_start >= budget_usec:
+		await tree.process_frame
+		slice_start = Time.get_ticks_usec()
+
+	var confederation_block := {}
+	if not confederation.is_empty():
+		confederation_block = CareerConfederation.build_first_season(catalog,
+			confederation, season_start, str(club_id))
+	if Time.get_ticks_usec() - slice_start >= budget_usec:
+		await tree.process_frame
+		slice_start = Time.get_ticks_usec()
+
+	var career_seed := seed if seed >= 0 else Career.random_seed()
+	var built := CareerCompetitions.build_season(catalog, league_id, league_ids,
+		season_start, {}, continental, str(club_id), career_seed)
+	var schedule: Array = built.get("schedule", [])
+	var stages_generated: Dictionary = built.get("stages_generated", {})
+	var competitions: Array = built.get("competitions", [])
+	if force_slice or Time.get_ticks_usec() - slice_start >= budget_usec:
+		await tree.process_frame
+		slice_start = Time.get_ticks_usec()
+
+	var now := Career.utc_now()
+	var match_opts := SettingsStore.match_options()
+	var continental_data := continental
+	if not confederation_block.is_empty():
+		if continental_data.is_empty():
+			continental_data = {}
+		continental_data["confederations"] = {confederation: confederation_block}
+	var career := Career.new({
+		"version": Career.SAVE_VERSION,
+		"id": Career.random_id(),
+		"seed": career_seed,
+		"date": season_start,
+		"season_start": season_start,
+		"created_at": now,
+		"updated_at": now,
+		"manager": {
+			"name": manager,
+			"nationality_id": str(nationality_id),
+			"nationality": str(nationality.get("name", "")),
+		},
+		"club_id": str(club_id),
+		"player_ids": player_ids,
+		"journal": [],
+		"league_id": league_id,
+		"league_club_ids": league_ids,
+		"formation": Career.DEFAULT_FORMATION,
+		"hub_tab": "centre",
+		"settings": {
+			"difficulty": Career._norm_difficulty(match_opts.get("difficulty", 0.8)),
+			"duration": Career._norm_duration(match_opts.get("duration", MatchPackage.DEFAULT_DURATION)),
+			"autosave": true,
+		},
+		"schedule": schedule,
+		"stages_generated": stages_generated,
+		"competitions": competitions,
+		"europe_mode": europe_mode,
+		"country_coefficients_mode": country_mode,
+		"coefficients": CareerCoefficients.table(),
+		"country_coefficients": CareerCountryCoefficients.table(),
+		"continental": {season_start: continental_data} if not continental_data.is_empty() else {},
+		"seasons_completed": 0,
+		"schedule_version": SCHEDULE_VERSION,
+		"incoming_market_date": season_start,
+		"last_tick_date": season_start,
+	})
+	CareerSquad.ensure_finances(career, squad)
+	CareerFinances.init_for_club(career, catalog, squad)
+	if Time.get_ticks_usec() - slice_start >= budget_usec:
+		await tree.process_frame
+		slice_start = Time.get_ticks_usec()
+	CareerBoard.init_for_club(career, catalog, 1.0)
+	CareerSummary.ensure_initialized(career, catalog)
+	CareerYouthScouting.ensure_initialized(career, catalog)
+	CareerYouthAcademy.ensure_initialized(career, catalog)
+	if not confederation_block.is_empty():
+		CareerConfederation.ensure(career, catalog)
+	return career
+
+
 static func build_schedule(club_ids: Array, start_date := Career.START_DATE,
 		end_date := "", rules: Array = [], scope := "world",
 		dates: Array = [], target_rounds := 0) -> Array:
@@ -818,18 +974,22 @@ static func snapshot(catalog: TeamCatalog, career: Career) -> Dictionary:
 
 static func list_entries(store: CareerSaveStore, catalog: TeamCatalog) -> Array:
 	var items: Array = []
-	for entry in store.scan():
-		var career = entry.get("career")
-		if career != null:
-			if bool(career.data.get("unemployed", false)) or career.club_id.is_empty():
+	for entry in store.scan_meta():
+		var meta = entry.get("meta")
+		if meta is Dictionary:
+			var m := meta as Dictionary
+			var manager: Dictionary = m.get("manager", {}) if m.get("manager") is Dictionary else {}
+			var manager_name := str(manager.get("name", ""))
+			var club_id := str(m.get("club_id", ""))
+			if bool(m.get("unemployed", false)) or club_id.is_empty():
 				items.append({
-					"id": career.id,
-					"version": career.version,
-					"seed": career.seed,
-					"date": career.date,
-					"created_at": career.created_at,
-					"updated_at": career.updated_at,
-					"manager_name": career.manager.name,
+					"id": str(m.get("id", entry.get("id", ""))),
+					"version": int(m.get("version", Career.SAVE_VERSION)),
+					"seed": int(m.get("seed", 0)),
+					"date": str(m.get("date", "")),
+					"created_at": str(m.get("created_at", "")),
+					"updated_at": str(m.get("updated_at", "")),
+					"manager_name": manager_name,
 					"unemployed": true,
 					"club_id": "",
 					"club_name": "UNEMPLOYED",
@@ -842,22 +1002,22 @@ static func list_entries(store: CareerSaveStore, catalog: TeamCatalog) -> Array:
 					"problem": "",
 				})
 				continue
-			var club := catalog.career_club(int(career.club_id))
+			var club := catalog.career_club(int(club_id)) if club_id.is_valid_int() else {}
 			if club.is_empty():
 				items.append(_raw_entry(
-					entry, catalog, "Club is missing from the database.", career))
+					entry, catalog, "Club is missing from the database.", null, m))
 				continue
-			var team := catalog.team_by_id(int(career.club_id))
+			var team := catalog.team_by_id(int(club_id))
 			var league := catalog.league_by_id(str(team.get("league_id", "")))
 			items.append({
-				"id": career.id,
-				"version": career.version,
-				"seed": career.seed,
-				"date": career.date,
-				"created_at": career.created_at,
-				"updated_at": career.updated_at,
-				"manager_name": career.manager.name,
-				"club_id": career.club_id,
+				"id": str(m.get("id", entry.get("id", ""))),
+				"version": int(m.get("version", Career.SAVE_VERSION)),
+				"seed": int(m.get("seed", 0)),
+				"date": str(m.get("date", "")),
+				"created_at": str(m.get("created_at", "")),
+				"updated_at": str(m.get("updated_at", "")),
+				"manager_name": manager_name,
+				"club_id": club_id,
 				"club_name": str(club.get("name", "")),
 				"club_logo": str(club.get("logo", "")),
 				"league_name": str(club.get("league_name", "")),
@@ -877,7 +1037,7 @@ static func list_entries(store: CareerSaveStore, catalog: TeamCatalog) -> Array:
 
 
 static func _raw_entry(entry: Dictionary, catalog: TeamCatalog, problem: String,
-		career: Career = null) -> Dictionary:
+		career: Career = null, meta: Dictionary = {}) -> Dictionary:
 	var raw: Dictionary = entry.get("raw") if entry.get("raw") is Dictionary else {}
 	var manager: Dictionary = raw.get("manager") if raw.get("manager") is Dictionary else {}
 	var version := int(raw.get("version", 0))
@@ -887,6 +1047,15 @@ static func _raw_entry(entry: Dictionary, catalog: TeamCatalog, problem: String,
 	var updated := str(raw.get("updated_at", ""))
 	var manager_name := str(manager.get("name", "Unknown manager"))
 	var club_id := str(raw.get("club_id", ""))
+	if not meta.is_empty():
+		var meta_mgr: Dictionary = meta.get("manager", {}) if meta.get("manager") is Dictionary else {}
+		version = int(meta.get("version", version))
+		seed_value = int(meta.get("seed", seed_value))
+		date = str(meta.get("date", date))
+		created = str(meta.get("created_at", created))
+		updated = str(meta.get("updated_at", updated))
+		manager_name = str(meta_mgr.get("name", manager_name))
+		club_id = str(meta.get("club_id", club_id))
 	if career != null:
 		version = career.version
 		seed_value = career.seed

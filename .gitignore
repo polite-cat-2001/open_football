@@ -43,3 +43,6 @@ scratch_*.png.import
 /data/
 
 gdextension/build-sql/
+
+# Exported desktop/platform builds
+/build/

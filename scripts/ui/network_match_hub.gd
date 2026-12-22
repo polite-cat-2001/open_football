@@ -370,13 +370,17 @@ func _start_host() -> void:
 	# net_start() builds the authoritative match on this thread (~2 s): raise the
 	# loader before it, not only around the scene swap.
 	await _raise_match_loader()
+	if not is_inside_tree() or _leaving:
+		_drop_match_loader()
+		return
 	if not bool(runtime.net_start()):
 		_status = runtime.get_last_error()
 		_drop_match_loader()
 		_refresh_state()
 		return
 	_match_started = true
-	UiTransition.change_scene(MATCH_SCENE)
+	if not UiTransition.change_scene_loading(MATCH_SCENE):
+		_drop_match_loader()
 
 
 func _start_client(setup: Dictionary) -> void:
@@ -386,6 +390,9 @@ func _start_client(setup: Dictionary) -> void:
 	# Rebuild from the host-applied plan so this peer fields the same lineup.
 	_ensure_network_package()
 	await _raise_match_loader()
+	if not is_inside_tree() or _leaving:
+		_drop_match_loader()
+		return
 	if runtime == null or not ShellState.has_package():
 		var package := NETWORK_MATCH.apply_setup(get_tree(), runtime, setup, _lobby_options(),
 			data_root)
@@ -395,26 +402,31 @@ func _start_client(setup: Dictionary) -> void:
 			_drop_match_loader()
 			return
 	_match_started = true
-	UiTransition.change_scene(MATCH_SCENE)
+	if not UiTransition.change_scene_loading(MATCH_SCENE):
+		_drop_match_loader()
 
 
 func _raise_match_loader() -> void:
-	var connecting := get_node_or_null("/root/UiConnecting")
-	if connecting == null:
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy == null:
 		return
-	connecting.call("open", Callable(), "LOADING MATCH")
-	# net_start()/apply_setup() below hold the main thread, and a tween cannot
-	# advance while they run: let the curtain reach full opacity first (matches
-	# UiConnecting.FADE_IN). Headless draws no fade, so there is nothing to wait.
+	busy.call("begin_named", &"scene_load", -1, Color(-1.0, 0.0, 0.0, 0.0), true, true)
+	# net_start()/apply_setup() below hold the main thread: yield one frame in
+	# windowed mode so the instant full-opacity curtain actually paints first.
 	if DisplayServer.get_name() == "headless":
 		return
-	await get_tree().create_timer(0.16).timeout
+	await get_tree().process_frame
 
 
 func _drop_match_loader() -> void:
-	var connecting := get_node_or_null("/root/UiConnecting")
-	if connecting != null:
-		connecting.close()
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy != null:
+		busy.call("end_named", &"scene_load")
+
+
+func _exit_tree() -> void:
+	if not _match_started:
+		_drop_match_loader()
 
 
 func _on_back_requested(_input: Dictionary) -> void:

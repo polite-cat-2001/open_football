@@ -219,7 +219,10 @@ static func player_face(tm_id: int) -> Texture2D:
 	if tm_id <= 0:
 		return null
 	if _face_root.is_empty():
-		_face_root = ProjectSettings.globalize_path("res://assets/faces")
+		if OS.has_feature("standalone"):
+			_face_root = OS.get_executable_path().get_base_dir().path_join("assets/faces")
+		else:
+			_face_root = ProjectSettings.globalize_path("res://assets/faces")
 	var path := _face_root.path_join("%d.png" % tm_id)
 	if _faces.has(path):
 		return _faces[path]

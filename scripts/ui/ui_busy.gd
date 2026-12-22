@@ -31,8 +31,10 @@ var default_accent: Color = UiTokens.FOCUS_MARK
 var _root: Control
 var _scrim: ColorRect
 var _emblem: BusyEmblem
+var _cancel_label: Label
 
-var _tokens: Dictionary = {} # token_id -> {symbol, accent}
+var _tokens: Dictionary = {} # token_id -> {symbol, accent, cancel}
+var _named_tokens: Dictionary = {} # StringName -> token_id
 var _next_token: int = 1
 var _shown: bool = false
 var _closing: bool = false
@@ -202,7 +204,18 @@ func _ready() -> void:
 	layer = 12
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build()
+	var nav := get_node_or_null("/root/UiNav")
+	if nav != null and nav.has_signal("device_changed"):
+		nav.connect("device_changed", _on_device_changed)
 	visible = false
+
+
+func _exit_tree() -> void:
+	# Join any background WorkerThreadPool job and close the GDExtension SQLite
+	# handles held by global/session catalogs before engine/extension teardown runs.
+	if CareerSession.catalog != null:
+		CareerSession.catalog.close()
+	TeamCatalog.close_shared()
 	set_process(false)
 	set_process_input(false)
 
@@ -236,6 +249,24 @@ func _build() -> void:
 	_emblem.set_process(false)
 	center.add_child(_emblem)
 
+	_cancel_label = Label.new()
+	_cancel_label.name = "CancelHint"
+	_cancel_label.anchor_left = 0.0
+	_cancel_label.anchor_right = 1.0
+	_cancel_label.anchor_top = 1.0
+	_cancel_label.anchor_bottom = 1.0
+	_cancel_label.offset_top = -56.0
+	_cancel_label.offset_bottom = -28.0
+	_cancel_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_cancel_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_cancel_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cancel_label.add_theme_font_override(&"font", UiTheme.inter(600))
+	_cancel_label.add_theme_font_size_override(&"font_size", 13)
+	_cancel_label.add_theme_color_override(&"font_color", Color(0.965, 0.973, 0.984, 0.62))
+	_cancel_label.visible = false
+	_root.add_child(_cancel_label)
+	_refresh_cancel_text()
+
 
 func is_busy() -> bool:
 	return not _tokens.is_empty()
@@ -245,27 +276,39 @@ func is_overlay_visible() -> bool:
 	return visible and (_shown or _closing)
 
 
+func is_opaque() -> bool:
+	if _is_headless():
+		return true
+	return _shown and not _closing and _fade_t >= 1.0
+
+
+func has_named(key: StringName) -> bool:
+	return _named_tokens.has(key) and _tokens.has(int(_named_tokens[key]))
+
+
 func active_symbol() -> int:
 	return _emblem.symbol if _emblem != null else default_symbol
 
 
 func begin(symbol: int = -1, accent: Color = Color(-1.0, 0.0, 0.0, 0.0),
-		immediate := false) -> int:
+		immediate := false, instant := false, cancel: Callable = Callable()) -> int:
 	var tok := _next_token
 	_next_token += 1
 	var sym := default_symbol if symbol < 0 else symbol
 	var col := default_accent if accent.r < 0.0 else accent
-	_tokens[tok] = {"symbol": sym, "accent": col}
+	_tokens[tok] = {"symbol": sym, "accent": col, "cancel": cancel}
 	_apply_top_style()
 	_closing = false
 	_hold_remaining = 0.0
 
+	set_process_input(true)
 	if _is_headless():
 		return tok
 
 	set_process(true)
-	set_process_input(true)
-	if not _shown:
+	if instant:
+		_apply_instant_reveal()
+	elif not _shown:
 		if immediate:
 			_reveal_now()
 		else:
@@ -276,17 +319,60 @@ func begin(symbol: int = -1, accent: Color = Color(-1.0, 0.0, 0.0, 0.0),
 	return tok
 
 
+func begin_named(key: StringName, symbol: int = -1,
+		accent: Color = Color(-1.0, 0.0, 0.0, 0.0),
+		immediate := false, instant := false, cancel: Callable = Callable()) -> void:
+	if _named_tokens.has(key):
+		var tok := int(_named_tokens[key])
+		if _tokens.has(tok):
+			var sym := default_symbol if symbol < 0 else symbol
+			var col := default_accent if accent.r < 0.0 else accent
+			_tokens[tok] = {"symbol": sym, "accent": col, "cancel": cancel}
+			_apply_top_style()
+			_closing = false
+			_hold_remaining = 0.0
+			set_process_input(true)
+			if not _is_headless():
+				set_process(true)
+				if instant:
+					_apply_instant_reveal()
+				elif not _shown and immediate:
+					_reveal_now()
+				elif _shown:
+					_fade_dir = 1
+			return
+		_named_tokens.erase(key)
+	var new_tok := begin(symbol, accent, immediate, instant, cancel)
+	_named_tokens[key] = new_tok
+
+
+func end_named(key: StringName) -> void:
+	if not _named_tokens.has(key):
+		return
+	var tok := int(_named_tokens[key])
+	_named_tokens.erase(key)
+	end(tok)
+
+
 func end(token: int = -1) -> void:
-	if token < 0:
+	var removed := token
+	if removed < 0:
 		if not _tokens.is_empty():
-			_tokens.erase(_tokens.keys().back())
-	else:
-		_tokens.erase(token)
+			removed = int(_tokens.keys().back())
+	if removed >= 0:
+		_tokens.erase(removed)
+		var keys_to_erase: Array[StringName] = []
+		for k in _named_tokens:
+			if int(_named_tokens[k]) == removed:
+				keys_to_erase.append(k)
+		for k in keys_to_erase:
+			_named_tokens.erase(k)
 
 	if not _tokens.is_empty():
 		_apply_top_style()
 		return
 
+	_update_cancel_hint()
 	if _is_headless():
 		hide_now()
 		return
@@ -306,6 +392,7 @@ func end(token: int = -1) -> void:
 
 func hide_now() -> void:
 	_tokens.clear()
+	_named_tokens.clear()
 	_shown = false
 	_closing = false
 	_delay_elapsed = 0.0
@@ -317,6 +404,8 @@ func hide_now() -> void:
 	if _emblem != null:
 		_emblem.scale = Vector2.ONE
 		_emblem.set_process(false)
+	if _cancel_label != null:
+		_cancel_label.visible = false
 	visible = false
 	set_process(false)
 	set_process_input(false)
@@ -354,6 +443,15 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if not is_busy():
 		return
+	var top_tok: int = int(_tokens.keys().back())
+	var top: Dictionary = _tokens[top_tok]
+	var cb: Variant = top.get("cancel", Callable())
+	if cb is Callable and (cb as Callable).is_valid() and _is_cancel_event(event):
+		top["cancel"] = Callable()
+		_update_cancel_hint()
+		get_viewport().set_input_as_handled()
+		(cb as Callable).call()
+		return
 	# Swallow input while busy so accidental double-Enter / clicks do not act
 	# on the screen underneath. Mouse motion still passes so cursor stays alive.
 	if event is InputEventKey or event is InputEventJoypadButton \
@@ -361,13 +459,66 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+func _is_cancel_event(event: InputEvent) -> bool:
+	if event is InputEventKey:
+		var k := event as InputEventKey
+		if not k.pressed or k.echo:
+			return false
+		return k.keycode == KEY_ESCAPE or k.physical_keycode == KEY_ESCAPE \
+			or k.keycode == KEY_BACKSPACE or k.physical_keycode == KEY_BACKSPACE
+	if event is InputEventJoypadButton:
+		var jb := event as InputEventJoypadButton
+		return jb.pressed and jb.button_index == JOY_BUTTON_B
+	return false
+
+
+func _on_device_changed(_gamepad: bool) -> void:
+	_refresh_cancel_text()
+
+
+func _refresh_cancel_text() -> void:
+	if _cancel_label == null:
+		return
+	var nav := get_node_or_null("/root/UiNav")
+	var gamepad := nav != null and bool(nav.call("using_gamepad"))
+	_cancel_label.text = "B · CANCEL" if gamepad else "ESC · CANCEL"
+
+
+func _update_cancel_hint() -> void:
+	if _cancel_label == null:
+		return
+	if _tokens.is_empty():
+		_cancel_label.visible = false
+		return
+	var top: Dictionary = _tokens[_tokens.keys().back()]
+	var cb: Variant = top.get("cancel", Callable())
+	_cancel_label.visible = cb is Callable and (cb as Callable).is_valid()
+	if _cancel_label.visible:
+		_refresh_cancel_text()
+
+
 func _apply_top_style() -> void:
 	if _emblem == null or _tokens.is_empty():
+		_update_cancel_hint()
 		return
 	var top: Dictionary = _tokens[_tokens.keys().back()]
 	_emblem.symbol = int(top.get("symbol", default_symbol))
 	_emblem.accent = top.get("accent", default_accent)
 	_emblem.queue_redraw()
+	_update_cancel_hint()
+
+
+func _apply_instant_reveal() -> void:
+	if not _shown:
+		_reveal_now()
+		set_process(true)
+		set_process_input(true)
+	_closing = false
+	_hold_remaining = 0.0
+	_fade_t = 1.0
+	_fade_dir = 0
+	_apply_fade_visual()
+	visible = true
 
 
 func _reveal_now() -> void:

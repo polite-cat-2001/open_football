@@ -800,13 +800,12 @@ static func _club_strength_rank_in_league(career: Career, catalog: TeamCatalog) 
 			ids.append(str(t.get("id", "")))
 	if not ids.has(career.club_id):
 		ids.append(career.club_id)
+	var bs := catalog.batch_club_strengths(ids) if catalog != null else {}
 	var scores: Array = []
 	for cid in ids:
-		var s := 60.0
-		if catalog != null and str(cid).is_valid_int():
-			var rating := catalog.load_team_rating(int(cid))
-			s = float(rating.get("average", 60.0))
-		scores.append({"id": str(cid), "score": s})
+		var k := str(cid)
+		var s := float(bs.get(k, 60.0)) if k.is_valid_int() else 60.0
+		scores.append({"id": k, "score": s})
 	scores.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if not is_equal_approx(float(a["score"]), float(b["score"])):
 			return float(a["score"]) > float(b["score"])

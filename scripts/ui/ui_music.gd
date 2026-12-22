@@ -66,6 +66,21 @@ func _ready() -> void:
 	# folder); playback and timers stay out of the test process.
 	if _tracks.is_empty() or instant:
 		return
+	call_deferred("_autostart_if_not_boot")
+
+
+func _autostart_if_not_boot() -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	var cs := tree.current_scene
+	if cs == null or cs.scene_file_path != "res://scenes/boot.tscn":
+		start_if_needed()
+
+
+func start_if_needed() -> void:
+	if _started or _tracks.is_empty() or instant:
+		return
 	_started = true
 	_order.reset(_tracks.size(), _rng)
 	_current = _order.current()

@@ -38,7 +38,7 @@ var _zone := Zone.GRID
 var _last_tab := PLAY_TAB
 var _settings_open := false
 var _settings_opener: BentoTile
-var _latest_career: Career
+var _latest_career_id := ""
 var _career_store: CareerSaveStore
 var _career_catalog: TeamCatalog
 
@@ -52,11 +52,14 @@ func _ready() -> void:
 	# The main menu is where the saved match-option defaults enter the shell;
 	# the hub's own edits live only in ShellState for that match.
 	ShellState.set_match_options(SettingsStore.match_options())
+	var music := get_node_or_null("/root/UiMusic")
+	if music != null and music.has_method("start_if_needed"):
+		music.call("start_if_needed")
 
 	_refresh_career()
-	# The first career entry used to compile ~0.5 s of career screens on the
-	# Continue click; pay it here, one script per frame, while the menu is up.
-	CareerWarmup.start(self, CareerWarmup.ENTRY + CareerWarmup.TRANSFERS)
+	# Compile UI screens one script per frame when booted directly into MainMenu;
+	# skipped automatically when BootScreen already warmed CareerWarmup.ALL.
+	CareerWarmup.start(self, CareerWarmup.ALL)
 	_setup_grids()
 	tab_bar.setup(["PLAY", "SETTINGS"])
 	tab_bar.tab_selected.connect(_on_tab_selected)
@@ -95,6 +98,24 @@ func _ready() -> void:
 	# deferred; the deferred idle of this frame still precedes the first draw.
 	KitPreview3D.prewarm.call_deferred(self)
 	_warm_runtime.call_deferred()
+	_drop_scene_loader()
+
+
+func _drop_scene_loader() -> void:
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy == null or not bool(busy.call("has_named", &"scene_load")):
+		return
+	if DisplayServer.get_name() == "headless":
+		busy.call("end_named", &"scene_load")
+		return
+	call_deferred("_drop_scene_loader_deferred")
+
+
+func _drop_scene_loader_deferred() -> void:
+	await get_tree().process_frame
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy != null:
+		busy.call("end_named", &"scene_load")
 
 
 func _warm_runtime() -> void:
@@ -293,8 +314,8 @@ func _on_tile_focused() -> void:
 func _refresh_career() -> void:
 	_career_store = CareerSaveStore.new()
 	_career_catalog = null
-	_latest_career = null
-	var entries := _career_store.scan()
+	_latest_career_id = ""
+	var entries := _career_store.scan_meta()
 	if entries.is_empty() and _career_store.last_error.is_empty():
 		continue_tile.set_copy("CONTINUE CAREER", "Create a new career first", "NO SAVES")
 		continue_tile.set_art(null)
@@ -305,50 +326,96 @@ func _refresh_career() -> void:
 		continue_tile.set_art(null)
 		continue_tile.set_enabled(false)
 		return
-	_career_catalog = TeamCatalog.new()
+	_career_catalog = TeamCatalog.shared()
 	if not _career_catalog.load_data_root():
 		continue_tile.set_copy("CONTINUE CAREER", "Career database is unavailable", "ERROR")
 		continue_tile.set_art(null)
 		continue_tile.set_enabled(false)
 		return
-	# The club map behind the pickers and result cards takes a moment to read;
-	# start it while the player is still in the menu.
-	var club := {}
+	var metas: Array = []
 	for entry in entries:
-		var career = entry.get("career")
-		if career == null:
-			continue
-		var candidate := _career_catalog.career_club(int(career.club_id))
-		if not candidate.is_empty():
-			_latest_career = career
-			club = candidate
+		var meta = entry.get("meta")
+		if meta is Dictionary:
+			metas.append(meta)
+	metas.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ua := str(a.get("updated_at", ""))
+		var ub := str(b.get("updated_at", ""))
+		if ua != ub:
+			return ua > ub
+		return str(a.get("id", "")) > str(b.get("id", "")))
+	var latest_meta: Dictionary = {}
+	var club := {}
+	var is_unemployed := false
+	for meta in metas:
+		var cid := str((meta as Dictionary).get("club_id", ""))
+		if bool((meta as Dictionary).get("unemployed", false)) or cid.is_empty():
+			latest_meta = meta
+			is_unemployed = true
 			break
-	if _latest_career == null:
+		if cid.is_valid_int():
+			var candidate := _career_catalog.career_club(int(cid))
+			if not candidate.is_empty():
+				latest_meta = meta
+				club = candidate
+				break
+	if latest_meta.is_empty():
 		continue_tile.set_copy("CONTINUE CAREER", "No compatible saves", "CHECK LOAD")
 		continue_tile.set_art(null)
 		continue_tile.set_enabled(false)
 		return
+	_latest_career_id = str(latest_meta.get("id", ""))
 	# The club map behind the pickers and result cards takes a moment to read;
 	# start it while the player is still in the menu.
 	_career_catalog.warm_clubs()
-	var team := _career_catalog.team_by_id(int(_latest_career.club_id))
-	continue_tile.set_copy(
-		"CONTINUE CAREER",
-		"%s · %s" % [str(club.get("name", "")), _latest_career.manager.name],
-		"LATEST SAVE · %s" % _timestamp(_latest_career.updated_at)
-	)
-	continue_tile.set_art(UiAssets.usable_texture(UiAssets.team_logo(team)))
+	var manager_dict: Dictionary = latest_meta.get("manager", {}) \
+		if latest_meta.get("manager") is Dictionary else {}
+	var manager_name := str(manager_dict.get("name", ""))
+	var updated := str(latest_meta.get("updated_at", ""))
+	if is_unemployed:
+		continue_tile.set_copy(
+			"CONTINUE CAREER",
+			"UNEMPLOYED · %s" % manager_name,
+			"LATEST SAVE · %s" % _timestamp(updated)
+		)
+		continue_tile.set_art(null)
+	else:
+		var team := _career_catalog.team_by_id(int(str(latest_meta.get("club_id", ""))))
+		continue_tile.set_copy(
+			"CONTINUE CAREER",
+			"%s · %s" % [str(club.get("name", "")), manager_name],
+			"LATEST SAVE · %s" % _timestamp(updated)
+		)
+		continue_tile.set_art(UiAssets.usable_texture(UiAssets.team_logo(team)))
 	continue_tile.set_enabled(true)
 
 
 func _continue_career() -> void:
-	if _latest_career == null or _career_catalog == null:
+	if _latest_career_id.is_empty() or _career_catalog == null:
 		_open_scene(CAREER_START_SCENE)
 		return
-	CareerSession.career = _latest_career
+	if UiTransition.is_busy():
+		return
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy != null:
+		busy.call("begin_named", &"scene_load", -1, Color(-1.0, 0.0, 0.0, 0.0), true, true)
+	if DisplayServer.get_name() != "headless":
+		await get_tree().process_frame
+		if not is_inside_tree():
+			if busy != null:
+				busy.call("end_named", &"scene_load")
+			return
+	var career := _career_store.load_career(_latest_career_id)
+	if career == null:
+		if busy != null:
+			busy.call("end_named", &"scene_load")
+		_refresh_career()
+		return
+	CareerSession.career = career
 	CareerSession.store = _career_store
 	CareerSession.catalog = _career_catalog
-	UiTransition.change_scene(CAREER_HUB_SCENE)
+	if not UiTransition.change_scene_loading(CAREER_HUB_SCENE):
+		if busy != null:
+			busy.call("end_named", &"scene_load")
 
 
 func _timestamp(iso: String) -> String:

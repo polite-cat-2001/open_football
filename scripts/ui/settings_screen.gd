@@ -129,6 +129,18 @@ func set_scrim(value: bool) -> void:
 	queue_redraw()
 
 
+func freeze_tiles(frozen: bool) -> void:
+	for tile in _tiles:
+		if tile != null:
+			tile.set_visual_frozen(frozen)
+
+
+func snap_tiles() -> void:
+	for tile in _tiles:
+		if tile != null:
+			tile.snap_selection()
+
+
 func open(context: Dictionary = {}, page := "menu") -> void:
 	_build()
 	_context = context.duplicate(true)
@@ -158,9 +170,7 @@ func close() -> void:
 	if not visible:
 		return
 	if bool(_context.get("animate_close", false)):
-		# The host fades the screen out and calls dismiss() afterwards.
-		if _capture.is_empty():
-			SettingsStore.save()
+		# The host fades the screen out and calls dismiss() afterwards (which saves).
 		closed.emit()
 		return
 	dismiss()
@@ -895,7 +905,7 @@ func _set_music_shortcut(enabled: bool) -> void:
 # pattern as the career modals. Hosts whose current scene is not a Control
 # (the in-match pause) keep the design scrim.
 func _host_window_scrim() -> void:
-	if _window_scrim != null:
+	if not _scrim or _window_scrim != null:
 		return
 	var tree := get_tree()
 	if tree == null:

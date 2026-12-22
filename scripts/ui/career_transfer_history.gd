@@ -670,7 +670,18 @@ func _process(_delta: float) -> void:
 	if _row_nodes.size() >= _rows.size() or not is_visible_in_tree():
 		set_process(false)
 		return
-	_build_more(BUILD_CHUNK)
+	if modulate.a < 0.99:
+		return
+	if _instant():
+		_build_more(BUILD_CHUNK)
+		return
+	var deadline := Time.get_ticks_usec() + 5000
+	var built := 0
+	while _row_nodes.size() < _rows.size() and built < BUILD_CHUNK:
+		_build_more(1)
+		built += 1
+		if Time.get_ticks_usec() >= deadline:
+			break
 
 
 func _crest(path: String) -> Texture2D:
@@ -856,7 +867,8 @@ func _animate_list(direction: int) -> void:
 func _on_visibility_changed() -> void:
 	if visible:
 		set_process(_row_nodes.size() < _rows.size())
-	if not visible or not is_inside_tree() or _tabs_panel == null or _instant():
+	if not visible or not is_inside_tree() or _tabs_panel == null or _instant() \
+			or modulate.a < 0.99:
 		return
 	var nodes: Array = [_tabs_panel, _head, _scroll, _empty]
 	if _appear_tween != null and _appear_tween.is_valid():

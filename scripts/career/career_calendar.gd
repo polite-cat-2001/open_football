@@ -16,13 +16,23 @@ static func round_dates(start_date: String, end_date: String, rounds: int,
 	var span := CareerSeason.days_between(start_date, end_date)
 	if span < 0:
 		return []
+	var start_unix := int(Time.get_unix_time_from_datetime_string(start_date + "T00:00:00"))
+	var blocked_ranges := _blocked_ranges(rules, start_date, end_date, scope)
+	var has_busy := not busy.is_empty()
 	var free: Array = []
 	for offset in range(span + 1):
-		var date := CareerSeason.add_days(start_date, offset)
-		if busy.has(date):
+		var date := Time.get_datetime_string_from_unix_time(
+			start_unix + offset * 86400, false).substr(0, 10)
+		if has_busy and busy.has(date):
 			continue
-		if not rules.is_empty() and IntlCalendar.is_blocked(rules, date, scope):
-			continue
+		if not blocked_ranges.is_empty():
+			var blocked := false
+			for rng in blocked_ranges:
+				if date >= rng[0] and date <= rng[1]:
+					blocked = true
+					break
+			if blocked:
+				continue
 		free.append(date)
 	var dates: Array = []
 	if free.size() >= rounds:
@@ -75,6 +85,41 @@ static func round_dates(start_date: String, end_date: String, rounds: int,
 			offset = int(round(float(index) * float(span) / float(rounds - 1)))
 		dates.append(CareerSeason.add_days(start_date, offset))
 	return dates
+
+
+static func _blocked_ranges(rules: Array, start_date: String, end_date: String,
+		scope: String) -> Array:
+	if rules.is_empty() or start_date.length() < 10 or end_date.length() < 10:
+		return []
+	var y0 := int(start_date.substr(0, 4))
+	var y1 := int(end_date.substr(0, 4))
+	var ranges: Array = []
+	for raw_rule in rules:
+		if not (raw_rule is Dictionary):
+			continue
+		var rule: Dictionary = raw_rule
+		if not IntlCalendar._applies(rule, scope):
+			continue
+		if rule.get("pauses_club_football", true) == false:
+			continue
+		if rule.has("start") and rule.has("end"):
+			var rs := str(rule["start"])
+			var re := str(rule["end"])
+			if re >= start_date and rs <= end_date:
+				ranges.append([rs, re])
+			continue
+		var smd := str(rule.get("start_md", ""))
+		var emd := str(rule.get("end_md", ""))
+		if smd.length() != 5 or emd.length() != 5:
+			continue
+		for y in range(y0 - 1, y1 + 1):
+			if not IntlCalendar._recurs(rule, y):
+				continue
+			var rs := "%04d-%s" % [y, smd]
+			var re := "%04d-%s" % [y if smd <= emd else y + 1, emd]
+			if re >= start_date and rs <= end_date:
+				ranges.append([rs, re])
+	return ranges
 
 
 static var last_compressed: Array = []

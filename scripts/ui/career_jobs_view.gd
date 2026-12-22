@@ -269,6 +269,48 @@ func withdraw_selected_application() -> Dictionary:
 	return res
 
 
+var _switching_club := false
+
+
+func _accept_selected_offer_async() -> void:
+	if _switching_club:
+		return
+	var offers: Array = _snap.get("offers", [])
+	if offers.is_empty():
+		return
+	var offer: Dictionary = offers[clampi(_offer_idx, 0, offers.size() - 1)]
+	if CareerJobs.needs_retention_offer(_career):
+		var ret := CareerJobs.build_retention_offer(_career)
+		retention_requested.emit({
+			"kind": "offer",
+			"offer": offer.duplicate(true),
+			"offer_id": str(offer.get("id", "")),
+			"club_id": str(offer.get("club_id", "")),
+			"club_name": str(offer.get("club_name", "")),
+			"retention": ret,
+		})
+		return
+	_switching_club = true
+	var busy := get_node_or_null("/root/UiBusy")
+	var tok := -1
+	if busy != null:
+		tok = int(busy.call("begin", -1, Color(-1.0, 0.0, 0.0, 0.0), true))
+	var res := await CareerJobs.switch_club_async(
+		get_tree(), _career, _catalog, str(offer.get("club_id", "")), offer)
+	if busy != null and tok >= 0:
+		busy.call("end", tok)
+	_switching_club = false
+	if not is_inside_tree():
+		return
+	if bool(res.get("ok", false)):
+		_set_status("Joined %s." % str(offer.get("club_name", "")), false)
+		refresh()
+		club_switched.emit()
+		changed.emit()
+	else:
+		_set_status(str(res.get("error", "Could not accept offer.")), true)
+
+
 func accept_selected_offer() -> Dictionary:
 	var offers: Array = _snap.get("offers", [])
 	if offers.is_empty():
@@ -642,7 +684,7 @@ func _handle_stage_click(pos: Vector2) -> void:
 				_redraw_all()
 				return
 		if _primary_btn_rect.has_point(pos):
-			accept_selected_offer()
+			_accept_selected_offer_async()
 		elif _secondary_btn_rect.has_point(pos):
 			decline_selected_offer()
 	elif _tab == 1:
@@ -731,7 +773,7 @@ func _on_nav_confirmed() -> void:
 		return
 	if _tab == 0:
 		if _offer_btn == 0:
-			accept_selected_offer()
+			_accept_selected_offer_async()
 		else:
 			decline_selected_offer()
 	elif _tab == 1:

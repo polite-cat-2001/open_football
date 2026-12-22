@@ -51,7 +51,7 @@ var _return_route: Dictionary = {}
 var _busy := false
 var _open := false
 var _shell_focused := false
-var _view_tween: Tween
+var _fade_token := 0
 # Result of the last scout assignment; the host shows it in its hints bar.
 var _notice := ""
 var _notice_error := false
@@ -82,16 +82,29 @@ func open(career: Career, catalog: TeamCatalog, start := "hub",
 func close() -> void:
 	_open = false
 	_busy = false
-	if _view_tween != null:
-		_view_tween.kill()
-		_view_tween = null
+	_fade_token += 1
+	_cancel_crossfade()
+	_freeze_hub(false)
 	visible = false
-	var screen := _screens.get(_current) as Control
-	if screen != null:
-		screen.modulate.a = 1.0
-		screen.scale = Vector2.ONE
-		if screen.has_method("close"):
-			screen.close()
+	var current_screen := _screens.get(_current) as Control
+	for s in _screens.values():
+		var scr := s as Control
+		if scr == null:
+			continue
+		scr.modulate.a = 1.0
+		scr.scale = Vector2.ONE
+		scr.z_index = 0
+		if scr != current_screen and scr.visible:
+			scr.visible = false
+			if scr.has_method("close"):
+				scr.close()
+	if current_screen != null and current_screen.has_method("close"):
+		current_screen.close()
+
+
+func _exit_tree() -> void:
+	_fade_token += 1
+	_cancel_crossfade()
 
 
 func current_view() -> String:
@@ -216,6 +229,18 @@ func _ensure(view: String) -> Control:
 	return screen
 
 
+func _cancel_crossfade() -> void:
+	var tr := get_node_or_null("/root/UiTransition") if is_inside_tree() else null
+	if tr != null and tr.has_method("cancel_owner"):
+		tr.call("cancel_owner", self)
+
+
+func _freeze_hub(frozen: bool) -> void:
+	var hub := _screens.get("hub") as Control
+	if hub != null and hub.has_method("set_visual_frozen"):
+		hub.call("set_visual_frozen", frozen)
+
+
 func _show(view: String, payload: Dictionary) -> void:
 	if not _open:
 		return
@@ -230,13 +255,16 @@ func _show(view: String, payload: Dictionary) -> void:
 		view_changed.emit()
 		return
 	var previous := _current_screen()
-	_busy = true
-	# Announced before the fade: the shell starts the tab strip/path swap with
-	# the view, not after it.
-	view_opening.emit(view)
-	var swap := func() -> void:
+	if previous != null and not previous.visible:
+		previous = null
+	var tr := get_node_or_null("/root/UiTransition") if is_inside_tree() else null
+	if tr == null or bool(tr.get("instant")) or previous == null or not is_inside_tree():
+		_busy = true
+		view_opening.emit(view)
 		if previous != null:
 			previous.visible = false
+			previous.modulate.a = 1.0
+			previous.scale = Vector2.ONE
 			if previous.has_method("close"):
 				previous.close()
 		_current = view
@@ -248,34 +276,58 @@ func _show(view: String, payload: Dictionary) -> void:
 		screen.scale = Vector2.ONE
 		if not _shell_focused and screen.has_method("focus_initial"):
 			screen.focus_initial()
-	if _instant() or previous == null or not is_inside_tree():
-		swap.call()
 		_busy = false
 		view_changed.emit()
 		return
-	if _view_tween != null:
-		_view_tween.kill()
-	pivot_offset = size * 0.5
-	screen.pivot_offset = size * 0.5
-	var out := create_tween().set_parallel(true)
-	out.tween_property(previous, "modulate:a", 0.0, UiTransition.OUT_TIME)
-	out.tween_property(previous, "scale", Vector2(0.96, 0.96), UiTransition.OUT_TIME)
-	_view_tween = out
-	out.finished.connect(func() -> void:
-		if not _open:
-			_busy = false
-			return
-		swap.call()
-		screen.modulate.a = 0.0
-		screen.scale = Vector2(0.96, 0.96)
-		var enter := create_tween().set_parallel(true)
-		enter.tween_property(screen, "modulate:a", 1.0, UiTransition.IN_TIME)
-		enter.tween_property(screen, "scale", Vector2.ONE, UiTransition.IN_TIME)
-		_view_tween = enter
-		enter.finished.connect(func() -> void:
-			_busy = false
-			if _open:
-				view_changed.emit()))
+
+	_busy = true
+	if previous == _screens.get("hub"):
+		_freeze_hub(true)
+	for s in _screens.values():
+		var scr := s as Control
+		if scr != null and scr != previous and scr != screen and scr.visible:
+			scr.visible = false
+			scr.modulate.a = 1.0
+			scr.scale = Vector2.ONE
+			if scr.has_method("close"):
+				scr.close()
+	move_child(screen, get_child_count() - 1)
+	_current = view
+	if screen == _screens.get("hub"):
+		_freeze_hub(false)
+	screen.modulate.a = 0.0
+	screen.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	_configure(screen, view, payload)
+	if screen.has_method("set_shell_focused"):
+		screen.set_shell_focused(_shell_focused)
+	screen.visible = true
+	screen.modulate.a = 0.0
+	screen.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	if not _shell_focused and screen.has_method("focus_initial"):
+		screen.focus_initial()
+	_run_crossfade(tr, previous, screen, view)
+
+
+func _run_crossfade(tr: Node, previous: Control, screen: Control, view: String) -> void:
+	_fade_token += 1
+	var token := _fade_token
+	await tr.crossfade_controls(previous, screen, [], [],
+		func() -> void: view_opening.emit(view), self)
+	if _fade_token != token or not _open or not is_inside_tree():
+		return
+	if is_instance_valid(previous):
+		previous.visible = false
+		previous.modulate.a = 1.0
+		previous.scale = Vector2.ONE
+		if previous == _screens.get("hub"):
+			_freeze_hub(false)
+		if previous.has_method("close"):
+			previous.close()
+	if is_instance_valid(screen):
+		screen.modulate.a = 1.0
+		screen.scale = Vector2.ONE
+	_busy = false
+	view_changed.emit()
 
 
 func _configure(screen: Control, view: String, payload: Dictionary) -> void:

@@ -15,6 +15,7 @@ const MANIFEST_RELATIVE_PATH := "databases/default/open_football_manifest.json"
 const NATIONAL_LEAGUE_NAME := "National Teams"
 const MIN_MATCH_PLAYERS := 11
 const FAST_FILTER_LIMIT := 32
+const SQL_IN_CHUNK := 500
 const SQUAD_PLAYER_COLUMNS := [
 	"id", "team_id", "nationalteam_id", "firstname", "lastname", "role", "age",
 	"base_stat", "profile_xml", "formationorder", "nationalteamformationorder",
@@ -134,6 +135,12 @@ static func shared() -> TeamCatalog:
 	return _shared
 
 
+static func close_shared() -> void:
+	if _shared != null:
+		_shared.close()
+		_shared = null
+
+
 func is_loaded() -> bool:
 	return _loaded
 
@@ -158,7 +165,10 @@ func resolve_data_root(root: String = "") -> String:
 		resolved = environment if not environment.is_empty() else DEFAULT_DATA_ROOT
 	# The C++ runtime uses std::filesystem, so hand it a real path.
 	if resolved.begins_with("res://"):
-		resolved = ProjectSettings.globalize_path(resolved)
+		if OS.has_feature("standalone"):
+			resolved = OS.get_executable_path().get_base_dir().path_join(resolved.substr(6))
+		else:
+			resolved = ProjectSettings.globalize_path(resolved)
 	return resolved
 
 
@@ -269,16 +279,26 @@ func teams_for_league(league_id: String) -> Array:
 func all_teams_for_league(league_id: String) -> Array:
 	# Career schedules need every club, including one that is temporarily
 	# unable to field eleven players (the match picker filters those out).
-	var reader := _require_reader("teams")
-	if reader == null:
+	if not _loaded:
+		_require_reader("teams")
 		return []
-	var rows := reader.select_indexed("teams", "league_id", league_id,
-		PackedStringArray(TEAM_COLUMNS))
-	if not _query_ok("teams"):
-		return []
+	var rows: Array = []
+	var db := sql_query()
+	if db != null:
+		rows = db.call("select",
+			"SELECT %s FROM teams WHERE league_id = ?" % ", ".join(PackedStringArray(TEAM_COLUMNS)),
+			[league_id])
+	else:
+		var reader := _require_reader("teams")
+		if reader == null:
+			return []
+		rows = reader.select_indexed("teams", "league_id", league_id,
+			PackedStringArray(TEAM_COLUMNS))
+		if not _query_ok("teams"):
+			return []
 	var result: Array = []
 	for row in rows:
-		var team := _team_from_row(row)
+		var team := _team_from_row(row as Dictionary)
 		_team_rows[int(team["id"])] = team
 		result.append(team)
 	result.sort_custom(_compare_teams)
@@ -299,18 +319,183 @@ func career_squad(team_id: int, with_stats := false) -> Array:
 	var players: Array = []
 	for row in rows:
 		players.append(_career_player_from_row(row, with_stats))
-	players.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var role_a := int(CAREER_ROLE_ORDER.get(str(a.get("role", "")), 99))
-		var role_b := int(CAREER_ROLE_ORDER.get(str(b.get("role", "")), 99))
-		if role_a != role_b:
-			return role_a < role_b
-		if not is_equal_approx(float(a.get("overall", 0.0)),
-				float(b.get("overall", 0.0))):
-			return float(a.get("overall", 0.0)) > float(b.get("overall", 0.0))
-		if str(a.get("name", "")) != str(b.get("name", "")):
-			return str(a.get("name", "")) < str(b.get("name", ""))
-		return int(a.get("id", 0)) < int(b.get("id", 0)))
+	players.sort_custom(_compare_career_squad_players)
 	return players
+
+
+func _compare_career_squad_players(a: Dictionary, b: Dictionary) -> bool:
+	var role_a := int(CAREER_ROLE_ORDER.get(str(a.get("role", "")), 99))
+	var role_b := int(CAREER_ROLE_ORDER.get(str(b.get("role", "")), 99))
+	if role_a != role_b:
+		return role_a < role_b
+	if not is_equal_approx(float(a.get("overall", 0.0)),
+			float(b.get("overall", 0.0))):
+		return float(a.get("overall", 0.0)) > float(b.get("overall", 0.0))
+	if str(a.get("name", "")) != str(b.get("name", "")):
+		return str(a.get("name", "")) < str(b.get("name", ""))
+	return int(a.get("id", 0)) < int(b.get("id", 0))
+
+
+func _sql_placeholders(count: int) -> String:
+	var parts := PackedStringArray()
+	parts.resize(count)
+	for i in count:
+		parts[i] = "?"
+	return ", ".join(parts)
+
+
+func career_player_briefs(player_ids: Array) -> Dictionary:
+	# Batch lookup of {id, name, role} without any persistent RAM cache.
+	var ids: Array[int] = []
+	var seen := {}
+	for raw_id in player_ids:
+		var key := str(raw_id)
+		if not key.is_valid_int():
+			continue
+		var pid := int(key)
+		if pid <= 0 or seen.has(pid):
+			continue
+		seen[pid] = true
+		ids.append(pid)
+	if ids.is_empty():
+		return {}
+	var out := {}
+	var db := sql_query()
+	if db == null:
+		for pid in ids:
+			var player := career_player(pid, false)
+			if not player.is_empty():
+				var k := str(pid)
+				out[k] = {
+					"id": k,
+					"name": str(player.get("name", "")),
+					"role": str(player.get("role", "")),
+				}
+		return out
+	var offset := 0
+	while offset < ids.size():
+		var chunk := ids.slice(offset, mini(offset + SQL_IN_CHUNK, ids.size()))
+		offset += SQL_IN_CHUNK
+		var rows: Array = db.call("select",
+			"SELECT id, name, role, career_role FROM players WHERE id IN (%s)"
+				% _sql_placeholders(chunk.size()), chunk)
+		for raw_row in rows:
+			var row := raw_row as Dictionary
+			var k := str(_int(row.get("id")))
+			var role := _text(row.get("career_role"))
+			if role.is_empty():
+				role = _text(row.get("role"))
+			out[k] = {
+				"id": k,
+				"name": _text(row.get("name")),
+				"role": role,
+			}
+	return out
+
+
+func career_squads_batch(team_ids: Array, with_stats := false) -> Dictionary:
+	# Batch equivalent of career_squad() without any persistent RAM cache.
+	var ids: Array[int] = []
+	var seen := {}
+	var out := {}
+	for raw_id in team_ids:
+		var key := str(raw_id)
+		if not key.is_valid_int():
+			continue
+		var cid := int(key)
+		if cid <= 0 or seen.has(cid):
+			continue
+		seen[cid] = true
+		ids.append(cid)
+		out[str(cid)] = []
+	if ids.is_empty():
+		return out
+	var db := sql_query()
+	if db == null:
+		for cid in ids:
+			out[str(cid)] = career_squad(cid, with_stats)
+		return out
+	var columns := CAREER_PLAYER_COLUMNS.duplicate()
+	if with_stats:
+		columns.append("stats")
+	var col_sql := ", ".join(PackedStringArray(columns))
+	var offset := 0
+	while offset < ids.size():
+		var chunk := ids.slice(offset, mini(offset + SQL_IN_CHUNK, ids.size()))
+		offset += SQL_IN_CHUNK
+		var rows: Array = db.call("select",
+			"SELECT %s FROM players WHERE team_id IN (%s)"
+				% [col_sql, _sql_placeholders(chunk.size())], chunk)
+		for raw_row in rows:
+			var player := _career_player_from_row(raw_row as Dictionary, with_stats)
+			var cid_str := str(player.get("team_id", ""))
+			if out.has(cid_str):
+				(out[cid_str] as Array).append(player)
+	for cid in ids:
+		(out[str(cid)] as Array).sort_custom(_compare_career_squad_players)
+	return out
+
+
+func batch_club_strengths(club_ids: Array = []) -> Dictionary:
+	# Matches TeamCatalog.load_team_rating(id)["average"] (top-11 base_stat * 100)
+	# for club teams (team_id > 0) in one native SQLite pass, without caching.
+	var ids: Array[int] = []
+	var filtered := not club_ids.is_empty()
+	if filtered:
+		var seen := {}
+		for raw_id in club_ids:
+			var key := str(raw_id)
+			if not key.is_valid_int():
+				continue
+			var cid := int(key)
+			if cid <= 0 or seen.has(cid):
+				continue
+			seen[cid] = true
+			ids.append(cid)
+		if ids.is_empty():
+			return {}
+	var out := {}
+	var db := sql_query()
+	if db == null:
+		var fallback_ids: Array[int] = ids
+		if not filtered:
+			fallback_ids = []
+			for club in career_clubs():
+				var cid := int((club as Dictionary).get("id", 0))
+				if cid > 0:
+					fallback_ids.append(cid)
+		for cid in fallback_ids:
+			var rating := load_team_rating(cid)
+			if rating.has("average"):
+				out[str(cid)] = float(rating["average"])
+		return out
+	var base_cte := (
+		"WITH ranked AS ("
+		+ " SELECT team_id,"
+		+ " CASE WHEN COALESCE(base_stat, 0.0) > 0.0 THEN COALESCE(base_stat, 0.0) * 100.0 ELSE 0.0 END AS ovr,"
+		+ " ROW_NUMBER() OVER ("
+		+ " PARTITION BY team_id"
+		+ " ORDER BY (CASE WHEN COALESCE(base_stat, 0.0) > 0.0 THEN COALESCE(base_stat, 0.0) * 100.0 ELSE 0.0 END) DESC, id ASC"
+		+ " ) AS rn"
+		+ " FROM players WHERE team_id > 0"
+	)
+	var tail_sql := ") SELECT team_id, AVG(ovr) AS average FROM ranked WHERE rn <= 11 GROUP BY team_id"
+	if not filtered:
+		var rows: Array = db.call("select", base_cte + tail_sql, [])
+		for raw_row in rows:
+			var row := raw_row as Dictionary
+			out[str(_int(row.get("team_id")))] = _float(row.get("average"))
+		return out
+	var offset := 0
+	while offset < ids.size():
+		var chunk := ids.slice(offset, mini(offset + SQL_IN_CHUNK, ids.size()))
+		offset += SQL_IN_CHUNK
+		var sql := "%s AND team_id IN (%s)%s" % [base_cte, _sql_placeholders(chunk.size()), tail_sql]
+		var rows: Array = db.call("select", sql, chunk)
+		for raw_row in rows:
+			var row := raw_row as Dictionary
+			out[str(_int(row.get("team_id")))] = _float(row.get("average"))
+	return out
 
 
 func career_player(player_id: int, with_stats := true) -> Dictionary:
@@ -394,7 +579,7 @@ func sql_query() -> RefCounted:
 	if _sql == null:
 		error = "SQLite bridge cannot be created."
 		return null
-	if not bool(_sql.call("open", database_path())):
+	if not bool(_sql.call("open", database_path(_loaded_root))):
 		error = "cannot open the database for SQL: %s" % str(_sql.call("last_error_message"))
 		_sql = null
 		return null
@@ -405,11 +590,15 @@ func sql_query() -> RefCounted:
 func prepare_sql_names() -> bool:
 	# One sorted lowercase name per player, built once per connection: SQLite's
 	# own lower() is ASCII-only, and calling the Unicode one 121k times per page
-	# would cost ~0.2 s. With this index the name-sorted page is an index walk.
+	# would cost ~0.2 s. Indexed open_football.sqlite ships a permanent `of_names`
+	# table; unindexed DBs fall back transparently to a TEMP TABLE.
 	var db := sql_query()
 	if db == null:
 		return false
 	if _names_ready:
+		return true
+	if _has_permanent_of_names(db):
+		_names_ready = true
 		return true
 	if not bool(db.call("exec",
 			"CREATE TEMP TABLE IF NOT EXISTS of_names(id INTEGER PRIMARY KEY, low TEXT)")):
@@ -423,6 +612,23 @@ func prepare_sql_names() -> bool:
 		return false
 	_names_ready = true
 	return true
+
+
+func _has_permanent_of_names(db: RefCounted) -> bool:
+	var has_table: Array = db.call("select",
+		"SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name='of_names'", [])
+	if has_table.is_empty():
+		return false
+	var has_index: Array = db.call("select",
+		"SELECT 1 AS ok FROM sqlite_master WHERE type='index' " \
+		+ "AND name IN ('idx_of_names_low', 'of_names_low')", [])
+	if has_index.is_empty():
+		return false
+	var count_ok: Array = db.call("select",
+		"SELECT (SELECT COUNT(*) FROM of_names) = (SELECT COUNT(*) FROM players) AS ok", [])
+	if count_ok.is_empty():
+		return false
+	return int((count_ok[0] as Dictionary).get("ok", 0)) == 1
 
 
 
@@ -479,7 +685,7 @@ func warm_clubs() -> void:
 	# still on the dashboard instead of one SQL read per new club per page.
 	if _career_clubs_loaded or _career_clubs_job != null or not _loaded:
 		return
-	var database := database_path()
+	var database := database_path(_loaded_root)
 	var national := national_league_id()
 	_career_clubs_job = CareerJob.new()
 	_career_clubs_job.start(func() -> Dictionary:
@@ -585,6 +791,20 @@ func career_club(team_id: int) -> Dictionary:
 func country_by_id(country_id: int) -> Dictionary:
 	if _country_rows.has(country_id):
 		return _country_rows[country_id]
+	var db := sql_query()
+	if db != null:
+		var sql_rows: Array = db.call("select",
+			"SELECT %s FROM countries WHERE id = ? LIMIT 1" % ", ".join(COUNTRY_COLUMNS), [country_id])
+		if not sql_rows.is_empty():
+			var row := sql_rows[0] as Dictionary
+			var sql_country := {
+				"id": _int(row.get("id")),
+				"name": _text(row.get("name")),
+				"tm_id": str(_int(row.get("id"))),
+			}
+			_country_rows[int(sql_country["id"])] = sql_country
+			return sql_country
+		return {}
 	var reader := _require_reader("countries")
 	if reader == null:
 		return {}
@@ -621,6 +841,15 @@ func national_league_id() -> String:
 func team_by_id(team_id: int) -> Dictionary:
 	if _team_rows.has(team_id):
 		return _team_rows[team_id]
+	var db := sql_query()
+	if db != null:
+		var sql_rows: Array = db.call("select",
+			"SELECT %s FROM teams WHERE id = ? LIMIT 1" % ", ".join(TEAM_COLUMNS), [team_id])
+		if not sql_rows.is_empty():
+			var sql_team := _team_from_row(sql_rows[0] as Dictionary)
+			_team_rows[team_id] = sql_team
+			return sql_team
+		return {}
 	var reader := _require_reader("teams")
 	if reader == null:
 		return {}
@@ -636,6 +865,15 @@ func team_by_id(team_id: int) -> Dictionary:
 func league_by_id(league_id: String) -> Dictionary:
 	if _league_rows.has(league_id):
 		return _league_rows[league_id]
+	var db := sql_query()
+	if db != null:
+		var sql_rows: Array = db.call("select",
+			"SELECT %s FROM leagues WHERE id = ? LIMIT 1" % ", ".join(LEAGUE_COLUMNS), [league_id])
+		if not sql_rows.is_empty():
+			var sql_league := _league_from_row(sql_rows[0] as Dictionary)
+			_league_rows[league_id] = sql_league
+			return sql_league
+		return {}
 	var reader := _require_reader("leagues")
 	if reader == null:
 		return {}

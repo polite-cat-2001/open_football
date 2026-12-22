@@ -5,6 +5,7 @@ extends Control
 # fade+scale transitions and CareerHub-compatible navigation signals.
 
 signal changed
+signal world_changed
 signal view_changed
 signal view_opening(view: String)
 signal exit_requested
@@ -45,7 +46,8 @@ var _open := false
 var _busy := false
 var _shell_focused := false
 var _suppress_next := false
-var _view_tween: Tween
+var _landing_dirty := true
+var _fade_token := 0
 
 var _landing: Control
 var _calendar_tile: BentoTile
@@ -73,6 +75,7 @@ func open(career: Career, catalog: TeamCatalog, start := "hub",
 	_career = career
 	_catalog = catalog
 	_open = true
+	_landing_dirty = true
 	visible = true
 	suppress_event()
 	_show(_normalize_view(start), payload)
@@ -88,18 +91,24 @@ func open_route(career: Career, catalog: TeamCatalog, route: Dictionary) -> void
 func close() -> void:
 	_open = false
 	_busy = false
-	if _view_tween != null:
-		_view_tween.kill()
-		_view_tween = null
+	_fade_token += 1
+	_cancel_crossfade()
+	_freeze_landing(false)
 	visible = false
 	for node in _all_screens():
 		if node != null:
 			node.modulate.a = 1.0
 			node.scale = Vector2.ONE
+			node.z_index = 0
 			if node != _landing and node.has_method("close"):
 				node.call("close")
 			elif node != _landing:
 				node.visible = false
+
+
+func _exit_tree() -> void:
+	_fade_token += 1
+	_cancel_crossfade()
 
 
 func current_view() -> String:
@@ -134,11 +143,13 @@ func focus_initial() -> void:
 		active.call("focus_initial")
 
 
-func focus_settings_tile() -> void:
+func focus_settings_tile(snap := false) -> void:
 	if not _open or _current != "hub" or _settings_tile == null:
 		return
 	_shell_focused = false
 	_settings_tile.grab_focus()
+	if snap:
+		_snap_landing()
 
 
 func breadcrumb(view := _current) -> Array[String]:
@@ -223,6 +234,7 @@ func subview(id: String) -> Control:
 func _build() -> void:
 	_landing = Control.new()
 	_landing.name = "Hub"
+	_landing.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_landing)
 
 	_calendar_tile = _make_tile("CalendarTile", "CALENDAR", "Season schedule & simulation", "pitch", true, true)
@@ -284,6 +296,8 @@ func _ensure_subview(view: String) -> Control:
 		inst.connect("closed", _on_sub_closed)
 	if inst.has_signal("changed"):
 		inst.connect("changed", _on_sub_changed)
+	if inst.has_signal("world_changed"):
+		inst.connect("world_changed", func() -> void: world_changed.emit())
 	if inst.has_signal("state_changed"):
 		inst.connect("state_changed", func() -> void: view_changed.emit())
 	if inst.has_signal("tournament_requested"):
@@ -357,6 +371,7 @@ func _layout() -> void:
 func _refresh_landing() -> void:
 	if _career == null or _catalog == null or _calendar_tile == null:
 		return
+	_landing_dirty = false
 	var unemployed := CareerJobs.is_unemployed(_career)
 
 	# 1. CALENDAR
@@ -474,6 +489,12 @@ func _refresh_landing() -> void:
 		_fixtures_tile.set_badge("ROUND %d" % played_rnd if played_rnd > 0 else "")
 
 	# 6. SETTINGS (always active)
+	refresh_settings_tile()
+
+
+func refresh_settings_tile() -> void:
+	if _career == null or _settings_tile == null:
+		return
 	_settings_tile.set_tile_disabled(false)
 	var opts := _career.match_settings()
 	var mins := int(roundf(MatchPackage.minutes_from_duration(
@@ -566,6 +587,34 @@ func _is_instant() -> bool:
 	return tr != null and bool(tr.get("instant"))
 
 
+func _cancel_crossfade() -> void:
+	var tr := get_node_or_null("/root/UiTransition") if is_inside_tree() else null
+	if tr != null and tr.has_method("cancel_owner"):
+		tr.call("cancel_owner", self)
+
+
+func _freeze_landing(frozen: bool) -> void:
+	for tile in landing_tiles():
+		if tile != null:
+			tile.set_visual_frozen(frozen)
+
+
+func _snap_landing() -> void:
+	for tile in landing_tiles():
+		if tile != null:
+			tile.snap_selection()
+
+
+func _layout_screen(node: Control) -> void:
+	if node == null or size.x <= 0.0 or size.y <= 0.0:
+		return
+	if node == _landing:
+		_layout()
+	else:
+		node.position = Vector2.ZERO
+		node.size = size
+
+
 func _show(view: String, payload: Dictionary) -> void:
 	if not _open or _busy:
 		return
@@ -583,9 +632,10 @@ func _show(view: String, payload: Dictionary) -> void:
 		call_deferred("focus_initial")
 		return
 
-	_busy = true
-	view_opening.emit(target)
-	var swap := func() -> void:
+	var tr := get_node_or_null("/root/UiTransition") if is_inside_tree() else null
+	if tr == null or bool(tr.get("instant")) or previous == null or next == null or not is_inside_tree():
+		_busy = true
+		view_opening.emit(target)
 		for s in _all_screens():
 			if s != null and s != next:
 				s.visible = false
@@ -600,46 +650,68 @@ func _show(view: String, payload: Dictionary) -> void:
 			next.visible = true
 			next.modulate.a = 1.0
 			next.scale = Vector2.ONE
-
-	if _is_instant() or previous == null or next == null or not is_inside_tree():
-		swap.call()
 		_busy = false
 		view_changed.emit()
 		call_deferred("focus_initial")
 		return
 
-	if _view_tween != null:
-		_view_tween.kill()
-	previous.pivot_offset = previous.size * 0.5
-	var out := create_tween().set_parallel(true)
-	out.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	out.tween_property(previous, "modulate:a", 0.0, UiTokens.SCREEN_OUT)
-	out.tween_property(previous, "scale", Vector2(0.96, 0.96), UiTokens.SCREEN_OUT)
-	_view_tween = out
-	out.finished.connect(func() -> void:
-		if not _open:
-			_busy = false
-			return
-		swap.call()
-		if not _shell_focused:
-			focus_initial()
-		next.pivot_offset = next.size * 0.5
-		next.modulate.a = 0.0
-		next.scale = Vector2(0.96, 0.96)
-		var enter := create_tween().set_parallel(true)
-		enter.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		enter.tween_property(next, "modulate:a", 1.0, UiTokens.SCREEN_IN)
-		enter.tween_property(next, "scale", Vector2.ONE, UiTokens.SCREEN_IN)
-		_view_tween = enter
-		enter.finished.connect(func() -> void:
-			_busy = false
-			if _open:
-				view_changed.emit()))
+	_busy = true
+	if previous == _landing:
+		_freeze_landing(true)
+	for s in _all_screens():
+		if s != null and s != previous and s != next:
+			s.visible = false
+			s.modulate.a = 1.0
+			s.scale = Vector2.ONE
+			if s != _landing and s.has_method("close"):
+				s.call("close")
+	move_child(next, get_child_count() - 1)
+	_current = target
+	if next == _landing:
+		_freeze_landing(false)
+	next.modulate.a = 0.0
+	next.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	_open_screen(target, next, payload)
+	_layout_screen(next)
+	next.visible = true
+	next.modulate.a = 0.0
+	next.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	if not _shell_focused:
+		focus_initial()
+	if next == _landing:
+		_snap_landing()
+	_run_crossfade(tr, previous, next, target)
+
+
+func _run_crossfade(tr: Node, previous: Control, next: Control, target: String) -> void:
+	_fade_token += 1
+	var token := _fade_token
+	await tr.crossfade_controls(previous, next, [], [],
+		func() -> void: view_opening.emit(target), self)
+	if _fade_token != token or not _open or not is_inside_tree():
+		return
+	if is_instance_valid(previous):
+		previous.visible = false
+		previous.modulate.a = 1.0
+		previous.scale = Vector2.ONE
+		if previous == _landing:
+			_freeze_landing(false)
+		elif previous.has_method("close"):
+			previous.call("close")
+	if is_instance_valid(next):
+		next.modulate.a = 1.0
+		next.scale = Vector2.ONE
+	_busy = false
+	view_changed.emit()
 
 
 func _open_screen(target: String, node: Control, payload: Dictionary) -> void:
 	if target == "hub":
-		_refresh_landing()
+		if _landing_dirty:
+			_refresh_landing()
+		elif _other_leagues_tile != null and _catalog != null and not last_other_league_id.is_empty():
+			var lg := _catalog.league_by_id(last_other_league_id)
+			_other_leagues_tile.set_badge(str(lg.get("name", last_other_league_id)).to_upper())
 		return
 	if node == _placeholder:
 		_placeholder.setup(str(CRUMBS.get(target, target.to_upper())), [])
@@ -659,12 +731,16 @@ func _clear_suppress() -> void:
 
 
 func _on_sub_changed() -> void:
-	_refresh_landing()
+	_landing_dirty = true
+	if _current == "hub":
+		_refresh_landing()
 	changed.emit()
 
 
 func _on_tile_focused() -> void:
 	set_deferred("_shell_focused", false)
+	if _busy:
+		return
 	view_changed.emit()
 
 

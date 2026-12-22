@@ -228,10 +228,19 @@ static func earliest_start(confederation: String, season_start: String) -> Strin
 
 static func build(catalog: TeamCatalog, confederation: String, entries: Dictionary,
 		season_start: String, focus_club: String,
-		regions_by_competition: Dictionary = {}) -> Dictionary:
+		regions_by_competition: Dictionary = {},
+		base_strengths: Dictionary = {}) -> Dictionary:
 	# `entries` maps competition id -> {club_id: entry round}. The caller resolves
 	# the clubs (the real first-season field or the season's berth map).
 	last_error = ""
+	var all_club_ids: Array = []
+	if base_strengths.is_empty():
+		for competition in entries:
+			if has_format(confederation, competition) and entries[competition] is Dictionary:
+				for club_id in entries[competition]:
+					all_club_ids.append(str(club_id))
+	var bs := base_strengths if not base_strengths.is_empty() \
+		else catalog.batch_club_strengths(all_club_ids)
 	var competitions := {}
 	for competition in entries:
 		if not has_format(confederation, competition):
@@ -241,8 +250,8 @@ static func build(catalog: TeamCatalog, confederation: String, entries: Dictiona
 			continue
 		var ratings := {}
 		for club_id in clubs:
-			ratings[str(club_id)] = float(
-				catalog.load_team_rating(int(club_id)).get("average", 55.0))
+			var cid := str(club_id)
+			ratings[cid] = float(bs.get(cid, 55.0))
 		competitions[competition] = {
 			"label": str(FORMATS[format_key(confederation, competition)].get(
 				"label", competition)),

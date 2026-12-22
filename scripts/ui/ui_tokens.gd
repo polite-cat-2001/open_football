@@ -381,6 +381,11 @@ const SIZE_OSK_ACTION := 16
 # Motion --------------------------------------------------------------------
 const SCREEN_OUT := 0.15
 const SCREEN_IN := 0.24
+const CROSS_TIME := 0.28
+const CROSS_OUT_TIME := 0.16
+const CROSS_IN_DELAY := 0.06
+const CROSS_IN_TIME := 0.22
+const CROSS_SCALE_FROM := 0.97
 const TAB_MARKER := 0.28
 const TAB_COLOR := 0.22
 const TILE_COLOR := 0.14

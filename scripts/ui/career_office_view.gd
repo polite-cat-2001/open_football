@@ -33,7 +33,8 @@ var _open := false
 var _busy := false
 var _shell_focused := false
 var _suppress_next := false
-var _view_tween: Tween
+var _landing_dirty := true
+var _fade_token := 0
 
 var _youth_mode := 0 # 0 = YOUTH ACADEMY, 1 = YOUTH SCOUTS
 var _rstick_latched := false
@@ -68,6 +69,7 @@ func open(career: Career, catalog: TeamCatalog, start := "hub",
 	_career = career
 	_catalog = catalog
 	_open = true
+	_landing_dirty = true
 	visible = true
 	suppress_event()
 	_show(_normalize_view(start), payload)
@@ -81,18 +83,24 @@ func open_route(career: Career, catalog: TeamCatalog, route: Dictionary) -> void
 func close() -> void:
 	_open = false
 	_busy = false
-	if _view_tween != null:
-		_view_tween.kill()
-		_view_tween = null
+	_fade_token += 1
+	_cancel_crossfade()
+	_freeze_landing(false)
 	visible = false
 	for node in _all_screens():
 		if node != null:
 			node.modulate.a = 1.0
 			node.scale = Vector2.ONE
+			node.z_index = 0
 			if node != _landing and node.has_method("close"):
 				node.call("close")
 			elif node != _landing:
 				node.visible = false
+
+
+func _exit_tree() -> void:
+	_fade_token += 1
+	_cancel_crossfade()
 
 
 func current_view() -> String:
@@ -210,15 +218,15 @@ func jobs_tile() -> BentoTile:
 
 
 func roster_view() -> CareerYouthRosterView:
-	return _roster_view
+	return _ensure_subview("youth_roster") as CareerYouthRosterView
 
 
 func scouts_view() -> CareerYouthScoutsView:
-	return _scouts_view
+	return _ensure_subview("youth_scouts") as CareerYouthScoutsView
 
 
 func subview(id: String) -> Control:
-	return _screen_for(_normalize_view(id))
+	return _ensure_subview(id)
 
 
 # Build ----------------------------------------------------------------------
@@ -226,6 +234,7 @@ func subview(id: String) -> Control:
 func _build() -> void:
 	_landing = Control.new()
 	_landing.name = "Hub"
+	_landing.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_landing)
 
 	_board_tile = BentoTile.new()
@@ -282,33 +291,60 @@ func _build() -> void:
 	_jobs_tile.focus_entered.connect(_on_tile_focused)
 	_landing.add_child(_jobs_tile)
 
-	# Embedded Youth views (reused directly without duplication)
-	_roster_view = CareerYouthRosterView.new()
-	_roster_view.name = "YouthRosterView"
-	_roster_view.visible = false
-	_roster_view.closed.connect(_on_sub_closed)
-	_roster_view.changed.connect(_on_sub_changed)
-	_roster_view.state_changed.connect(func() -> void: view_changed.emit())
-	add_child(_roster_view)
-
-	_scouts_view = CareerYouthScoutsView.new()
-	_scouts_view.name = "YouthScoutsView"
-	_scouts_view.visible = false
-	_scouts_view.closed.connect(_on_sub_closed)
-	_scouts_view.changed.connect(_on_sub_changed)
-	_scouts_view.state_changed.connect(func() -> void: view_changed.emit())
-	add_child(_scouts_view)
-
-	# Optional Office subviews (loaded dynamically if implemented by Tickets 07 & 08)
-	_finances_view = _try_build_subview("res://scripts/ui/career_finances_view.gd", "FinancesView")
-	_board_view = _try_build_subview("res://scripts/ui/career_board_view.gd", "BoardView")
-	_summary_view = _try_build_subview("res://scripts/ui/career_summary_view.gd", "SummaryView")
-	_jobs_view = _try_build_subview("res://scripts/ui/career_jobs_view.gd", "JobsView")
-
 	_placeholder = UiMenuPanel.new()
 	_placeholder.name = "OfficePlaceholder"
 	_placeholder.visible = false
 	add_child(_placeholder)
+
+
+func _ensure_subview(id: String) -> Control:
+	var norm := _normalize_view(id)
+	match norm:
+		"youth_roster":
+			if _roster_view == null:
+				_roster_view = CareerYouthRosterView.new()
+				_roster_view.name = "YouthRosterView"
+				_roster_view.visible = false
+				_roster_view.position = Vector2.ZERO
+				_roster_view.size = size
+				_roster_view.closed.connect(_on_sub_closed)
+				_roster_view.changed.connect(_on_sub_changed)
+				_roster_view.state_changed.connect(func() -> void: view_changed.emit())
+				add_child(_roster_view)
+			return _roster_view
+		"youth_scouts":
+			if _scouts_view == null:
+				_scouts_view = CareerYouthScoutsView.new()
+				_scouts_view.name = "YouthScoutsView"
+				_scouts_view.visible = false
+				_scouts_view.position = Vector2.ZERO
+				_scouts_view.size = size
+				_scouts_view.closed.connect(_on_sub_closed)
+				_scouts_view.changed.connect(_on_sub_changed)
+				_scouts_view.state_changed.connect(func() -> void: view_changed.emit())
+				add_child(_scouts_view)
+			return _scouts_view
+		"finances":
+			if _finances_view == null:
+				_finances_view = _try_build_subview(
+					"res://scripts/ui/career_finances_view.gd", "FinancesView")
+			return _finances_view if _finances_view != null else _placeholder
+		"board":
+			if _board_view == null:
+				_board_view = _try_build_subview(
+					"res://scripts/ui/career_board_view.gd", "BoardView")
+			return _board_view if _board_view != null else _placeholder
+		"summary":
+			if _summary_view == null:
+				_summary_view = _try_build_subview(
+					"res://scripts/ui/career_summary_view.gd", "SummaryView")
+			return _summary_view if _summary_view != null else _placeholder
+		"jobs":
+			if _jobs_view == null:
+				_jobs_view = _try_build_subview(
+					"res://scripts/ui/career_jobs_view.gd", "JobsView")
+			return _jobs_view if _jobs_view != null else _placeholder
+	return _landing
 
 
 func _try_build_subview(path: String, node_name: String) -> Control:
@@ -322,6 +358,8 @@ func _try_build_subview(path: String, node_name: String) -> Control:
 		return null
 	inst.name = node_name
 	inst.visible = false
+	inst.position = Vector2.ZERO
+	inst.size = size
 	if inst.has_signal("closed"):
 		inst.connect("closed", _on_sub_closed)
 	if inst.has_signal("changed"):
@@ -378,6 +416,7 @@ func _layout() -> void:
 func _refresh_landing() -> void:
 	if _career == null or _catalog == null or _board_tile == null:
 		return
+	_landing_dirty = false
 	var unemployed := CareerJobs.is_unemployed(_career)
 
 	# 1. Board Expectations tile
@@ -525,6 +564,38 @@ func _is_instant() -> bool:
 	return tr != null and bool(tr.get("instant"))
 
 
+func _landing_tiles() -> Array[BentoTile]:
+	return [_board_tile, _finances_tile, _youth_tile, _summary_tile, _jobs_tile]
+
+
+func _cancel_crossfade() -> void:
+	var tr := get_node_or_null("/root/UiTransition") if is_inside_tree() else null
+	if tr != null and tr.has_method("cancel_owner"):
+		tr.call("cancel_owner", self)
+
+
+func _freeze_landing(frozen: bool) -> void:
+	for tile in _landing_tiles():
+		if tile != null:
+			tile.set_visual_frozen(frozen)
+
+
+func _snap_landing() -> void:
+	for tile in _landing_tiles():
+		if tile != null:
+			tile.snap_selection()
+
+
+func _layout_screen(node: Control) -> void:
+	if node == null or size.x <= 0.0 or size.y <= 0.0:
+		return
+	if node == _landing:
+		_layout()
+	else:
+		node.position = Vector2.ZERO
+		node.size = size
+
+
 func _show(view: String, payload: Dictionary) -> void:
 	if not _open or _busy:
 		return
@@ -535,7 +606,7 @@ func _show(view: String, payload: Dictionary) -> void:
 		_youth_mode = 0
 	elif target == "youth_scouts":
 		_youth_mode = 1
-	var next := _screen_for(target)
+	var next := _ensure_subview(target)
 	var previous := _screen_for(_current)
 	if previous != null and not previous.visible:
 		previous = null
@@ -546,9 +617,10 @@ func _show(view: String, payload: Dictionary) -> void:
 		call_deferred("focus_initial")
 		return
 
-	_busy = true
-	view_opening.emit(target)
-	var swap := func() -> void:
+	var tr := get_node_or_null("/root/UiTransition") if is_inside_tree() else null
+	if tr == null or bool(tr.get("instant")) or previous == null or next == null or not is_inside_tree():
+		_busy = true
+		view_opening.emit(target)
 		for s in _all_screens():
 			if s != null and s != next:
 				s.visible = false
@@ -563,46 +635,65 @@ func _show(view: String, payload: Dictionary) -> void:
 			next.visible = true
 			next.modulate.a = 1.0
 			next.scale = Vector2.ONE
-
-	if _is_instant() or previous == null or next == null or not is_inside_tree():
-		swap.call()
 		_busy = false
 		view_changed.emit()
 		call_deferred("focus_initial")
 		return
 
-	if _view_tween != null:
-		_view_tween.kill()
-	previous.pivot_offset = previous.size * 0.5
-	var out := create_tween().set_parallel(true)
-	out.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	out.tween_property(previous, "modulate:a", 0.0, UiTokens.SCREEN_OUT)
-	out.tween_property(previous, "scale", Vector2(0.96, 0.96), UiTokens.SCREEN_OUT)
-	_view_tween = out
-	out.finished.connect(func() -> void:
-		if not _open:
-			_busy = false
-			return
-		swap.call()
-		if not _shell_focused:
-			focus_initial()
-		next.pivot_offset = next.size * 0.5
-		next.modulate.a = 0.0
-		next.scale = Vector2(0.96, 0.96)
-		var enter := create_tween().set_parallel(true)
-		enter.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		enter.tween_property(next, "modulate:a", 1.0, UiTokens.SCREEN_IN)
-		enter.tween_property(next, "scale", Vector2.ONE, UiTokens.SCREEN_IN)
-		_view_tween = enter
-		enter.finished.connect(func() -> void:
-			_busy = false
-			if _open:
-				view_changed.emit()))
+	_busy = true
+	if previous == _landing:
+		_freeze_landing(true)
+	for s in _all_screens():
+		if s != null and s != previous and s != next:
+			s.visible = false
+			s.modulate.a = 1.0
+			s.scale = Vector2.ONE
+			if s != _landing and s.has_method("close"):
+				s.call("close")
+	move_child(next, get_child_count() - 1)
+	_current = target
+	if next == _landing:
+		_freeze_landing(false)
+	next.modulate.a = 0.0
+	next.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	_open_screen(target, next, payload)
+	_layout_screen(next)
+	next.visible = true
+	next.modulate.a = 0.0
+	next.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	if not _shell_focused:
+		focus_initial()
+	if next == _landing:
+		_snap_landing()
+	_run_crossfade(tr, previous, next, target)
+
+
+func _run_crossfade(tr: Node, previous: Control, next: Control, target: String) -> void:
+	_fade_token += 1
+	var token := _fade_token
+	await tr.crossfade_controls(previous, next, [], [],
+		func() -> void: view_opening.emit(target), self)
+	if _fade_token != token or not _open or not is_inside_tree():
+		return
+	if is_instance_valid(previous):
+		previous.visible = false
+		previous.modulate.a = 1.0
+		previous.scale = Vector2.ONE
+		if previous == _landing:
+			_freeze_landing(false)
+		elif previous.has_method("close"):
+			previous.call("close")
+	if is_instance_valid(next):
+		next.modulate.a = 1.0
+		next.scale = Vector2.ONE
+	_busy = false
+	view_changed.emit()
 
 
 func _open_screen(target: String, node: Control, payload: Dictionary) -> void:
 	if target == "hub":
-		_refresh_landing()
+		if _landing_dirty:
+			_refresh_landing()
 		return
 	if node == _placeholder:
 		_placeholder.setup(str(CRUMBS.get(target, target.to_upper())), [])
@@ -622,12 +713,16 @@ func _clear_suppress() -> void:
 
 
 func _on_sub_changed() -> void:
-	_refresh_landing()
+	_landing_dirty = true
+	if _current == "hub":
+		_refresh_landing()
 	changed.emit()
 
 
 func _on_tile_focused() -> void:
 	set_deferred("_shell_focused", false)
+	if _busy:
+		return
 	view_changed.emit()
 
 

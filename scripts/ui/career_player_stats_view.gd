@@ -11,6 +11,7 @@ extends Control
 
 signal closed
 signal changed
+signal world_changed
 signal state_changed
 signal transfer_route_requested(view: String, payload: Dictionary)
 signal squad_player_requested(player_id: String)
@@ -18,6 +19,7 @@ signal squad_player_requested(player_id: String)
 const CAT_LABELS: Array[String] = ["GOALS", "ASSISTS", "CLEAN SHEETS", "DISCIPLINE", "APPEARANCES"]
 const CAT_IDS: Array[String] = ["goals", "assists", "clean_sheets", "discipline", "appearances"]
 const POS_FILTERS: Array[String] = ["ALL", "GK", "DEF", "MID", "FWD"]
+const INITIAL_BATCH := 18
 const BATCH_SIZE := 12
 
 const CAT_COLUMNS := {
@@ -251,7 +253,7 @@ func close() -> void:
 		_actions_modal.close()
 	if _world_dirty:
 		_world_dirty = false
-		changed.emit()
+		world_changed.emit()
 
 
 func _exit_tree() -> void:
@@ -740,18 +742,26 @@ func _render_rows_batched() -> void:
 		for i in range(_rows.size()):
 			_append_row(i, _rows[i], cols)
 		return
-	_render_next_batch(tok, cols)
+	var first_end := mini(_rows.size(), INITIAL_BATCH)
+	for i in range(first_end):
+		_append_row(i, _rows[i], cols)
+	_render_cursor = first_end
+	if _render_cursor < _rows.size():
+		get_tree().process_frame.connect(_render_next_batch.bind(tok, cols), CONNECT_ONE_SHOT)
 
 
 func _render_next_batch(tok: int, cols: Array) -> void:
 	if tok != _render_token or not is_inside_tree() or not _open:
+		return
+	if modulate.a < 0.99:
+		get_tree().process_frame.connect(_render_next_batch.bind(tok, cols), CONNECT_ONE_SHOT)
 		return
 	var end := mini(_rows.size(), _render_cursor + BATCH_SIZE)
 	for i in range(_render_cursor, end):
 		_append_row(i, _rows[i], cols)
 	_render_cursor = end
 	if _render_cursor < _rows.size():
-		call_deferred("_render_next_batch", tok, cols)
+		get_tree().process_frame.connect(_render_next_batch.bind(tok, cols), CONNECT_ONE_SHOT)
 
 
 func _append_row(idx: int, data: Dictionary, cols: Array) -> void:

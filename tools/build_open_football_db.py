@@ -26,6 +26,9 @@ import sqlite3
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from of_lower import apply_indexes
+
 DEFAULT_DATA_ROOT = Path(__file__).resolve().parent.parent / "data"
 DEFAULT_CANON = Path(
     r"C:/Users/Egor/Desktop/projects/gf-career-prototype/canon.db"
@@ -492,6 +495,7 @@ def main() -> None:
             )
         club_ids = count_players(connection, "team_id")
         national_ids = count_players(connection, "nationalteam_id")
+        apply_indexes(connection)
         connection.commit()
     finally:
         connection.close()

@@ -94,6 +94,14 @@ static func build(career: Career, catalog: TeamCatalog, scope: Dictionary) -> Di
 						merged[key]["fallback_club_id"] = fb
 					_add_stats(merged[key], rec)
 
+	var gen_players: Dictionary = career.data.get("generated_players", {}) \
+		if (career != null and career.data.get("generated_players") is Dictionary) else {}
+	var db_ids: Array = []
+	for pid in merged:
+		if not gen_players.has(pid) and str(pid).is_valid_int():
+			db_ids.append(pid)
+	var briefs := catalog.career_player_briefs(db_ids)
+
 	var club_cache := {}
 	var clubs_in_scope := {}
 	var rows: Array = []
@@ -111,8 +119,11 @@ static func build(career: Career, catalog: TeamCatalog, scope: Dictionary) -> Di
 			if not is_ours:
 				continue
 
-		var pinfo := CareerPlayers.by_id(career, catalog, pid) if career != null \
-			else (catalog.career_player(int(pid)) if pid.is_valid_int() else {})
+		var pinfo: Dictionary = {}
+		if gen_players.has(pid) and gen_players[pid] is Dictionary:
+			pinfo = gen_players[pid]
+		elif briefs.has(pid):
+			pinfo = briefs[pid]
 		var role := str(pinfo.get("role", "CM")).to_upper()
 		var pos_group := position_group_of(role)
 		var cinfo := _club_meta(catalog, display_cid, club_cache)
@@ -220,6 +231,14 @@ static func _build_from_archive(catalog: TeamCatalog, scope: Dictionary,
 		source_key = "goals"
 	var raw_list: Array = leaders.get(source_key, []) \
 		if leaders.get(source_key) is Array else []
+	var archive_pids: Array = []
+	for item in raw_list:
+		if item is Dictionary:
+			var pid := str((item as Dictionary).get("player_id", ""))
+			if pid.is_valid_int():
+				archive_pids.append(pid)
+	var briefs := catalog.career_player_briefs(archive_pids)
+
 	var club_cache := {}
 	var clubs_in_scope := {}
 	var rows: Array = []
@@ -230,7 +249,7 @@ static func _build_from_archive(catalog: TeamCatalog, scope: Dictionary,
 		var cid := str(item.get("club_id", ""))
 		var cinfo := _club_meta(catalog, cid, club_cache)
 		clubs_in_scope[cid] = cinfo["name"]
-		var pinfo := catalog.career_player(int(pid)) if pid.is_valid_int() else {}
+		var pinfo: Dictionary = briefs.get(pid, {})
 		var role := str(pinfo.get("role", "GK" if category == "clean_sheets" else "CM")).to_upper()
 		var pos_group := position_group_of(role)
 		if not filter_club_id.is_empty() and cid != filter_club_id:

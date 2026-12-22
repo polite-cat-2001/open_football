@@ -192,7 +192,7 @@ static func winner_of(career: Career, competition_id: String) -> String:
 
 
 static func simulate_cup(catalog: TeamCatalog, record: Dictionary, cup_id: String,
-		seed: int) -> Dictionary:
+		seed: int, base_strengths: Dictionary = {}) -> Dictionary:
 	# A background cup: the same bracket and tie-break as a career cup, but all
 	# rounds are played at once. Used to find every association's cup winner for
 	# the European berths.
@@ -207,10 +207,12 @@ static func simulate_cup(catalog: TeamCatalog, record: Dictionary, cup_id: Strin
 	var results := {}
 	var stage := {"rounds": rounds}
 	var runner := ""
+	var bs := base_strengths if not base_strengths.is_empty() \
+		else catalog.batch_club_strengths(field)
 	var strengths := {}
 	for club_id in field:
-		strengths[str(club_id)] = float(
-			catalog.load_team_rating(int(club_id)).get("average", 55.0))
+		var cid := str(club_id)
+		strengths[cid] = float(bs.get(cid, 55.0))
 	for index in range(rounds.size()):
 		var fixtures := CareerBrackets.round_fixtures(stage, index, entrants, [],
 			"%s:" % cup_id)
@@ -511,8 +513,11 @@ static func _field(catalog: TeamCatalog, league: Dictionary, tiers: Array) -> Ar
 			var team_id := str(team.get("id", ""))
 			clubs[team_id] = {
 				"id": team_id, "tier": int(item.get("tier", 0)),
-				"rating": float(catalog.load_team_rating(int(team_id)).get("average", 0.0)),
+				"rating": 0.0,
 			}
+	var bs := catalog.batch_club_strengths(clubs.keys())
+	for team_id in clubs:
+		clubs[team_id]["rating"] = float(bs.get(team_id, 0.0))
 	var rows: Array = clubs.values()
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if int(a.tier) != int(b.tier):
@@ -617,9 +622,10 @@ static func _euro_fixtures(catalog: TeamCatalog, block: Dictionary, comp: String
 					"stage": comp, "competition": comp, "group": -1,
 				})
 			return fixtures
+	var bs := catalog.batch_club_strengths(teams)
 	teams.sort_custom(func(a: String, b: String) -> bool:
-		var left := float(catalog.load_team_rating(int(a)).get("average", 55.0))
-		var right := float(catalog.load_team_rating(int(b)).get("average", 55.0))
+		var left := float(bs.get(a, 55.0))
+		var right := float(bs.get(b, 55.0))
 		if not is_equal_approx(left, right):
 			return left > right
 		return a < b)

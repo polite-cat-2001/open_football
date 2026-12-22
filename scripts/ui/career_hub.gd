@@ -40,6 +40,7 @@ enum Zone { TABS, GRID }
 var _plan: GpfGamePlan
 var _plan_open := false
 var _plan_transition := false
+var _plan_initial_sig := ""
 var _settings_screen: SettingsScreen
 var _settings_open := false
 var _dirty := false
@@ -49,6 +50,7 @@ var _squad_screen: Control
 var _squad_screen_kind := ""
 var _inbox_view: CareerInboxView
 var _inbox_open := false
+var _inbox_dirty := false
 var _pending_inbox_stop_id := ""
 var _last_inbox_stop_id := ""
 var _transfers_payload: Dictionary = {}
@@ -76,6 +78,7 @@ var _transfers_entry := "hub"
 var _tabs_shown := true
 var _path_shown := false
 var _tabs_tween: Tween
+var _slide_tween: Tween
 var _zone := Zone.GRID
 var _tab := 0
 var _busy := false
@@ -108,6 +111,7 @@ func _ready() -> void:
 	theme = UiTheme.load_or_build()
 	_career = CareerSession.career
 	if _career == null or CareerSession.catalog == null:
+		_end_scene_loader_now()
 		call_deferred("_leave", START_SCENE)
 		return
 	# Compiling the career screens is the slow part of the first entry; do it
@@ -122,6 +126,7 @@ func _ready() -> void:
 	var loaded_tick := CareerAdvance.tick(_career, CareerSession.catalog)
 	_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
 	if _snapshot.is_empty():
+		_end_scene_loader_now()
 		call_deferred("_leave", START_SCENE)
 		return
 	if bool(loaded_tick.get("changed", false)):
@@ -154,6 +159,7 @@ func _ready() -> void:
 	body.add_child(_inbox_view)
 	_inbox_view.closed.connect(_close_inbox)
 	_inbox_view.changed.connect(_on_inbox_changed)
+	_inbox_view.inbox_updated.connect(_on_inbox_meta_updated)
 	_inbox_view.route_requested.connect(_on_inbox_route)
 	_inbox_view.state_changed.connect(_update_hints)
 	_inbox_view.club_switched.connect(_on_club_switched)
@@ -184,6 +190,7 @@ func _ready() -> void:
 	office_view.club_switched.connect(_on_club_switched)
 	office_view.retention_requested.connect(_on_retention_requested)
 	season_view.changed.connect(_on_season_changed)
+	season_view.world_changed.connect(_on_world_data_dirty)
 	season_view.view_changed.connect(_on_season_view_changed)
 	season_view.view_opening.connect(_on_season_opening)
 	season_view.exit_requested.connect(_on_transfers_exit)
@@ -249,6 +256,38 @@ func _ready() -> void:
 	resized.connect(_layout)
 	call_deferred("_focus_initial")
 	call_deferred("_reclaim_focus")
+	_drop_scene_loader()
+
+
+func _exit_tree() -> void:
+	var tr := get_node_or_null("/root/UiTransition")
+	if tr != null and tr.has_method("cancel_owner"):
+		tr.call("cancel_owner", self)
+		if tab_bar != null:
+			tr.call("cancel_owner", tab_bar)
+		if hints != null:
+			tr.call("cancel_owner", hints)
+
+
+func _end_scene_loader_now() -> void:
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy != null:
+		busy.call("end_named", &"scene_load")
+
+
+func _drop_scene_loader() -> void:
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy == null or not bool(busy.call("has_named", &"scene_load")):
+		return
+	if DisplayServer.get_name() == "headless":
+		busy.call("end_named", &"scene_load")
+		return
+	call_deferred("_drop_scene_loader_deferred")
+
+
+func _drop_scene_loader_deferred() -> void:
+	await get_tree().process_frame
+	_end_scene_loader_now()
 
 
 # The scene transition swaps scenes under us, so the grab scheduled from _ready
@@ -294,6 +333,15 @@ func _apply_snapshot() -> void:
 		var unread := CareerIncomingOffers.unread_count(_career)
 		transfer_tile.set_copy("TRANSFER CENTRE", "Offers, talks and signings.", "")
 		transfer_tile.set_badge("" if unread == 0 else "%d NEW" % unread)
+	_refresh_inbox_tile()
+	if header_bar != null:
+		header_bar.refresh(_career, CareerSession.catalog, _snapshot)
+		_sync_header_visibility()
+
+
+func _refresh_inbox_tile() -> void:
+	if _career == null or news_tile == null:
+		return
 	var inbox_counts := CareerInbox.unread_counts(_career)
 	var inbox_unread := int(inbox_counts.get("total", 0))
 	var latest := CareerInbox.latest_preview(_career)
@@ -306,9 +354,6 @@ func _apply_snapshot() -> void:
 		]
 	news_tile.set_copy("INBOX", inbox_sub, inbox_meta)
 	news_tile.set_badge("" if inbox_unread == 0 else "%d NEW" % inbox_unread)
-	if header_bar != null:
-		header_bar.refresh(_career, CareerSession.catalog, _snapshot)
-		_sync_header_visibility()
 
 
 func _tab_id(index := _tab) -> String:
@@ -460,7 +505,8 @@ func _apply_tab() -> void:
 # whole body: the main tab strip hides and the view grows over the space.
 func _apply_tab_layout() -> void:
 	var tid := _tab_id()
-	var animate := (tid == "transfers" and transfers_view.visible) \
+	var animate := (tid == "squad" and squad_view.visible) \
+		or (tid == "transfers" and transfers_view.visible) \
 		or (tid == "office" and office_view.visible) \
 		or (tid == "season" and season_view.visible)
 	if _squad_screen != null or _inbox_open:
@@ -535,33 +581,41 @@ func _set_tabs_row(show_tabs: bool, show_path: bool, animate := true) -> void:
 		_tabs_tween.kill()
 	if not animate or UiTransition.instant or not is_inside_tree() \
 			or (leaving == null and arriving == null):
+		UiTransition.cancel_owner(tab_bar)
 		tab_bar.visible = show_tabs
 		breadcrumb.visible = show_path
 		tab_bar.modulate.a = 1.0
 		breadcrumb.modulate.a = 1.0
 		return
-	if arriving != null:
-		arriving.visible = true
-		arriving.modulate.a = 0.0
-	_tabs_tween = create_tween().set_parallel(true)
-	if leaving != null:
-		# Same clock as the view swap (CareerTransfersView._show): the old row
-		# fades out while the old screen does, the new row fades in together
-		# with the new screen, so nothing arrives early or late.
-		_tabs_tween.tween_property(leaving, "modulate:a", 0.0, UiTransition.OUT_TIME)
-	if arriving != null:
-		_tabs_tween.tween_property(arriving, "modulate:a", 1.0, UiTransition.IN_TIME) \
-			.set_delay(UiTransition.OUT_TIME)
-	_tabs_tween.chain().tween_callback(func() -> void:
-		if leaving != null:
-			leaving.visible = false
-			leaving.modulate.a = 1.0)
+	UiTransition.fade_swap_controls(leaving, arriving, tab_bar)
+
+
+func _crossfade_hints(updater: Callable = Callable()) -> void:
+	if hints == null:
+		return
+	var fn := updater if updater.is_valid() else _update_hints
+	UiTransition.fade_update_control(hints, fn, hints)
 
 
 func _on_squad_view_changed(direction: int) -> void:
 	_apply_tab_layout()
-	_slide_in(squad_view, direction)
-	_update_hints()
+	_crossfade_hints()
+	if direction == 0 or UiTransition.instant or not squad_view.visible:
+		return
+	if _slide_tween != null and _slide_tween.is_valid():
+		_slide_tween.kill()
+	var target := squad_view.position
+	squad_view.pivot_offset = squad_view.size * 0.5
+	squad_view.position = target + Vector2(28.0 * float(direction), 0.0)
+	squad_view.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	squad_view.modulate.a = 0.0
+	_slide_tween = create_tween().set_parallel(true)
+	_slide_tween.tween_property(squad_view, "position", target, UiTokens.CROSS_TIME) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_slide_tween.tween_property(squad_view, "scale", Vector2.ONE, UiTokens.CROSS_TIME) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_slide_tween.tween_property(squad_view, "modulate:a", 1.0, UiTokens.CROSS_TIME) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _on_tab_selected(index: int) -> void:
@@ -616,13 +670,28 @@ func _play_section_entrance(direction: int) -> void:
 func _slide_in(node: Control, direction: int) -> void:
 	if direction == 0 or UiTransition.instant or not node.visible:
 		return
+	if _slide_tween != null and _slide_tween.is_valid():
+		_slide_tween.kill()
 	var target := node.position
-	node.position = target + Vector2(64.0 * float(direction), 0.0)
+	node.position = target + Vector2(56.0 * float(direction), 0.0)
 	node.modulate.a = 0.0
-	var tween := create_tween().set_parallel(true)
-	tween.tween_property(node, "position", target, 0.22) \
+	_slide_tween = create_tween().set_parallel(true)
+	_slide_tween.tween_property(node, "position", target, 0.30) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tween.tween_property(node, "modulate:a", 1.0, 0.16)
+	_slide_tween.tween_property(node, "modulate:a", 1.0, 0.26) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func _freeze_grid_tiles(frozen: bool) -> void:
+	for child in grid.get_children():
+		if child is BentoTile:
+			(child as BentoTile).set_visual_frozen(frozen)
+
+
+func _snap_grid_tiles() -> void:
+	for child in grid.get_children():
+		if child is BentoTile:
+			(child as BentoTile).snap_selection()
 
 
 # A push at the edge of a section's own card grid: Up leaves for the main tab
@@ -763,26 +832,46 @@ func _open_inbox(focus_msg_id := "") -> void:
 			or overlay.is_open() or _match_overlay.is_open() or _inbox_view == null:
 		return
 	_inbox_open = true
+	_inbox_dirty = false
 	_busy = true
 	var leaving := _active_section_node()
+	if leaving != null and not leaving.visible:
+		leaving = null
+	if leaving == grid:
+		_freeze_grid_tiles(true)
 	breadcrumb.set_items(["CAREER", "INBOX"])
 	breadcrumb.position = Vector2.ZERO
-	_set_tabs_row(false, true, true)
-	if leaving != null and leaving.visible:
-		await _fade_out(leaving)
-		leaving.modulate.a = 1.0
-		leaving.scale = Vector2.ONE
+	var content_top := UiTokens.TAB_H + UiTokens.GAP
+	_inbox_view.position = Vector2(0.0, content_top)
+	_inbox_view.size = Vector2(UiTokens.PANEL_W, body.size.y - content_top)
+	body.move_child(_inbox_view, body.get_child_count() - 1)
+	if not UiTransition.instant:
+		_inbox_view.modulate.a = 0.0
+		_inbox_view.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	_inbox_view.open(_career, CareerSession.catalog, focus_msg_id)
+	if not UiTransition.instant:
+		_inbox_view.modulate.a = 0.0
+		_inbox_view.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	await UiTransition.crossfade_controls(leaving, _inbox_view, [], [],
+		func() -> void:
+			_set_tabs_row(false, true, true)
+			_crossfade_hints(), self)
+	if not is_inside_tree():
+		_busy = false
+		return
 	grid.visible = false
 	squad_view.visible = false
 	transfers_view.visible = false
 	office_view.visible = false
 	season_view.visible = false
 	placeholder.visible = false
-	var content_top := UiTokens.TAB_H + UiTokens.GAP
-	_inbox_view.position = Vector2(0.0, content_top)
-	_inbox_view.size = Vector2(UiTokens.PANEL_W, body.size.y - content_top)
-	_inbox_view.open(_career, CareerSession.catalog, focus_msg_id)
-	await _fade_in(_inbox_view)
+	if leaving != null:
+		leaving.modulate.a = 1.0
+		leaving.scale = Vector2.ONE
+		if leaving == grid:
+			_freeze_grid_tiles(false)
+	_inbox_view.modulate.a = 1.0
+	_inbox_view.scale = Vector2.ONE
 	_busy = false
 	if _inbox_open and _inbox_view != null:
 		_inbox_view.focus_initial()
@@ -792,38 +881,85 @@ func _open_inbox(focus_msg_id := "") -> void:
 func _close_inbox(refocus := true) -> void:
 	if not _inbox_open or _inbox_view == null:
 		return
-	_inbox_open = false
 	_busy = true
-	_inbox_view.close()
-	if refocus:
-		_set_tabs_row(true, false, true)
-	await _fade_out(_inbox_view)
-	_inbox_view.visible = false
-	_inbox_view.modulate.a = 1.0
-	_inbox_view.scale = Vector2.ONE
-	_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
-	_apply_snapshot()
-	if refocus:
+	if not refocus:
+		_inbox_open = false
+		await _fade_out(_inbox_view)
+		if not is_inside_tree():
+			_busy = false
+			return
+		_inbox_view.close()
+		_inbox_view.visible = false
+		_inbox_view.modulate.a = 1.0
+		_inbox_view.scale = Vector2.ONE
+		if _inbox_dirty:
+			_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
+			_apply_snapshot()
+		else:
+			_refresh_inbox_tile()
+		_inbox_dirty = false
+		_busy = false
+		_update_hints()
+		return
+	var was_dirty := _inbox_dirty
+	_inbox_dirty = false
+	if was_dirty:
+		_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
+		_apply_snapshot()
+		# Keep _inbox_open = true across _apply_tab() so _apply_tab_layout() does
+		# not prematurely flip _set_tabs_row before the crossfade frame starts.
 		_apply_tab()
-		var returning := _active_section_node()
-		if returning != null and returning.visible:
-			await _fade_in(returning)
-	_busy = false
-	_update_hints()
-	if refocus:
+	else:
+		_refresh_inbox_tile()
+		var section := _active_section_node()
+		if section != null:
+			section.visible = true
+	_inbox_open = false
+	var returning := _active_section_node()
+	if returning != null and returning.visible:
+		body.move_child(returning, body.get_child_count() - 1)
+		if not UiTransition.instant:
+			returning.modulate.a = 0.0
+			returning.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
 		if _tab_id() == "centre":
+			_freeze_grid_tiles(false)
 			if _match_day:
 				play_tile.grab_focus()
 			else:
 				news_tile.grab_focus()
+			_snap_grid_tiles()
 			_zone = Zone.GRID
 		else:
 			_focus_first_tile()
+		await UiTransition.crossfade_controls(_inbox_view, returning, [], [],
+			func() -> void:
+				_set_tabs_row(true, false, true)
+				_crossfade_hints(), self)
+		if not is_inside_tree():
+			_busy = false
+			return
+		returning.modulate.a = 1.0
+		returning.scale = Vector2.ONE
+	else:
+		_set_tabs_row(true, false, true)
+	_inbox_view.close()
+	_inbox_view.visible = false
+	_inbox_view.modulate.a = 1.0
+	_inbox_view.scale = Vector2.ONE
+	_busy = false
+	_update_hints()
 
 
 func _on_inbox_changed() -> void:
+	_inbox_dirty = true
 	_apply_snapshot()
 	_autosave()
+	_update_hints()
+
+
+func _on_inbox_meta_updated() -> void:
+	_refresh_inbox_tile()
+	_dirty = true
 	_update_hints()
 
 
@@ -898,20 +1034,39 @@ func _open_squad_screen(action: String, player_id: String) -> void:
 	body.add_child(screen)
 	_squad_screen = screen
 	_squad_screen_kind = action
-	squad_view.visible = false
 	if screen.has_signal("closed"):
 		screen.connect("closed", _close_squad_screen)
 	if screen.has_signal("changed"):
 		screen.connect("changed", _on_squad_screen_changed)
+	if not UiTransition.instant:
+		screen.modulate.a = 0.0
+		screen.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
 	screen.call("open", _career, CareerSession.catalog, {"player_id": player_id})
 	screen.visible = true
+	if not UiTransition.instant:
+		screen.modulate.a = 0.0
+		screen.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
 	breadcrumb.set_items(["CAREER", "SQUAD",
 		str(SQUAD_CRUMBS.get(action, action.to_upper()))])
 	breadcrumb.position = Vector2.ZERO
-	_set_tabs_row(false, true, false)
-	await _fade_in(screen)
-	if screen.has_method("focus_initial"):
-		screen.focus_initial()
+	_busy = true
+	var leaving := squad_view if squad_view.visible else null
+	await UiTransition.crossfade_controls(leaving, screen, [], [],
+		func() -> void:
+			_set_tabs_row(false, true, true)
+			_crossfade_hints(), self)
+	if not is_inside_tree():
+		_busy = false
+		return
+	squad_view.visible = false
+	squad_view.modulate.a = 1.0
+	squad_view.scale = Vector2.ONE
+	if is_instance_valid(screen):
+		screen.modulate.a = 1.0
+		screen.scale = Vector2.ONE
+		if screen.has_method("focus_initial"):
+			screen.focus_initial()
+	_busy = false
 	_update_hints()
 
 
@@ -921,12 +1076,29 @@ func _close_squad_screen() -> void:
 	var screen := _squad_screen
 	_squad_screen = null
 	_squad_screen_kind = ""
-	if screen.has_method("close"):
-		screen.close()
-	await _fade_out(screen)
-	screen.queue_free()
-	squad_view.visible = _tab_id() == "squad"
-	_apply_tab_layout()
+	_busy = true
+	var returning := squad_view if _tab_id() == "squad" else null
+	if returning != null:
+		returning.visible = true
+		if not UiTransition.instant:
+			returning.modulate.a = 0.0
+			returning.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+		body.move_child(returning, body.get_child_count() - 1)
+	await UiTransition.crossfade_controls(screen, returning, [], [],
+		func() -> void:
+			_apply_tab_layout()
+			_crossfade_hints(), self)
+	if not is_inside_tree():
+		_busy = false
+		return
+	if is_instance_valid(screen):
+		if screen.has_method("close"):
+			screen.close()
+		screen.queue_free()
+	if returning != null:
+		returning.modulate.a = 1.0
+		returning.scale = Vector2.ONE
+	_busy = false
 	_update_hints()
 	squad_view.focus_initial()
 
@@ -953,19 +1125,38 @@ func _open_plan_overlay() -> void:
 		if opponent_id > 0 else {}
 	_plan.formation_source = CareerPlan.formation_source()
 	_plan.formation_id = _career.formation
+	_plan_initial_sig = _plan_signature()
 	_plan.setup_prematch(models["home"], models["away"], [0])
 	_plan_open = true
 	_plan_transition = true
-	panel_wrap.visible = false
 	plan_host.visible = true
-	plan_host.modulate.a = 0.0
-	plan_host.scale = Vector2.ONE * UiTransition.SCALE_FROM
-	plan_host.pivot_offset = plan_host.size * 0.5
+	if not UiTransition.instant:
+		plan_host.modulate.a = 0.0
+		plan_host.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
 	_plan.open_plan()
+	await UiTransition.crossfade_controls(panel_wrap, plan_host, [], [], Callable(), self)
+	if not is_inside_tree():
+		_plan_transition = false
+		return
+	panel_wrap.visible = false
+	panel_wrap.modulate.a = 1.0
+	panel_wrap.scale = Vector2.ONE
+	plan_host.modulate.a = 1.0
+	plan_host.scale = Vector2.ONE
 	hints.visible = false
 	_set_tabs_row(false, false, false)
-	await _fade_in(plan_host)
+	_sync_header_visibility()
 	_plan_transition = false
+
+
+func _plan_signature() -> String:
+	if _career == null:
+		return ""
+	return "%s|%s|%s" % [
+		_career.formation,
+		",".join(_career.lineup),
+		",".join(_career.bench_order),
+	]
 
 
 func _close_plan_overlay() -> void:
@@ -975,22 +1166,37 @@ func _close_plan_overlay() -> void:
 	var model: MatchLineup = _plan.lineup_model(0)
 	if model != null:
 		CareerPlan.apply(_career, model, _plan.formation_id)
-	await _fade_out(plan_host)
+	var plan_changed := _plan_signature() != _plan_initial_sig
+	if plan_changed:
+		_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
+		_apply_snapshot()
+		squad_view.refresh()
+	_plan_open = false
+	hints.visible = true
+	if not UiTransition.instant:
+		panel_wrap.modulate.a = 0.0
+		panel_wrap.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	panel_wrap.visible = true
+	_sync_header_visibility()
+	_apply_tab_layout()
+	_update_hints()
+	await UiTransition.crossfade_controls(plan_host, panel_wrap, [], [], Callable(), self)
+	if not is_inside_tree():
+		_plan_transition = false
+		return
 	_plan.close_plan()
 	plan_host.visible = false
 	plan_host.modulate.a = 1.0
 	plan_host.scale = Vector2.ONE
-	_plan_open = false
+	panel_wrap.modulate.a = 1.0
+	panel_wrap.scale = Vector2.ONE
 	_plan_transition = false
-	hints.visible = true
-	panel_wrap.visible = true
-	_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
-	_apply_snapshot()
-	squad_view.refresh()
-	_autosave()
-	_apply_tab_layout()
-	_update_hints()
 	_focus_first_tile()
+	if plan_changed:
+		if UiTransition.instant:
+			_autosave()
+		else:
+			call_deferred("_autosave")
 
 
 func _plan_action(action: String, device := -1) -> bool:
@@ -1190,7 +1396,8 @@ func _on_nav_cancelled() -> void:
 		_exit_modal.close()
 		return
 	if _settings_open and _settings_screen != null:
-		_settings_screen.handle_cancel()
+		if not _busy:
+			_settings_screen.handle_cancel()
 		return
 	if _office_modal != null and _office_modal.is_open():
 		_office_modal.close()
@@ -1302,10 +1509,12 @@ func _on_season_view_changed() -> void:
 func _on_season_opening(view: String) -> void:
 	if view == "hub":
 		_set_tabs_row(true, false)
+		_crossfade_hints()
 		return
 	breadcrumb.set_items(season_view.breadcrumb(view))
 	breadcrumb.position = Vector2.ZERO
 	_set_tabs_row(false, true)
+	_crossfade_hints()
 	season_view.set_shell_focused(false)
 	_zone = Zone.GRID
 
@@ -1315,8 +1524,18 @@ func _on_season_changed() -> void:
 	_apply_snapshot()
 	if not CareerJobs.is_unemployed(_career):
 		squad_view.refresh()
-	_autosave()
+	if UiTransition.instant:
+		_autosave()
+	else:
+		call_deferred("_autosave")
 	_update_hints()
+
+
+func _on_world_data_dirty() -> void:
+	# Viewing/simulating another league only mutates career.data["world_leagues"]:
+	# own club, squad, table and fixtures are unchanged, so skip the expensive
+	# snapshot/squad rebuild and just mark dirty (saved on next autosave/exit).
+	_dirty = true
 
 
 func _open_overlay_for_competition(competition_id: String) -> void:
@@ -1397,10 +1616,12 @@ func _on_office_view_changed() -> void:
 func _on_office_opening(view: String) -> void:
 	if view == "hub":
 		_set_tabs_row(true, false)
+		_crossfade_hints()
 		return
 	breadcrumb.set_items(office_view.breadcrumb(view))
 	breadcrumb.position = Vector2.ZERO
 	_set_tabs_row(false, true)
+	_crossfade_hints()
 	office_view.set_shell_focused(false)
 	_zone = Zone.GRID
 
@@ -1481,13 +1702,26 @@ func _on_office_modal_action(action_id: String) -> void:
 		office_view.refresh()
 		return
 	if action_id == "leave" and (kind == "offer" or kind == "inbox_offer"):
+		if _busy:
+			return
 		var oid := str(ctx.get("offer_id", ""))
 		var offer: Dictionary = ctx.get("offer", {})
 		if offer.is_empty() and not oid.is_empty():
 			offer = CareerJobs.find_offer(_career, oid)
 		var cid := str(ctx.get("club_id", offer.get("club_id", "")))
 		if not cid.is_empty():
-			var res := CareerJobs.switch_club(_career, CareerSession.catalog, cid, offer)
+			_busy = true
+			var busy := get_node_or_null("/root/UiBusy")
+			var tok := -1
+			if busy != null:
+				tok = int(busy.call("begin", -1, Color(-1.0, 0.0, 0.0, 0.0), true))
+			var res := await CareerJobs.switch_club_async(
+				get_tree(), _career, CareerSession.catalog, cid, offer)
+			if busy != null and tok >= 0:
+				busy.call("end", tok)
+			_busy = false
+			if not is_inside_tree():
+				return
 			if bool(res.get("ok", false)):
 				if _inbox_open and _inbox_view != null:
 					_inbox_view.open(_career, CareerSession.catalog)
@@ -1538,10 +1772,12 @@ func _on_transfers_view_changed() -> void:
 func _on_transfers_opening(view: String) -> void:
 	if view == "hub":
 		_set_tabs_row(true, false)
+		_crossfade_hints()
 		return
 	breadcrumb.set_items(transfers_view.breadcrumb(view))
 	breadcrumb.position = Vector2.ZERO
 	_set_tabs_row(false, true)
+	_crossfade_hints()
 	# The sub-screen owns the keys now: leave the tab-strip zone, otherwise an
 	# arrow pages the main sections (and closes the screen) instead of the screen
 	# itself.
@@ -1768,6 +2004,51 @@ func _step_calendar_day(day: String, cached_clubs: Array = [],
 	}
 
 
+func _step_calendar_day_async(day: String, cached_clubs: Array = [],
+		cached_strengths: Dictionary = {}) -> Dictionary:
+	var ok := false
+	if CareerJobs.is_unemployed(_career):
+		ok = CareerSeason.advance_unemployed(_career, day)
+	else:
+		var next_fixture := CareerSeason.next_fixture(_career)
+		if next_fixture.is_empty():
+			ok = CareerSeason.advance_days(_career, day)
+		else:
+			var clubs := cached_clubs if not cached_clubs.is_empty() else _league_clubs()
+			var strengths := cached_strengths if not cached_strengths.is_empty() else _strengths(clubs)
+			var busy := get_node_or_null("/root/UiBusy")
+			var tok := -1
+			if busy != null:
+				tok = int(busy.call("begin", -1, Color(-1.0, 0.0, 0.0, 0.0), false))
+			ok = await CareerSeason.advance_to_async(
+				get_tree(), _career, day, clubs, strengths, CareerSession.catalog)
+			if busy != null and tok >= 0:
+				busy.call("end", tok)
+			if not is_inside_tree():
+				return {"ok": false, "error": "", "inbox_stop_id": "", "intros": [],
+					"changed": false, "events": []}
+	if not ok:
+		return {
+			"ok": false,
+			"error": CareerSeason.last_error,
+			"inbox_stop_id": "",
+			"intros": [],
+			"changed": false,
+			"events": [],
+		}
+	var tick := CareerAdvance.tick(_career, CareerSession.catalog, day)
+	var intros := [] if CareerJobs.is_unemployed(_career) \
+		else CareerIntro.pending(_career, day, CareerSession.catalog)
+	return {
+		"ok": true,
+		"error": "",
+		"inbox_stop_id": str(tick.get("inbox_stop_id", "")),
+		"intros": intros,
+		"changed": bool(tick.get("changed", false)),
+		"events": tick.get("events", []),
+	}
+
+
 func _advance_instant(target: String) -> void:
 	_last_inbox_stop_id = ""
 	var clubs: Array = []
@@ -1812,7 +2093,9 @@ func _run_advance(match_date: String, token: int) -> void:
 		_sim_date = CareerSeason.add_days(_sim_date, 1)
 		if _sim_date > match_date:
 			_sim_date = match_date
-		var step := _step_calendar_day(_sim_date, clubs, strengths)
+		var step := await _step_calendar_day_async(_sim_date, clubs, strengths)
+		if not is_inside_tree() or not _advancing or _advance_token != token:
+			return
 		if not bool(step.get("ok", false)):
 			_advancing = false
 			_sim_start = ""
@@ -1952,11 +2235,22 @@ func _open_season_review() -> void:
 	_match_phase = "season_review"
 	_busy = true
 	_render_match_overlay()
-	await _fade_out(body)
-	body.visible = false
 	_match_overlay.open()
+	var extras_out: Array[Control] = []
+	if header_bar != null and header_bar.visible:
+		extras_out.append(header_bar)
+	await UiTransition.crossfade_controls(body, _match_overlay.card(), extras_out, [], Callable(), self)
+	if not is_inside_tree():
+		_busy = false
+		return
+	body.visible = false
+	body.modulate.a = 1.0
+	body.scale = Vector2.ONE
+	if header_bar != null:
+		header_bar.modulate.a = 1.0
 	_sync_header_visibility()
-	await _fade_in(_match_overlay.card())
+	_match_overlay.card().modulate.a = 1.0
+	_match_overlay.card().scale = Vector2.ONE
 	_update_hints()
 	_busy = false
 
@@ -1975,24 +2269,45 @@ func _start_new_season() -> void:
 	if not is_inside_tree():
 		return
 	_review_transition = transition
-	_commit_next_season()
+	await _commit_next_season()
 
 
 func _commit_next_season() -> void:
+	if _busy:
+		return
+	_busy = true
 	_advancing = false
 	_advance_token += 1
 	_sim_start = ""
 	_sim_date = ""
 	var transition := _review_transition
 	_review_transition = {}
-	if not CareerSeason.next_season(_career, CareerSession.catalog, transition):
+	var busy := get_node_or_null("/root/UiBusy")
+	var tok := -1
+	if busy != null:
+		tok = int(busy.call("begin", -1, Color(-1.0, 0.0, 0.0, 0.0), true))
+	var ok := await CareerSeason.next_season_async(
+		get_tree(), _career, CareerSession.catalog, transition)
+	if not is_inside_tree():
+		if busy != null and tok >= 0:
+			busy.call("end", tok)
+		_busy = false
+		return
+	if not ok:
 		hints.set_status(CareerSeason.last_error, true)
 		_apply_snapshot()
+		if busy != null and tok >= 0:
+			busy.call("end", tok)
+		_busy = false
 		return
 	_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
 	_apply_snapshot()
 	next_tile.play_advance_in()
-	if not _autosave():
+	var saved := _autosave()
+	if busy != null and tok >= 0:
+		busy.call("end", tok)
+	_busy = false
+	if not saved:
 		return
 	hints.set_status("Season %s begins · %s" % [
 		CareerHubModel.season_label(_career.season_start),
@@ -2020,7 +2335,11 @@ func _on_play_pressed() -> void:
 	if _match_setup.is_empty():
 		_busy = false
 		return
-	if not _play_current_match():
+	var ok := await _play_current_match_async()
+	if not is_inside_tree():
+		_busy = false
+		return
+	if not ok:
 		_busy = false
 		return
 	_matchday = _matchday_data()
@@ -2051,12 +2370,24 @@ func _open_match_overlay() -> void:
 		return
 	_busy = true
 	_render_match_overlay()
-	await _fade_out(body)
-	body.visible = false
 	_match_overlay.open()
 	if _match_phase == "matchday_results" and not UiTransition.instant:
 		_match_confirm_guard_until = Time.get_ticks_msec() + 300
-	await _fade_in(_match_overlay.card())
+	var extras_out: Array[Control] = []
+	if header_bar != null and header_bar.visible:
+		extras_out.append(header_bar)
+	await UiTransition.crossfade_controls(body, _match_overlay.card(), extras_out, [], Callable(), self)
+	if not is_inside_tree():
+		_busy = false
+		return
+	body.visible = false
+	body.modulate.a = 1.0
+	body.scale = Vector2.ONE
+	if header_bar != null:
+		header_bar.modulate.a = 1.0
+	_sync_header_visibility()
+	_match_overlay.card().modulate.a = 1.0
+	_match_overlay.card().scale = Vector2.ONE
 	_busy = false
 
 
@@ -2072,13 +2403,30 @@ func _close_match_overlay() -> void:
 	_review_step = 0
 	_review_transition = {}
 	_match_overlay.close()
-	await _fade_out(_match_overlay.card())
-	_match_overlay.hide_card()
-	body.visible = true
-	_sync_header_visibility()
-	await _fade_in(body)
 	_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
 	_apply_snapshot()
+	body.visible = true
+	if not UiTransition.instant:
+		body.modulate.a = 0.0
+		body.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	var extras_in: Array[Control] = []
+	if header_bar != null:
+		header_bar.visible = true
+		if not UiTransition.instant:
+			header_bar.modulate.a = 0.0
+		extras_in.append(header_bar)
+	await UiTransition.crossfade_controls(_match_overlay.card(), body, [], extras_in, Callable(), self)
+	if not is_inside_tree():
+		_busy = false
+		return
+	_match_overlay.hide_card()
+	_match_overlay.card().modulate.a = 1.0
+	_match_overlay.card().scale = Vector2.ONE
+	body.modulate.a = 1.0
+	body.scale = Vector2.ONE
+	if header_bar != null:
+		header_bar.modulate.a = 1.0
+	_sync_header_visibility()
 	hints.set_status("")
 	_update_hints()
 	_focus_first_tile()
@@ -2152,7 +2500,11 @@ func _begin_simulation() -> void:
 	if _match_phase != "setup":
 		return
 	_busy = true
-	if not _play_current_match():
+	var ok := await _play_current_match_async()
+	if not is_inside_tree():
+		_busy = false
+		return
+	if not ok:
 		_busy = false
 		return
 	_match_phase = "live"
@@ -2213,6 +2565,64 @@ func _play_current_match() -> bool:
 	var league_clubs := _league_clubs()
 	var strengths := _strengths(league_clubs)
 	if CareerSeason.play_next_match(_career, league_clubs, strengths, CareerSession.catalog).is_empty():
+		hints.set_status(CareerSeason.last_error, true)
+		return false
+	var fid := str(fixture.get("id", ""))
+	var score = _career.results.get(fid)
+	if not (score is Dictionary):
+		hints.set_status("The match produced no result.", true)
+		return false
+	_match_result = CareerMatch.build_match_simulation(
+		_career.seed, fixture, _match_setup, score)
+	if not (_career.data.get("match_events") is Dictionary):
+		_career.data["match_events"] = {}
+	_career.data["match_events"][fid] = CareerMatchEvents.from_own_match(
+		fixture, _match_setup, score, _match_result)
+	var comp_id := str(fixture.get("competition", _career.league_id))
+	var match_events := CareerCondition.apply_match_outcome(
+		_career, fixture, _match_setup, _match_result, comp_id)
+	CareerFinances.on_match_played(
+		_career, CareerSession.catalog, fixture, score,
+		str(fixture.get("home", "")) == _career.club_id)
+	CareerSummary.on_match_played(_career, CareerSession.catalog, fixture, score)
+	var board_res := CareerBoard.on_match_played(_career, CareerSession.catalog, fixture, score, _match_setup)
+	if bool(board_res.get("sacked", false)):
+		CareerJobs.enter_unemployed(_career, CareerSession.catalog, "sacked")
+	CareerInbox.ingest_events(_career, CareerSession.catalog, match_events, match_date)
+	var tick := CareerAdvance.tick(_career, CareerSession.catalog)
+	if not str(tick.get("inbox_stop_id", "")).is_empty():
+		_pending_inbox_stop_id = str(tick.get("inbox_stop_id", ""))
+	if bool(tick.get("changed", false)):
+		_show_tick_event(tick.get("events", []))
+	return _autosave()
+
+
+func _play_current_match_async() -> bool:
+	var fixture := CareerSeason.next_fixture(_career)
+	if fixture.is_empty():
+		hints.set_status("The season is complete.", true)
+		return false
+	if _career.date < str(fixture.get("date", "")):
+		hints.set_status("Advance to the match day first.", true)
+		return false
+	if _match_setup.is_empty():
+		hints.set_status("The lineup is not ready.", true)
+		return false
+	var match_date := str(fixture.get("date", _career.date))
+	_last_played_fixture = fixture.duplicate(true)
+	var league_clubs := _league_clubs()
+	var strengths := _strengths(league_clubs)
+	var busy := get_node_or_null("/root/UiBusy")
+	var tok := -1
+	if busy != null:
+		tok = int(busy.call("begin", -1, Color(-1.0, 0.0, 0.0, 0.0), false))
+	var played := await CareerSeason.play_next_match_async(
+		get_tree(), _career, league_clubs, strengths, CareerSession.catalog)
+	if busy != null and tok >= 0:
+		busy.call("end", tok)
+	if not is_inside_tree():
+		return false
+	if played.is_empty():
 		hints.set_status(CareerSeason.last_error, true)
 		return false
 	var fid := str(fixture.get("id", ""))
@@ -2462,6 +2872,8 @@ func _open_overlay(competition_id := "") -> void:
 	if overlay.is_open() or _busy or _advancing or _match_overlay.is_open():
 		return
 	_busy = true
+	if _tab_id() == "centre":
+		_freeze_grid_tiles(true)
 	overlay.setup(CareerTournamentModel.screen(_snapshot, _career,
 		CareerSession.catalog))
 	if not competition_id.is_empty():
@@ -2473,12 +2885,28 @@ func _open_overlay(competition_id := "") -> void:
 				if overlay.current_id() == competition_id:
 					break
 				overlay.switch_competition(1)
-	hints.setup(_overlay_hints())
-	await _fade_out(body)
-	body.visible = false
 	overlay.open()
+	if not UiTransition.instant:
+		overlay.card().modulate.a = 0.0
+		overlay.card().scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	var extras_out: Array[Control] = []
+	if header_bar != null and header_bar.visible:
+		extras_out.append(header_bar)
+	await UiTransition.crossfade_controls(body, overlay.card(), extras_out, [],
+		func() -> void: _crossfade_hints(func() -> void: hints.setup(_overlay_hints())), self)
+	if not is_inside_tree():
+		_busy = false
+		return
+	body.visible = false
+	body.modulate.a = 1.0
+	body.scale = Vector2.ONE
+	if _tab_id() == "centre":
+		_freeze_grid_tiles(false)
+	if header_bar != null:
+		header_bar.modulate.a = 1.0
 	_sync_header_visibility()
-	await _fade_in(overlay.card())
+	overlay.card().modulate.a = 1.0
+	overlay.card().scale = Vector2.ONE
 	_busy = false
 
 
@@ -2491,20 +2919,40 @@ func _close_overlay() -> void:
 		var sub := season_view.subview(season_view.current_view())
 		if sub != null and sub.has_method("arm_modal_guard"):
 			sub.call("arm_modal_guard")
-	await _fade_out(overlay.card())
-	overlay.hide_card()
 	body.visible = true
-	_sync_header_visibility()
-	await _fade_in(body)
-	_update_hints()
+	if not UiTransition.instant:
+		body.modulate.a = 0.0
+		body.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	var extras_in: Array[Control] = []
+	if header_bar != null:
+		header_bar.visible = true
+		if not UiTransition.instant:
+			header_bar.modulate.a = 0.0
+		extras_in.append(header_bar)
 	if _tab_id() == "centre":
+		_freeze_grid_tiles(false)
 		table_tile.grab_focus()
+		_snap_grid_tiles()
 		_zone = Zone.GRID
 	else:
 		var node := _active_section_node()
 		if node != null and node.has_method("focus_initial"):
 			node.call("focus_initial")
 		_zone = Zone.GRID
+	await UiTransition.crossfade_controls(overlay.card(), body, [], extras_in,
+		func() -> void: _crossfade_hints(), self)
+	if not is_inside_tree():
+		_busy = false
+		return
+	overlay.hide_card()
+	overlay.card().modulate.a = 1.0
+	overlay.card().scale = Vector2.ONE
+	body.modulate.a = 1.0
+	body.scale = Vector2.ONE
+	if header_bar != null:
+		header_bar.modulate.a = 1.0
+	_sync_header_visibility()
+	_update_hints()
 	_busy = false
 
 
@@ -2530,6 +2978,13 @@ func _fade_in(node: Control) -> void:
 		return
 	node.modulate.a = 0.0
 	node.scale = Vector2.ONE * UiTransition.SCALE_FROM
+	# Absorb any preceding heavy setup/save frame delta while invisible so the
+	# first tween step never jumps past alpha 0.5 in a single frame.
+	if is_inside_tree():
+		await get_tree().process_frame
+		if not is_inside_tree() or not is_instance_valid(node):
+			return
+		node.pivot_offset = node.size * 0.5
 	var tween := create_tween().set_parallel(true)
 	tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tween.tween_property(node, "modulate:a", 1.0, UiTransition.IN_TIME)
@@ -2583,14 +3038,20 @@ func open_settings() -> void:
 	if _settings_screen == null or _career == null:
 		return
 	_settings_open = true
+	_busy = true
+	if _tab_id() == "season" and season_view != null:
+		season_view.call("_freeze_landing", true)
+	if not UiTransition.instant:
+		settings_host.modulate.a = 0.0
+		settings_host.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
 	settings_host.visible = true
+	_settings_screen.set_scrim(false)
 	_settings_screen.size = UiTokens.DESIGN_SIZE
-	panel_wrap.visible = false
-	_sync_header_visibility()
 	var opts := _career.match_settings()
 	_settings_screen.open({
 		"career": true,
 		"close_on_cancel": false,
+		"animate_close": true,
 		"options": {
 			"difficulty": float(opts.get("difficulty", 0.8)),
 			"duration": float(opts.get("duration", MatchPackage.DEFAULT_DURATION)),
@@ -2598,26 +3059,55 @@ func open_settings() -> void:
 		},
 		"autosave": _career.autosave,
 	})
+	_settings_screen.snap_tiles()
+	await UiTransition.crossfade_controls(panel_wrap, settings_host, [], [], Callable(), self)
+	if not is_inside_tree():
+		_busy = false
+		return
+	panel_wrap.visible = false
+	panel_wrap.modulate.a = 1.0
+	panel_wrap.scale = Vector2.ONE
+	if _tab_id() == "season" and season_view != null:
+		season_view.call("_freeze_landing", false)
+	_sync_header_visibility()
+	settings_host.modulate.a = 1.0
+	settings_host.scale = Vector2.ONE
+	_busy = false
 
 
 func _on_settings_closed() -> void:
-	if not _settings_open:
+	if not _settings_open or _busy:
 		return
+	_busy = true
 	_settings_open = false
 	if _settings_screen != null:
-		_settings_screen.dismiss()
-	settings_host.visible = false
+		_settings_screen.freeze_tiles(true)
+	if season_view != null:
+		season_view.refresh_settings_tile()
+	_update_hints()
+	if not UiTransition.instant:
+		panel_wrap.modulate.a = 0.0
+		panel_wrap.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
 	panel_wrap.visible = true
 	_sync_header_visibility()
-	_apply_snapshot()
-	if season_view != null:
-		season_view.refresh()
-	_update_hints()
 	if _tab_id() == "season" and season_view != null and season_view.visible:
-		season_view.focus_settings_tile()
+		season_view.focus_settings_tile(true)
 		_zone = Zone.GRID
 	else:
 		_focus_first_tile()
+	await UiTransition.crossfade_controls(settings_host, panel_wrap, [], [], Callable(), self)
+	if not is_inside_tree():
+		_busy = false
+		return
+	if _settings_screen != null:
+		_settings_screen.freeze_tiles(false)
+		_settings_screen.dismiss()
+	settings_host.visible = false
+	settings_host.modulate.a = 1.0
+	settings_host.scale = Vector2.ONE
+	panel_wrap.modulate.a = 1.0
+	panel_wrap.scale = Vector2.ONE
+	_busy = false
 
 
 func _on_settings_match_option_changed(field: String, value: float) -> void:

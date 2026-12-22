@@ -9,9 +9,8 @@ extends Node
 
 const OUT_TIME := 0.15
 const IN_TIME := 0.24
-# The loader curtain (UiConnecting) takes 0.15 s to cover the screen, so the
-# hub content must be gone by then: same out-time keeps the match start hidden.
-const LOAD_OUT_TIME := 0.15
+# The loader curtain (UiBusy) takes 0.18 s to cover the screen (UiBusy.FADE_IN).
+const LOAD_OUT_TIME := 0.18
 const LOAD_IN_TIME := 0.18
 const CROSS_TIME := 0.20
 # The incoming sound waits for the content to actually appear; both signals in
@@ -24,17 +23,139 @@ const TARGET_GROUP := &"ui_transition_target"
 signal out_started
 signal in_started
 
+class _CrossfadeJob extends RefCounted:
+	signal finished
+	var owner: Node
+	var leaving: Control
+	var arriving: Control
+	var extra_leaving: Array = []
+	var extra_arriving: Array = []
+	var elapsed := 0.0
+	var steps := 0
+	var in_emitted := false
+	var saved_arr_z := 0
+	var raised_arr_z := false
+	var done := false
+
+
+class _SwapJob extends RefCounted:
+	var owner: Node
+	var leaving: Control
+	var arriving: Control
+	var elapsed := 0.0
+	var steps := 0
+	var leaving_hidden := false
+
+
+class _UpdateJob extends RefCounted:
+	var owner: Node
+	var target: Control
+	var updater: Callable
+	var elapsed := 0.0
+	var steps := 0
+	var updated := false
+
+
 var instant := false
 var _busy := false
+var _local_busy := 0
+var _active_crossfades: Array[_CrossfadeJob] = []
+var _active_swaps: Array[_SwapJob] = []
+var _active_updates: Array[_UpdateJob] = []
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	instant = DisplayServer.get_name() == "headless"
+	set_process(false)
+
+
+func _process(delta: float) -> void:
+	var clamped_delta := maxf(delta, 0.0)
+	var ci := 0
+	while ci < _active_crossfades.size():
+		var job := _active_crossfades[ci]
+		# Clamp the first two steps to one 60 Hz frame so a heavy setup/open()
+		# frame never makes Godot's recovery delta jump 50-80% across the curve,
+		# while still starting on frame 0 with zero dead freeze. Native 60/120/144/240 Hz
+		# frames have delta <= cap and advance at exact monitor refresh rate.
+		var cap := (1.0 / 60.0) if job.steps < 2 else (1.0 / 30.0)
+		job.elapsed += minf(clamped_delta, cap)
+		job.steps += 1
+		_apply_crossfade_frame(job)
+		if job.elapsed >= UiTokens.CROSS_TIME:
+			_active_crossfades.remove_at(ci)
+			_complete_crossfade(job)
+		else:
+			ci += 1
+
+	var si := 0
+	while si < _active_swaps.size():
+		var sjob := _active_swaps[si]
+		var scap := (1.0 / 60.0) if sjob.steps < 2 else (1.0 / 30.0)
+		sjob.elapsed += minf(clamped_delta, scap)
+		sjob.steps += 1
+		_apply_swap_frame(sjob)
+		if sjob.elapsed >= UiTokens.CROSS_TIME:
+			_active_swaps.remove_at(si)
+			_complete_swap(sjob)
+		else:
+			si += 1
+
+	var ui := 0
+	while ui < _active_updates.size():
+		var ujob := _active_updates[ui]
+		var ucap := (1.0 / 60.0) if ujob.steps < 2 else (1.0 / 30.0)
+		ujob.elapsed += minf(clamped_delta, ucap)
+		ujob.steps += 1
+		_apply_update_frame(ujob)
+		if ujob.elapsed >= UiTokens.CROSS_TIME:
+			_active_updates.remove_at(ui)
+			_complete_update(ujob)
+		else:
+			ui += 1
+
+	if _active_crossfades.is_empty() and _active_swaps.is_empty() and _active_updates.is_empty():
+		set_process(false)
+
+
+func cancel_owner(owner: Node) -> void:
+	if owner == null:
+		return
+	var ci := 0
+	while ci < _active_crossfades.size():
+		var job := _active_crossfades[ci]
+		if job.owner == owner:
+			_active_crossfades.remove_at(ci)
+			_abort_crossfade(job)
+		else:
+			ci += 1
+	var si := 0
+	while si < _active_swaps.size():
+		if _active_swaps[si].owner == owner:
+			_active_swaps.remove_at(si)
+		else:
+			si += 1
+	var ui := 0
+	while ui < _active_updates.size():
+		if _active_updates[ui].owner == owner:
+			_active_updates.remove_at(ui)
+		else:
+			ui += 1
+	if _active_crossfades.is_empty() and _active_swaps.is_empty() and _active_updates.is_empty():
+		set_process(false)
 
 
 func is_busy() -> bool:
-	return _busy
+	return _busy or _local_busy > 0
+
+
+func push_local_busy() -> void:
+	_local_busy += 1
+
+
+func pop_local_busy() -> void:
+	_local_busy = maxi(0, _local_busy - 1)
 
 
 func change_scene(path: String) -> void:
@@ -42,13 +163,17 @@ func change_scene(path: String) -> void:
 
 
 # Swap into a scene whose own start-up blocks the main thread (a match builds the
-# runtime for ~2 s): raise the black loader curtain first, so the player sees a
-# loader instead of a frozen screen. The incoming scene closes the curtain itself.
-func change_scene_loading(path: String, text := "LOADING") -> void:
-	var connecting := get_tree().root.get_node_or_null("UiConnecting")
-	if connecting != null:
-		connecting.call("open", Callable(), text)
-	change_scene(path)
+# runtime for ~2 s or CareerHub builds its dashboard): raise UiBusy first, so the
+# player sees the unified loader instead of a frozen screen. The incoming scene
+# closes the &"scene_load" channel itself. Returns false if a transition is busy.
+func change_scene_loading(path: String, _legacy_text := "") -> bool:
+	if _busy:
+		return false
+	var busy := get_tree().root.get_node_or_null("UiBusy")
+	if busy != null:
+		busy.call("begin_named", &"scene_load", -1, Color(-1.0, 0.0, 0.0, 0.0), true, false)
+	_run_change(path, null, true)
+	return true
 
 
 func change_scene_packed(packed: PackedScene) -> void:
@@ -88,6 +213,246 @@ func hide_target(target: Control, done: Callable) -> void:
 	_busy = false
 
 
+# Smooth overlapped crossfade between two in-scene Control screens driven by a
+# delta-clamped _process clock: starts on frame 0 with zero dead freeze, never
+# jumps after a slow setup/open() frame, keeps leaving gentle (QUAD EASE_IN
+# 0.16 s) and arriving rich (CUBIC EASE_OUT 0.22 s @ +0.06 s = 0.28 s total),
+# so opaque subscreens neither flash dark nor double-expose.
+func crossfade_controls(leaving: Control, arriving: Control,
+		extra_leaving: Array = [],
+		extra_arriving: Array = [],
+		on_start: Callable = Callable(),
+		owner: Node = null) -> void:
+	if instant or not is_inside_tree():
+		if on_start.is_valid():
+			on_start.call()
+		if is_instance_valid(leaving):
+			leaving.modulate.a = 0.0
+			leaving.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+		for extra in extra_leaving:
+			if is_instance_valid(extra):
+				extra.modulate.a = 0.0
+		if is_instance_valid(arriving):
+			arriving.modulate.a = 1.0
+			arriving.scale = Vector2.ONE
+		for extra in extra_arriving:
+			if is_instance_valid(extra):
+				extra.modulate.a = 1.0
+		return
+	if owner != null:
+		var ci := 0
+		while ci < _active_crossfades.size():
+			if _active_crossfades[ci].owner == owner:
+				var prev := _active_crossfades[ci]
+				_active_crossfades.remove_at(ci)
+				_abort_crossfade(prev)
+			else:
+				ci += 1
+	var job := _CrossfadeJob.new()
+	job.owner = owner
+	job.leaving = leaving
+	job.arriving = arriving
+	job.extra_leaving = extra_leaving
+	job.extra_arriving = extra_arriving
+	if is_instance_valid(leaving):
+		leaving.pivot_offset = leaving.size * 0.5
+		leaving.modulate.a = 1.0
+		leaving.scale = Vector2.ONE
+	if is_instance_valid(arriving):
+		arriving.pivot_offset = arriving.size * 0.5
+		arriving.modulate.a = 0.0
+		arriving.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	for extra in extra_arriving:
+		if is_instance_valid(extra):
+			extra.modulate.a = 0.0
+	if is_instance_valid(arriving) and is_instance_valid(leaving) \
+			and arriving.get_parent() == leaving.get_parent():
+		job.saved_arr_z = arriving.z_index
+		# Must exceed leaving.z_index + BentoTile child relative z_index (up to +3).
+		arriving.z_index = maxi(arriving.z_index, leaving.z_index + 10)
+		job.raised_arr_z = true
+	push_local_busy()
+	out_started.emit()
+	if on_start.is_valid():
+		on_start.call()
+	_active_crossfades.append(job)
+	set_process(true)
+	await job.finished
+
+
+# Delta-clamped header strip swap (e.g. TabBar <-> Breadcrumb) locked to the
+# same 0.28 s clock as crossfade_controls without overlapping two text rows.
+func fade_swap_controls(leaving: Control, arriving: Control, owner: Node = null) -> void:
+	if owner != null:
+		var si := 0
+		while si < _active_swaps.size():
+			if _active_swaps[si].owner == owner:
+				_active_swaps.remove_at(si)
+			else:
+				si += 1
+	if instant or not is_inside_tree():
+		if is_instance_valid(leaving):
+			leaving.visible = false
+			leaving.modulate.a = 1.0
+		if is_instance_valid(arriving):
+			arriving.visible = true
+			arriving.modulate.a = 1.0
+		return
+	if is_instance_valid(arriving):
+		arriving.visible = true
+		arriving.modulate.a = 0.0
+	var sjob := _SwapJob.new()
+	sjob.owner = owner
+	sjob.leaving = leaving
+	sjob.arriving = arriving
+	_active_swaps.append(sjob)
+	set_process(true)
+
+
+# Delta-clamped midpoint content refresh (e.g. Hints bar) locked to the same
+# 0.28 s clock: fades out 0..0.10 s, swaps text while invisible, fades in 0.10..0.28 s.
+func fade_update_control(target: Control, updater: Callable, owner: Node = null) -> void:
+	if owner != null:
+		var ui := 0
+		while ui < _active_updates.size():
+			if _active_updates[ui].owner == owner:
+				_active_updates.remove_at(ui)
+			else:
+				ui += 1
+	if instant or not is_inside_tree() or not is_instance_valid(target):
+		if updater.is_valid():
+			updater.call()
+		if is_instance_valid(target):
+			target.modulate.a = 1.0
+		return
+	var ujob := _UpdateJob.new()
+	ujob.owner = owner
+	ujob.target = target
+	ujob.updater = updater
+	_active_updates.append(ujob)
+	set_process(true)
+
+
+func _apply_crossfade_frame(job: _CrossfadeJob) -> void:
+	var t := job.elapsed
+	var p_out := clampf(t / UiTokens.CROSS_OUT_TIME, 0.0, 1.0)
+	var ease_out := p_out * p_out # QUAD EASE_IN
+	var a_out := 1.0 - ease_out
+	var s_out := lerpf(1.0, UiTokens.CROSS_SCALE_FROM, ease_out)
+	if is_instance_valid(job.leaving):
+		job.leaving.pivot_offset = job.leaving.size * 0.5
+		job.leaving.modulate.a = a_out
+		job.leaving.scale = Vector2(s_out, s_out)
+	for extra in job.extra_leaving:
+		if is_instance_valid(extra):
+			extra.modulate.a = a_out
+
+	if not job.in_emitted and t >= UiTokens.CROSS_IN_DELAY:
+		job.in_emitted = true
+		in_started.emit()
+	var p_in := clampf((t - UiTokens.CROSS_IN_DELAY) / UiTokens.CROSS_IN_TIME, 0.0, 1.0)
+	var inv := 1.0 - p_in
+	var ease_in := 1.0 - inv * inv * inv # CUBIC EASE_OUT
+	var s_in := lerpf(UiTokens.CROSS_SCALE_FROM, 1.0, ease_in)
+	if is_instance_valid(job.arriving):
+		job.arriving.pivot_offset = job.arriving.size * 0.5
+		job.arriving.modulate.a = ease_in
+		job.arriving.scale = Vector2(s_in, s_in)
+	for extra in job.extra_arriving:
+		if is_instance_valid(extra):
+			extra.modulate.a = ease_in
+
+
+func _complete_crossfade(job: _CrossfadeJob) -> void:
+	if job.done:
+		return
+	job.done = true
+	if not job.in_emitted:
+		job.in_emitted = true
+		in_started.emit()
+	if is_instance_valid(job.leaving):
+		job.leaving.modulate.a = 0.0
+		job.leaving.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
+	for extra in job.extra_leaving:
+		if is_instance_valid(extra):
+			extra.modulate.a = 0.0
+	if is_instance_valid(job.arriving):
+		job.arriving.modulate.a = 1.0
+		job.arriving.scale = Vector2.ONE
+		if job.raised_arr_z:
+			job.arriving.z_index = job.saved_arr_z
+	for extra in job.extra_arriving:
+		if is_instance_valid(extra):
+			extra.modulate.a = 1.0
+	pop_local_busy()
+	job.finished.emit()
+
+
+func _abort_crossfade(job: _CrossfadeJob) -> void:
+	if job.done:
+		return
+	job.done = true
+	if job.raised_arr_z and is_instance_valid(job.arriving):
+		job.arriving.z_index = job.saved_arr_z
+	pop_local_busy()
+	job.finished.emit()
+
+
+func _apply_swap_frame(job: _SwapJob) -> void:
+	var t := job.elapsed
+	var out_t := 0.11 if (is_instance_valid(job.leaving) and is_instance_valid(job.arriving)) \
+		else UiTokens.CROSS_OUT_TIME
+	var in_delay := 0.10 if (is_instance_valid(job.leaving) and is_instance_valid(job.arriving)) \
+		else UiTokens.CROSS_IN_DELAY
+	var in_t := maxf(0.01, UiTokens.CROSS_TIME - in_delay)
+	if is_instance_valid(job.leaving) and not job.leaving_hidden:
+		var po := clampf(t / out_t, 0.0, 1.0)
+		job.leaving.modulate.a = 1.0 - po * po
+		if po >= 1.0:
+			job.leaving_hidden = true
+			job.leaving.visible = false
+			job.leaving.modulate.a = 1.0
+	if is_instance_valid(job.arriving):
+		var pi := clampf((t - in_delay) / in_t, 0.0, 1.0)
+		var inv := 1.0 - pi
+		job.arriving.modulate.a = 1.0 - inv * inv * inv
+
+
+func _complete_swap(job: _SwapJob) -> void:
+	if is_instance_valid(job.leaving):
+		job.leaving.visible = false
+		job.leaving.modulate.a = 1.0
+	if is_instance_valid(job.arriving):
+		job.arriving.visible = true
+		job.arriving.modulate.a = 1.0
+
+
+func _apply_update_frame(job: _UpdateJob) -> void:
+	if not is_instance_valid(job.target):
+		return
+	var mid := 0.10
+	if job.elapsed < mid:
+		var po := clampf(job.elapsed / mid, 0.0, 1.0)
+		job.target.modulate.a = 1.0 - po * po
+	else:
+		if not job.updated:
+			job.updated = true
+			if job.updater.is_valid():
+				job.updater.call()
+		var pi := clampf((job.elapsed - mid) / maxf(0.01, UiTokens.CROSS_TIME - mid), 0.0, 1.0)
+		var inv := 1.0 - pi
+		job.target.modulate.a = 1.0 - inv * inv * inv
+
+
+func _complete_update(job: _UpdateJob) -> void:
+	if not job.updated:
+		job.updated = true
+		if job.updater.is_valid():
+			job.updater.call()
+	if is_instance_valid(job.target):
+		job.target.modulate.a = 1.0
+
+
 func _run_content_change(target: Control, swap: Callable) -> void:
 	if _busy:
 		return
@@ -108,13 +473,31 @@ func _run_content_change(target: Control, swap: Callable) -> void:
 	_busy = false
 
 
-func _run_change(path: String, packed: PackedScene) -> void:
+func _run_change(path: String, packed: PackedScene, loading := false) -> void:
 	if _busy:
 		return
 	_busy = true
 
 	if instant:
-		_swap(path, packed)
+		var ok := _swap(path, packed)
+		if loading and not ok:
+			_end_scene_load_busy()
+		_busy = false
+		return
+
+	if loading:
+		# Loading swap: wait for UiBusy to cover the viewport, skip crossfade /
+		# out / in animations so UiBusy's fade-out alone reveals the new scene.
+		var busy := get_tree().root.get_node_or_null("UiBusy")
+		if busy != null and bool(busy.call("is_opaque")):
+			await get_tree().process_frame
+		else:
+			var deadline := Time.get_ticks_usec() + 300_000
+			while busy != null and not bool(busy.call("is_opaque")) \
+					and Time.get_ticks_usec() < deadline:
+				await get_tree().process_frame
+		var prefetched := _ready_scene(path, packed)
+		await _swap_overlap(path, packed, prefetched, true)
 		_busy = false
 		return
 
@@ -134,10 +517,16 @@ func _run_change(path: String, packed: PackedScene) -> void:
 	if target != null:
 		await _animate_out(target, LOAD_OUT_TIME)
 
-	var next := await _swap_overlap(path, packed, scene)
+	var next := await _swap_overlap(path, packed, scene, false)
 	if next != null:
 		await _animate_in(next, LOAD_IN_TIME)
 	_busy = false
+
+
+func _end_scene_load_busy() -> void:
+	var busy := get_tree().root.get_node_or_null("UiBusy")
+	if busy != null:
+		busy.call("end_named", &"scene_load")
 
 
 # The scene a windowed change can use without a blocking load, or null. A
@@ -154,7 +543,7 @@ func _ready_scene(path: String, packed: PackedScene) -> PackedScene:
 	return null
 
 
-func _swap(path: String, packed: PackedScene) -> void:
+func _swap(path: String, packed: PackedScene) -> bool:
 	var error := ERR_CANT_OPEN
 	if packed != null:
 		error = get_tree().change_scene_to_packed(packed)
@@ -162,13 +551,15 @@ func _swap(path: String, packed: PackedScene) -> void:
 		error = get_tree().change_scene_to_file(path)
 	if error != OK:
 		push_error("UiTransition: cannot change scene: " + str(error))
+		return false
+	return true
 
 
 # Windowed scene change: add the next scene above the old one, let it render one
 # frame, then free the old scene. Without the overlap the viewport shows one
 # clear-colour frame between freeing the old scene and drawing the new one.
 func _swap_overlap(path: String, packed: PackedScene,
-		prefetched: PackedScene = null) -> Control:
+		prefetched: PackedScene = null, skip_hide := false) -> Control:
 	var scene := packed
 	if scene == null:
 		scene = prefetched
@@ -182,6 +573,8 @@ func _swap_overlap(path: String, packed: PackedScene,
 			scene = load(path) as PackedScene
 	if scene == null:
 		push_error("UiTransition: cannot load scene: " + path)
+		if skip_hide:
+			_end_scene_load_busy()
 		return null
 	var old := get_tree().current_scene
 	var next := scene.instantiate()
@@ -190,13 +583,19 @@ func _swap_overlap(path: String, packed: PackedScene,
 		# The next screen has no explicit transition target: keep the old cut
 		# (it now happens on the stage-coloured clear frame, not grey).
 		next.free()
-		_swap("", scene)
+		var ok := _swap("", scene)
+		if skip_hide and not ok:
+			_end_scene_load_busy()
 		return null
 	get_tree().root.add_child(next)
 	get_tree().current_scene = next
-	target.modulate.a = 0.0
-	target.scale = Vector2.ONE * SCALE_FROM
-	target.pivot_offset = target.size * 0.5
+	if skip_hide:
+		target.modulate.a = 1.0
+		target.scale = Vector2.ONE
+	else:
+		target.modulate.a = 0.0
+		target.scale = Vector2.ONE * SCALE_FROM
+		target.pivot_offset = target.size * 0.5
 	if old != null:
 		old.process_mode = Node.PROCESS_MODE_DISABLED
 	await get_tree().process_frame

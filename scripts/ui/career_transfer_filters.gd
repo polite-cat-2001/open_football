@@ -1086,7 +1086,7 @@ func _is_key(event: InputEvent, code: Key) -> bool:
 # Motion ---------------------------------------------------------------------
 
 func _on_visibility_changed() -> void:
-	if not visible or _tiles.is_empty() or _instant():
+	if not visible or _tiles.is_empty() or _instant() or modulate.a < 0.99:
 		return
 	if _appear_tween != null:
 		_appear_tween.kill()

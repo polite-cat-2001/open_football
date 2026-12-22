@@ -551,6 +551,231 @@ static func switch_club(career: Career, catalog: TeamCatalog, new_club_id: Strin
 	}
 
 
+static func switch_club_async(tree: SceneTree, career: Career, catalog: TeamCatalog,
+		new_club_id: String, offer: Dictionary = {},
+		budget_ms := 5.0, force_slice := false) -> Dictionary:
+	if tree == null or budget_ms <= 0.0 \
+			or (not force_slice and DisplayServer.get_name() == "headless"):
+		return switch_club(career, catalog, new_club_id, offer)
+	if career == null or catalog == null:
+		return {"ok": false, "error": "career or catalog is missing"}
+	var cid := str(new_club_id)
+	if not cid.is_valid_int():
+		return {"ok": false, "error": "invalid target club"}
+	var club := catalog.career_club(int(cid))
+	if club.is_empty():
+		return {"ok": false, "error": "target club not found"}
+
+	var budget_usec := int(budget_ms * 1000.0)
+	var slice_start := Time.get_ticks_usec()
+
+	var was_unemployed := is_unemployed(career)
+	var base_league_id := str(club.get("league_id", ""))
+	var new_country := str(club.get("country_name", ""))
+	if new_country.is_empty() and not base_league_id.is_empty():
+		var lg_info := catalog.league_by_id(base_league_id)
+		new_country = str(catalog.country_by_id(int(lg_info.get("country_id", 0))).get("name", ""))
+	var probe_sk := season_start_covering(base_league_id, career.date)
+	var probe_year := CareerWorldLeagues.season_year_of(base_league_id, probe_sk)
+	if not new_country.is_empty():
+		CareerWorldLeagues.ensure_country_pyramid_current(career, catalog, new_country, probe_year)
+
+	var same_league := not was_unemployed and career.league_club_ids.has(cid)
+	var target_league_id := career.league_id if same_league \
+		else CareerWorldLeagues.find_club_league(career, catalog, cid, base_league_id)
+	var transferred_club_stats := {}
+
+	if not was_unemployed:
+		CareerSummary.on_club_exit(career, "switched")
+		if not same_league:
+			CareerWorldLeagues.export_active_league(career, catalog)
+	_clear_club_ephemeral_state(career)
+	if force_slice or Time.get_ticks_usec() - slice_start >= budget_usec:
+		await tree.process_frame
+		slice_start = Time.get_ticks_usec()
+
+	if not same_league:
+		var new_season_start := season_start_covering(target_league_id, career.date)
+		var wl_all = career.data.get("world_leagues")
+		var has_world_state := wl_all is Dictionary \
+			and (wl_all as Dictionary).get(new_season_start) is Dictionary \
+			and ((wl_all as Dictionary)[new_season_start] as Dictionary).get(target_league_id) is Dictionary
+		var prev_day := CareerSeason.add_days(career.date, -1)
+		var wl_state := await CareerWorldLeagues.ensure_up_to_async(tree, career, catalog,
+			target_league_id, prev_day, true, budget_ms, Callable(), force_slice) if has_world_state else {}
+
+		career.data["unemployed"] = false
+		career.data["club_id"] = cid
+		career.data["league_id"] = target_league_id
+
+		if has_world_state and not wl_state.is_empty():
+			var league_ids: Array = (wl_state.get("league_club_ids", []) as Array).duplicate()
+			if not league_ids.has(cid):
+				league_ids.append(cid)
+			league_ids.sort()
+			career.data["league_club_ids"] = league_ids
+			career.data["season_start"] = new_season_start
+
+			var transferred_schedule: Array = (wl_state.get("schedule", []) as Array).duplicate(true)
+			var transferred_stages: Dictionary = (wl_state.get("stages_generated", {}) as Dictionary).duplicate(true)
+			var transferred_results: Dictionary = (wl_state.get("results", {}) as Dictionary).duplicate(true)
+			var transferred_events: Dictionary = (wl_state.get("match_events", {}) as Dictionary).duplicate(true)
+			var transferred_pstats: Dictionary = (wl_state.get("player_stats", {}) as Dictionary).duplicate(true)
+
+			var built := CareerCompetitions.build_season(catalog, target_league_id, league_ids,
+				new_season_start, {}, {}, cid, career.seed)
+			var merged_schedule := transferred_schedule
+			for f in built.get("schedule", []):
+				if f is Dictionary and str((f as Dictionary).get("competition", target_league_id)) != target_league_id:
+					merged_schedule.append(f)
+			merged_schedule.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				var da := str(a.get("date", ""))
+				var db := str(b.get("date", ""))
+				if da != db:
+					return da < db
+				return str(a.get("id", "")) < str(b.get("id", "")))
+			career.data["schedule"] = merged_schedule
+			career.data["stages_generated"] = transferred_stages
+			career.data["competitions"] = built.get("competitions", [])
+			career.data["results"] = transferred_results
+			career.data["match_events"] = transferred_events
+			career.data["schedule_version"] = CareerFactory.SCHEDULE_VERSION
+
+			var other_stats := {}
+			for pid in transferred_pstats:
+				var rec = transferred_pstats[pid]
+				if not (rec is Dictionary):
+					continue
+				if str((rec as Dictionary).get("club_id", "")) == cid:
+					transferred_club_stats[str(pid)] = (rec as Dictionary).duplicate(true)
+				else:
+					other_stats[str(pid)] = (rec as Dictionary).duplicate(true)
+			career.data["competition_player_stats"] = {target_league_id: other_stats}
+
+			var season_map: Dictionary = (wl_all as Dictionary)[new_season_start]
+			season_map.erase(target_league_id)
+			if season_map.is_empty():
+				(wl_all as Dictionary).erase(new_season_start)
+
+			await _catchup_simulate_before_async(tree, career, catalog, career.date,
+				budget_ms, force_slice)
+		else:
+			var league_ids := CareerWorldLeagues.league_roster(career, catalog, target_league_id)
+			if not league_ids.has(cid):
+				league_ids.append(cid)
+			league_ids.sort()
+			career.data["league_club_ids"] = league_ids
+			career.data["season_start"] = new_season_start
+			var built := CareerCompetitions.build_season(catalog, target_league_id, league_ids,
+				new_season_start, {}, {}, cid, career.seed)
+			career.data["schedule"] = built.get("schedule", [])
+			career.data["stages_generated"] = built.get("stages_generated", {})
+			career.data["competitions"] = built.get("competitions", [])
+			career.data["results"] = {}
+			career.data["match_events"] = {}
+			career.data["competition_player_stats"] = {}
+			career.data["schedule_version"] = CareerFactory.SCHEDULE_VERSION
+			await _catchup_simulate_before_async(tree, career, catalog, career.date,
+				budget_ms, force_slice)
+	else:
+		career.data["unemployed"] = false
+		career.data["club_id"] = cid
+
+	slice_start = Time.get_ticks_usec()
+	var roster := CareerSquad.roster(catalog, career, int(cid), false)
+	var player_ids: Array = []
+	for p in roster:
+		player_ids.append(str(p.get("id", "")))
+	career.data["player_ids"] = player_ids
+	career.data["lineup"] = []
+	career.data["bench"] = []
+	career.data["role_assignments"] = {}
+	career.data["player_contracts"] = {}
+	career.data["player_values"] = {}
+	career.data["player_ages"] = {}
+	career.data["shirt_numbers"] = {}
+	career.data["player_state"] = {}
+	if not transferred_club_stats.is_empty():
+		CareerCondition.ensure_player_states(career, player_ids)
+		for pid in transferred_club_stats:
+			var src: Dictionary = transferred_club_stats[pid]
+			var st: Dictionary = CareerCondition._player_state(career, pid)
+			var comp_blk := CareerCondition.competition_stats(st, target_league_id)
+			for sk in CareerCondition.STAT_KEYS:
+				var val := int(src.get(sk, 0))
+				st["stats"][sk] = val
+				comp_blk[sk] = val
+	career.data.erase("finances")
+	career.data["balance"] = null
+	CareerSquad.ensure_finances(career, roster)
+	if force_slice or Time.get_ticks_usec() - slice_start >= budget_usec:
+		await tree.process_frame
+
+	CareerFinances.init_for_club(career, catalog, roster)
+	if int(offer.get("transfer_budget", 0)) > 0:
+		var fin: Dictionary = career.data["finances"]
+		fin["transfer_budget"] = int(offer["transfer_budget"])
+		fin["starting_transfer_budget"] = int(offer["transfer_budget"])
+		career.balance = int(fin["transfer_budget"])
+	CareerYouthScouting.reset_for_club(career, catalog)
+	CareerYouthAcademy.reset_for_club(career, catalog)
+
+	var rem_ratio := _remaining_season_ratio(career)
+	CareerBoard.init_for_club(career, catalog, rem_ratio)
+
+	var offer_salary := int(offer.get("salary", -1))
+	CareerSummary.on_club_join(career, catalog, cid, offer_salary)
+
+	var store := ensure_initialized(career)
+	var accepted_id := str(offer.get("id", ""))
+	for o in store["offers"]:
+		if not (o is Dictionary):
+			continue
+		var oid := str(o.get("id", ""))
+		var msg_id := str(o.get("inbox_msg_id", ""))
+		if not msg_id.is_empty():
+			if oid == accepted_id:
+				CareerInbox.resolve_external(career, msg_id, "accept",
+					"ACCEPT OFFER", "Joined %s." % str(club.get("name", cid)))
+			else:
+				CareerInbox.resolve_external(career, msg_id, "decline",
+					"SUPERSEDED", "Accepted another managerial post.")
+	store["offers"] = []
+	store["applications"] = []
+	store["unsolicited_this_season"] = 0
+	store["last_unsolicited_month"] = career.date.substr(0, 7)
+
+	career.incoming_market_date = career.date
+	career.data["last_tick_date"] = career.date
+
+	var club_name := str(club.get("name", cid))
+	CareerInbox.post(career, {
+		"tab": CareerInbox.TAB_EMAIL,
+		"date": career.date,
+		"sender": "%s Board" % club_name,
+		"sender_kind": "board",
+		"sender_club_id": cid,
+		"subject": "Welcome to %s" % club_name,
+		"body": "Welcome to %s! The Board has set your objectives and transfer budgets for the remainder of the season. Best of luck on the touchline." % club_name,
+		"category": "board.welcome",
+		"source_key": "board.welcome:%s:%s" % [cid, career.date],
+		"stops_sim": false,
+		"action": {
+			"kind": "navigate",
+			"label": "VIEW EXPECTATIONS",
+			"route": {"tab": "office", "view": "board", "subtab": ""},
+		},
+	})
+	return {
+		"ok": true,
+		"error": "",
+		"switched_club": true,
+		"club_id": cid,
+		"club_name": club_name,
+		"note": "JOINED %s" % club_name.to_upper(),
+	}
+
+
 static func process_due(career: Career, catalog: TeamCatalog,
 		reference_date := "") -> Array:
 	if career == null or catalog == null:
@@ -984,6 +1209,22 @@ static func _catchup_simulate_before(career: Career, catalog: TeamCatalog,
 	for _pass in range(6):
 		CareerFactory.ensure_stages(career)
 		CareerCompetitions.ensure(career)
+		var missing_cids: Array = []
+		var missing_seen := {}
+		for f in career.schedule:
+			if not (f is Dictionary):
+				continue
+			if str((f as Dictionary).get("date", "")) >= cutoff_date:
+				continue
+			for side in ["home", "away"]:
+				var cid := str((f as Dictionary).get(side, ""))
+				if not cid.is_empty() and not strengths.has(cid) and not missing_seen.has(cid):
+					missing_seen[cid] = true
+					missing_cids.append(cid)
+		if not missing_cids.is_empty():
+			var batched := catalog.batch_club_strengths(missing_cids)
+			for cid in missing_cids:
+				strengths[cid] = float(batched.get(cid, 60.0))
 		var results: Dictionary = career.data.get("results", {})
 		var simulated_any := false
 		for f in career.schedule:
@@ -994,16 +1235,63 @@ static func _catchup_simulate_before(career: Career, catalog: TeamCatalog,
 				continue
 			if str(f.get("date", "")) >= cutoff_date:
 				continue
-			for side in ["home", "away"]:
-				var cid := str(f.get(side, ""))
-				if not cid.is_empty() and not strengths.has(cid):
-					var rating := catalog.load_team_rating(int(cid)) if cid.is_valid_int() else {}
-					strengths[cid] = float(rating.get("average", 60.0))
 			results[fid] = CareerSeason.simulate(career.seed, f, strengths)
 			simulated_any = true
 		career.data["results"] = results
 		if not simulated_any:
 			break
+
+
+static func _catchup_simulate_before_async(tree: SceneTree, career: Career, catalog: TeamCatalog,
+		cutoff_date: String, budget_ms := 5.0, force_slice := false) -> void:
+	if tree == null or budget_ms <= 0.0 \
+			or (not force_slice and DisplayServer.get_name() == "headless"):
+		_catchup_simulate_before(career, catalog, cutoff_date)
+		return
+	var strengths := {}
+	var budget_usec := int(budget_ms * 1000.0)
+	var slice_start := Time.get_ticks_usec()
+	for _pass in range(6):
+		CareerFactory.ensure_stages(career)
+		CareerCompetitions.ensure(career)
+		var missing_cids: Array = []
+		var missing_seen := {}
+		for f in career.schedule:
+			if not (f is Dictionary):
+				continue
+			if str((f as Dictionary).get("date", "")) >= cutoff_date:
+				continue
+			for side in ["home", "away"]:
+				var cid := str((f as Dictionary).get(side, ""))
+				if not cid.is_empty() and not strengths.has(cid) and not missing_seen.has(cid):
+					missing_seen[cid] = true
+					missing_cids.append(cid)
+		if not missing_cids.is_empty():
+			var batched := catalog.batch_club_strengths(missing_cids)
+			for cid in missing_cids:
+				strengths[cid] = float(batched.get(cid, 60.0))
+		var results: Dictionary = career.data.get("results", {})
+		var simulated_any := false
+		for f in career.schedule:
+			if not (f is Dictionary):
+				continue
+			var fid := str(f.get("id", ""))
+			if results.has(fid):
+				continue
+			if str(f.get("date", "")) >= cutoff_date:
+				continue
+			if Time.get_ticks_usec() - slice_start >= budget_usec:
+				career.data["results"] = results
+				await tree.process_frame
+				slice_start = Time.get_ticks_usec()
+			results[fid] = CareerSeason.simulate(career.seed, f, strengths)
+			simulated_any = true
+		career.data["results"] = results
+		if not simulated_any:
+			break
+		if force_slice or Time.get_ticks_usec() - slice_start >= budget_usec:
+			await tree.process_frame
+			slice_start = Time.get_ticks_usec()
 
 
 static func _remaining_season_ratio(career: Career) -> float:

@@ -16,7 +16,7 @@ const HUB_SCENE := "res://scenes/career_hub.tscn"
 
 var _store: CareerSaveStore
 var _catalog: TeamCatalog
-var _latest: Career
+var _latest_career_id := ""
 
 
 func _ready() -> void:
@@ -46,22 +46,41 @@ func _ready() -> void:
 
 func _refresh() -> void:
 	_store = CareerSaveStore.new()
-	_catalog = TeamCatalog.new()
+	_catalog = TeamCatalog.shared()
 	var loaded := _catalog.load_data_root()
 	if not loaded:
 		hints.set_status("Career database is unavailable.", true)
 	if not _store.ensure_directory():
 		hints.set_status(_store.last_error, true)
-	var entries := _store.scan()
-	_latest = null
+	var entries := _store.scan_meta()
+	_latest_career_id = ""
+	var latest_meta: Dictionary = {}
+	var latest_club := {}
+	var is_unemployed := false
 	if loaded:
+		var metas: Array = []
 		for entry in entries:
-			var career = entry.get("career")
-			if career == null:
-				continue
-			if not _catalog.career_club(int(career.club_id)).is_empty():
-				_latest = career
+			var meta = entry.get("meta")
+			if meta is Dictionary:
+				metas.append(meta)
+		metas.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var ua := str(a.get("updated_at", ""))
+			var ub := str(b.get("updated_at", ""))
+			if ua != ub:
+				return ua > ub
+			return str(a.get("id", "")) > str(b.get("id", "")))
+		for meta in metas:
+			var cid := str((meta as Dictionary).get("club_id", ""))
+			if bool((meta as Dictionary).get("unemployed", false)) or cid.is_empty():
+				latest_meta = meta
+				is_unemployed = true
 				break
+			if cid.is_valid_int():
+				var candidate := _catalog.career_club(int(cid))
+				if not candidate.is_empty():
+					latest_meta = meta
+					latest_club = candidate
+					break
 	CareerSession.clear()
 	CareerSession.store = _store
 	CareerSession.catalog = _catalog
@@ -70,15 +89,27 @@ func _refresh() -> void:
 		# read, so start it while the entry screen is up.
 		_catalog.warm_clubs()
 
-	if _latest != null:
-		var club := _catalog.career_club(int(_latest.club_id))
-		var team := _catalog.team_by_id(int(_latest.club_id))
-		continue_tile.set_copy(
-			"CONTINUE",
-			"%s · %s" % [str(club.get("name", "")), _latest.manager.name],
-			"LATEST SAVE · %s" % _timestamp(_latest.updated_at)
-		)
-		continue_tile.set_art(UiAssets.usable_texture(UiAssets.team_logo(team)))
+	if not latest_meta.is_empty():
+		_latest_career_id = str(latest_meta.get("id", ""))
+		var manager_dict: Dictionary = latest_meta.get("manager", {}) \
+			if latest_meta.get("manager") is Dictionary else {}
+		var manager_name := str(manager_dict.get("name", ""))
+		var updated := str(latest_meta.get("updated_at", ""))
+		if is_unemployed:
+			continue_tile.set_copy(
+				"CONTINUE",
+				"UNEMPLOYED · %s" % manager_name,
+				"LATEST SAVE · %s" % _timestamp(updated)
+			)
+			continue_tile.set_art(null)
+		else:
+			var team := _catalog.team_by_id(int(str(latest_meta.get("club_id", ""))))
+			continue_tile.set_copy(
+				"CONTINUE",
+				"%s · %s" % [str(latest_club.get("name", "")), manager_name],
+				"LATEST SAVE · %s" % _timestamp(updated)
+			)
+			continue_tile.set_art(UiAssets.usable_texture(UiAssets.team_logo(team)))
 		continue_tile.set_enabled(true)
 	elif entries.is_empty():
 		continue_tile.set_copy("CONTINUE", "Create a new career first", "NO SAVES")
@@ -156,10 +187,29 @@ func _on_device_changed(_gamepad: bool) -> void:
 
 
 func _continue_latest() -> void:
-	if _latest == null:
+	if _latest_career_id.is_empty() or UiTransition.is_busy():
 		return
-	CareerSession.career = _latest
-	UiTransition.change_scene(HUB_SCENE)
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy != null:
+		busy.call("begin_named", &"scene_load", -1, Color(-1.0, 0.0, 0.0, 0.0), true, true)
+	if DisplayServer.get_name() != "headless":
+		await get_tree().process_frame
+		if not is_inside_tree():
+			if busy != null:
+				busy.call("end_named", &"scene_load")
+			return
+	var career := _store.load_career(_latest_career_id)
+	if career == null:
+		if busy != null:
+			busy.call("end_named", &"scene_load")
+		hints.set_status(_store.last_error if not _store.last_error.is_empty() \
+			else "Save could not be loaded.", true)
+		_refresh()
+		return
+	CareerSession.career = career
+	if not UiTransition.change_scene_loading(HUB_SCENE):
+		if busy != null:
+			busy.call("end_named", &"scene_load")
 
 
 func _open_scene(path: String) -> void:

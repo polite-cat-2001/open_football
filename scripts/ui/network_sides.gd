@@ -71,16 +71,21 @@ func _ready() -> void:
 
 
 func _show_connecting() -> void:
-	var connecting := get_node_or_null("/root/UiConnecting")
-	if connecting == null or bool(connecting.is_open()):
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy == null:
 		return
-	connecting.open(_cancel_connecting)
+	busy.call("begin_named", &"net_connect", -1, Color(-1.0, 0.0, 0.0, 0.0),
+		true, false, _cancel_connecting)
 
 
 func _hide_connecting() -> void:
-	var connecting := get_node_or_null("/root/UiConnecting")
-	if connecting != null and bool(connecting.is_open()):
-		connecting.close()
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy != null:
+		busy.call("end_named", &"net_connect")
+
+
+func _exit_tree() -> void:
+	_hide_connecting()
 
 
 # The peer never reached the match, so leaving needs no vote from the host: drop
@@ -309,9 +314,15 @@ func _enter_match(setup: Dictionary, lobby: Dictionary) -> void:
 	for attempt in 120:
 		if not is_inside_tree():
 			return
-		UiTransition.change_scene_loading(MATCH_SCENE, "LOADING MATCH")
+		if UiTransition.change_scene_loading(MATCH_SCENE):
+			_hide_connecting()
+			return
 		await get_tree().process_frame
 	_entering_match = false
+	_hide_connecting()
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy != null:
+		busy.call("end_named", &"scene_load")
 	view.set_status("could not enter the match", true)
 
 

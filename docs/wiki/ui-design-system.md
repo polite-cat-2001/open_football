@@ -751,6 +751,57 @@ godot --headless --path . -s res://tests/check_gpf_pause.gd
 - Скриншоты сетевых экранов: `.scratch/ui_shots/network_{menu,host,host_osk,join,join_osk,join_connecting,join_error,back_dialog}_{1920x1080,1280x720}.png`
   — `godot --path . -s res://tests/capture_network_shots.gd`.
 
+## Единый индикатор загрузки (`UiBusy`) и boot-экран (`BootScreen`)
+
+Введено 2026-12-17 по спеке `docs/superpowers/specs/2026-12-17-ui-perf-and-loading.md`:
+
+- **Единый `UiBusy` (`scripts/ui/ui_busy.gd`, autoload, слой 12):**
+  - Единый визуальный символ по всей игре — `UiBusy.Symbol.PITCH` (без текстовых заголовков;
+    `CIRCLE` и `GOAL` сохранены в enum как пресеты).
+  - Именованные каналы `begin_named(channel, ...)`, `end_named(channel)`, `has_named(channel)` и
+    `is_opaque()` для безопасного handoff между сценами (`&"scene_load"`, `&"net_connect"`),
+    мгновенное раскрытие `instant = true` перед синхронными нативными шагами, и опциональный
+    `cancel: Callable` с минималистичной нижней подсказкой `ESC · CANCEL` / `B · CANCEL`
+    (реагирует на `UiNav.device_changed`) и перехватом `Esc`/`Backspace`/`B` в `_input` (включая
+    фазу `SHOW_DELAY` и headless). В `_exit_tree()` вызывает `TeamCatalog.close_shared()`, чтобы
+    корректно завершить `WorkerThreadPool` и `SqliteQuery` до выгрузки GDExtension.
+  - **`UiConnecting` полностью удалён** (`project.godot` и `scripts/ui/ui_connecting.gd`).
+    `UiTransition.change_scene_loading(path) -> bool` поднимает `&"scene_load"`, ждёт `UiBusy.is_opaque()`
+    (с предохранителем `0.30 s`), пропускает `_crossfade`/`_animate_out`/`_animate_in` (сцена
+    раскрывается одним fade-out `UiBusy`) и чистит канал на ошибке загрузки. Все переходы
+    (`MainMenu`, `CareerStart`, `CareerLoad`, `CareerNew`, `CareerHub`, `gpf_slice`,
+    `network_match_hub`, `network_sides`) переведены на `UiBusy` с failsafe-очисткой в `_exit_tree()`.
+- **Boot-экран прогрева (`scenes/boot.tscn`, `scripts/ui/boot_screen.gd`):**
+  - `application/run/main_scene = "res://scenes/boot.tscn"`.
+  - В `--headless` или при `GPF_SKIP_BOOT=1` экран пропускает прогрев, не поднимает `UiBusy` и
+    сразу переходит в `res://scenes/main_menu.tscn`.
+  - В windowed-режиме под `UiBusy.begin_named(&"scene_load", ..., true, true)` прогревает
+    тему/настройки/`TeamCatalog.shared().warm_clubs()`, запускает C++ `GpfRuntimeNode.start_runtime_now()`
+    в `WorkerThreadPool`, загружает 3 GLB (`KitPreview3D`/`KitShirt3D`), все 45 UI-скриптов
+    `CareerWarmup.ALL` и `main_menu.tscn` через `ResourceLoader.load_threaded_request`, пошагово
+    собирает 22 тела `KitPreview3D.prewarm_async` (`4 ms/frame`) и переходит в `main_menu.tscn`,
+    где `MainMenu._ready()` закрывает `&"scene_load"` после первого кадра. Прямой запуск
+    `main_menu.tscn` остаётся полностью самодостаточным; `CareerWarmup.start()` мгновенно выходит
+    при `CareerWarmup.is_warmed() == true`.
+- **Единый кроссфейд подэкранов карьеры (`UiTransition.crossfade_controls`):**
+  - Внутренние переходы карьеры (`CareerSeasonView`, `CareerOfficeView`, `CareerTransfersView`,
+    `CareerHub` Inbox/Settings/Table/Game Plan/MatchOverlay/SquadAction) идут через единый
+    `_process`-кроссфейд в `UiTransition` с ограничением `delta` на первых двух шагах (старт без
+    мёртвых кадров и без прыжка после тяжёлого первого `open()`): `0.28 с` (`0.16 с` уход
+    `QUAD EASE_IN` + `0.22 с` приход `CUBIC EASE_OUT` со сдвигом `+0.06 с`, масштаб `0.97 ↔ 1.00`,
+    `arriving.z_index = maxi(arriving.z_index, leaving.z_index + 10)`, сигналы `out_started`/
+    `in_started` для `UiSfx`), синхронизированный с `fade_swap_controls` (`TabBar ↔ Breadcrumb`) и
+    `fade_update_control` (`Hints`). На `BentoTile`, `SettingsScreen` и `CareerTransferHub`
+    фокусные перерисовки замораживаются (`set_visual_frozen`/`snap_selection`) на время ухода.
+- **Отложенный `UiMusic`:** `UiMusic._ready()` через `call_deferred("_autostart_if_not_boot")`
+  не запускает музыку и пилюлю `NowPlaying` на `res://scenes/boot.tscn` (но автостартует при
+  прямом F6-запуске любой другой сцены). `MainMenu._ready()` вызывает идемпотентный
+  `UiMusic.start_if_needed()`.
+- **Тесты:** `tests/check_ui_busy.gd` (стек, `begin_named`/`end_named`/`has_named`, `instant`,
+  `cancel`, `Symbol.PITCH`), `tests/check_boot_screen.gd` (45 скриптов `CareerWarmup.ALL`,
+  `is_warmed`/`mark_warmed`, skip-путь `boot.tscn`, handoff `&"scene_load"`, `UiMusic.start_if_needed`),
+  `tests/check_prematch_vote.gd`, `tests/bench_ui_perf.gd`.
+
 ## Известные ограничения
 
 - Главное меню, выбор сторон, выбор команд, выбор форм, предматчевый хаб и сетевые меню

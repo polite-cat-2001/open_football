@@ -134,6 +134,71 @@ static func advance_to(career: Career, target: String, league_clubs: Array,
 	return true
 
 
+static func advance_to_async(tree: SceneTree, career: Career, target: String,
+		league_clubs: Array, strengths: Dictionary, catalog: TeamCatalog = null,
+		budget_ms := 5.0, force_slice := false) -> bool:
+	if tree == null or budget_ms <= 0.0 \
+			or (not force_slice and DisplayServer.get_name() == "headless"):
+		return advance_to(career, target, league_clubs, strengths, catalog)
+	last_error = ""
+	var club_ids: Array = []
+	for club in league_clubs:
+		club_ids.append(str(club.get("id", "")))
+	if not club_ids.has(career.club_id):
+		club_ids.append(career.club_id)
+	CareerFactory.ensure_schedule(career, club_ids)
+
+	var fixture := next_fixture(career)
+	if fixture.is_empty():
+		last_error = "season is complete"
+		return false
+	if not _is_iso_date(target):
+		last_error = "date must be ISO YYYY-MM-DD"
+		return false
+	if target < career.date:
+		last_error = "cannot move time backwards"
+		return false
+	if target > str(fixture.get("date", "")):
+		last_error = "cannot pass the next match day"
+		return false
+
+	career.data["date"] = target
+	if not (career.data.get("results") is Dictionary):
+		career.data["results"] = {}
+	var results: Dictionary = career.data["results"]
+	var budget_usec := int(budget_ms * 1000.0)
+	var slice_start := Time.get_ticks_usec()
+	var newly_played: Array = []
+	for match in career.schedule:
+		var fixture_id := str(match.get("id", ""))
+		if results.has(fixture_id):
+			continue
+		if str(match.get("date", "")) > target:
+			continue
+		if career.club_id in [str(match.get("home", "")), str(match.get("away", ""))]:
+			continue
+		if Time.get_ticks_usec() - slice_start >= budget_usec:
+			await tree.process_frame
+			slice_start = Time.get_ticks_usec()
+		results[fixture_id] = simulate(career.seed, match, strengths)
+		newly_played.append(match)
+	if not newly_played.is_empty():
+		CareerFactory.ensure_stages(career)
+		CareerCompetitions.ensure(career)
+		CareerEurope.ensure_knockout(career)
+		if catalog != null:
+			var roster_cache := {}
+			for match in newly_played:
+				if Time.get_ticks_usec() - slice_start >= budget_usec:
+					await tree.process_frame
+					slice_start = Time.get_ticks_usec()
+				var fid := str(match.get("id", ""))
+				var comp_id := str(match.get("competition", career.league_id))
+				CareerMatchEvents.record_ai_fixture(career, catalog, match,
+					career.results.get(fid, {}), comp_id, roster_cache)
+	return true
+
+
 static func next_season_start(career: Career) -> String:
 	# The league regulation owns the calendar: the next season opens on the
 	# next boundary, not on the window's first matchday.
@@ -479,10 +544,11 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 	if old_league_id.is_empty():
 		old_league_id = career.league_id
 	var old_season_year := CareerWorldLeagues.season_year_of(old_league_id, old_season_start)
+	var base_strengths := catalog.batch_club_strengths()
 	var old_continental: Dictionary = career.data.get("continental", {}).get(
 		old_season_start, {})
 	if not old_continental.is_empty():
-		CareerContinental.finish(catalog, career, old_continental, career.seed)
+		CareerContinental.finish(catalog, career, old_continental, career.seed, base_strengths)
 	var champion := {}
 	var own := {}
 	if not table.is_empty():
@@ -522,26 +588,30 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 	var country := str(catalog.country_by_id(country_id).get("name", ""))
 
 	# Compute world_seasons BEFORE rolling pyramids so T1 world tables match the finished season.
+	var precomputed_finished := {}
 	var world_seasons: Dictionary = career.data.get("world_seasons", {})
 	if not world_seasons.has(new_start):
 		world_seasons[new_start] = CareerWorld.world_season(catalog,
-			old_season_start, career.seed, old_league_id, [], career)
+			old_season_start, career.seed, old_league_id, [], career,
+			base_strengths, precomputed_finished)
 		career.data["world_seasons"] = world_seasons
 
 	# Atomically roll over our own country's pyramid using precomputed own-league results,
 	# then sync career.league_club_ids with world_league_rosters[new_league_id].
-	var precomputed_own := {}
+	var precomputed_rollover := precomputed_finished.duplicate()
 	if not old_league_id.is_empty():
 		var prom_ids: Array = transition_data.get("promoted_ids", [])
 		var rel_ids: Array = transition_data.get("relegated_ids", [])
-		precomputed_own[old_league_id] = {
+		var own_entry := {
 			"table": table,
 			"promoted_ids": prom_ids,
 			"relegated_ids": rel_ids,
 		}
+		precomputed_rollover[old_league_id] = own_entry
+		precomputed_rollover["%s|%s" % [old_season_start, old_league_id]] = own_entry
 	if not country.is_empty():
 		CareerWorldLeagues.rollover_country_pyramid(career, catalog, country,
-			old_season_year, precomputed_own)
+			old_season_year, precomputed_rollover, base_strengths)
 	var rolled_new_roster := CareerWorldLeagues.league_roster(career, catalog, new_league_id)
 	var next_ids_unique := _unique_ids(rolled_new_roster) \
 		if rolled_new_roster.has(career.club_id) else _unique_ids(next_ids)
@@ -553,7 +623,8 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 			career.data["world_league_rosters"][new_league_id] = next_ids_unique.duplicate()
 
 	# Archive & roll over any open foreign world_leagues whose season ended <= new_start.
-	CareerWorldLeagues.archive_expired(career, catalog, new_start)
+	CareerWorldLeagues.archive_expired(career, catalog, new_start,
+		precomputed_finished, base_strengths)
 
 	career.data["season_start"] = new_start
 	career.data["date"] = new_start
@@ -619,7 +690,7 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 	var world_cups: Dictionary = career.data.get("world_cups", {})
 	if not world_cups.has(career.season_start):
 		var simulated := CareerWorld.world_cups(catalog, career.season_start,
-			career.seed)
+			career.seed, base_strengths)
 		simulated[country] = cups_by_label
 		world_cups[career.season_start] = simulated
 		career.data["world_cups"] = world_cups
@@ -705,7 +776,8 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 			var built_continental := CareerContinental.build(catalog,
 				association_berths, career.seed,
 				old_continental.get("champions", {}),
-				career.data.get("europe_forced", {}), career.club_id)
+				career.data.get("europe_forced", {}), career.club_id,
+				base_strengths)
 			if not built_continental.is_empty():
 				var focus_fixtures: Array = built_continental.get(
 					"focus_fixtures", [])
@@ -723,7 +795,8 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 			season_block["confederations"] = season_block.get("confederations", {})
 			for conf in confederation_fields:
 				var built_conf := CareerConfederation.build(catalog, conf,
-					confederation_fields[conf], new_start, career.club_id)
+					confederation_fields[conf], new_start, career.club_id,
+					{}, base_strengths)
 				if not built_conf.is_empty():
 					season_block["confederations"][conf] = built_conf
 			continental[new_start] = season_block
@@ -767,6 +840,338 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 	career.data["last_tick_date"] = new_start
 	# Already-agreed deals complete on the new season date; the window itself is
 	# not simulated (the hub only reels the calendar across the gap).
+	CareerTransferContracts.execute_pending(career, catalog, new_start)
+	CareerIncomingOffers.execute_pending_departures(career, catalog, new_start)
+	_journal(career, "season.started", {
+		"season_start": new_start,
+		"league_id": career.league_id,
+	})
+	return true
+
+
+static func next_season_async(tree: SceneTree, career: Career, catalog: TeamCatalog,
+		transition_data: Dictionary, budget_ms := 5.0, force_slice := false) -> bool:
+	if tree == null or budget_ms <= 0.0 \
+			or (not force_slice and DisplayServer.get_name() == "headless"):
+		return next_season(career, catalog, transition_data)
+	last_error = ""
+	if catalog == null or career == null:
+		last_error = "career is missing"
+		return false
+	if not next_fixture(career).is_empty():
+		last_error = "season is not complete"
+		return false
+	if transition_data.is_empty() or not (transition_data.get("review") is Dictionary):
+		last_error = "season transition is missing"
+		return false
+
+	var review: Dictionary = transition_data["review"]
+	var table: Array = review.get("standings", [])
+	var next_block: Dictionary = review.get("next", {})
+	var old_season_start := career.season_start
+	var old_league_id := str(review.get("league", {}).get("id", career.league_id))
+	if old_league_id.is_empty():
+		old_league_id = career.league_id
+	var old_season_year := CareerWorldLeagues.season_year_of(old_league_id, old_season_start)
+	var base_strengths := catalog.batch_club_strengths()
+	await tree.process_frame
+	var old_continental: Dictionary = career.data.get("continental", {}).get(
+		old_season_start, {})
+	if not old_continental.is_empty():
+		CareerContinental.finish(catalog, career, old_continental, career.seed, base_strengths)
+	var champion := {}
+	var own := {}
+	if not table.is_empty():
+		champion = table[0]
+	for row in table:
+		if str(row.get("club_id", "")) == career.club_id:
+			own = row
+			break
+	_journal(career, "season.completed", {
+		"season_start": old_season_start,
+		"champion": str(champion.get("club_name", "")) if not champion.is_empty() else null,
+		"position": int(own.get("position", 0)) if not own.is_empty() else null,
+		"points": int(own.get("points", 0)) if not own.is_empty() else null,
+		"movement": review.get("movement"),
+		"league": next_block.get("league"),
+	})
+	CareerSummary.on_season_complete(career, catalog, review)
+	CareerBoard.evaluate_season(career, catalog, review)
+
+	var own_merged_stats := CareerWorldLeagues.merge_active_league_player_stats(career, old_league_id)
+	CareerWorldLeagues.archive_league(career, catalog, old_season_start, old_league_id,
+		table, own_merged_stats)
+
+	var new_start := next_season_start(career)
+	var next_ids: Array = []
+	var stored_ids = transition_data.get("league_club_ids", [])
+	if stored_ids is Array:
+		for club_id in stored_ids:
+			next_ids.append(str(club_id))
+	if next_ids.is_empty():
+		for club_id in career.league_club_ids:
+			next_ids.append(str(club_id))
+	var new_league_id := str(transition_data.get("league_id", career.league_id))
+	var old_league := catalog.league_by_id(old_league_id)
+	var country_id := int(old_league.get("country_id", 0))
+	var country := str(catalog.country_by_id(country_id).get("name", ""))
+
+	var precomputed_finished := {}
+	var world_seasons: Dictionary = career.data.get("world_seasons", {})
+	if not world_seasons.has(new_start):
+		world_seasons[new_start] = await CareerWorld.world_season_async(tree, catalog,
+			old_season_start, career.seed, old_league_id, [], career,
+			base_strengths, precomputed_finished, budget_ms, force_slice)
+		career.data["world_seasons"] = world_seasons
+
+	var precomputed_rollover := precomputed_finished.duplicate()
+	if not old_league_id.is_empty():
+		var prom_ids: Array = transition_data.get("promoted_ids", [])
+		var rel_ids: Array = transition_data.get("relegated_ids", [])
+		var own_entry := {
+			"table": table,
+			"promoted_ids": prom_ids,
+			"relegated_ids": rel_ids,
+		}
+		precomputed_rollover[old_league_id] = own_entry
+		precomputed_rollover["%s|%s" % [old_season_start, old_league_id]] = own_entry
+	if not country.is_empty():
+		await CareerWorldLeagues.rollover_country_pyramid_async(tree, career, catalog, country,
+			old_season_year, precomputed_rollover, base_strengths, budget_ms, force_slice)
+	var rolled_new_roster := CareerWorldLeagues.league_roster(career, catalog, new_league_id)
+	var next_ids_unique := _unique_ids(rolled_new_roster) \
+		if rolled_new_roster.has(career.club_id) else _unique_ids(next_ids)
+	if not next_ids_unique.has(career.club_id):
+		next_ids_unique.append(career.club_id)
+	if career.data.get("world_league_rosters") is Dictionary \
+			and (career.data["world_league_rosters"] as Dictionary).has(new_league_id):
+		if not rolled_new_roster.has(career.club_id):
+			career.data["world_league_rosters"][new_league_id] = next_ids_unique.duplicate()
+
+	await CareerWorldLeagues.archive_expired_async(tree, career, catalog, new_start,
+		precomputed_finished, base_strengths, budget_ms, force_slice)
+
+	career.data["season_start"] = new_start
+	career.data["date"] = new_start
+	career.data["league_id"] = new_league_id
+	career.data["seasons_completed"] = int(career.data.get("seasons_completed", 0)) + 1
+	career.data["league_club_ids"] = next_ids_unique
+	var history := {}
+	history["league_id"] = str(review.get("league", {}).get("id", ""))
+	var season_history = career.data.get("season_history")
+	if season_history is Array and not (season_history as Array).is_empty():
+		var last: Dictionary = (season_history as Array)[-1]
+		history["league_rows"] = last.get("rows", [])
+		history["season_start"] = str(last.get("season_start", career.season_start))
+	if not (history.get("league_rows") is Array) or (history["league_rows"] as Array).is_empty():
+		history["league_rows"] = table
+		history["season_start"] = career.season_start
+	var archive: Array = career.data.get("competition_history") \
+		if career.data.get("competition_history") is Array else []
+	for entry in career.data.get("competitions", []):
+		if not (entry is Dictionary):
+			continue
+		if str(entry.get("kind", "")) not in ["cup", "super_cup"]:
+			continue
+		if str(entry.get("winner", "")).is_empty():
+			continue
+		var archived := false
+		for item in archive:
+			if str(item.get("season_start", "")) == career.season_start \
+					and str(item.get("id", "")) == str(entry.get("id", "")):
+				archived = true
+				break
+		if archived:
+			continue
+		archive.append({
+			"season_start": career.season_start,
+			"id": str(entry.get("id", "")),
+			"winner": str(entry.get("winner", "")),
+			"runner_up": str(entry.get("runner_up", "")),
+		})
+	career.data["competition_history"] = archive
+	history["cups"] = archive
+	var cups_by_label := {}
+	for entry in career.data.get("competitions", []):
+		if not (entry is Dictionary) or str(entry.get("kind", "")) != "cup":
+			continue
+		if str(entry.get("winner", "")).is_empty():
+			continue
+		cups_by_label[str(entry.get("label", ""))] = {
+			"winner": str(entry.get("winner", "")),
+			"runner_up": str(entry.get("runner_up", "")),
+		}
+	var top_league_id := ""
+	for league in catalog.career_leagues():
+		if int(league.get("country_id", 0)) == country_id \
+				and int(league.get("tier", 0)) == 1:
+			top_league_id = str(league.get("id", ""))
+			break
+	var berth_rows: Array = []
+	if top_league_id == old_league_id:
+		berth_rows = table
+	else:
+		berth_rows = world_seasons.get(career.season_start, {}).get(top_league_id, [])
+	var world_cups: Dictionary = career.data.get("world_cups", {})
+	if not world_cups.has(career.season_start):
+		var simulated := await CareerWorld.world_cups_async(tree, catalog, career.season_start,
+			career.seed, base_strengths, budget_ms, force_slice)
+		simulated[country] = cups_by_label
+		world_cups[career.season_start] = simulated
+		career.data["world_cups"] = world_cups
+	await tree.process_frame
+
+	var top_by_country := {}
+	for league in catalog.career_leagues():
+		if int(league.get("tier", 0)) != 1:
+			continue
+		var name := str(catalog.country_by_id(
+			int(league.get("country_id", 0))).get("name", ""))
+		if not name.is_empty() and not top_by_country.has(name):
+			top_by_country[name] = str(league.get("id", ""))
+	var association_berths := {}
+	var countries := {}
+	var access := CareerBerths.access()
+	var uefa = access.get("uefa", {})
+	if uefa is Dictionary:
+		for row in uefa.get("coefficients", []):
+			countries[str((row as Dictionary).get("association", ""))] = true
+	for key in access:
+		if str(key) == "uefa":
+			continue
+		var conf = access[key]
+		if not (conf is Dictionary):
+			continue
+		for slot in conf.get("slots", []):
+			countries[str((slot as Dictionary).get("country", ""))] = true
+	var dynamic := str(career.data.get("country_coefficients_mode", "static")) == "dynamic"
+	var dynamic_ranks := {}
+	var dynamic_eps := {}
+	if dynamic:
+		var country_table = career.data.get("country_coefficients", {})
+		if country_table is Dictionary and not (country_table as Dictionary).is_empty():
+			var ranking := CareerCountryCoefficients.ranking(country_table)
+			for index in range(ranking.size()):
+				dynamic_ranks[CareerCountryCoefficients.access_name(
+					str(ranking[index]))] = index + 1
+			var scores: Array = []
+			for association in ranking:
+				var row = country_table[association]
+				var last := 0.0
+				if row is Array and not (row as Array).is_empty():
+					last = float((row as Array)[-1])
+				scores.append({"name": str(association), "score": last})
+			scores.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				if not is_equal_approx(float(a.get("score", 0.0)),
+						float(b.get("score", 0.0))):
+					return float(a.get("score", 0.0)) > float(b.get("score", 0.0))
+				return str(a.get("name", "")) < str(b.get("name", "")))
+			for index in range(mini(2, scores.size())):
+				dynamic_eps[CareerCountryCoefficients.access_name(
+					str((scores[index] as Dictionary).get("name", "")))] = true
+	var country_keys := countries.keys()
+	country_keys.sort()
+	for name in country_keys:
+		if str(name).is_empty():
+			continue
+		var rows: Array = []
+		if name == country:
+			rows = berth_rows
+		else:
+			var top_id := str(top_by_country.get(name, ""))
+			if not top_id.is_empty():
+				rows = world_seasons.get(career.season_start, {}).get(top_id, [])
+		var cup_map: Dictionary = {}
+		if name == country:
+			cup_map = cups_by_label
+		else:
+			var by_country = world_cups.get(career.season_start, {})
+			if by_country is Dictionary:
+				cup_map = by_country.get(name, {})
+		var rank_override := int(dynamic_ranks.get(str(name), -1)) if dynamic else -1
+		var eps_override = dynamic_eps.has(str(name)) if dynamic else null
+		var block := CareerBerths.for_country(str(name), rows, cup_map,
+			rank_override, eps_override)
+		if not block.is_empty():
+			association_berths[str(name)] = block
+	if not association_berths.is_empty():
+		var all_berths: Dictionary = career.data.get("berths", {})
+		all_berths[new_start] = association_berths
+		career.data["berths"] = all_berths
+		var continental: Dictionary = career.data.get("continental", {})
+		if not continental.has(new_start):
+			await tree.process_frame
+			var built_continental := CareerContinental.build(catalog,
+				association_berths, career.seed,
+				old_continental.get("champions", {}),
+				career.data.get("europe_forced", {}), career.club_id,
+				base_strengths)
+			if not built_continental.is_empty():
+				var focus_fixtures: Array = built_continental.get(
+					"focus_fixtures", [])
+				if not focus_fixtures.is_empty():
+					built_continental["qualifying_pending"] = true
+					built_continental["qualifying_focus"] = career.club_id
+					built_continental["qualifying_competition"] = str(
+						(focus_fixtures[0] as Dictionary).get("europe", ""))
+				continental[new_start] = built_continental
+				career.data["continental"] = continental
+		var confederation_fields := _confederation_fields(association_berths,
+			old_continental)
+		if not confederation_fields.is_empty():
+			var season_block: Dictionary = continental.get(new_start, {})
+			season_block["confederations"] = season_block.get("confederations", {})
+			var budget_usec := int(budget_ms * 1000.0)
+			var slice_start := Time.get_ticks_usec()
+			for conf in confederation_fields:
+				if Time.get_ticks_usec() - slice_start >= budget_usec:
+					await tree.process_frame
+					slice_start = Time.get_ticks_usec()
+				var built_conf := CareerConfederation.build(catalog, conf,
+					confederation_fields[conf], new_start, career.club_id,
+					{}, base_strengths)
+				if not built_conf.is_empty():
+					season_block["confederations"][conf] = built_conf
+			continental[new_start] = season_block
+			career.data["continental"] = continental
+	var new_block: Dictionary = career.data.get("continental", {}).get(new_start, {})
+	var rankings = career.data.get("coefficients", {})
+	if not new_block.is_empty() and rankings is Dictionary and not rankings.is_empty():
+		new_block["coefficients"] = rankings
+		for comp in new_block.get("competitions", {}):
+			new_block["competitions"][comp]["coefficients"] = rankings
+	var schedule_block: Dictionary = career.data.get("continental", {}).get(
+		new_start, {})
+	var pending := bool(schedule_block.get("qualifying_pending", false))
+	if pending:
+		schedule_block = {}
+	await tree.process_frame
+	var built := CareerCompetitions.build_season(catalog, career.league_id,
+		next_ids_unique, new_start, history, schedule_block, career.club_id,
+		career.seed)
+	career.data["schedule"] = built.get("schedule", [])
+	career.data["stages_generated"] = built.get("stages_generated", {})
+	career.data["competitions"] = built.get("competitions", [])
+	if pending:
+		CareerEurope.qualifying_fixtures(career, catalog)
+	else:
+		CareerEurope.ensure_league_phase(career, catalog)
+	career.data["schedule_version"] = CareerFactory.SCHEDULE_VERSION
+	career.data["results"] = {}
+	career.data["match_events"] = {}
+	career.data["competition_player_stats"] = {}
+	await tree.process_frame
+	CareerSquad.rollover_values(career, CareerSquad.roster(
+		catalog, career, int(career.club_id), false))
+	CareerFinances.on_season_rollover(career, catalog, review)
+	CareerBoard.init_for_club(career, catalog, 1.0)
+	CareerSummary.open_season(career, catalog)
+	CareerCondition.reset_season_state(career)
+	CareerInbox.reset_season(career)
+	CareerYouthAcademy.on_season_reset(career)
+	career.incoming_market_date = new_start
+	career.world_market_date = new_start
+	career.data["last_tick_date"] = new_start
 	CareerTransferContracts.execute_pending(career, catalog, new_start)
 	CareerIncomingOffers.execute_pending_departures(career, catalog, new_start)
 	_journal(career, "season.started", {
@@ -1384,6 +1789,79 @@ static func play_next_match(career: Career, league_clubs: Array,
 	if catalog != null and not newly_played_ai.is_empty():
 		var roster_cache := {}
 		for match in newly_played_ai:
+			var fid := str(match.get("id", ""))
+			var comp_id := str(match.get("competition", career.league_id))
+			CareerMatchEvents.record_ai_fixture(career, catalog, match,
+				career.results.get(fid, {}), comp_id, roster_cache)
+
+	var next_day := add_days(str(fixture.get("date", "")), 1)
+	if next_day > career.date:
+		career.data["date"] = next_day
+	var score: Dictionary = career.results.get(str(fixture.get("id", "")), {})
+	var journal: Array = career.data.get("journal", [])
+	journal.append({
+		"seq": journal.size() + 1,
+		"type": "match.played",
+		"payload": {
+			"fixture_id": str(fixture.get("id", "")),
+			"round": round_no,
+			"home": int(score.get("home", 0)),
+			"away": int(score.get("away", 0)),
+		},
+	})
+	career.data["journal"] = journal
+	return fixture
+
+
+static func play_next_match_async(tree: SceneTree, career: Career, league_clubs: Array,
+		strengths: Dictionary, catalog: TeamCatalog = null,
+		budget_ms := 5.0, force_slice := false) -> Dictionary:
+	if tree == null or budget_ms <= 0.0 \
+			or (not force_slice and DisplayServer.get_name() == "headless"):
+		return play_next_match(career, league_clubs, strengths, catalog)
+	last_error = ""
+	var club_ids: Array = []
+	for club in league_clubs:
+		club_ids.append(str(club.get("id", "")))
+	if not club_ids.has(career.club_id):
+		club_ids.append(career.club_id)
+	CareerFactory.ensure_schedule(career, club_ids)
+
+	var fixture := next_fixture(career)
+	if fixture.is_empty():
+		last_error = "season is complete"
+		return {}
+	if career.date < str(fixture.get("date", "")):
+		last_error = "advance to the match day first"
+		return {}
+
+	if not (career.data.get("results") is Dictionary):
+		career.data["results"] = {}
+	var results: Dictionary = career.data["results"]
+	var round_no := int(fixture.get("round", 0))
+	var budget_usec := int(budget_ms * 1000.0)
+	var slice_start := Time.get_ticks_usec()
+	var newly_played_ai: Array = []
+	for match in career.schedule:
+		var fixture_id := str(match.get("id", ""))
+		if int(match.get("round", 0)) != round_no or results.has(fixture_id):
+			continue
+		if Time.get_ticks_usec() - slice_start >= budget_usec:
+			await tree.process_frame
+			slice_start = Time.get_ticks_usec()
+		results[fixture_id] = simulate(career.seed, match, strengths)
+		if not (career.club_id in [str(match.get("home", "")), str(match.get("away", ""))]):
+			newly_played_ai.append(match)
+
+	CareerFactory.ensure_stages(career)
+	CareerCompetitions.ensure(career)
+	CareerEurope.ensure_knockout(career)
+	if catalog != null and not newly_played_ai.is_empty():
+		var roster_cache := {}
+		for match in newly_played_ai:
+			if Time.get_ticks_usec() - slice_start >= budget_usec:
+				await tree.process_frame
+				slice_start = Time.get_ticks_usec()
 			var fid := str(match.get("id", ""))
 			var comp_id := str(match.get("competition", career.league_id))
 			CareerMatchEvents.record_ai_fixture(career, catalog, match,

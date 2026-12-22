@@ -8,6 +8,7 @@ extends Control
 
 signal closed
 signal changed
+signal inbox_updated
 signal route_requested(route: Dictionary)
 signal state_changed
 signal club_switched
@@ -448,7 +449,7 @@ func archive_selected() -> bool:
 	_select_after_removal(idx)
 	_refresh_all()
 	focus_initial()
-	changed.emit()
+	inbox_updated.emit()
 	return true
 
 
@@ -464,7 +465,7 @@ func delete_selected() -> bool:
 	_select_after_removal(idx)
 	_refresh_all()
 	focus_initial()
-	changed.emit()
+	inbox_updated.emit()
 	return true
 
 
@@ -753,7 +754,7 @@ func _refresh_all(animate_tabs := false) -> void:
 	_refresh_detail()
 	_layout()
 	if marked:
-		changed.emit()
+		inbox_updated.emit()
 	state_changed.emit()
 
 
@@ -954,7 +955,7 @@ func _on_row_focused(msg_id: String) -> void:
 				row.setup(msg, true)
 	if marked:
 		_refresh_tabs()
-		changed.emit()
+		inbox_updated.emit()
 	_refresh_detail()
 	state_changed.emit()
 
@@ -967,10 +968,29 @@ func _on_row_activated(msg_id: String) -> void:
 	activate_selected()
 
 
+var _resolving := false
+
+
 func _on_choice_pressed(option_id: String) -> void:
-	if not _open or _selected_id.is_empty():
+	if not _open or _selected_id.is_empty() or _resolving:
 		return
-	var res := CareerInbox.resolve_choice(career, catalog, _selected_id, option_id)
+	var msg := CareerInbox.get_message(career, _selected_id)
+	var action: Dictionary = msg.get("action", {}) if msg.get("action") is Dictionary else {}
+	var will_switch := str(action.get("handler", "")) == "jobs.offer" \
+		and option_id == "accept" \
+		and not CareerJobs.needs_retention_offer(career)
+	_resolving = true
+	var busy := get_node_or_null("/root/UiBusy")
+	var tok := -1
+	if will_switch and busy != null:
+		tok = int(busy.call("begin", -1, Color(-1.0, 0.0, 0.0, 0.0), true))
+	var res := await CareerInbox.resolve_choice_async(
+		get_tree(), career, catalog, _selected_id, option_id)
+	if busy != null and tok >= 0:
+		busy.call("end", tok)
+	_resolving = false
+	if not is_inside_tree():
+		return
 	if not bool(res.get("ok", false)):
 		_set_status(str(res.get("error", "Option unavailable.")), true)
 		return

@@ -354,7 +354,18 @@ func to_save() -> Dictionary:
 	return payload
 
 
-static func from_save(raw: Dictionary) -> Career:
+func to_save_shallow() -> Dictionary:
+	# Read-only serialization view for JSON.stringify: avoids deep-copying
+	# multi-megabyte nested dictionaries while emitting identical JSON.
+	var payload := data.duplicate(false)
+	payload["version"] = version
+	payload["updated_at"] = updated_at
+	if payload.has("manager"):
+		payload["manager"] = manager.to_save()
+	return payload
+
+
+static func from_save(raw: Dictionary, own_raw := false) -> Career:
 	last_error = ""
 	if not raw.has("version"):
 		last_error = "Save version is missing; this build requires version %d." % SAVE_VERSION
@@ -372,7 +383,7 @@ static func from_save(raw: Dictionary) -> Career:
 		last_error = "Save is malformed: missing manager."
 		return null
 
-	var payload := raw.duplicate(true)
+	var payload := raw if own_raw else raw.duplicate(true)
 	payload["version"] = SAVE_VERSION
 	payload["id"] = str(payload["id"])
 	payload["seed"] = _as_int(payload["seed"], 0)
