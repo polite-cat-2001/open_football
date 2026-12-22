@@ -137,7 +137,9 @@ static func blocked_player_ids(career: Career) -> Array:
 
 
 static func apply_match_outcome(career: Career, fixture: Dictionary, setup: Dictionary,
-		match: Dictionary, competition_id: String = "") -> Array:
+		match: Dictionary, competition_id: String = "",
+		real_fatigue_map: Dictionary = {}, forfeit_mode: bool = false,
+		ended_minute_override: int = -1) -> Array:
 	var side := "home" if bool(setup.get("home", false)) else "away"
 	var competition := competition_id if not competition_id.is_empty() \
 		else competition_key(career)
@@ -174,7 +176,7 @@ static func apply_match_outcome(career: Career, fixture: Dictionary, setup: Dict
 		score = {}
 	var has_et := (score as Dictionary).get("et") is Dictionary \
 		or match.get("et") is Dictionary
-	var base_minutes := 120 if has_et else 90
+	var base_minutes := ended_minute_override if ended_minute_override > 0 else (120 if has_et else 90)
 
 	var minutes := {}
 	for player in starters:
@@ -226,6 +228,19 @@ static func apply_match_outcome(career: Career, fixture: Dictionary, setup: Dict
 						"player_name": str(player_names.get(player_id, "")),
 						"detail": "yellow",
 					})
+			"yellow_red":
+				_bump(total, "yellow")
+				_bump(by_competition, "yellow")
+				_bump(total, "red")
+				_bump(by_competition, "red")
+				minutes[player_id] = mini(int(minutes.get(player_id, base_minutes)), minute)
+				_add_suspension(_player_state(career, player_id), "red")
+				outcome_events.append({
+					"type": "squad.suspension",
+					"player_id": player_id,
+					"player_name": str(player_names.get(player_id, "")),
+					"detail": "red",
+				})
 			"red":
 				_bump(total, "red")
 				_bump(by_competition, "red")
@@ -278,61 +293,79 @@ static func apply_match_outcome(career: Career, fixture: Dictionary, setup: Dict
 			if str(player.get("role", "")) == "GK":
 				keeper_id = str(player.get("id", ""))
 				break
-	if not keeper_id.is_empty() and blocks.has(keeper_id) and goals_against == 0:
-		_bump(blocks[keeper_id][0], "clean_sheets")
-		_bump(blocks[keeper_id][1], "clean_sheets")
+	if not forfeit_mode:
+		if not keeper_id.is_empty() and blocks.has(keeper_id) and goals_against == 0:
+			_bump(blocks[keeper_id][0], "clean_sheets")
+			_bump(blocks[keeper_id][1], "clean_sheets")
 
-	# Track goalkeeper substitutions to attribute opponent goals to the keeper on the pitch.
-	var gk_subs: Array = []
-	for event in events:
-		if str(event.get("type", "")) != "sub":
-			continue
-		var in_p := _dict(event.get("player"))
-		var out_p := _dict(event.get("player_out"))
-		var in_id := str(in_p.get("id", ""))
-		var out_id := str(out_p.get("id", ""))
-		if str(in_p.get("role", "")) == "GK" or out_id == keeper_id:
-			gk_subs.append({
-				"minute": int(event.get("minute", 0)),
-				"in_id": in_id,
-				"out_id": out_id,
-			})
-	gk_subs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return int(a["minute"]) < int(b["minute"]))
-	var opp_goal_events := 0
-	for event in match.get("events", []):
-		if not (event is Dictionary):
-			continue
-		if not (str(event.get("type", "")) in ["goal", "penalty"]):
-			continue
-		if str(event.get("team", "")) == side:
-			continue
-		opp_goal_events += 1
-		var goal_min := int(event.get("minute", 0))
-		var active_gk := keeper_id
-		for gsub in gk_subs:
-			if int(gsub["minute"]) <= goal_min and not str(gsub["in_id"]).is_empty():
-				if str(gsub["out_id"]) == active_gk or active_gk.is_empty():
-					active_gk = str(gsub["in_id"])
-		if active_gk.is_empty():
-			active_gk = keeper_id
-		if not active_gk.is_empty() and blocks.has(active_gk):
-			_bump(blocks[active_gk][0], "goals_conceded")
-			_bump(blocks[active_gk][1], "goals_conceded")
-	if opp_goal_events == 0 and goals_against > 0 and not keeper_id.is_empty() and blocks.has(keeper_id):
-		_bump(blocks[keeper_id][0], "goals_conceded", goals_against)
-		_bump(blocks[keeper_id][1], "goals_conceded", goals_against)
+		# Track goalkeeper substitutions to attribute opponent goals to the keeper on the pitch.
+		var gk_subs: Array = []
+		for event in events:
+			if str(event.get("type", "")) != "sub":
+				continue
+			var in_p := _dict(event.get("player"))
+			var out_p := _dict(event.get("player_out"))
+			var in_id := str(in_p.get("id", ""))
+			var out_id := str(out_p.get("id", ""))
+			if str(in_p.get("role", "")) == "GK" or out_id == keeper_id:
+				gk_subs.append({
+					"minute": int(event.get("minute", 0)),
+					"in_id": in_id,
+					"out_id": out_id,
+				})
+		gk_subs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return int(a["minute"]) < int(b["minute"]))
+		var opp_goal_events := 0
+		for event in match.get("events", []):
+			if not (event is Dictionary):
+				continue
+			if not (str(event.get("type", "")) in ["goal", "penalty", "own_goal"]):
+				continue
+			if str(event.get("team", "")) == side:
+				continue
+			opp_goal_events += 1
+			var goal_min := int(event.get("minute", 0))
+			var active_gk := keeper_id
+			for gsub in gk_subs:
+				if int(gsub["minute"]) <= goal_min and not str(gsub["in_id"]).is_empty():
+					if str(gsub["out_id"]) == active_gk or active_gk.is_empty():
+						active_gk = str(gsub["in_id"])
+			if active_gk.is_empty():
+				active_gk = keeper_id
+			if not active_gk.is_empty() and blocks.has(active_gk):
+				_bump(blocks[active_gk][0], "goals_conceded")
+				_bump(blocks[active_gk][1], "goals_conceded")
+		if opp_goal_events == 0 and goals_against > 0 and not keeper_id.is_empty() and blocks.has(keeper_id):
+			_bump(blocks[keeper_id][0], "goals_conceded", goals_against)
+			_bump(blocks[keeper_id][1], "goals_conceded", goals_against)
 
-	for player in starters:
-		var state := _player_state(career, player["id"])
-		state["fatigue"] = maxi(0, int(state.get("fatigue", 0)) - FATIGUE_PER_MATCH)
-	for event in events:
-		if str(event.get("type", "")) != "sub":
-			continue
-		var player_id := str(_dict(event.get("player")).get("id", ""))
-		if not player_id.is_empty():
-			var state := _player_state(career, player_id)
-			state["fatigue"] = maxi(0, int(state.get("fatigue", 0)) - FATIGUE_PER_SUB)
+	if not real_fatigue_map.is_empty() or forfeit_mode:
+		for pid in minutes:
+			var state := _player_state(career, pid)
+			var current_fat := int(state.get("fatigue", 100))
+			if real_fatigue_map.has(pid):
+				var real_fat := clampi(int(real_fatigue_map[pid]), 0, 100)
+				if forfeit_mode:
+					state["fatigue"] = clampi(mini(real_fat, current_fat - FATIGUE_PER_SUB), 0, 100)
+				else:
+					state["fatigue"] = real_fat
+			else:
+				if forfeit_mode:
+					state["fatigue"] = clampi(current_fat - FATIGUE_PER_SUB, 0, 100)
+				else:
+					var drop := FATIGUE_PER_MATCH if int(minutes[pid]) >= 60 else FATIGUE_PER_SUB
+					state["fatigue"] = maxi(0, current_fat - drop)
+	else:
+		for player in starters:
+			var state := _player_state(career, player["id"])
+			state["fatigue"] = maxi(0, int(state.get("fatigue", 0)) - FATIGUE_PER_MATCH)
+		for event in events:
+			if str(event.get("type", "")) != "sub":
+				continue
+			var player_id := str(_dict(event.get("player")).get("id", ""))
+			if not player_id.is_empty():
+				var state := _player_state(career, player_id)
+				state["fatigue"] = maxi(0, int(state.get("fatigue", 0)) - FATIGUE_PER_SUB)
 
 	for player_id in suspended_before:
 		var state := _player_state(career, player_id)

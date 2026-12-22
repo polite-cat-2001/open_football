@@ -1218,26 +1218,7 @@ static func _tie_legs(fixtures: Array, round_name: String, tie_index: int,
 
 
 static func _tie_winner(row: Dictionary) -> String:
-	if bool(row.get("bye", false)):
-		return str(row.get("first", ""))
-	var first_goals := _int(row.get("first_goals", 0), 0)
-	var second_goals := _int(row.get("second_goals", 0), 0)
-	if second_goals > first_goals:
-		return str(row.get("second", ""))
-	if second_goals < first_goals:
-		return str(row.get("first", ""))
-	var last: Dictionary = _as_dict(row.get("last_result", {}))
-	if str(last.get("decided_by", "")) == "away_goals":
-		return str(row.get("first", "")) \
-			if _int(row.get("first_away", 0), 0) > _int(row.get("second_away", 0), 0) \
-			else str(row.get("second", ""))
-	var pens = last.get("pens")
-	if pens is Dictionary:
-		return str(row.get("last_home", "")) \
-			if _int((pens as Dictionary).get("home", 0), 0) \
-				> _int((pens as Dictionary).get("away", 0), 0) \
-			else str(row.get("last_away", ""))
-	return str(row.get("first", ""))
+	return CareerBrackets.tie_winner(row)
 
 
 static func _bracket_size(entrants: Array, mode: String) -> int:

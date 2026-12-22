@@ -1058,6 +1058,10 @@ static func _normalize_results(raw_results: Dictionary) -> Dictionary:
 				}
 			if score.has("decided_by"):
 				result["decided_by"] = str(score.get("decided_by", ""))
+			if score.has("forfeit"):
+				result["forfeit"] = bool(score.get("forfeit", false))
+			if score.has("forfeit_loser"):
+				result["forfeit_loser"] = str(score.get("forfeit_loser", ""))
 			normalized[str(fixture_id)] = result
 	return normalized
 
@@ -1082,6 +1086,8 @@ static func _normalize_match_events(raw_events: Dictionary) -> Dictionary:
 				gc["p"] = str(gc.get("p", ""))
 				gc["a"] = str(gc.get("a", ""))
 				gc["pen"] = bool(gc.get("pen", false))
+				if gc.has("og"):
+					gc["og"] = bool(gc.get("og", false))
 				goals_out.append(gc)
 			copy["goals"] = goals_out
 		if copy.get("cards") is Array:

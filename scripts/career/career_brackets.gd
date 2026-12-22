@@ -72,32 +72,44 @@ static func round_fixtures(stage: Dictionary, round_index: int, entrants: Array,
 	return fixtures
 
 
+static func tie_winner(row: Dictionary) -> String:
+	if bool(row.get("bye", false)):
+		return str(row.get("first", ""))
+	var first := str(row.get("first", ""))
+	var second := str(row.get("second", ""))
+	var last_result: Dictionary = row.get("last_result", {}) \
+		if row.get("last_result") is Dictionary else {}
+	var decided := str(last_result.get("decided_by", ""))
+	if decided == "forfeit":
+		var loser := str(last_result.get("forfeit_loser", ""))
+		if loser == first and not second.is_empty():
+			return second
+		if loser == second and not first.is_empty():
+			return first
+	var first_goals := int(row.get("first_goals", 0))
+	var second_goals := int(row.get("second_goals", 0))
+	if second_goals > first_goals:
+		return second
+	if second_goals < first_goals:
+		return first
+	if decided == "away_goals":
+		return first \
+			if int(row.get("first_away", 0)) > int(row.get("second_away", 0)) \
+			else second
+	var pens = last_result.get("pens")
+	if pens is Dictionary:
+		var home_pens := int((pens as Dictionary).get("home", 0))
+		var away_pens := int((pens as Dictionary).get("away", 0))
+		return str(row.get("last_home", "")) if home_pens > away_pens \
+			else str(row.get("last_away", ""))
+	return first
+
+
 static func round_winners(entrants: Array, fixtures: Array,
 		results: Dictionary, size := 0) -> Array:
 	var winners: Array = []
 	for row in tie_results(entrants, fixtures, results, size):
-		if bool(row.get("bye", false)):
-			winners.append(str(row.first))
-			continue
-		var first_goals := int(row.get("first_goals", 0))
-		var second_goals := int(row.get("second_goals", 0))
-		var winner := str(row.first)
-		if second_goals > first_goals:
-			winner = str(row.second)
-		elif second_goals == first_goals:
-			var last_result: Dictionary = row.get("last_result", {})
-			var decided := str(last_result.get("decided_by", ""))
-			if decided == "away_goals":
-				winner = str(row.first) \
-					if int(row.get("first_away", 0)) > int(row.get("second_away", 0)) \
-					else str(row.second)
-			else:
-				var pens = last_result.get("pens")
-				if pens is Dictionary:
-					var home_pens := int(pens.get("home", 0))
-					var away_pens := int(pens.get("away", 0))
-					winner = str(row.last_home) if home_pens > away_pens else str(row.last_away)
-		winners.append(winner)
+		winners.append(tie_winner(row))
 	return winners
 
 
@@ -119,6 +131,9 @@ static func settle_ties(entrants: Array, fixtures: Array, results: Dictionary,
 		var last_result: Dictionary = row.get("last_result", {})
 		if not str(last_result.get("decided_by", "")).is_empty() \
 				or last_result.get("pens") is Dictionary:
+			continue
+		if bool(last_result.get("forfeit", false)):
+			last_result["decided_by"] = "forfeit"
 			continue
 		var two_legged := (row.get("legs", []) as Array).size() >= 2
 		if away_goals and two_legged:
