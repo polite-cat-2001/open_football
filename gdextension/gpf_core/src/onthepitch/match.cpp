@@ -17,6 +17,7 @@
 #include "scene/objects/light.hpp"
 
 #include "managers/resourcemanagerpool.hpp"
+#include "managers/usereventmanager.hpp"
 #include "scene/resources/soundbuffer.hpp"
 
 #include "base/geometry/triangle.hpp"
@@ -24,9 +25,6 @@
 #include "player/playerofficial.hpp"
 
 #include "base/log.hpp"
-
-#include "menu/pagefactory.hpp"
-#include "menu/startmatch/loadingmatch.hpp"
 
 #include <cmath>
 #include <algorithm>
@@ -172,8 +170,8 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
 
   _positionLogging = false;
 
-  // shared ptr to menutask, because menutask shouldn't die before match does
-  menuTask = GetMenuTask();
+  // shared ptr to sessionState, because sessionState shouldn't die before match does
+  sessionState = GetSessionState();
 
   iterations.SetData(0);
   actualTime_ms = 0;
@@ -509,64 +507,10 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   referee = new Referee(this);
 
 
-  // GUI
-
-  Log(e_Notice, "Match", "Match", "Creating GUI elements");
-
-  Gui2Root *root = menuTask->GetWindowManager()->GetRoot();
-
-  radar = new Gui2Radar(menuTask->GetWindowManager(), "game_radar", 38, 78, 24, 18, this, matchData->GetTeamData(0)->GetColor1(), matchData->GetTeamData(0)->GetColor2(), matchData->GetTeamData(1)->GetColor1(), matchData->GetTeamData(1)->GetColor2());
-  root->AddView(radar);
-  radar->Show();
-
-  tacticsDebug = 0;
-  if (1 == 2) {
-    tacticsDebug = new Gui2TacticsDebug(menuTask->GetWindowManager(), "game_tacticsdebug", 22, 1.3f, 56, 26, this);
-    root->AddView(tacticsDebug);
-    tacticsDebug->Show();
-
-    const TeamTactics &tactics = matchData->GetTeamData(0)->GetTactics();
-    const map_Properties *userMods = tactics.userProperties.GetProperties();
-    map_Properties::const_iterator tacIter = userMods->begin();
-    int i = 0;
-    while (tacIter != userMods->end()) {
-      printf("adding tactical debug item %s (%s)\n", (*tacIter).first.c_str(), (*tacIter).second.c_str());
-      Vector3 color(sin(i * 0.7f) * 0.5 + 0.5, cos(i * 0.9f) * 0.5 + 0.5, sin(i * 1.1f) * 0.5 + 0.5);
-      color = color.GetNormalized(0) * 255;
-      color = color * 0.7f + Vector3(255, 255, 255) * 0.3f;
-      Vector3 color1 = color * 0.6f;
-      Vector3 color2 = color * 0.4f;
-      Vector3 color3 = color * 1.0f;
-      tacticsDebug->AddEntry((*tacIter).first, color1, color2, color3);
-      tacIter++;
-      i++;
-    }
-    tacticsDebug->Redraw();
-  }
-
-  scoreboard = new Gui2ScoreBoard(menuTask->GetWindowManager(), this);
-  root->AddView(scoreboard);
-  scoreboard->Show();
-
-  messageCaption = new Gui2Caption(menuTask->GetWindowManager(), "game_messages", 0, 0, 80, 8, "");
-  messageCaption->SetTransparency(0.3f);
-  root->AddView(messageCaption);
+  // HUD state (rendered by Godot shell; no legacy Gui2 widgets)
   messageCaptionRemoveTime_ms = actualTime_ms + 5000;
-
-  setPieceTakerHintCaption = new Gui2Caption(menuTask->GetWindowManager(), "game_setpiece_taker_hint", 0, 50, 20, 2.6f, "");
-  setPieceTakerHintCaption->SetTransparency(0.3f);
-  root->AddView(setPieceTakerHintCaption);
-  setPieceTakerHintCaption->Hide();
   setPieceTakerHintVisible = false;
   setPieceTakerHintText = "";
-
-  for (int i = 0; i < substitutionCaptionCount; i++) {
-    substitutionCaptions[i] = new Gui2Caption(menuTask->GetWindowManager(), "game_substitution_" + int_to_str(i),
-                                              2, 8 + i * 4.2f, 44, 3.8f, "");
-    substitutionCaptions[i]->SetTransparency(0.2f);
-    root->AddView(substitutionCaptions[i]);
-    substitutionCaptions[i]->Hide();
-  }
   substitutionCaptionRemoveTime_ms = actualTime_ms;
   lastSpamMessage = "";
   lastSpamMessageTime_ms = 0;
@@ -628,9 +572,6 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   if (Verbose()) printf("ready..\n");
   sig_OnCreatedMatch(this);
   if (Verbose()) printf("set..\n");
-  LoadingMatchPage *loadingMatchPage = static_cast<LoadingMatchPage*>(menuTask->GetWindowManager()->GetPageFactory()->GetMostRecentlyCreatedPage());
-  loadingMatchPage->Close();
-  if (Verbose()) printf("loadingmatchpage closed\n");
 }
 
 Match::~Match() {
@@ -655,7 +596,7 @@ void Match::Exit() {
   delete referee;
   delete setPiecePresentation;
   delete matchData;
-  menuTask->SetMatchData(0);
+  sessionState->SetMatchData(0);
 
   for (unsigned int i = 0; i < mentalImages.size(); i++) {
     delete mentalImages.at(i);
@@ -668,10 +609,6 @@ void Match::Exit() {
 
   fullbodyNode->Exit();
   fullbodyNode.reset();
-
-  messageCaption->Hide();
-  setPieceTakerHintCaption->Hide();
-  for (int i = 0; i < substitutionCaptionCount; i++) substitutionCaptions[i]->Hide();
 
   // remove, don't delete, because main.cpp is owner
   GetDynamicNode()->RemoveObject(GetGreenDebugPilon());
@@ -689,19 +626,9 @@ void Match::Exit() {
   scene3D->DeleteObject(crowd01);
   scene3D->DeleteObject(crowd02);
 
-  radar->Exit();
-  delete radar;
-  if (tacticsDebug) {
-    tacticsDebug->Exit();
-    delete tacticsDebug;
-  }
-
-  scoreboard->Exit();
-  delete scoreboard;
-
   animPositionCache.clear();
 
-  menuTask.reset();
+  sessionState.reset();
   if (Verbose()) printf("remaining tree (should be none):\n");
   if (Verbose()) scene3D->PrintTree();
   if (Verbose()) printf("done printing\n");
@@ -730,7 +657,7 @@ void Match::Pause(bool doPause) {
   if (remotePresentation) {
     // Thin client: the host arbitrates pause. Apply locally for UI feedback and
     // request it from the host; the PauseState broadcast confirms/corrects us.
-    boost::shared_ptr<NetClient> client = menuTask->GetNetClient();
+    boost::shared_ptr<NetClient> client = sessionState->GetNetClient();
     if (client) client->SendPauseRequest(doPause);
     pause = doPause;
     pauseMenuRequested = doPause;
@@ -741,7 +668,7 @@ void Match::Pause(bool doPause) {
   pause = doPause;
   pauseMenuRequested = doPause;
   if (!doPause) phaseBreak = false;
-  boost::shared_ptr<NetServer> server = menuTask->GetNetServer();
+  boost::shared_ptr<NetServer> server = sessionState->GetNetServer();
   if (server) {
     // Resume votes only matter while paused; clear them on any pause change.
     server->ResetResumeVotes();
@@ -770,19 +697,19 @@ void Match::SetSetPieceTaker(Player *newTaker) {
 
 bool Match::ConsumeReplayStop() {
   if (remotePresentation) {
-    boost::shared_ptr<NetClient> client = menuTask->GetNetClient();
+    boost::shared_ptr<NetClient> client = sessionState->GetNetClient();
     return client && client->ConsumeReplayStop();
   }
-  boost::shared_ptr<NetServer> server = menuTask->GetNetServer();
+  boost::shared_ptr<NetServer> server = sessionState->GetNetServer();
   return server && server->ConsumeReplayStop();
 }
 
 void Match::BroadcastReplayStop() {
   if (remotePresentation) {
-    boost::shared_ptr<NetClient> client = menuTask->GetNetClient();
+    boost::shared_ptr<NetClient> client = sessionState->GetNetClient();
     if (client) client->SendReplayStop();
   } else {
-    boost::shared_ptr<NetServer> server = menuTask->GetNetServer();
+    boost::shared_ptr<NetServer> server = sessionState->GetNetServer();
     if (server) server->BroadcastReplayStop();
   }
 }
@@ -931,7 +858,7 @@ void Match::GetMatchEnvironment(NetMatchEnvironment &environment) {
 }
 
 void Match::BroadcastMatchOptions() {
-  boost::shared_ptr<NetServer> server = menuTask->GetNetServer();
+  boost::shared_ptr<NetServer> server = sessionState->GetNetServer();
   if (!server) return;
   NetMatchEnvironment environment;
   GetMatchEnvironment(environment);
@@ -1008,7 +935,7 @@ void Match::UpdateControllerSetup() {
   teams[1]->DeleteHumanGamers();
 
   // add new
-  const std::vector<SideSelection> sides = menuTask->GetControllerSetup();
+  const std::vector<SideSelection> sides = sessionState->GetControllerSetup();
   const std::vector<IHIDevice*> &controllers = GetControllers();
   for (unsigned int i = 0; i < sides.size(); i++) {
     if (sides.at(i).side != 0) {
@@ -1064,21 +991,9 @@ void Match::UpdateSetPieceTakerHint() {
 
   setPieceTakerHintVisible = visible;
   setPieceTakerHintText = text;
-  if (visible) {
-    setPieceTakerHintCaption->SetCaption(text);
-    float w = setPieceTakerHintCaption->GetTextWidthPercent();
-    setPieceTakerHintCaption->SetPosition(100 - w, 50); // pinned to the right edge, vertically centred
-    setPieceTakerHintCaption->Show();
-  } else {
-    setPieceTakerHintCaption->Hide();
-  }
 }
 
 void Match::SpamMessage(const std::string &msg, int time_ms) {
-  messageCaption->SetCaption(msg);
-  float w = messageCaption->GetTextWidthPercent();
-  messageCaption->SetPosition(50 - w * 0.5f, 5);
-  messageCaption->Show();
   messageCaptionRemoveTime_ms = actualTime_ms + time_ms;
   lastSpamMessage = msg;
   lastSpamMessageTime_ms = time_ms;
@@ -1086,12 +1001,7 @@ void Match::SpamMessage(const std::string &msg, int time_ms) {
 }
 
 void Match::ShowSubstitutionNotices(const std::vector<std::string> &msgs, int time_ms) {
-  int shown = 0;
-  for (unsigned int i = 0; i < msgs.size() && shown < substitutionCaptionCount; i++, shown++) {
-    substitutionCaptions[shown]->SetCaption(msgs.at(i));
-    substitutionCaptions[shown]->Show();
-  }
-  for (int i = shown; i < substitutionCaptionCount; i++) substitutionCaptions[i]->Hide();
+  (void)msgs;
   substitutionCaptionRemoveTime_ms = actualTime_ms + time_ms;
 }
 
@@ -2248,7 +2158,6 @@ void Match::Process() {
         // Shootout goals never touch the match score; the series keeps its own.
         if (!shootoutActive) {
           matchData->SetGoalCount(teams[1]->GetID(), matchData->GetGoalCount(1) + 1);
-          scoreboard->SetGoalCount(1, matchData->GetGoalCount(1));
         }
         goalScored = true;
         lastGoalTeamID = teams[1]->GetID();
@@ -2257,7 +2166,6 @@ void Match::Process() {
       if (t2goal) {
         if (!shootoutActive) {
           matchData->SetGoalCount(teams[0]->GetID(), matchData->GetGoalCount(0) + 1);
-          scoreboard->SetGoalCount(0, matchData->GetGoalCount(0));
         }
         goalScored = true;
         lastGoalTeamID = teams[0]->GetID();
@@ -2333,31 +2241,6 @@ void Match::Process() {
   // end if !pause
 
 
-  // tactics debug
-
-  if (tacticsDebug && actualTime_ms % 1000 == 0) {
-    for (unsigned int teamID = 0; teamID < 2; teamID++) {
-
-      const TeamTactics &tactics = matchData->GetTeamData(teamID)->GetTactics();
-      const map_Properties *userMods = tactics.userProperties.GetProperties();
-      map_Properties::const_iterator tacIter = userMods->begin();
-      int i = 0;
-      while (tacIter != userMods->end()) {
-        //printf("setting tactical debug item %s (%s)\n", (*tacIter).first.c_str(), (*tacIter).second.c_str());
-        float userValue = atof((*tacIter).second.c_str());
-        float autoValue = 0.0f;//autoTacticsModifiers.GetReal((*tacIter).first.c_str(), 0.5f);
-        //float liveValue = liveTacticsModifiers.GetReal((*tacIter).first.c_str(), 0.5f);
-        //printf("%s for team %i (entry %i): %f %f %f\n", (*tacIter).first.c_str(), teamID, i, userValue, autoValue, liveValue);
-        tacticsDebug->SetValue(i, 0, teamID, userValue);
-        tacticsDebug->SetValue(i, 1, teamID, autoValue);
-        //tacticsDebug->SetValue(i, 2, teamID, liveValue);
-        tacIter++;
-        i++;
-      }
-    }
-  }
-
-
   // log
 
   if (!pause && _positionLogging) {
@@ -2411,7 +2294,7 @@ void Match::ResolveRemoteAnimTable(const std::vector<std::string> &names) {
 
 void Match::CaptureRemoteSnapshot(NetBuffer &buffer) {
   Snapshot snapshot = CaptureSnapshot(this);
-  boost::shared_ptr<NetServer> server = menuTask->GetNetServer();
+  boost::shared_ptr<NetServer> server = sessionState->GetNetServer();
   snapshot.maxRtt_ms = server ? server->GetMaxClientRtt_ms() : 0;
   WriteSnapshot(buffer, snapshot);
 }
@@ -2503,10 +2386,6 @@ void Match::ApplyRemoteSnapshot(const Snapshot &snapshot) {
   }
   matchData->SetGoalCount(0, snapshot.score[0]);
   matchData->SetGoalCount(1, snapshot.score[1]);
-  if (scoreboard) {
-    scoreboard->SetGoalCount(0, snapshot.score[0]);
-    scoreboard->SetGoalCount(1, snapshot.score[1]);
-  }
 
   // Relay applied substitutions first: the incoming player's humanoid must be
   // activated before the snapshot poses below reference it (otherwise an
@@ -2793,24 +2672,6 @@ void Match::Put() {
 
   if (!GetPause()) {
 
-    if (GetDebugMode() == e_DebugMode_AI) {
-      int contextW, contextH, bpp; // context
-      GetScene2D()->GetContextSize(contextW, contextH, bpp);
-      //fade out effect
-      GetDebugOverlay()->SetAlpha(0.5f);
-    }
-
-/*
-    // side view hack
-    Quaternion rot;
-    rot.SetAngleAxis(pi * 0.5, Vector3(1, 0, 0));
-    camera->SetPosition(Vector3(0, 0, 0), false);
-    camera->SetRotation(rot, false);
-    cameraNode->SetRotation(QUATERNION_IDENTITY, false);
-    cameraNode->SetPosition(Vector3(0, -60, 1), false);
-    camera->SetFOV(2);
-*/
-
     ball->Put();
     teams[0]->Put();
     teams[1]->Put();
@@ -2827,37 +2688,6 @@ void Match::Put() {
     teams[0]->Put2D();
     teams[1]->Put2D();
 
-    //if (buf_actualTime_ms % 100 == 0) { // a better way would be to count iterations (this modulo is irregular since not all process runs are put)
-      // clock
-
-      int seconds = (int)(fetchedbuf_matchTime_ms / 1000.0) % 60;
-      int minutes = (int)(fetchedbuf_matchTime_ms / 60000.0);
-
-      std::string timeStr = "";
-      if (minutes < 10) timeStr += "0";
-      timeStr += int_to_str(minutes);
-      timeStr += ":";
-      if (seconds < 10) timeStr += "0";
-      timeStr += int_to_str(seconds);
-      scoreboard->SetTimeStr(timeStr);
-    //}
-
-    if (messageCaptionRemoveTime_ms <= fetchedbuf_actualTime_ms) messageCaption->Hide();
-    if (substitutionCaptionRemoveTime_ms <= fetchedbuf_actualTime_ms) {
-      for (int i = 0; i < substitutionCaptionCount; i++) substitutionCaptions[i]->Hide();
-    }
-
-
-    // radar
-
-    radar->Put();
-
-
-    if (tacticsDebug) {
-      tacticsDebug->Redraw();
-    }
-
-
     // Goal net is presentation-only and driven locally on every peer from the ball pose
     // (interpolated on a thin client): spec В§13.3/В§13.4.
     UpdateGoalNetting();
@@ -2866,8 +2696,6 @@ void Match::Put() {
     // snapshot-driven motion so it can play the (goal) replay locally; the
     // goals are triggered on all peers and skipping is synced separately.
     CaptureReplayFrame(fetchedbuf_actualTime_ms + fetchedbuf_timeDelta);
-
-    if (GetDebugMode() == e_DebugMode_AI) GetDebugOverlay()->OnChange();
 
   } else {
     teams[0]->Hide2D();

@@ -8,10 +8,6 @@
 #include "humanoid/humanoid.hpp"
 #include "playerbase.hpp"
 
-#include "utils/gui2/widgets/caption.hpp"
-
-#include "../../menu/menutask.hpp"
-
 class Match;
 class Team;
 class ElizaController;
@@ -142,11 +138,6 @@ void TriggerEmotion(int emotionType, int madeGoal) { CastHumanoid()->ForceEmotio
     Vector3 fetchedbuf_debugCaptionPos;
     Vector3 fetchedbuf_playerColor;
     Vector3 fetchedbuf_debugCaptionColor;
-
-    Gui2Caption *nameCaption;
-    Gui2Caption *debugCaption;
-
-    boost::shared_ptr<MenuTask> menuTask;
 
     int desiredTimeToBall_ms;
     Vector3 idealMovement;

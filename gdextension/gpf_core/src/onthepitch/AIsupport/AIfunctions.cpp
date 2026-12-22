@@ -423,15 +423,6 @@ void AI_GetBestDribbleMovement(Match *match, int thisPlayerID, const MentalImage
     spot.scale = 10.0f;//16.0f;
     spot.exp = 1.0f;//0.7f;
     forceField.push_back(spot);
-
-    if (GetDebugMode() == e_DebugMode_AI && team->GetID() == 0) {
-      int scrX, scrY;
-      GetDebugOverlayCoord(match, spot.origin, scrX, scrY);
-      //GetDebugOverlay()->DrawLine(line, color, 240);
-      Vector3 color(255, 100, 100);
-      //GetDebugOverlay()->PutPixel(scrX, scrY, color, 255);
-      GetDebugOverlay()->DrawRectangle(scrX - 1, scrY - 1, 3, 3, color, 255);
-    }
   }
 
   // sideline / backline

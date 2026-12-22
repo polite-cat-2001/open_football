@@ -12,8 +12,6 @@
 #include "base/math/vector3.hpp"
 #include "base/geometry/line.hpp"
 
-#include <SDL3_ttf/SDL_ttf.h>
-
 namespace blunted {
 
   class Image2D : public Object {
@@ -39,7 +37,6 @@ namespace blunted {
       void DrawTriangle(const Triangle &triangle, const Vector3 &color, int alpha = 255);
       void SetAlpha(float alpha);
       void Resize(int w, int h);
-      void DrawSimpleText(const std::string &caption, int x, int y, TTF_Font *font, const Vector3 &color, int alpha = 255);
 
       virtual void Poke(e_SystemType targetSystemType);
 

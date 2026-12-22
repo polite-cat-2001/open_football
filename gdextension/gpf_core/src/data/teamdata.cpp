@@ -4,8 +4,6 @@
 
 #include "teamdata.hpp"
 
-#include "utils/database.hpp"
-
 #include "base/utils.hpp"
 
 #include "../main.hpp"
@@ -88,66 +86,6 @@ float TeamRoleSuitability(e_TeamRole role, PlayerData *player) {
     default:
       return 0.0f;
   }
-}
-
-TeamData::TeamData(int teamDatabaseID) : databaseID(teamDatabaseID) {
-
-  DatabaseResult *result = GetDB()->Query("select teams.name, teams.logo_url, teams.kit_url, teams.formation_xml, teams.formation_factory_xml, teams.tactics_xml, teams.tactics_factory_xml, teams.shortname, teams.color1, teams.color2, leagues.name as league_name from teams, leagues where teams.id = " + int_to_str(databaseID) + " and leagues.id = teams.league_id limit 1");
-
-  std::string formationString;
-  std::string factoryFormationString;
-  std::string factoryTacticsString;
-  std::string tacticsString;
-
-  raw.databaseID = teamDatabaseID;
-  raw.color1.Set(0, 0, 0);
-  raw.color2.Set(255, 255, 255);
-
-  bool national = false;
-
-  for (unsigned int c = 0; c < result->data.at(0).size(); c++) {
-    if (result->header.at(c).compare("league_name") == 0) national = (result->data.at(0).at(c).compare("National Teams") == 0);
-
-    if (result->header.at(c).compare("name") == 0) raw.name = result->data.at(0).at(c);
-    if (result->header.at(c).compare("logo_url") == 0) raw.logoUrl = result->data.at(0).at(c);
-    if (result->header.at(c).compare("kit_url") == 0) raw.kitUrl = result->data.at(0).at(c);
-    if (result->header.at(c).compare("formation_xml") == 0) formationString = result->data.at(0).at(c);
-    if (result->header.at(c).compare("formation_factory_xml") == 0) factoryFormationString = result->data.at(0).at(c);
-    if (result->header.at(c).compare("tactics_xml") == 0) tacticsString = result->data.at(0).at(c);
-    if (result->header.at(c).compare("tactics_factory_xml") == 0) factoryTacticsString = result->data.at(0).at(c);
-    if (result->header.at(c).compare("shortname") == 0) raw.shortName = result->data.at(0).at(c);
-    if (result->header.at(c).compare("color1") == 0) raw.color1 = GetVectorFromString(result->data.at(0).at(c));
-    if (result->header.at(c).compare("color2") == 0) raw.color2 = GetVectorFromString(result->data.at(0).at(c));
-  }
-
-  delete result;
-
-  raw.formationXml = formationString;
-  raw.formationFactoryXml = factoryFormationString;
-  raw.tacticsXml = tacticsString;
-  raw.tacticsFactoryXml = factoryTacticsString;
-  raw.logoUrl = "databases/default/" + raw.logoUrl;
-  raw.kitUrl = "databases/default/" + raw.kitUrl;
-
-  InitFromRaw();
-
-  // load players
-
-  std::string order = "formationorder";
-  if (national) order = "nationalteamformationorder";
-
-  result = GetDB()->Query("select id from players where team_id = " + int_to_str(teamDatabaseID) + " or nationalteam_id = " + int_to_str(teamDatabaseID) + " order by " + order);
-  for (unsigned int r = 0; r < result->data.size(); r++) {
-    //int playerDatabaseID = atoi(playerQuery.result[r * playerQuery.columns + c]);
-    int playerDatabaseID = atoi(result->data.at(r).at(0).c_str());
-    //printf("loading player %i\n", playerDatabaseID);
-    PlayerData *onePlayerData = new PlayerData(playerDatabaseID);
-    playerData.push_back(onePlayerData);
-    raw.players.push_back(onePlayerData->GetRaw());
-  }
-
-  delete result;
-
 }
 
 TeamData::TeamData(const TeamDataRaw &source) : databaseID(source.databaseID), raw(source) {
@@ -392,28 +330,4 @@ PlayerData *TeamData::GetPlayerDataByDatabaseID(int id) {
   }
   assert(index != -1);
   return playerData.at(index);
-}
-
-void TeamData::SaveLineup() {
-}
-
-void TeamData::SaveTactics() {
-
-  const map_Properties *userPropMap = tactics.userProperties.GetProperties();
-
-  map_Properties::const_iterator iter = userPropMap->begin();
-  std::string tactics_xml;
-  while (iter != userPropMap->end()) {
-    const std::string &tacticName = (*iter).first;
-    tactics_xml += "<" + tacticName + ">" + real_to_str(tactics.userProperties.GetReal(tacticName.c_str())) + "</" + tacticName + ">\n";
-    iter++;
-  }
-
-  DatabaseResult *result = GetDB()->Query("update teams set tactics_xml = \"" + tactics_xml + "\" where id = " + int_to_str(GetDatabaseID()) + ";");
-  delete result;
-}
-
-void TeamData::Save() {
-  SaveLineup();
-  SaveTactics();
 }

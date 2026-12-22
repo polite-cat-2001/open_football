@@ -65,7 +65,7 @@ int GetLocalDeviceType(boost::shared_ptr<NetClient> client) {
 // and two instances on one PC both act on it.
 IHIDevice *FindShellDevice(int teamID) {
   if (teamID < 0) return 0;
-  const std::vector<SideSelection> sides = GetMenuTask()->GetControllerSetup();
+  const std::vector<SideSelection> sides = GetSessionState()->GetControllerSetup();
   int chosen = -1;
   for (unsigned int s = 0; s < sides.size(); ++s) {
     const int selectionTeam = (sides.at(s).side < 0) ? 0 : 1;
@@ -115,15 +115,15 @@ NetMatchSession::~NetMatchSession() {
 }
 
 bool NetMatchSession::IsActive() const {
-  return GetMenuTask()->GetNetServer() != 0 || GetMenuTask()->GetNetClient() != 0;
+  return GetSessionState()->GetNetServer() != 0 || GetSessionState()->GetNetClient() != 0;
 }
 
 bool NetMatchSession::IsHost() const {
-  return GetMenuTask()->GetNetServer() != 0;
+  return GetSessionState()->GetNetServer() != 0;
 }
 
 bool NetMatchSession::IsClient() const {
-  return GetMenuTask()->GetNetClient() != 0;
+  return GetSessionState()->GetNetClient() != 0;
 }
 
 void NetMatchSession::StartMatch(Match *match) {
@@ -139,7 +139,7 @@ void NetMatchSession::StartMatch(Match *match) {
 
   if (IsClient()) return; // the caller already put the Match in remote mode
 
-  boost::shared_ptr<NetServer> server = GetMenuTask()->GetNetServer();
+  boost::shared_ptr<NetServer> server = GetSessionState()->GetNetServer();
   if (!server) return;
 
   SetupControllers(match);
@@ -176,15 +176,15 @@ e_NetMatchPhaseState NetMatchSession::GetState() const {
 }
 
 bool NetMatchSession::SideSelectActive() const {
-  boost::shared_ptr<NetServer> server = GetMenuTask()->GetNetServer();
+  boost::shared_ptr<NetServer> server = GetSessionState()->GetNetServer();
   if (server) return server->GetLobbyState().sideSelect;
-  boost::shared_ptr<NetClient> client = GetMenuTask()->GetNetClient();
+  boost::shared_ptr<NetClient> client = GetSessionState()->GetNetClient();
   if (client) return client->GetLobbyState().sideSelect;
   return false;
 }
 
 void NetMatchSession::SetupControllers(Match *target) {
-  boost::shared_ptr<NetServer> server = GetMenuTask()->GetNetServer();
+  boost::shared_ptr<NetServer> server = GetSessionState()->GetNetServer();
   if (!server || !target) return;
 
   // Re-bindable: applied at match start and again from the pause side selection.
@@ -225,7 +225,7 @@ void NetMatchSession::RebindControllers(Match *target) {
 }
 
 void NetMatchSession::HandleRosterChanges(Match *match) {
-  boost::shared_ptr<NetServer> server = GetMenuTask()->GetNetServer();
+  boost::shared_ptr<NetServer> server = GetSessionState()->GetNetServer();
   if (!server) return;
 
   bool rosterChanged = false;
@@ -238,8 +238,8 @@ void NetMatchSession::HandleRosterChanges(Match *match) {
     // Hand the newcomer the current match so it can build the scene and then
     // join the side selection like everyone else.
     NetMatchSetup setup;
-    setup.teamId[0] = GetMenuTask()->GetTeamID(0);
-    setup.teamId[1] = GetMenuTask()->GetTeamID(1);
+    setup.teamId[0] = GetSessionState()->GetTeamID(0);
+    setup.teamId[1] = GetSessionState()->GetTeamID(1);
     NetBuffer setupBuffer;
     WriteMatchSetup(setupBuffer, setup);
     server->SendToPlayer(joinedId, e_NetMessage_MatchSetup, setupBuffer);
@@ -290,7 +290,7 @@ void NetMatchSession::ProcessHost(Match *match) {
   // for every peer (like a mid-match controller unplug).
   HandleRosterChanges(match);
 
-  boost::shared_ptr<NetServer> server = GetMenuTask()->GetNetServer();
+  boost::shared_ptr<NetServer> server = GetSessionState()->GetNetServer();
   if (!server) return;
 
   // Fairness: delay the host's own input by 2U + B, matching the slowest
@@ -417,7 +417,7 @@ void NetMatchSession::ProcessHost(Match *match) {
 }
 
 void NetMatchSession::ProcessClient(Match *match) {
-  boost::shared_ptr<NetClient> client = GetMenuTask()->GetNetClient();
+  boost::shared_ptr<NetClient> client = GetSessionState()->GetNetClient();
   if (!client) return;
 
   NetMatchEnvironment environment;
@@ -592,7 +592,7 @@ void NetMatchSession::Process(Match *match) {
 }
 
 void NetMatchSession::BroadcastSnapshot(Match *match) {
-  boost::shared_ptr<NetServer> server = GetMenuTask()->GetNetServer();
+  boost::shared_ptr<NetServer> server = GetSessionState()->GetNetServer();
   if (!server || match->IsRemotePresentation()) return;
 
   unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();

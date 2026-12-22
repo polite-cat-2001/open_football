@@ -9,7 +9,7 @@ set(GODOTCPP_API_VERSION "4.7")
 set(GODOTCPP_TARGET "template_release" CACHE STRING "godot-cpp build target")
 set(GPF_BUILD_HASH "gpf-core-v1" CACHE STRING "Protocol/core compatibility tag")
 
-# Temporary vcpkg tree until Boost/SDL3/OpenAL/sqlite3 are removed in tickets 03-07.
+# Temporary vcpkg tree until Boost/SDL3/OpenAL/sqlite3 are removed in tickets 04-07.
 set(GPF_VCPKG "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/build-x64/vcpkg_installed/x64-windows" CACHE PATH "vcpkg installed tree (temporary until ticket 07)")
 
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/godot-cpp/CMakeLists.txt")
@@ -41,12 +41,9 @@ set(GPF_COMMON_DEFS
     BOOST_DATE_TIME_NO_LIB BOOST_DATE_TIME_DYN_LINK
 )
 
-function(gpf_configure_static target)
-    target_include_directories(${target} PRIVATE ${GPF_COMMON_INCLUDES})
-    target_compile_definitions(${target} PRIVATE ${GPF_COMMON_DEFS})
-endfunction()
-
-add_library(blunted2 STATIC
+# Unified static core library (blunted2 + onthepitch + net + hid + data + session + gamecontext + misc).
+add_library(gpf_core STATIC
+    # Base / math / geometry
     ${GPF_CORE_SRC}/base/log.cpp
     ${GPF_CORE_SRC}/base/sdl_surface.cpp
     ${GPF_CORE_SRC}/base/utils.cpp
@@ -62,6 +59,7 @@ add_library(blunted2 STATIC
     ${GPF_CORE_SRC}/base/math/bluntmath.cpp
     ${GPF_CORE_SRC}/base/math/quaternion.cpp
     ${GPF_CORE_SRC}/base/math/matrix4.cpp
+    # Systems
     ${GPF_CORE_SRC}/systems/isystemtask.cpp
     ${GPF_CORE_SRC}/systems/graphics/graphics_object.cpp
     ${GPF_CORE_SRC}/systems/graphics/graphics_task.cpp
@@ -83,9 +81,11 @@ add_library(blunted2 STATIC
     ${GPF_CORE_SRC}/systems/audio/rendering/openal_renderer.cpp
     ${GPF_CORE_SRC}/systems/audio/rendering/audio_messages.cpp
     ${GPF_CORE_SRC}/systems/audio/audio_object.cpp
+    # Loaders
     ${GPF_CORE_SRC}/loaders/imageloader.cpp
     ${GPF_CORE_SRC}/loaders/aseloader.cpp
     ${GPF_CORE_SRC}/loaders/wavloader.cpp
+    # Types / framework / scene / managers / utils
     ${GPF_CORE_SRC}/types/iusertask.cpp
     ${GPF_CORE_SRC}/types/spatial.cpp
     ${GPF_CORE_SRC}/types/refcounted.cpp
@@ -118,49 +118,17 @@ add_library(blunted2 STATIC
     ${GPF_CORE_SRC}/managers/usereventmanager.cpp
     ${GPF_CORE_SRC}/managers/environmentmanager.cpp
     ${GPF_CORE_SRC}/managers/systemmanager.cpp
-    ${GPF_CORE_SRC}/utils/database.cpp
-    ${GPF_CORE_SRC}/utils/text2d.cpp
     ${GPF_CORE_SRC}/utils/orbitcamera.cpp
     ${GPF_CORE_SRC}/utils/animation.cpp
     ${GPF_CORE_SRC}/utils/splitgeometry.cpp
     ${GPF_CORE_SRC}/utils/objectloader.cpp
     ${GPF_CORE_SRC}/utils/directoryparser.cpp
-    ${GPF_CORE_SRC}/utils/threadhud.cpp
     ${GPF_CORE_SRC}/utils/xmlloader.cpp
     ${GPF_CORE_SRC}/utils/animationextensions/footballanimationextension.cpp
-    ${GPF_CORE_SRC}/utils/console.cpp
     ${GPF_CORE_SRC}/utils/capturestate.cpp
     ${GPF_CORE_SRC}/utils/envstate.cpp
-    ${GPF_CORE_SRC}/utils/gui2/style.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/caption.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/menu.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/editline.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/button.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/image.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/grid.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/root.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/iconselector.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/frame.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/filebrowser.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/scrollbar.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/capturekey.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/text.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/slider.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/dialog.cpp
-    ${GPF_CORE_SRC}/utils/gui2/widgets/pulldown.cpp
-    ${GPF_CORE_SRC}/utils/gui2/events.cpp
-    ${GPF_CORE_SRC}/utils/gui2/view.cpp
-    ${GPF_CORE_SRC}/utils/gui2/windowmanager.cpp
-    ${GPF_CORE_SRC}/utils/gui2/guitask.cpp
-    ${GPF_CORE_SRC}/utils/gui2/page.cpp
     ${GPF_CORE_SRC}/blunted.cpp
-)
-gpf_configure_static(blunted2)
-
-add_library(leaguelib STATIC ${GPF_CORE_SRC}/league/leaguecode.cpp)
-gpf_configure_static(leaguelib)
-
-add_library(gamelib STATIC
+    # On-the-pitch simulation
     ${GPF_CORE_SRC}/onthepitch/officials.cpp
     ${GPF_CORE_SRC}/onthepitch/player/humanoid/humanoid_utils.cpp
     ${GPF_CORE_SRC}/onthepitch/player/humanoid/animcollection.cpp
@@ -193,69 +161,16 @@ add_library(gamelib STATIC
     ${GPF_CORE_SRC}/onthepitch/proceduralpitch.cpp
     ${GPF_CORE_SRC}/onthepitch/team.cpp
     ${GPF_CORE_SRC}/onthepitch/teamAIcontroller.cpp
-    ${GPF_CORE_SRC}/net/matchsnapshot.cpp
-    ${GPF_CORE_SRC}/net/netmatchsession.cpp
-)
-gpf_configure_static(gamelib)
-
-add_library(hidlib STATIC
+    # HID / Data / Session / Network / Context / Misc
     ${GPF_CORE_SRC}/hid/gamepad.cpp
     ${GPF_CORE_SRC}/hid/keyboard.cpp
-)
-gpf_configure_static(hidlib)
-
-add_library(menulib STATIC
-    ${GPF_CORE_SRC}/menu/credits.cpp
-    ${GPF_CORE_SRC}/menu/league/league_system.cpp
-    ${GPF_CORE_SRC}/menu/league/league_team.cpp
-    ${GPF_CORE_SRC}/menu/league/league_management.cpp
-    ${GPF_CORE_SRC}/menu/league/league.cpp
-    ${GPF_CORE_SRC}/menu/league/league_calendar.cpp
-    ${GPF_CORE_SRC}/menu/league/league_inbox.cpp
-    ${GPF_CORE_SRC}/menu/league/league_forward.cpp
-    ${GPF_CORE_SRC}/menu/league/league_standings.cpp
-    ${GPF_CORE_SRC}/menu/gameplan.cpp
-    ${GPF_CORE_SRC}/menu/tacticschemes.cpp
-    ${GPF_CORE_SRC}/menu/widgets/planmap.cpp
-    ${GPF_CORE_SRC}/menu/widgets/gameplansubmenu.cpp
-    ${GPF_CORE_SRC}/menu/startmatch/teamselect.cpp
-    ${GPF_CORE_SRC}/menu/startmatch/loadingmatch.cpp
-    ${GPF_CORE_SRC}/menu/startmatch/matchoptions.cpp
-    ${GPF_CORE_SRC}/menu/startmatch/prematch.cpp
-    ${GPF_CORE_SRC}/menu/startmatch/prematchcaptain.cpp
-    ${GPF_CORE_SRC}/menu/visualoptions.cpp
-    ${GPF_CORE_SRC}/menu/pagefactory.cpp
-    ${GPF_CORE_SRC}/menu/menutask.cpp
-    ${GPF_CORE_SRC}/menu/cameramenu.cpp
-    ${GPF_CORE_SRC}/menu/menuscene.cpp
-    ${GPF_CORE_SRC}/menu/sideselect.cpp
-    ${GPF_CORE_SRC}/menu/mainmenu.cpp
-    ${GPF_CORE_SRC}/menu/network/network.cpp
-    ${GPF_CORE_SRC}/menu/network/networklobby.cpp
-    ${GPF_CORE_SRC}/menu/network/networkmatchoptions.cpp
-    ${GPF_CORE_SRC}/menu/ingame/radar.cpp
-    ${GPF_CORE_SRC}/menu/ingame/tacticsdebug.cpp
-    ${GPF_CORE_SRC}/menu/ingame/gamepage.cpp
-    ${GPF_CORE_SRC}/menu/ingame/setpiecetaker.cpp
-    ${GPF_CORE_SRC}/menu/ingame/replaymenu.cpp
-    ${GPF_CORE_SRC}/menu/ingame/gameover.cpp
-    ${GPF_CORE_SRC}/menu/ingame/phasemenu.cpp
-    ${GPF_CORE_SRC}/menu/ingame/ingame.cpp
-    ${GPF_CORE_SRC}/menu/ingame/scoreboard.cpp
-    ${GPF_CORE_SRC}/menu/ingame/playerhud.cpp
-    ${GPF_CORE_SRC}/menu/settings.cpp
-)
-gpf_configure_static(menulib)
-
-add_library(datalib STATIC
     ${GPF_CORE_SRC}/data/matchdata.cpp
     ${GPF_CORE_SRC}/data/playerdata.cpp
     ${GPF_CORE_SRC}/data/teamdata.cpp
-    ${GPF_CORE_SRC}/data/teamcatalog.cpp
-)
-gpf_configure_static(datalib)
-
-add_library(netlib STATIC
+    ${GPF_CORE_SRC}/data/tacticschemes.cpp
+    ${GPF_CORE_SRC}/session/gpf_session_state.cpp
+    ${GPF_CORE_SRC}/net/matchsnapshot.cpp
+    ${GPF_CORE_SRC}/net/netmatchsession.cpp
     ${GPF_CORE_SRC}/net/netbuffer.cpp
     ${GPF_CORE_SRC}/net/netdata.cpp
     ${GPF_CORE_SRC}/net/netmessages.cpp
@@ -264,12 +179,18 @@ add_library(netlib STATIC
     ${GPF_CORE_SRC}/net/delayedhiddevice.cpp
     ${GPF_CORE_SRC}/net/netserver.cpp
     ${GPF_CORE_SRC}/net/netclient.cpp
+    ${GPF_CORE_SRC}/gamecontext.cpp
+    ${GPF_CORE_SRC}/gametask.cpp
+    ${GPF_CORE_SRC}/utils.cpp
+    ${GPF_CORE_SRC}/gamedefines.cpp
+    ${GPF_CORE_SRC}/misc/perlin.cpp
+    ${GPF_CORE_SRC}/misc/hungarian.c
 )
-gpf_configure_static(netlib)
-target_compile_definitions(netlib PRIVATE GAMEPLAYFOOTBALL_BUILD_HASH="${GPF_BUILD_HASH}")
-
-add_library(gamecontextlib STATIC ${GPF_CORE_SRC}/gamecontext.cpp)
-gpf_configure_static(gamecontextlib)
+target_include_directories(gpf_core PRIVATE ${GPF_COMMON_INCLUDES})
+target_compile_definitions(gpf_core PRIVATE
+    ${GPF_COMMON_DEFS}
+    GAMEPLAYFOOTBALL_BUILD_HASH="${GPF_BUILD_HASH}"
+)
 
 set(GPF_RUNTIME_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/register_types.cpp
@@ -278,13 +199,6 @@ set(GPF_RUNTIME_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/godot_audio_renderer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/procedural_pitch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/sqlite_query.cpp
-    # Vendored runtime TUs not inside the static libs above.
-    ${GPF_CORE_SRC}/gametask.cpp
-    ${GPF_CORE_SRC}/utils.cpp
-    ${GPF_CORE_SRC}/dbquery.cpp
-    ${GPF_CORE_SRC}/gamedefines.cpp
-    ${GPF_CORE_SRC}/misc/perlin.cpp
-    ${GPF_CORE_SRC}/misc/hungarian.c
 )
 
 add_library(open_football_gdext SHARED ${GPF_RUNTIME_SOURCES})
@@ -298,14 +212,7 @@ target_compile_definitions(open_football_gdext PRIVATE ${GPF_COMMON_DEFS})
 
 target_link_libraries(open_football_gdext PRIVATE
     godot-cpp
-    gamelib
-    netlib
-    hidlib
-    menulib
-    datalib
-    leaguelib
-    gamecontextlib
-    blunted2
+    gpf_core
     ${GPF_VCPKG}/lib/boost_filesystem-vc143-mt-x64-1_92.lib
     ${GPF_VCPKG}/lib/boost_thread-vc143-mt-x64-1_92.lib
     ${GPF_VCPKG}/lib/boost_atomic-vc143-mt-x64-1_92.lib
@@ -314,7 +221,6 @@ target_link_libraries(open_football_gdext PRIVATE
     ${GPF_VCPKG}/lib/boost_container-vc143-mt-x64-1_92.lib
     ${GPF_VCPKG}/lib/sqlite3.lib
     ${GPF_VCPKG}/lib/SDL3_image.lib
-    ${GPF_VCPKG}/lib/SDL3_ttf.lib
     ${GPF_VCPKG}/lib/SDL3.lib
     ${GPF_VCPKG}/lib/OpenAL32.lib
     opengl32.lib glu32.lib ws2_32.lib synchronization.lib dbghelp.lib

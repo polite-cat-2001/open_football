@@ -47,8 +47,7 @@ Vector3 GetProjectedCoord(const Vector3 &pos3D, boost::intrusive_ptr<Camera> cam
 
   Vector3 contextSize3D = GetGraphicsSystem()->GetContextSize();
   float aspect = contextSize3D.coords[0] / contextSize3D.coords[1];
-  float aspect2D = GetMenuTask()->GetWindowManager()->GetAspectRatio();
-  if (aspect2D < aspect) aspect = aspect2D;
+  float aspect2D = aspect;
 
   //printf("aspect: %f\n", aspect);
   float zNear = 40.0;

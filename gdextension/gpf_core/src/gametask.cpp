@@ -11,7 +11,6 @@
 #include "framework/scheduler.hpp"
 #include "managers/taskmanager.hpp"
 #include "managers/resourcemanagerpool.hpp"
-#include "menu/pagefactory.hpp"
 #include "base/properties.hpp"
 
 #include "net/netclient.hpp"
@@ -38,7 +37,6 @@ void UploadFullbodyModel::Update() {
 GameTask::GameTask() {
 
   match = 0;
-  menuScene = 0;
 
   // prohibits deletion of the scene before this object is dead
   scene3D = GetScene3D();
@@ -53,7 +51,6 @@ GameTask::~GameTask() {
 void GameTask::Exit() {
 
   Action(e_GameTaskMessage_StopMatch);
-  Action(e_GameTaskMessage_StopMenuScene);
 
   ResourceManagerPool::GetInstance().CleanUp();
 
@@ -69,15 +66,15 @@ void GameTask::Action(e_GameTaskMessage message) {
         if (Verbose()) printf("*gametaskmessage: starting match\n");
 
         GetGraphicsSystem()->getPhaseMutex.lock();
-        MatchData *matchData = GetMenuTask()->GetMatchData();
+        MatchData *matchData = GetSessionState()->GetMatchData();
         assert(matchData);
         Match *tmpMatch = new Match(matchData, GetControllers());
 
         // A LAN client never simulates: it replays host snapshots through the
         // normal render pipeline instead.
-        if (GetMenuTask()->GetNetClient()) {
+        if (GetSessionState()->GetNetClient()) {
           tmpMatch->SetRemotePresentation(true);
-          tmpMatch->SetLocalPeerId((int)GetMenuTask()->GetNetClient()->GetPlayerId());
+          tmpMatch->SetLocalPeerId((int)GetSessionState()->GetNetClient()->GetPlayerId());
         }
 
         matchLifetimeMutex.lock();
@@ -114,32 +111,6 @@ void GameTask::Action(e_GameTaskMessage message) {
       GetGraphicsSystem()->getPhaseMutex.unlock();
       break;
 
-    case e_GameTaskMessage_StartMenuScene:
-      if (Verbose()) printf("*gametaskmessage: starting menu scene\n");
-
-      GetGraphicsSystem()->getPhaseMutex.lock();
-      menuSceneLifetimeMutex.lock();
-      assert(!menuScene);
-      menuScene = new MenuScene();
-      GetScheduler()->ResetTaskSequenceTime("game");
-      menuSceneLifetimeMutex.unlock();
-      GetGraphicsSystem()->getPhaseMutex.unlock();
-      break;
-
-    case e_GameTaskMessage_StopMenuScene:
-      if (Verbose()) printf("*gametaskmessage: stopping menu scene\n");
-
-      GetGraphicsSystem()->getPhaseMutex.lock();
-      menuSceneLifetimeMutex.lock();
-      //assert(menuScene);
-      if (menuScene) {
-        delete menuScene;
-        menuScene = 0;
-      }
-      menuSceneLifetimeMutex.unlock();
-      GetGraphicsSystem()->getPhaseMutex.unlock();
-      break;
-
     default:
       break;
 
@@ -150,7 +121,6 @@ void GameTask::GetPhase() {
 
   // process messageQueue
   if (match) match->Get();
-  if (menuScene) menuScene->Get();
 }
 
 void GameTask::ProcessPhase() {
@@ -161,7 +131,7 @@ void GameTask::ProcessPhase() {
   // reads a destroyed HIDGamepad (RefreshGamepads deletes missing devices).
   // A network match manages its gamers explicitly (local + NetHIDDevice), so a
   // local rescan must not wipe them.
-  const bool networkMatch = GetMenuTask()->GetNetServer() || GetMenuTask()->GetNetClient();
+  const bool networkMatch = GetSessionState()->GetNetServer() || GetSessionState()->GetNetClient();
   if (gamepadsChanged && match && !networkMatch) {
     match->UpdateControllerSetup();
   }
@@ -188,10 +158,6 @@ void GameTask::ProcessPhase() {
       match->PreparePutBuffers();
       matchPutBufferMutex.unlock();
     }
-  }
-
-  if (menuScene) {
-    menuScene->Process();
   }
 
 }
@@ -274,9 +240,5 @@ void GameTask::PutPhase() {
   } // !match
 
   matchLifetimeMutex.unlock();
-
-  menuSceneLifetimeMutex.lock();
-  if (menuScene) menuScene->Put();
-  menuSceneLifetimeMutex.unlock();
 
 }

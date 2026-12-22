@@ -32,7 +32,6 @@
 #include "base/geometry/triangle.hpp"
 
 Player::Player(Team *team, PlayerData *playerData) : PlayerBase(team->GetMatch(), playerData), team(team) {
-  menuTask = GetMenuTask();
   hasPossession = false;
   hasBestPossession = false;
   hasUniquePossession = false;
@@ -44,8 +43,6 @@ Player::Player(Team *team, PlayerData *playerData) : PlayerBase(team->GetMatch()
   manMarkingID = -1;
   buf_nameCaption = "...";
   buf_debugCaption = "debug";
-  nameCaption = 0;
-  debugCaption = 0;
 
   triggerControlledBallCollision = false;
 
@@ -65,9 +62,6 @@ Player::Player(Team *team, PlayerData *playerData) : PlayerBase(team->GetMatch()
 
 Player::~Player() {
   if (Verbose()) printf("exiting player.. ");
-  if (nameCaption) menuTask->GetWindowManager()->MarkForDeletion(nameCaption);
-  if (debugCaption) menuTask->GetWindowManager()->MarkForDeletion(debugCaption);
-  menuTask.reset();
   if (Verbose()) printf("done\n");
 }
 
@@ -103,12 +97,6 @@ void Player::Activate(boost::intrusive_ptr<Node> humanoidSourceNode, boost::intr
   if (GetDebugMode() != e_DebugMode_Off) buf_nameCaptionShowCondition = true;
   if (GetDebugMode() != e_DebugMode_Off) buf_debugCaptionShowCondition = true;
 
-  nameCaption = new Gui2Caption(GetMenuTask()->GetWindowManager(), "game_player_name_" + int_to_str(id), 0, 0, 1, 2.0, playerData->GetLastName());
-  nameCaption->SetTransparency(0.3f);
-  GetMenuTask()->GetWindowManager()->GetRoot()->AddView(nameCaption);
-  debugCaption = new Gui2Caption(GetMenuTask()->GetWindowManager(), "game_player_debug_" + int_to_str(id), 0, 0, 1, 1.6, "debug");
-  GetMenuTask()->GetWindowManager()->GetRoot()->AddView(debugCaption);
-
   CastHumanoid()->ResetPosition(GetFormationEntry().position * 25 * Vector3(-team->GetSide(), -team->GetSide(), 0), Vector3(0));
 
   SetDynamicFormationEntry(GetFormationEntry());
@@ -122,11 +110,6 @@ void Player::Deactivate() {
   isActive = false;
 
   ResetSituation(GetPosition());
-
-  menuTask->GetWindowManager()->MarkForDeletion(nameCaption);
-  menuTask->GetWindowManager()->MarkForDeletion(debugCaption);
-  nameCaption = 0;
-  debugCaption = 0;
 
   if (team->IsHumanControlled(this->GetID())) {
     team->DeselectPlayer(this); // don't want any humangamer to have control of this player anymore
@@ -450,80 +433,10 @@ void Player::FetchPutBuffers(unsigned long putTime_ms) {
 }
 
 void Player::Put2D() {
-
-  // A player may be mid-(de)activation on the game thread while this runs on the
-  // Put worker; skip until it is fully built.
   if (!humanoid) return;
-
-  if (GetDebugMode() == e_DebugMode_AI) {
-
-    if (GetManMarkingID() != -1 && team->GetID() == 1) {
-//      Vector3 p1 = GetProjectedCoord(GetGeomPosition().Get2D(), match->GetCamera());
-//      Vector3 p2 = GetProjectedCoord(match->GetPlayer(GetManMarkingID())->GetGeomPosition().Get2D(), match->GetCamera());
-      Vector3 color;
-      if (team->GetID() == 0) color = Vector3(255, 255, 255); else
-                              color = Vector3(225, 255, 225);
-
-      int x1, y1, x2, y2;//, dud1, dud2;
-//      GetMenuTask()->GetWindowManager()->GetCoordinates(p1.coords[0], p1.coords[1], 1, 1, x1, y1, dud1, dud2);
-//      GetMenuTask()->GetWindowManager()->GetCoordinates(p2.coords[0], p2.coords[1], 1, 1, x2, y2, dud1, dud2);
-
-      GetDebugOverlayCoord(match, GetGeomPosition(), x1, y1);
-      GetDebugOverlayCoord(match, match->GetPlayer(GetManMarkingID())->GetGeomPosition(), x2, y2);
-
-      Line line;
-      line.SetVertex(0, Vector3(x1, y1, 0));
-      line.SetVertex(1, Vector3(x2, y2, 0));
-      GetDebugOverlay()->DrawLine(line, color, 240);
-
-      /*
-      Triangle triangle;
-      triangle.SetVertex(0, Vector3(x1, y1, 0) + (Vector3(x2, y2, 0) - Vector3(x1, y1, 0)).GetRotated2D(0.5 * pi).GetNormalized(0) * 4);
-      triangle.SetVertex(1, Vector3(x1, y1, 0) + (Vector3(x2, y2, 0) - Vector3(x1, y1, 0)).GetRotated2D(-0.5 * pi).GetNormalized(0) * 4);
-      triangle.SetVertex(2, Vector3(x2, y2, 0));
-      GetDebugOverlay()->DrawTriangle(triangle, color, 180);
-      */
-    }
-  }
-
-  if (fetchedbuf_nameCaptionShowCondition && nameCaption) {
-    //Vector3 captionPos3D = fetchedbuf_nameCaptionPos;
-    //Vector3 captionPos2D = GetProjectedCoord(captionPos3D, match->GetCamera());
-    Vector3 captionPos3D = GetProjectedCoord(GetGeomPosition() + Vector3(0, 0.5f, 2.4f), match->GetCamera()); // geom pos because in Put2D, we cannot access normal class vars (because multithreading)
-    float w, h;
-    nameCaption->GetSize(w, h);
-    nameCaption->SetColor(fetchedbuf_playerColor);
-    nameCaption->SetOutlineColor(fetchedbuf_playerColor * 0.4f);
-    nameCaption->SetPosition(captionPos3D.coords[0] - w * 0.5f, captionPos3D.coords[1] - h);
-
-    nameCaption->SetCaption(fetchedbuf_nameCaption);
-    nameCaption->Show();
-  } else if (nameCaption) {
-    nameCaption->Hide();
-  }
-
-  if (fetchedbuf_debugCaptionShowCondition && debugCaption) {
-    Vector3 captionPos3D = GetProjectedCoord(GetGeomPosition() + Vector3(0, 0.3f, 2.0f), match->GetCamera());
-    float w, h;
-    debugCaption->GetSize(w, h);
-    debugCaption->SetPosition(captionPos3D.coords[0] - w * 0.5f, captionPos3D.coords[1] - h);
-    //printf("%s\n", fetchedbuf_debugCaption.c_str());
-    debugCaption->SetCaption(fetchedbuf_debugCaption);
-    debugCaption->SetColor(fetchedbuf_debugCaptionColor);
-    debugCaption->Show();
-  } else if (debugCaption) {
-    debugCaption->Hide();
-  }
 }
 
 void Player::Hide2D() {
-  if (!humanoid) return;
-  if (fetchedbuf_nameCaptionShowCondition && nameCaption) {
-    nameCaption->Hide();
-  }
-  if (fetchedbuf_debugCaptionShowCondition && debugCaption) {
-    debugCaption->Hide();
-  }
 }
 
 void Player::SendOff() {
