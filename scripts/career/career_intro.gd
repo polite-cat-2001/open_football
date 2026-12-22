@@ -8,10 +8,6 @@ extends RefCounted
 
 const MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
 	"Oct", "Nov", "Dec"]
-const UEFA_LABELS := {
-	"CL": "UEFA Champions League", "EL": "UEFA Europa League",
-	"UCOL": "UEFA Conference League",
-}
 # The league phase sends the best eight straight to the round of 16 and the next
 # sixteen into a play-off round (career_europe.gd: table.slice(0, 24)).
 const LEAGUE_PHASE_DIRECT := 8
@@ -90,14 +86,14 @@ static func facts(career: Career, competition_id: String,
 				"competition": competition_id, "kind": kind,
 				"format": "cup.knockout",
 				"country": str(record.get("country", "")),
-				"label": str(record.get("label", competition_id)),
+				"label": TournamentNames.label(competition_id, str(record.get("label", competition_id))),
 				"lines": _cup_lines(record, _entry_size(career, competition_id)),
 			}
 		return {
 			"competition": competition_id, "kind": kind,
 			"format": _super_cup_format(record),
 			"country": str(record.get("country", "")),
-			"label": str(record.get("label", competition_id)),
+			"label": TournamentNames.label(competition_id, str(record.get("label", competition_id))),
 			"lines": _super_cup_lines(record),
 		}
 	var league := LeagueRegulations.record(competition_id)
@@ -110,6 +106,7 @@ static func facts(career: Career, competition_id: String,
 			label = str(league_row.get("name", label))
 			country = str(catalog.country_by_id(_int(league_row.get("country_id"), 0))
 				.get("name", ""))
+		label = TournamentNames.label(competition_id, label)
 		var format_key := _league_format_key(league)
 		return {
 			"competition": competition_id, "kind": "league", "format": format_key,
@@ -283,10 +280,7 @@ static func _europe_text(counts: Dictionary) -> String:
 
 
 static func _competition_name(competition: String) -> String:
-	return str({
-		"CL": "Champions League", "EL": "Europa League",
-		"UCOL": "Conference League",
-	}.get(competition, competition))
+	return TournamentNames.label(competition, competition)
 
 
 static func _entry_size(career: Career, competition_id: String) -> int:
@@ -366,12 +360,12 @@ static func _continental(career: Career, competition_id: String) -> Dictionary:
 	for key in CareerConfederation.FORMATS:
 		if str(key).ends_with(":" + competition_id):
 			confederation = str(key).get_slice(":", 0)
-	var label := str(UEFA_LABELS.get(competition_id, competition_id))
-	var format: Dictionary = CareerConfederation.FORMATS.get(
-		"%s:%s" % [confederation, competition_id], {})
+	var format_id := "%s:%s" % [confederation, competition_id] if not confederation.is_empty() else competition_id
+	var format: Dictionary = CareerConfederation.FORMATS.get(format_id, {})
 	if format.is_empty():
-		return _uefa_continental(competition_id, label)
-	label = str(format.get("label", competition_id))
+		var uefa_label := TournamentNames.label(competition_id, competition_id, "UEFA")
+		return _uefa_continental(competition_id, uefa_label)
+	var label := TournamentNames.label(format_id, str(format.get("label", competition_id)), confederation)
 	return _continental_format(competition_id, label, format)
 
 

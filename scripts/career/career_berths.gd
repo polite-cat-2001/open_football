@@ -22,21 +22,25 @@ static func access() -> Dictionary:
 	return _access
 
 
+static func reload() -> void:
+	_access.clear()
+
+
 static func for_country(country: String, rows: Array,
-		cups_by_label: Dictionary = {}, rank_override := -1,
+		cups_by_id: Dictionary = {}, rank_override := -1,
 		eps_override = null) -> Dictionary:
 	var data := access()
 	if data.is_empty():
 		return {}
 	var uefa = data.get("uefa", {})
 	if uefa is Dictionary and (rank_override > 0 or _rank_of(uefa, country) > 0):
-		return _uefa_for_country(uefa, country, rows, cups_by_label,
+		return _uefa_for_country(uefa, country, rows, cups_by_id,
 			rank_override, eps_override)
-	return _slots_for_country(data, country, rows, cups_by_label)
+	return _slots_for_country(data, country, rows, cups_by_id)
 
 
 static func _uefa_for_country(data: Dictionary, country: String, rows: Array,
-		cups_by_label: Dictionary, rank_override := -1,
+		cups_by_id: Dictionary, rank_override := -1,
 		eps_override = null) -> Dictionary:
 	var rank := rank_override if rank_override > 0 else _rank_of(data, country)
 	var band := _band_for(data, rank)
@@ -45,9 +49,9 @@ static func _uefa_for_country(data: Dictionary, country: String, rows: Array,
 	var eps := bool(eps_override) if eps_override != null \
 		else (data.get("eps", []) as Array).has(country)
 	var cup_slot := _cup_slot(data, country)
-	var main_cup := str(cup_slot.get("main_cup", ""))
+	var main_cup := _cup_slot_key(cup_slot, "main_cup_id", "main_cup")
 	if main_cup.is_empty():
-		main_cup = _main_cup_label(cups_by_label)
+		main_cup = _main_cup_id(cups_by_id)
 	var positions := _positions(rows)
 	var assigned := {}
 	var berths: Array = []
@@ -69,7 +73,7 @@ static func _uefa_for_country(data: Dictionary, country: String, rows: Array,
 	for slot in band.get("EL", []):
 		if str(slot.get("slot", "")) != "cup_winner":
 			continue
-		_add_club_or_next(berths, "EL", slot, _cup_winner(cups_by_label, main_cup),
+		_add_club_or_next(berths, "EL", slot, _cup_winner(cups_by_id, main_cup),
 			positions, assigned, "cup")
 	var uecl_cup: Dictionary = {}
 	for slot in band.get("UCOL", []):
@@ -77,14 +81,14 @@ static func _uefa_for_country(data: Dictionary, country: String, rows: Array,
 			uecl_cup = slot
 	if not uecl_cup.is_empty():
 		_add_club_or_next(berths, "UCOL", uecl_cup,
-			_cup_winner(cups_by_label, main_cup), positions, assigned, "cup")
+			_cup_winner(cups_by_id, main_cup), positions, assigned, "cup")
 	var uecl_slots: Array = []
 	for slot in band.get("UCOL", []):
 		if _slot_index(str(slot.get("slot", ""))) > 0:
 			uecl_slots.append(slot)
 	if not uecl_slots.is_empty():
-		var second := _cup_winner(cups_by_label,
-			str(cup_slot.get("second_cup", "")))
+		var second_cup := _cup_slot_key(cup_slot, "second_cup_id", "second_cup")
+		var second := _cup_winner(cups_by_id, second_cup)
 		var used_second := false
 		if not second.is_empty() and not assigned.has(second) and uecl_cup.is_empty():
 			assigned[second] = true
@@ -108,7 +112,7 @@ static func _uefa_for_country(data: Dictionary, country: String, rows: Array,
 
 
 static func _slots_for_country(data: Dictionary, country: String, rows: Array,
-		cups_by_label: Dictionary) -> Dictionary:
+		cups_by_id: Dictionary) -> Dictionary:
 	var confederation: Dictionary = {}
 	var slot_entry: Dictionary = {}
 	for key in data:
@@ -129,7 +133,7 @@ static func _slots_for_country(data: Dictionary, country: String, rows: Array,
 	var positions := _positions(rows)
 	var assigned := {}
 	var berths: Array = []
-	var main_cup := _main_cup_label(cups_by_label)
+	var main_cup := _main_cup_id(cups_by_id)
 	for competition in slot_entry:
 		if str(competition) in ["country", "note"]:
 			continue
@@ -138,7 +142,7 @@ static func _slots_for_country(data: Dictionary, country: String, rows: Array,
 			continue
 		for slot in slots:
 			var resolved := _resolve_slot(str((slot as Dictionary).get("slot", "")),
-				positions, assigned, cups_by_label, main_cup)
+				positions, assigned, cups_by_id, main_cup)
 			var club_id := str(resolved.get("club", ""))
 			if club_id.is_empty() or assigned.has(club_id):
 				continue
@@ -158,11 +162,11 @@ static func _slots_for_country(data: Dictionary, country: String, rows: Array,
 
 
 static func _resolve_slot(slot: String, positions: Array, assigned: Dictionary,
-		cups_by_label: Dictionary, main_cup: String) -> Dictionary:
+		cups_by_id: Dictionary, main_cup: String) -> Dictionary:
 	if slot == "cup_winner":
-		return {"club": _cup_winner(cups_by_label, main_cup), "source": "cup"}
+		return {"club": _cup_winner(cups_by_id, main_cup), "source": "cup"}
 	if slot == "cup_runner_up":
-		return {"club": _cup_runner(cups_by_label, main_cup), "source": "cup"}
+		return {"club": _cup_runner(cups_by_id, main_cup), "source": "cup"}
 	var index := 0
 	if slot == "national_league_champion" or slot == "champion" \
 			or slot.begins_with("apertura_"):
@@ -255,27 +259,48 @@ static func _positions(rows: Array) -> Array:
 	return positions
 
 
-static func _cup_winner(cups_by_label: Dictionary, label: String) -> String:
-	if label.is_empty():
+static func _cup_slot_key(cup_slot: Dictionary, id_field: String, legacy_field: String) -> String:
+	var by_id = cup_slot.get(id_field, null)
+	if by_id != null and not str(by_id).is_empty():
+		return str(by_id)
+	if cup_slot.has(id_field):
 		return ""
-	var value = cups_by_label.get(label, "")
+	var legacy = cup_slot.get(legacy_field, null)
+	return str(legacy) if legacy != null else ""
+
+
+static func _cup_entry(cups_by_id: Dictionary, cup_key: String):
+	if cup_key.is_empty():
+		return null
+	if cups_by_id.has(cup_key):
+		return cups_by_id[cup_key]
+	# Backward-compatibility fallback for legacy unit tests/saves keyed by cup label.
+	var rec: Dictionary = CareerCompetitions.records().get(cup_key, {})
+	var rec_label := str(rec.get("label", ""))
+	if not rec_label.is_empty() and cups_by_id.has(rec_label):
+		return cups_by_id[rec_label]
+	return null
+
+
+static func _cup_winner(cups_by_id: Dictionary, cup_key: String) -> String:
+	var value = _cup_entry(cups_by_id, cup_key)
+	if value == null:
+		return ""
 	if value is Dictionary:
 		return str(value.get("winner", ""))
 	return str(value)
 
 
-static func _cup_runner(cups_by_label: Dictionary, label: String) -> String:
-	if label.is_empty():
-		return ""
-	var value = cups_by_label.get(label, {})
+static func _cup_runner(cups_by_id: Dictionary, cup_key: String) -> String:
+	var value = _cup_entry(cups_by_id, cup_key)
 	if value is Dictionary:
 		return str(value.get("runner_up", ""))
 	return ""
 
 
-static func _main_cup_label(cups_by_label: Dictionary) -> String:
-	for label in cups_by_label:
-		return str(label)
+static func _main_cup_id(cups_by_id: Dictionary) -> String:
+	for cup_key in cups_by_id:
+		return str(cup_key)
 	return ""
 
 

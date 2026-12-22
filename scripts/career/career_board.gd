@@ -490,7 +490,8 @@ static func _generate_objectives(career: Career, catalog: TeamCatalog,
 	# Domestic — Cup (if country has a cup in competitions)
 	var cup := _primary_cup(career)
 	if not cup.is_empty():
-		var cup_label := str(cup.get("label", "Domestic Cup"))
+		var cup_id := str(cup.get("id", ""))
+		var cup_label := TournamentNames.label(cup_id, str(cup.get("label", "Domestic Cup")))
 		if rank <= 2:
 			objs.append(_make_obj("obj-dom-cup", "domestic", "high", "cup_win",
 				"Win the %s" % cup_label, 4))
@@ -507,16 +508,17 @@ static func _generate_objectives(career: Career, catalog: TeamCatalog,
 	# 2. Continental (ONLY if participating!)
 	var cont_comp := _club_continental_comp(career)
 	if not cont_comp.is_empty():
+		var cont_label := TournamentNames.label(cont_comp, cont_comp)
 		var cont_prio := str(priorities.get("continental", "high"))
 		if prestige >= 86:
 			objs.append(_make_obj("obj-cont-main", "continental", cont_prio, "continental_win",
-				"Win the %s" % cont_comp, 1))
+				"Win the %s" % cont_label, 1))
 		elif prestige >= 74:
 			objs.append(_make_obj("obj-cont-main", "continental", cont_prio, "continental_top_8",
-				"Reach %s Quarter-Finals / Top 8" % cont_comp, 8))
+				"Reach %s Quarter-Finals / Top 8" % cont_label, 8))
 		else:
 			objs.append(_make_obj("obj-cont-main", "continental", cont_prio, "continental_top_24",
-				"Qualify for %s Knockout Phase (Top 24)" % cont_comp, 24))
+				"Qualify for %s Knockout Phase (Top 24)" % cont_label, 24))
 
 	# 3. Youth Development
 	var youth_prio := str(priorities.get("youth", "medium"))

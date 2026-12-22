@@ -529,7 +529,7 @@ func _build_competitions() -> void:
 	var seen := {}
 	if not _career.league_id.is_empty():
 		var lg := _catalog.league_by_id(_career.league_id) if _catalog != null else {}
-		_competitions.append({"id": _career.league_id, "label": str(lg.get("name", _career.league_id))})
+		_competitions.append({"id": _career.league_id, "label": TournamentNames.label(_career.league_id, str(lg.get("name", _career.league_id)))})
 		seen[_career.league_id] = true
 	for entry in _career.data.get("competitions", []):
 		if not (entry is Dictionary):
@@ -540,7 +540,7 @@ func _build_competitions() -> void:
 		var entrants = (entry as Dictionary).get("entrants", [])
 		if entrants is Array and not (entrants as Array).has(_career.club_id):
 			continue
-		_competitions.append({"id": cid, "label": str((entry as Dictionary).get("label", cid))})
+		_competitions.append({"id": cid, "label": TournamentNames.label(cid, str((entry as Dictionary).get("label", cid)))})
 		seen[cid] = true
 	_competitions.append({"id": "ALL", "label": "ALL"})
 

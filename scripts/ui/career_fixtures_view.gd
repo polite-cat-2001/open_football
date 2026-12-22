@@ -419,7 +419,7 @@ func _build_competitions() -> void:
 				continue
 		_competitions.append({
 			"id": cid,
-			"label": str((entry as Dictionary).get("label", cid)),
+			"label": TournamentNames.label(cid, str((entry as Dictionary).get("label", cid))),
 			"kind": str((entry as Dictionary).get("kind", "cup")),
 		})
 		seen[cid] = true
@@ -431,9 +431,10 @@ func _build_competitions() -> void:
 		if cid.is_empty() or seen.has(cid):
 			continue
 		var lg := _catalog.league_by_id(cid) if _catalog != null else {}
+		var conf := str(f.get("confederation", ""))
 		_competitions.append({
 			"id": cid,
-			"label": str(lg.get("name", cid)),
+			"label": TournamentNames.label(cid, str(lg.get("name", cid)), conf),
 			"kind": "continental",
 		})
 		seen[cid] = true

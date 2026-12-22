@@ -1099,12 +1099,19 @@ func _competition_kind(comp_id: String) -> String:
 
 
 func _competition_label(comp_id: String) -> String:
-	if _catalog == null or comp_id.is_empty():
+	if comp_id.is_empty():
 		return comp_id
-	var lg := _catalog.league_by_id(comp_id)
-	if not lg.is_empty():
-		return str(lg.get("name", comp_id))
-	return comp_id
+	var fallback := comp_id
+	if _career != null:
+		for entry in _career.data.get("competitions", []):
+			if entry is Dictionary and str((entry as Dictionary).get("id", "")) == comp_id:
+				fallback = str((entry as Dictionary).get("label", comp_id))
+				break
+	if fallback == comp_id and _catalog != null:
+		var lg := _catalog.league_by_id(comp_id)
+		if not lg.is_empty():
+			fallback = str(lg.get("name", comp_id))
+	return TournamentNames.label(comp_id, fallback)
 
 
 func _player_name(pid: String) -> String:
