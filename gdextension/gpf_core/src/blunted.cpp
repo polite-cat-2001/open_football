@@ -7,7 +7,6 @@
 #include "framework/scheduler.hpp"
 
 #include "scene/objects/camera.hpp"
-#include "scene/objects/image2d.hpp"
 #include "scene/objects/geometry.hpp"
 #include "scene/objects/skybox.hpp"
 #include "scene/objects/light.hpp"
@@ -198,8 +197,6 @@ namespace blunted {
   void RegisterObjectTypes(ObjectFactory *objectFactory) {
     boost::intrusive_ptr<Camera> camera(new Camera("Camera prototype"));
     objectFactory->RegisterPrototype(e_ObjectType_Camera, camera);
-    boost::intrusive_ptr<Image2D> image2D(new Image2D("Image2D prototype"));
-    objectFactory->RegisterPrototype(e_ObjectType_Image2D, image2D);
     boost::intrusive_ptr<Geometry> geometry(new Geometry("Geometry prototype"));
     objectFactory->RegisterPrototype(e_ObjectType_Geometry, geometry);
     boost::intrusive_ptr<Skybox> skybox(new Skybox("Skybox prototype"));

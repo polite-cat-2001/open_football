@@ -34,10 +34,9 @@ namespace blunted {
     audioSoundBufferResourceManager = boost::shared_ptr < ResourceManager<AudioSoundBuffer> > (new ResourceManager<AudioSoundBuffer>("audiosoundbuffer"));
     ResourceManagerPool::GetInstance().RegisterManager(e_ResourceType_AudioSoundBuffer, audioSoundBufferResourceManager);
 
-    // start thread for renderer
-    const std::string rendererName = config.Get("audio_renderer", "openal");
+    // start thread for renderer (custom GodotAudioRenderer or mock; OpenAL removed)
+    const std::string rendererName = config.Get("audio_renderer", "mock");
     if (rendererName == "custom" && g_customRendererFactory != NULL) rendererTask = g_customRendererFactory();
-    else if (rendererName == "openal") rendererTask = new OpenALRenderer();
     else rendererTask = new MockAudioRenderer();
     rendererTask->Run();
 

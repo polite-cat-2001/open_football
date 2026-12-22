@@ -1,7 +1,5 @@
 #include "scene2d.hpp"
 
-// todo
-#include "scene/objects/image2d.hpp"
 #include "scene/objects/geometry.hpp"
 
 #include "systems/isystemscene.hpp"
@@ -14,10 +12,6 @@
 namespace blunted {
 
   Scene2D::Scene2D(const std::string &name, const Properties &config) : Scene(name, e_SceneType_Scene2D) {
-    //printf("CREATING SCENE2D\n");
-
-    supportedObjectTypes.push_back(e_ObjectType_Image2D);
-
     width = config.GetInt("context_x", 1280);
     height = config.GetInt("context_y", 720);
     bpp = config.GetInt("context_bpp", 32);

@@ -68,88 +68,11 @@ namespace blunted {
   }
 
   void LoadMaterials(Renderer3D *renderer3D, const Material *material, Renderer3DMaterial &r3dMaterial, boost::intrusive_ptr < Resource<Texture> > diffuseTexture, boost::intrusive_ptr < Resource<Texture> > normalTexture, boost::intrusive_ptr < Resource<Texture> > specularTexture, boost::intrusive_ptr < Resource<Texture> > illuminationTexture) {
-
-    if (material->diffuseTexture) {
-      boost::intrusive_ptr < Resource<Surface> > surface = material->diffuseTexture;
-
-      bool texAlreadyThere = false;
-      diffuseTexture =
-        ResourceManagerPool::GetInstance().GetManager<Texture>(e_ResourceType_Texture)->
-          Fetch(surface->GetIdentString(), false, texAlreadyThere, true); // false == don't try to use loader
-
-      if (!texAlreadyThere) {
-        //printf("%s\n", surface->GetIdentString().c_str());
-        surface->resourceMutex.lock();
-        SDL_Surface *image = surface->GetResource()->GetData();
-        diffuseTexture->GetResource()->SetRenderer3D(renderer3D);
-        bool repeat = true;
-        bool mipmaps = true;
-        bool bilinear = true;
-        bool alpha = SDL_ISPIXELFORMAT_ALPHA(image->format);
-        diffuseTexture->GetResource()->CreateTexture(alpha ? e_InternalPixelFormat_SRGBA8 : e_InternalPixelFormat_SRGB8, alpha ? e_PixelFormat_RGBA : e_PixelFormat_RGB, image->w, image->h, alpha, repeat, mipmaps, bilinear);
-        diffuseTexture->GetResource()->UpdateTexture(diffuseTexture, image, alpha, true);
-        surface->resourceMutex.unlock();
-      }
-    }
-
-    if (material->normalTexture) {
-      boost::intrusive_ptr < Resource<Surface> > surface = material->normalTexture;
-
-      bool texAlreadyThere = false;
-      normalTexture =
-        ResourceManagerPool::GetInstance().GetManager<Texture>(e_ResourceType_Texture)->
-          Fetch(surface->GetIdentString(), false, texAlreadyThere, true); // false == don't try to use loader
-
-      if (!texAlreadyThere) {
-        surface->resourceMutex.lock();
-        SDL_Surface *image = surface->GetResource()->GetData();
-        normalTexture->GetResource()->SetRenderer3D(renderer3D);
-        normalTexture->GetResource()->CreateTexture(e_InternalPixelFormat_RGB8, e_PixelFormat_RGB, image->w, image->h, false, true, true, true);
-        normalTexture->GetResource()->UpdateTexture(normalTexture, image, false, true);
-        surface->resourceMutex.unlock();
-      }
-    }
-
-    if (material->specularTexture) {
-      boost::intrusive_ptr < Resource<Surface> > surface = material->specularTexture;
-
-      bool texAlreadyThere = false;
-      specularTexture =
-        ResourceManagerPool::GetInstance().GetManager<Texture>(e_ResourceType_Texture)->
-          Fetch(surface->GetIdentString(), false, texAlreadyThere, true); // false == don't try to use loader
-
-      if (!texAlreadyThere) {
-        surface->resourceMutex.lock();
-        SDL_Surface *image = surface->GetResource()->GetData();
-        specularTexture->GetResource()->SetRenderer3D(renderer3D);
-        specularTexture->GetResource()->CreateTexture(e_InternalPixelFormat_RGB8, e_PixelFormat_RGB, image->w, image->h, false, true, true, true);
-        specularTexture->GetResource()->UpdateTexture(specularTexture, image, false, true);
-        surface->resourceMutex.unlock();
-      }
-    }
-
-    if (material->illuminationTexture) {
-      boost::intrusive_ptr < Resource<Surface> > surface = material->illuminationTexture;
-
-      bool texAlreadyThere = false;
-      illuminationTexture =
-        ResourceManagerPool::GetInstance().GetManager<Texture>(e_ResourceType_Texture)->
-          Fetch(surface->GetIdentString(), false, texAlreadyThere, true); // false == don't try to use loader
-
-      if (!texAlreadyThere) {
-        surface->resourceMutex.lock();
-        SDL_Surface *image = surface->GetResource()->GetData();
-        illuminationTexture->GetResource()->SetRenderer3D(renderer3D);
-        illuminationTexture->GetResource()->CreateTexture(e_InternalPixelFormat_RGB8, e_PixelFormat_RGB, image->w, image->h, false, true, true, true);
-        illuminationTexture->GetResource()->UpdateTexture(illuminationTexture, image, false, true);
-        surface->resourceMutex.unlock();
-      }
-    }
-
-    if (diffuseTexture) r3dMaterial.diffuseTexture = diffuseTexture;
-    if (normalTexture) r3dMaterial.normalTexture = normalTexture;
-    if (specularTexture) r3dMaterial.specularTexture = specularTexture;
-    if (illuminationTexture) r3dMaterial.illuminationTexture = illuminationTexture;
+    (void)renderer3D;
+    (void)diffuseTexture;
+    (void)normalTexture;
+    (void)specularTexture;
+    (void)illuminationTexture;
     r3dMaterial.shininess = material->shininess;
     r3dMaterial.specular_amount = material->specular_amount;
     r3dMaterial.self_illumination = material->self_illumination;

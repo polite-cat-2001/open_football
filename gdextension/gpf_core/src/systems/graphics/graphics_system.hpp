@@ -9,7 +9,7 @@
 
 #include "systems/isystem.hpp"
 #include "systems/isystemscene.hpp"
-#include "systems/graphics/rendering/opengl_renderer3d.hpp"
+#include "systems/graphics/rendering/interface_renderer3d.hpp"
 
 #include "scene/iscene.hpp"
 

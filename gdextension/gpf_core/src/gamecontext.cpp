@@ -172,12 +172,7 @@ bool InitGameSystems(Properties &cfg) {
 bool InitGameContext(Properties &cfg) {
   config = &cfg;
 
-#ifndef __APPLE__
-  // macOS creates the graphics/audio systems (and the GL window) on the main
-  // thread before the scheduler thread starts; see src/main.cpp. All other
-  // platforms create them here, inside the game context.
   if (!InitGameSystems(cfg)) return false;
-#endif
 
   scene2D = boost::shared_ptr<Scene2D>(new Scene2D("scene2D", *config));
   SceneManager::GetInstance().RegisterScene(scene2D);

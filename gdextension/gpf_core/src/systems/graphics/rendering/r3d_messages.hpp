@@ -87,9 +87,7 @@ namespace blunted {
   class Renderer3DMessage_CreateTexture : public Command {
 
     public:
-      Renderer3DMessage_CreateTexture(e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, int width, int height, bool alpha = false, bool repeat = true, bool mipmaps = true, bool filter = true, bool compareDepth = false, SDL_Surface *source = NULL, boost::intrusive_ptr<Resource<Texture> > texture = boost::intrusive_ptr<Resource<Texture> >()) : Command("r3dmsg_CreateTexture"), internalPixelFormat(internalPixelFormat), pixelFormat(pixelFormat), width(width), height(height), alpha(alpha), repeat(repeat), mipmaps(mipmaps), filter(filter), compareDepth(compareDepth), source(0), texture(texture) {
-        if (source) this->source = SDL_ConvertSurfaceAndColorspace(source, source->format, NULL, SDL_COLORSPACE_SRGB, 0);
-      };
+      Renderer3DMessage_CreateTexture(e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, int width, int height, bool alpha = false, bool repeat = true, bool mipmaps = true, bool filter = true, bool compareDepth = false, boost::intrusive_ptr<Resource<Texture> > texture = boost::intrusive_ptr<Resource<Texture> >()) : Command("r3dmsg_CreateTexture"), internalPixelFormat(internalPixelFormat), pixelFormat(pixelFormat), width(width), height(height), alpha(alpha), repeat(repeat), mipmaps(mipmaps), filter(filter), compareDepth(compareDepth), texture(texture) {};
 
       int textureID;
 
@@ -97,9 +95,7 @@ namespace blunted {
       virtual bool Execute(void *caller = NULL) {
         Renderer3D *renderer = static_cast<Renderer3D*>(caller);
         textureID = renderer->CreateTexture(internalPixelFormat, pixelFormat, width, height, alpha, repeat, mipmaps, filter, false, compareDepth); // false == multisample
-        if (source) renderer->UpdateTexture(textureID, source, alpha, mipmaps);
         if (texture != boost::intrusive_ptr<Resource<Texture> >()) texture->GetResource()->SetID(textureID);
-        if (source) { SDL_DestroySurface(source); source = 0; }
 
         return true;
       }
@@ -113,7 +109,6 @@ namespace blunted {
       bool mipmaps;
       bool filter;
       bool compareDepth;
-      SDL_Surface *source;
       boost::intrusive_ptr<Resource<Texture> > texture;
 
   };
@@ -131,71 +126,6 @@ namespace blunted {
       }
 
       int textureID;
-
-  };
-
-  class Renderer3DMessage_ResizeTexture : public Command {
-
-    public:
-      Renderer3DMessage_ResizeTexture(boost::intrusive_ptr<Resource<Texture> > texture, SDL_Surface *source, e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, bool alpha = false, bool mipmaps = true) : Command("r3dmsg_ResizeTexture"), texture(texture), internalPixelFormat(internalPixelFormat), pixelFormat(pixelFormat), alpha(alpha), mipmaps(mipmaps) {
-        // copy image so caller doesn't have to wait for update to complete
-        // DAMN YOU SDL! this function won't actually copy right surface, just make a shallow copy instead. that explains a crash i got. fuuufuuuuuu
-        //this->source = SDL_CreateRGBSurfaceFrom(source->pixels, source->w, source->h, 0, source->pitch, 0, 0, 0, 0);
-        // use this hax instead. really SDL, no deep surface copy function? pfff
-        this->source = SDL_ConvertSurfaceAndColorspace(source, source->format, NULL, SDL_COLORSPACE_SRGB, 0);
-        //assert(source->pixels != this->source->pixels);
-      }
-
-    protected:
-      virtual bool Execute(void *caller = NULL) {
-        // resolve the GL id here, on the renderer thread, by which time the async
-        // create message (Renderer3DMessage_CreateTexture, no Wait) has already run
-        // (same queue, FIFO order) — otherwise ResizeTexture(-1) would silently fail
-        int textureID = texture->GetResource()->GetID();
-        if (textureID != -1) static_cast<Renderer3D*>(caller)->ResizeTexture(textureID, source, internalPixelFormat, pixelFormat, alpha, mipmaps);
-
-        SDL_DestroySurface(source);
-
-        return true;
-      }
-
-      boost::intrusive_ptr<Resource<Texture> > texture;
-      SDL_Surface *source;
-      e_InternalPixelFormat internalPixelFormat;
-      e_PixelFormat pixelFormat;
-      bool alpha, mipmaps;
-
-  };
-
-  class Renderer3DMessage_UpdateTexture : public Command {
-
-    public:
-      Renderer3DMessage_UpdateTexture(boost::intrusive_ptr<Resource<Texture> > texture, SDL_Surface *source, bool alpha = false, bool mipmaps = true) : Command("r3dmsg_UpdateTexture"), texture(texture), alpha(alpha), mipmaps(mipmaps) {
-        // copy image so caller doesn't have to wait for update to complete
-        // DAMN YOU SDL! this function won't actually copy right surface, just make a shallow copy instead. that explains a crash i got. fuuufuuuuuu
-        //this->source = SDL_CreateRGBSurfaceFrom(source->pixels, source->w, source->h, 0, source->pitch, 0, 0, 0, 0);
-        // use this hax instead. really SDL, no deep surface copy function? pfff
-        this->source = SDL_ConvertSurfaceAndColorspace(source, source->format, NULL, SDL_COLORSPACE_SRGB, 0);
-        //assert(source->pixels != this->source->pixels);
-      }
-
-    protected:
-      virtual bool Execute(void *caller = NULL) {
-        // the texture may have been created asynchronously (Renderer3DMessage_CreateTexture
-        // without a Wait), so resolve the GL id here, on the renderer thread, by which
-        // time the create message has already run (same queue, FIFO order)
-        int textureID = texture->GetResource()->GetID();
-        if (textureID != -1) static_cast<Renderer3D*>(caller)->UpdateTexture(textureID, source, alpha, mipmaps);
-
-        SDL_DestroySurface(this->source);
-        this->source = 0;
-
-        return true;
-      }
-
-      boost::intrusive_ptr<Resource<Texture> > texture;
-      SDL_Surface *source;
-      bool alpha, mipmaps;
 
   };
 

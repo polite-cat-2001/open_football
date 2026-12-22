@@ -80,16 +80,6 @@ namespace blunted {
 
   };
 
-  class GraphicsTaskCommand_RenderImage2D : public Command {
-
-    public:
-      GraphicsTaskCommand_RenderImage2D() : Command("RenderImage2D") {}
-
-    protected:
-      virtual bool Execute(void *caller = NULL);
-
-  };
-
   class GraphicsTaskCommand_RenderShadowMaps : public Command {
 
     public:
