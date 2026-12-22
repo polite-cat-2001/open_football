@@ -119,6 +119,21 @@ team = {
 - `debug_get_formation(team_id)` отдаёт роли/позиции из живого `TeamData` — им проверяется, что на
   поле расстановка из пакета.
 
+## Карьерный пакет и сетевой кодек (2026-12-22)
+
+- **`TeamCatalog` гидратация:**
+  - `load_team_tactics(team_id)` — точечный rowid-запрос в `teams` (`formation_xml`, `formation_factory_xml`, `tactics_xml`, `tactics_factory_xml`, `short_name`).
+  - `load_match_players_by_ids(ids)` — пакетный rowid-запрос в `players` (`skin_color`, `hair_style`, `hair_color`, `height_m`, `strong_foot`, `base_stat`, `age`, `profile_xml`, `firstname`, `lastname`).
+- **`MatchPackage.build_from_career(catalog, career, ctx, lineups, options, kits)`:** строит пакет версии 1 для карьерного 3D-матча. Отличия от `build()`:
+  - Берёт составы из `CareerSquad.roster(..., true)` (учитывает трансферы `club_deltas` и воспитанников академии `>= 900_000_001`, конвертируемых через `CareerPlayers.to_match_player` с `clampf(height, 1.4, 2.3)` и сохранением `tm_id = 0`).
+  - Добавляет каждому игроку `base_stat`, `fatigue` (`0..100`), `blocked` и `unavailable_reason` (`""|"injury"|"suspension"`); заблокированные игроки всегда остаются в хвосте `reserve` (в т.ч. в `MatchLineup.apply_plan()`).
+  - Добавляет на верхнем уровне `"career": true`, `"rules"` (`allow_draw`, `tiebreak_method`, `is_second_leg`, `leg1_home`, `leg1_away`, `away_goals`, `away_goals_extra_time`) и `"fixture_meta"` (`fixture_id`, `competition_id`, `competition_name`, `round`, `round_label`, `date`, `own_side`), а в `home`/`away` сохраняет `tm_id` клуба для `KitCatalog.kits_for()`.
+- **`CareerPayloadCodec` (`scripts/career/career_payload_codec.gd`):** компактный JSON-кодек для LAN v29 (`e_NetMessage_CareerPayload = 22`, лимит 512 КБ, без данных сейва остальной карьеры):
+  - `encode(pkg)` — сериализует `fixture_meta`, `rules`, `options`, `home`/`away` (`Vector3`/`Vector2` → массивы, `bench_ids`, `fatigue`, `blocked`, `unavailable_reason`).
+  - `decode_teams(json)` — метаданные клубов (`home`/`away`/`own_side`) для `ShellState`, `SideSelectView`, `KitCatalog`.
+  - `decode_lineups(json)` — строит `MatchLineup` обеих команд с `base_stat`, `available`/`injury`/`suspension` без единого запроса к SQLite.
+  - `decode_package(json, local_kits)` — восстанавливает типизированный пакет (`Vector3`/`Vector2`/`int`, `"career": true`, `"rules"`, `"fixture_meta"`) с локально выбранными комплектами форм.
+
 ## Случайная последовательность
 
 C++ больше не тратит `random(1,4)` на выбор цвета кожи при чтении базы (по одному на игрока,
@@ -139,6 +154,7 @@ godot --headless --path . -s res://tests/check_gpf_match_package.gd  # C++: им
 godot --headless --path . -s res://tests/check_prematch_ui.gd        # выбор → хаб → правка состава → матч
 godot --headless --path . -s res://tests/check_prematch_vote.gd      # 2P start vote
 godot --headless --path . -s res://tests/check_match_hub_view.gd     # геометрия/ввод общего хаба
+godot --headless --path . -s res://tests/check_career_match_context.gd # гидратация, карьерный пакет, CareerPayloadCodec, resolve_rules
 ```
 
 Регресс: `check_gpf_match_cycle`, `check_gpf_full_match`, `check_gpf_90_winner`,
