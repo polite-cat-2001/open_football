@@ -328,6 +328,7 @@ func _drop_loader_after_draw() -> void:
 
 func _exit_tree() -> void:
 	_end_loader_now()
+	NetworkMatchAssets.clear()
 	# The runtime node stays under the tree root for the next match; park it stopped.
 	if runtime != null and is_instance_valid(runtime):
 		runtime.stop_match()
