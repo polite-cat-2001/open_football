@@ -86,6 +86,168 @@ func build_from_ids(catalog: TeamCatalog, home_id: int, away_id: int,
 		options, lineups, kits)
 
 
+func build_from_career(catalog: TeamCatalog, career: Career, ctx: Dictionary,
+		lineups: Dictionary = {}, options: Dictionary = {}, kits: Dictionary = {}) -> Dictionary:
+	error = ""
+	if career == null or ctx.is_empty():
+		error = "Career match context is missing."
+		return {}
+	var home_team: Dictionary = ctx.get("home_team", {})
+	var away_team: Dictionary = ctx.get("away_team", {})
+	if home_team.is_empty() or away_team.is_empty():
+		error = "Career match context needs home and away team metadata."
+		return {}
+
+	var home_lineup: MatchLineup = lineups.get("home") if lineups.get("home") is MatchLineup \
+		else ctx.get("home_lineup")
+	var away_lineup: MatchLineup = lineups.get("away") if lineups.get("away") is MatchLineup \
+		else ctx.get("away_lineup")
+	if home_lineup == null or away_lineup == null:
+		error = "Career match context needs home and away lineups."
+		return {}
+
+	var merged_options: Dictionary = (ctx.get("options", {}) as Dictionary).duplicate(true)
+	for key in options:
+		merged_options[key] = options[key]
+
+	var home_kit := _kit_for_side(kits, "home", home_team, 0, {})
+	var away_kit := _kit_for_side(kits, "away", away_team, 1, home_kit)
+	var own_side := str(ctx.get("own_side", "home"))
+	var home := _career_team_package(catalog, career, home_team, home_lineup,
+		"Home", home_kit, own_side == "home",
+		ctx.get("fatigue_home", {}), ctx.get("blocked_home", {}))
+	if not error.is_empty():
+		return {}
+	var away := _career_team_package(catalog, career, away_team, away_lineup,
+		"Away", away_kit, own_side == "away",
+		ctx.get("fatigue_away", {}), ctx.get("blocked_away", {}))
+	if not error.is_empty():
+		return {}
+
+	var fixture: Dictionary = ctx.get("fixture", {})
+	var rules: Dictionary = (ctx.get("rules", {}) as Dictionary).duplicate(true)
+	return {
+		"version": VERSION,
+		"career": true,
+		"options": _options(merged_options),
+		"rules": rules,
+		"fixture_meta": {
+			"fixture_id": str(fixture.get("id", "")),
+			"competition_id": str(ctx.get("competition_id", "")),
+			"competition_name": str(ctx.get("competition_name", "")),
+			"round": int(fixture.get("round", 0)),
+			"round_label": str(ctx.get("round_label", "")),
+			"date": str(fixture.get("date", "")),
+			"own_side": own_side,
+		},
+		"home": home,
+		"away": away,
+	}
+
+
+func _career_team_package(catalog: TeamCatalog, career: Career, team_meta: Dictionary,
+		lineup: MatchLineup, side: String, kit: Dictionary, is_own: bool,
+		fatigue_map: Dictionary, blocked_map: Dictionary) -> Dictionary:
+	var team_id := int(team_meta.get("id", team_meta.get("database_id", 0)))
+	if team_id <= 0:
+		error = "%s team has invalid database id." % side
+		return {}
+	if lineup.team_id != 0 and lineup.team_id != team_id:
+		error = "%s lineup belongs to team %d, not team %d." % [side, lineup.team_id, team_id]
+		return {}
+	var validation := lineup.validate()
+	if not bool(validation.get("ok", false)):
+		error = "%s lineup: %s" % [side, str(validation.get("error", "invalid lineup"))]
+		return {}
+
+	var roster := CareerSquad.roster(catalog, career, str(team_id), true) if catalog != null else []
+	var state_map: Dictionary = career.data.get("player_state", {}) if (is_own and career.data.get("player_state") is Dictionary) else {}
+	var hydrated := CareerMatchContext.hydrate_players_for_match(
+		catalog, career, roster, is_own, fatigue_map, blocked_map, state_map)
+
+	var package_players: Array[Dictionary] = []
+	for lp in lineup.ordered_players():
+		var pid := int(lp.get("id", lp.get("database_id", 0)))
+		var src: Dictionary = hydrated.get(pid, lp)
+		var stats: Dictionary = src.get("stats", {})
+		if stats.is_empty():
+			error = "Player %s has no stats." % str(src.get("name", "?"))
+			return {}
+		var is_blocked := bool(blocked_map.has(pid)) if not blocked_map.is_empty() else bool(src.get("blocked", false))
+		var reason := str(blocked_map.get(pid, src.get("unavailable_reason", "")))
+		package_players.append({
+			"database_id": pid,
+			"first_name": str(src.get("first_name", src.get("firstname", ""))),
+			"last_name": str(src.get("last_name", src.get("lastname", ""))),
+			"role": str(src.get("role", "CM")),
+			"skin_color": int(src.get("skin_color", 1)),
+			"hair_style": str(src.get("hair_style", "short01")),
+			"hair_color": str(src.get("hair_color", "darkblonde")),
+			"height": clampf(float(src.get("height", 1.8)), 1.4, 2.3),
+			"strong_foot": int(src.get("strong_foot", 0)),
+			"tm_id": int(src.get("tm_id", 0)),
+			"shirt_number": int(src.get("shirt_number", -1)),
+			"base_stat": clampf(float(src.get("base_stat", 0.6)), 0.01, 1.0),
+			"fatigue": clampi(int(fatigue_map.get(pid, src.get("fatigue", 100))), 0, 100),
+			"blocked": is_blocked,
+			"unavailable_reason": reason if is_blocked else "",
+			"stats": stats.duplicate(),
+		})
+
+	var package_formation: Array[Dictionary] = []
+	for entry in lineup.formation:
+		package_formation.append({
+			"slot": int(entry.get("slot", 0)),
+			"role": str(entry.get("role", "CM")),
+			"database_position": entry.get("database_position", Vector2.ZERO),
+			"position": entry.get("position", Vector2.ZERO),
+		})
+
+	var tm_id := str(team_meta.get("tm_id", str(team_id)))
+	if tm_id.is_empty():
+		tm_id = str(team_id)
+	var short_name := str(team_meta.get("short_name", team_meta.get("shortname", "")))
+	var bench_ids: Array[int] = []
+	for bid in lineup.bench:
+		bench_ids.append(int(bid))
+	return {
+		"database_id": team_id,
+		"tm_id": tm_id,
+		"league_id": str(team_meta.get("league_id", "")),
+		"country_id": int(team_meta.get("country_id", 0)),
+		"name": str(team_meta.get("name", "")),
+		"short_name": short_name,
+		"league": str(team_meta.get("league", "")),
+		"career_logo": str(team_meta.get("career_logo", "")),
+		"logo_url": _asset_url_once(team_meta.get("logo_url", "")),
+		"kit_url": _asset_url_once(team_meta.get("kit_url", "")),
+		"kit": kit,
+		"color1": _color_vec3(team_meta.get("color1", "")),
+		"color2": _color_vec3(team_meta.get("color2", "")),
+		"formation_xml": str(team_meta.get("formation_xml", "")),
+		"formation_factory_xml": str(team_meta.get("formation_factory_xml", "")),
+		"tactics_xml": str(team_meta.get("tactics_xml", "")),
+		"tactics_factory_xml": str(team_meta.get("tactics_factory_xml", "")),
+		"formation": package_formation,
+		"roles": lineup.roles_to_array(),
+		"bench_ids": bench_ids,
+		"players": package_players,
+	}
+
+
+func _asset_url_once(value) -> String:
+	var text := str(value)
+	if text.begins_with("databases/default/"):
+		return text
+	return _asset_url(text)
+
+
+func _color_vec3(value) -> Vector3:
+	if value is Vector3:
+		return value
+	return _color(value)
+
+
 func _options(options: Dictionary) -> Dictionary:
 	return {
 		"duration": clampf(float(options.get("duration", DEFAULT_OPTIONS["duration"])), 0.0, 2.0),
