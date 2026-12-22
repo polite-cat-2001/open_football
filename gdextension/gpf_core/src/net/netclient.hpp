@@ -2,6 +2,12 @@
 #define _HPP_NETCLIENT
 
 #include <asio.hpp>
+#ifdef GetObject
+#undef GetObject
+#endif
+#ifdef SendMessage
+#undef SendMessage
+#endif
 #include <memory>
 #include <mutex>
 #include <thread>

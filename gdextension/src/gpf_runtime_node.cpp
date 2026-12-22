@@ -194,8 +194,28 @@ bool read_package_team(const Dictionary &source, TeamDataRaw &team, String &erro
     team.formationFactoryXml = to_std_string(value_or(source, "formation_factory_xml"));
     team.tacticsXml = to_std_string(value_or(source, "tactics_xml"));
     team.tacticsFactoryXml = to_std_string(value_or(source, "tactics_factory_xml"));
-    team.color1 = to_blunted((godot::Vector3)value_or(source, "color1", godot::Vector3(0.0, 0.0, 0.0)));
-    team.color2 = to_blunted((godot::Vector3)value_or(source, "color2", godot::Vector3(1.0, 1.0, 1.0)));
+    auto parse_vec3 = [](const Variant &v, const godot::Vector3 &fallback) -> godot::Vector3 {
+        if (v.get_type() == Variant::VECTOR3) return (godot::Vector3)v;
+        if (v.get_type() == Variant::COLOR) {
+            const Color c = (Color)v;
+            return godot::Vector3(c.r, c.g, c.b);
+        }
+        if (v.get_type() == Variant::ARRAY) {
+            const Array a = v;
+            if (a.size() >= 3) return godot::Vector3((double)a[0], (double)a[1], (double)a[2]);
+        }
+        return fallback;
+    };
+    auto parse_vec2 = [](const Variant &v, const godot::Vector2 &fallback) -> godot::Vector2 {
+        if (v.get_type() == Variant::VECTOR2) return (godot::Vector2)v;
+        if (v.get_type() == Variant::ARRAY) {
+            const Array a = v;
+            if (a.size() >= 2) return godot::Vector2((double)a[0], (double)a[1]);
+        }
+        return fallback;
+    };
+    team.color1 = to_blunted(parse_vec3(value_or(source, "color1"), godot::Vector3(0.0, 0.0, 0.0)));
+    team.color2 = to_blunted(parse_vec3(value_or(source, "color2"), godot::Vector3(1.0, 1.0, 1.0)));
 
     const Variant formation_value = value_or(source, "formation");
     if (formation_value.get_type() != Variant::ARRAY) {
@@ -217,9 +237,9 @@ bool read_package_team(const Dictionary &source, TeamDataRaw &team, String &erro
         FormationEntry entry;
         entry.role = GetRoleFromString(to_std_string(value_or(slot, "role", "CM")));
         entry.databasePosition = to_blunted_plane(
-            (Vector2)value_or(slot, "database_position", Vector2(0.0, 0.0)));
+            parse_vec2(value_or(slot, "database_position"), Vector2(0.0, 0.0)));
         entry.position = to_blunted_plane(
-            (Vector2)value_or(slot, "position", Vector2(0.0, 0.0)));
+            parse_vec2(value_or(slot, "position"), Vector2(0.0, 0.0)));
         team.formation.push_back(entry);
     }
 

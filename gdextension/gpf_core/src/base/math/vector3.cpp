@@ -20,6 +20,7 @@
 #include "quaternion.hpp"
 
 #include <cmath>
+#include <ostream>
 
 #include "base/log.hpp"
 
