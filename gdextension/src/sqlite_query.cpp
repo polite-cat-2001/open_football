@@ -177,7 +177,7 @@ void bind_value(sqlite3_stmt *statement, int index, const Variant &value) {
             return;
         case Variant::BOOL:
         case Variant::INT:
-            sqlite3_bind_int64(statement, index, static_cast<sqlite3_int64>(value));
+            sqlite3_bind_int64(statement, index, static_cast<sqlite3_int64>(static_cast<int64_t>(value)));
             return;
         case Variant::FLOAT:
             sqlite3_bind_double(statement, index, static_cast<double>(value));

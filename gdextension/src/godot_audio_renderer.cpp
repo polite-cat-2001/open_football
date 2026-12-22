@@ -95,7 +95,7 @@ public:
 
         bool quit = false;
         while (!quit) {
-            boost::intrusive_ptr<blunted::Command> message = messageQueue.WaitForMessage();
+            blunted::IntrusivePtr<blunted::Command> message = messageQueue.WaitForMessage();
             if (!message->Handle(this)) {
                 quit = true;
             }

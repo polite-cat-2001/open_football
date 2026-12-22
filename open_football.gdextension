@@ -1,7 +1,15 @@
 [configuration]
 entry_symbol = "open_football_gdext_init"
-compatibility_minimum = "4.2"
+compatibility_minimum = "4.7"
 
 [libraries]
-windows.debug = "res://bin/open_football_gdext.dll"
-windows.release = "res://bin/open_football_gdext.dll"
+windows.debug.x86_64 = "res://bin/windows/open_football_gdext.dll"
+windows.release.x86_64 = "res://bin/windows/open_football_gdext.dll"
+linux.debug.x86_64 = "res://bin/linux/libopen_football_gdext.so"
+linux.release.x86_64 = "res://bin/linux/libopen_football_gdext.so"
+macos.debug = "res://bin/macos/libopen_football_gdext.dylib"
+macos.release = "res://bin/macos/libopen_football_gdext.dylib"
+android.debug.arm64 = "res://bin/android/libopen_football_gdext.arm64.so"
+android.release.arm64 = "res://bin/android/libopen_football_gdext.arm64.so"
+ios.debug.arm64 = "res://bin/ios/libopen_football_gdext.xcframework"
+ios.release.arm64 = "res://bin/ios/libopen_football_gdext.xcframework"

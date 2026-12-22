@@ -12,7 +12,7 @@ extends SceneTree
 # MatchSetup, build the paused match, join the mirrored side selection and
 # report the resumed match instead of playing through the lobby.
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/open_football_career/data"
+const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 const GpfHudScript := preload("res://scripts/match/gpf_hud.gd")
 
@@ -231,7 +231,6 @@ func _run(address: String, port: int, running_marker: String = "",
 		return _check(false, "GpfRuntimeNode is not registered")
 	runtime.set("manual_step", true)
 	runtime.set("human_control", false)
-	runtime.set("data_root", DATA_ROOT)
 	if not runtime.set_match_package(package):
 		return _check(false, "client bootstrap package rejected")
 	get_root().add_child(runtime)

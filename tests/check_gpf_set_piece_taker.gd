@@ -6,7 +6,7 @@ extends SceneTree
 #
 # Run:  godot --headless --path . -s res://tests/check_gpf_set_piece_taker.gd
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/open_football_career/data"
+const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 
 var failures: Array[String] = []
@@ -342,7 +342,6 @@ func _check_real_away_runtime() -> void:
 		_check(false, "GpfRuntimeNode is registered")
 		return
 	runtime.set("manual_step", true)
-	runtime.set("data_root", DATA_ROOT)
 	runtime.set_match_package(package)
 	runtime.set_controller_setup([{"side": 1, "kind": "keyboard", "slot": 0}])
 	get_root().add_child(runtime)
