@@ -13,6 +13,8 @@ const SHADER_PATH := "res://shaders/kit_uv.gdshader"
 const SHIRT_Y_END := 419.0 / 1024.0
 const SHORTS_Y_END := 583.0 / 1024.0
 const SLEEVE_HALF_U := 0.145
+const MAX_CUSTOM_TEXTURE_DIM := 2048
+const MIN_RECOMMENDED_DIM := 256
 const PATTERNS := ["plain", "stripes", "halves", "hoops", "sash"]
 const PATTERN_IDS := {
 	"plain": 0,
@@ -25,6 +27,7 @@ const PATTERN_IDS := {
 static var _cache := {}
 static var _materials := {}
 static var _inner_materials := {}
+static var _custom_textures := {}
 static var _base_image: Image = null
 static var _base_loaded := false
 static var _base_texture: Texture2D = null
@@ -55,7 +58,8 @@ static func material_for(kit: Dictionary, shade: float = 1.0) -> ShaderMaterial:
 		return null
 	var is_inner := shade < 0.999
 	var bucket := _inner_materials if is_inner else _materials
-	var key := _key(kit) if not is_inner else "%s|%.2f" % [_key(kit), shade]
+	var base_key := key_for(kit)
+	var key := base_key if not is_inner else "%s|%.2f" % [base_key, shade]
 	if bucket.has(key):
 		return bucket[key]
 	var shader := _load_shader()
@@ -80,6 +84,12 @@ static func material_for(kit: Dictionary, shade: float = 1.0) -> ShaderMaterial:
 	material.set_shader_parameter("pattern", int(PATTERN_IDS.get(pattern, 0)))
 	material.set_shader_parameter("pattern_color",
 		_color(kit.get("pattern_color"), shirt_color))
+	var custom_tex := _resolve_custom_texture(kit)
+	if custom_tex != null:
+		material.set_shader_parameter("has_custom_texture", true)
+		material.set_shader_parameter("custom_texture", custom_tex)
+	else:
+		material.set_shader_parameter("has_custom_texture", false)
 	material.set_shader_parameter("shade_multiplier", shade)
 	bucket[key] = material
 	return material
@@ -134,6 +144,57 @@ static func clear_cache() -> void:
 	_cache.clear()
 	_materials.clear()
 	_inner_materials.clear()
+	_custom_textures.clear()
+
+
+static func _resolve_custom_texture(kit: Dictionary) -> Texture2D:
+	if NetworkMatchAssets.is_active():
+		var net_tid := int(kit.get("team_id", kit.get("_team_id", 0)))
+		var net_kid := str(kit.get("id", ""))
+		if net_tid > 0 and not net_kid.is_empty():
+			var net_tex := NetworkMatchAssets.kit_texture(net_tid, net_kid)
+			if net_tex != null:
+				return net_tex
+	var tex_path := str(kit.get("texture_path", "")).strip_edges()
+	if tex_path.is_empty():
+		return null
+	var mtime := int(kit.get("texture_mtime", 0))
+	return _load_custom_texture(tex_path, mtime)
+
+
+static func _load_custom_texture(path: String, mtime: int) -> Texture2D:
+	var ckey := "%s|%d" % [path, mtime]
+	if _custom_textures.has(ckey):
+		return _custom_textures[ckey]
+	if not FileAccess.file_exists(path):
+		push_warning("KitTexture: custom kit PNG not found: %s" % path)
+		_custom_textures[ckey] = null
+		return null
+	var image := Image.new()
+	var err := image.load(path)
+	if err != OK or image.is_empty():
+		push_warning("KitTexture: failed to load custom kit PNG '%s' (err %d); falling back to procedural kit" % [path, err])
+		_custom_textures[ckey] = null
+		return null
+	var w := image.get_width()
+	var h := image.get_height()
+	if w > MAX_CUSTOM_TEXTURE_DIM or h > MAX_CUSTOM_TEXTURE_DIM:
+		var scale := minf(float(MAX_CUSTOM_TEXTURE_DIM) / float(w), float(MAX_CUSTOM_TEXTURE_DIM) / float(h))
+		var nw := maxi(1, int(round(float(w) * scale)))
+		var nh := maxi(1, int(round(float(h) * scale)))
+		push_warning("KitTexture: custom kit PNG '%s' (%dx%d) exceeds %dpx; downscaling to %dx%d" % [
+			path, w, h, MAX_CUSTOM_TEXTURE_DIM, nw, nh,
+		])
+		image.resize(nw, nh, Image.INTERPOLATE_LANCZOS)
+	elif w < MIN_RECOMMENDED_DIM or h < MIN_RECOMMENDED_DIM or w != h:
+		push_warning("KitTexture: custom kit PNG '%s' has non-standard dimensions (%dx%d; recommended square >= %dpx)" % [
+			path, w, h, MIN_RECOMMENDED_DIM,
+		])
+	image.convert(Image.FORMAT_RGBA8)
+	image.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(image)
+	_custom_textures[ckey] = tex
+	return tex
 
 
 static func _load_shader() -> Shader:
@@ -243,11 +304,22 @@ static func _color(value, fallback: Color) -> Color:
 	return Color.from_string(text, fallback)
 
 
-static func _key(kit: Dictionary) -> String:
-	return "%s|%s|%s|%s|%s" % [
+static func key_for(kit: Dictionary) -> String:
+	var tex_path := str(kit.get("texture_path", ""))
+	var tex_mtime := int(kit.get("texture_mtime", 0))
+	var net_flag := "net1:%s:%s" % [str(kit.get("team_id", kit.get("_team_id", ""))), str(kit.get("id", ""))] \
+		if NetworkMatchAssets.is_active() else "net0"
+	return "%s|%s|%s|%s|%s|%s|%d|%s" % [
 		str(kit.get("shirt", "")),
 		str(kit.get("shorts", "")),
 		str(kit.get("socks", "")),
 		str(kit.get("pattern", "plain")),
 		str(kit.get("pattern_color", "")),
+		tex_path,
+		tex_mtime,
+		net_flag,
 	]
+
+
+static func _key(kit: Dictionary) -> String:
+	return key_for(kit)

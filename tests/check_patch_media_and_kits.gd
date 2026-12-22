@@ -232,6 +232,73 @@ func _run() -> void:
 	_check(_reloaded_revisions.size() == 2 and _reloaded_revisions[1] > _reloaded_revisions[0],
 		"apply_and_reload increments revision and emits patches_reloaded signal")
 
+	# 5. Ticket 08: KitTexture custom PNG shader, gpf_kit_inner shade, >2048px downscale, corrupt PNG fallback, KitThumbnail3D
+	KitTexture.clear_cache()
+	var valid_png := tmp_root.path_join("kit_valid.png")
+	_write_color_png(valid_png, Color(0.8, 0.2, 0.1, 1.0), 512, 512)
+	var kit_custom := {
+		"id": "main",
+		"shirt": "FFFFFF",
+		"shorts": "000000",
+		"socks": "FFFFFF",
+		"pattern": "plain",
+		"texture_path": valid_png,
+		"texture_mtime": 1001,
+	}
+	var key_a := KitTexture.key_for(kit_custom)
+	var kit_custom_b := kit_custom.duplicate()
+	kit_custom_b["texture_mtime"] = 1002
+	_check(key_a != KitTexture.key_for(kit_custom_b),
+		"KitTexture.key_for differentiates texture_mtime")
+
+	var mat_outer := KitTexture.material_for(kit_custom, 1.0)
+	_check(mat_outer != null and bool(mat_outer.get_shader_parameter("has_custom_texture")) == true \
+			and mat_outer.get_shader_parameter("custom_texture") is Texture2D \
+			and is_equal_approx(float(mat_outer.get_shader_parameter("shade_multiplier")), 1.0),
+		"KitTexture.material_for binds custom_texture with has_custom_texture=true")
+	var mat_inner := KitTexture.material_for(kit_custom, 0.38)
+	_check(mat_inner != null and bool(mat_inner.get_shader_parameter("has_custom_texture")) == true \
+			and is_equal_approx(float(mat_inner.get_shader_parameter("shade_multiplier")), 0.38),
+		"KitTexture.material_for preserves custom_texture on gpf_kit_inner (shade=0.38)")
+
+	# Oversized PNG (>2048px) auto-downscales into <=2048px
+	var big_png := tmp_root.path_join("kit_big.png")
+	_write_color_png(big_png, Color(0.2, 0.7, 0.3, 1.0), 2560, 2560)
+	var kit_big := kit_custom.duplicate()
+	kit_big["texture_path"] = big_png
+	kit_big["texture_mtime"] = 2001
+	var mat_big := KitTexture.material_for(kit_big)
+	var tex_big: Texture2D = mat_big.get_shader_parameter("custom_texture") if mat_big != null else null
+	_check(tex_big != null and tex_big.get_width() <= 2048 and tex_big.get_height() <= 2048,
+		"KitTexture downscales oversized PNG (2560x2560) to <= 2048px (got %dx%d)" % [
+			tex_big.get_width() if tex_big != null else -1,
+			tex_big.get_height() if tex_big != null else -1,
+		])
+
+	# Corrupt PNG falls back to procedural kit without crash
+	var bad_png := tmp_root.path_join("kit_corrupt.png")
+	_write_text(bad_png, "not a valid png file at all")
+	var kit_bad := kit_custom.duplicate()
+	kit_bad["texture_path"] = bad_png
+	kit_bad["texture_mtime"] = 3001
+	var mat_bad := KitTexture.material_for(kit_bad)
+	_check(mat_bad != null and bool(mat_bad.get_shader_parameter("has_custom_texture")) == false,
+		"KitTexture falls back to procedural kit on corrupt PNG")
+
+	KitTexture.clear_cache()
+	_check(KitTexture._custom_textures.is_empty() and KitTexture._materials.is_empty(),
+		"KitTexture.clear_cache empties custom textures and materials")
+
+	# KitThumbnail3D headless safety + cancel + clear_cache
+	var thumb_owner := Node.new()
+	var thumb_res := KitThumbnail3D.request(kit_custom, func(_t, _k): pass, thumb_owner)
+	_check(thumb_res == null and KitThumbnail3D.pending_count() == 0,
+		"KitThumbnail3D returns null in headless without queuing SubViewport work")
+	KitThumbnail3D.cancel(thumb_owner)
+	KitThumbnail3D.clear_cache()
+	_check(KitThumbnail3D.cache_size() == 0, "KitThumbnail3D.clear_cache succeeds cleanly")
+	thumb_owner.free()
+
 	# Cleanup
 	PatchRegistry.shared().patches_reloaded.disconnect(_on_patches_reloaded)
 	PatchRegistry.set_root_override("")
