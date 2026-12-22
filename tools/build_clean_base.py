@@ -353,14 +353,180 @@ LEGAL_TOKENS = {
     "bk", "aik", "ff", "ik", "gif", "gf", "ob", "agf", "ab", "hb", "ue",
     "ce", "asd", "usd", "ssd", "vv", "rksv", "nec", "az", "ado", "pec",
     "nac", "rkc", "vvv", "sbv", "hfc", "wsg", "scr", "gak", "ks", "lks",
-    "mks", "gks", "rks", "zks", "csm", "ofk", "kfc", "mfk", "fa", "club", "clube",
-    "futebol", "futbol", "football", "foot-ball", "foot", "ball", "calcio",
-    "deportivo", "deportiva", "deportes", "esportiu", "esportiva",
-    "atletico", "atlético", "athletico", "esporte", "fotball", "fotboll",
-    "fodbold", "futbolo", "akademija",
-    "sport", "sociedade", "regatas", "balompie", "balompié", "de", "del",
-    "da", "do", "dos", "das", "la", "le", "les", "el", "los", "las", "e",
-    "y", "and", "und", "et", "der", "den", "van", "von", "zu", "al",
+    "mks", "gks", "rks", "zks", "csm", "ofk", "kfc", "mfk", "fa", "kf",
+    "nd", "es", "rfc", "asc", "ifk", "il", "umf", "cska", "ska", "cfr",
+    "fcv", "acsc", "lnz", "imt", "mtk", "eto", "ae", "aek", "paok", "ofi",
+    "pas", "fcsb", "lask", "wac", "wks", "ksp", "bks", "mzks", "cwks",
+    "kfum", "hif", "dif", "rfk", "gfk", "sfk", "zfk", "kfk", "tj", "vfr",
+    "vfc", "vfv", "fv", "tv", "djk", "asv", "bsv", "csv", "esv", "gsv",
+    "hsv", "ksv", "lsv", "nsv", "rsv", "usv", "vsv", "wsv", "gsd", "apd",
+    "pol", "osk", "uta", "aif", "is", "tc", "te", "vsc", "bvsc", "dvsc",
+    "ftc", "ute", "zte", "hd", "jef", "usm", "js", "mc", "rs", "far",
+    "ess", "css", "cab", "sa", "hk", "kr", "ka", "fh", "ibv", "ia", "nsi",
+    "ak", "bfc", "fci", "sv", "spg",
+    "club", "clube", "futebol", "futbol", "football", "foot-ball", "foot",
+    "ball", "calcio", "deportivo", "deportiva", "deportes", "esportiu",
+    "esportiva", "atletico", "atlético", "athletico", "esporte", "fotball",
+    "fotboll", "fodbold", "fodboldklub", "futbolo", "akademija", "akademia",
+    "akademie", "academia", "sport", "sports", "sociedade", "sociedad",
+    "societa", "regatas", "balompie", "balompié", "associacao", "asociacion",
+    "agrupacion", "agrupacao", "gremio", "uniao", "union", "unie", "sporting",
+    "racing", "olympique", "olympic", "stade", "real", "royal", "koninklijke",
+    "inter", "internacional", "internazionale", "athletic", "sportivo",
+    "sportiva", "sportif", "sportive", "sportverein", "spielvereinigung",
+    "turnverein", "rasenballsport", "ballspielverein", "boldklub", "boldklubben",
+    "idrettslag", "idrottsforening", "palloseura", "jalkapalloklubi",
+    "jalkapalloseura", "voetbal", "voetbalclub", "voetbalvereniging",
+    "labdarugo", "nogometni", "fudbalski", "futbolni", "futbolnyi",
+    "pilkarski", "klub", "klubu", "klubi", "klubb", "klubben", "verein",
+    "girondins", "elite",
+    "de", "del", "da", "do", "dos", "das", "la", "le", "les", "el", "los",
+    "las", "e", "y", "and", "und", "et", "der", "van", "von", "zu",
+}
+
+# Club society / brand / historical prefixes that precede a city name (stripped
+# ONLY while at least one other token remains, so the city survives).
+CLUB_BRAND_PREFIXES = {
+    # Post-Soviet / Russia / Ukraine / Belarus / CIS
+    "dinamo", "dynamo", "spartak", "sparta", "slavia", "slovan",
+    "lokomotiv", "lokomotiva", "lokomotive", "torpedo", "zenit", "rubin",
+    "fakel", "baltika", "akron", "akhmat", "rodina", "krylya", "sovetov",
+    "rotor", "shinnik", "neftekhimik", "tekstilshchik", "kamaz", "enisey",
+    "yenisey", "ural", "volga", "veles", "sokol", "chernomorets", "chornomorets",
+    "arsenal", "shakhtar", "shakhter", "shakhtyor", "karpaty", "kolos",
+    "kryvbas", "veres", "bukovyna", "vorskla", "zorya", "metalist", "obolon",
+    "polissya", "epitsentr", "livyi", "bereg", "metallurg", "metalurg",
+    "neftchi", "naft", "traktor", "tractor", "khimik", "avangard", "zvezda",
+    "luch", "vityaz", "chaika", "chayka", "stroitel", "energia", "energie",
+    "energetik", "druzhba", "mashuk", "salyut", "salut", "iskra", "meteor",
+    "kristall", "almaz", "gornyak", "belshina", "naftan", "neman", "isloch",
+    "bate", "kairat", "ordabasy", "tobol", "zhetysu", "kaisar", "kyzylzhar",
+    "qarabag", "sabah", "sabail", "zira", "turan", "pakhtakor", "bunyodkor",
+    "nasaf", "navbahor", "sheriff", "zimbru", "petrocub", "milsami",
+    "pyunik", "ararat", "urartu", "noah", "alashkert", "shirak",
+    "zalgiris", "riteriai", "suduva", "banga", "flora", "levadia", "kalju",
+    # Germany / Austria / Switzerland
+    "arminia", "eintracht", "borussia", "werder", "hertha", "holstein",
+    "greuther", "fortuna", "hansa", "alemannia", "preussen", "waldhof",
+    "viktoria", "victoria", "erzgebirge", "jahn", "kickers", "wacker",
+    "sturm", "rapid", "austria", "admira", "blau-weiss", "rot-weiss",
+    "schwarz-weiss", "grasshopper", "servette", "young", "boys",
+    # Poland / Czechia / Slovakia
+    "gornik", "jagiellonia", "korona", "lech", "legia", "motor", "piast",
+    "pogon", "radomiak", "rakow", "slask", "widzew", "wieczysta", "wisla",
+    "stal", "zaglebie", "miedz", "arka", "lechia", "ruch", "polonia",
+    "odra", "chrobry", "termalica", "sandecja", "puszcza", "podbeskidzie",
+    "resovia", "hutnik", "banik", "bohemians", "dukla", "sigma", "zbrojovka",
+    "artis",
+    # Balkans / Romania / Bulgaria / Hungary / Greece / Turkey
+    "hajduk", "slaven", "belupo", "partizan", "radnicki", "radnik",
+    "vojvodina", "zeleznicar", "zeljeznicar", "macva", "mladost", "napredak",
+    "javor", "proleter", "metalac", "kolubara", "zrinjski", "borac", "sloboda",
+    "olimpija", "sutjeska", "buducnost", "vardar", "shkendija", "rabotnicki",
+    "arda", "botev", "cherno", "more", "dunav", "levski", "ludogorets",
+    "septemvri", "beroe", "pirin", "hebar", "etar", "corvinul", "universitatea",
+    "politehnica", "farul", "petrolul", "otelul", "sepsi", "gloria",
+    "csikszereda", "unirea", "viitorul", "astra", "chindia", "concordia",
+    "aris", "atromitos", "iraklis", "apollon", "asteras", "panathinaikos",
+    "olympiacos", "olympiakos", "genclerbirligi", "omonia", "anorthosis",
+    # Netherlands / Belgium / Portugal / Italy / Spain / France
+    "excelsior", "heracles", "feyenoord", "ajax", "willem", "cambuur",
+    "cercle", "estrela", "academico", "academica", "juventus", "virtus",
+    "audace", "nuova", "vis", "aurora", "oud-heverlee", "zulte",
+    # Japan
+    "avispa", "cerezo", "fagiano", "gamba", "sanfrecce", "v-varen", "vissel",
+    "jubilo", "montedio", "roasso", "vegalta", "ventforet", "zweigen",
+    "sagan", "albirex", "consadole", "renofa", "thespakusatsu", "giravanz",
+    "gainare", "kataller", "vanraure", "kamatamare", "tegevajaro",
+    # Israel / Middle East / Americas / Scandinavia
+    "hapoel", "maccabi", "beitar", "ironi", "sektzia", "bnei",
+    "kfum-kameratene", "kameratene", "red", "star",
+    "universidad", "independiente", "estudiantes", "gimnasia", "defensa",
+    "talleres", "instituto", "huracan", "argentinos", "central",
+}
+
+# Club nickname suffixes that follow a city name (stripped while len(tokens) > 1).
+CLUB_NICKNAME_SUFFIXES = {
+    "united", "city", "town", "rovers", "wanderers", "albion", "county",
+    "forest", "palace", "hotspur", "rangers", "thistle", "wednesday",
+    "argyle", "orient", "victory", "glory", "roar", "phoenix", "jets",
+    "sounders", "timbers", "galaxy", "fire", "rapids", "crew", "revolution",
+    "earthquakes", "whitecaps", "impact", "steelers", "bluewings", "motors",
+    "citizen", "antlers", "reysol", "frontale", "sanga", "zelvia",
+    "hollyhock", "grampus", "s-pulse", "verdy", "marinos", "diamonds",
+    "stars", "arrows", "chiefs", "pirates", "sundowns", "tigers", "lions",
+    "eagles", "wolves", "bears", "dragons", "spartacus", "praia",
+    "juniors", "boys", "youth", "amateurs", "park", "vale", "villa",
+    "harriers", "alexandra", "stanley", "dons", "mariners", "shrimps",
+    "warriors", "knights", "kings", "royals", "saints", "angels", "devils",
+    "bulls", "hawks", "falcons", "sharks", "dolphins", "panthers", "cougars",
+    "wildcats", "raiders", "strikers", "dynamite", "lightning", "thunder",
+    "storm", "wave", "breakers", "force", "fury", "spirit", "pride", "reign",
+    "courage", "current", "thorns", "loons", "f", "old",
+    "kickers", "central", "fortuna", "universidad",
+    "red", "black", "white", "blue", "green", "yellow", "gold",
+}
+
+# Countries where "<City> <ClubNickname>" (city-first) is the dominant naming order.
+CITY_FIRST_COUNTRIES = {
+    "england", "scotland", "wales", "northern ireland", "ireland",
+    "united states", "canada", "australia", "new zealand", "south africa",
+    "korea, south", "south korea", "china", "india", "malaysia",
+    "singapore", "thailand", "indonesia", "vietnam", "philippines",
+    "hong kong", "nigeria", "ghana", "kenya", "zambia", "zimbabwe",
+}
+
+# Leading words that belong to a two-word city name (e.g. "Nizhniy Novgorod",
+# "Novi Sad", "St. Gallen", "Naberezhnye Chelny", "Kryvyi Rig", "Mlada Boleslav").
+MULTI_WORD_CITY_PREFIXES = {
+    "st", "st.", "saint", "sainte", "sankt", "san", "santa", "santo", "sao",
+    "sf", "sf.", "novi", "novy", "new", "nizhniy", "nizhny", "veliky",
+    "velikiy", "velika", "veliko", "naberezhnye", "kryvyi", "krivoy",
+    "belo", "porto", "rio", "las", "los", "kuala", "ho", "tel", "beer",
+    "kiryat", "mlada", "hradec", "ceske", "banska", "dunajska", "zlate",
+    "stara", "targu", "piatra", "miercurea", "sfantu", "den", "bad",
+    "neu", "alt", "ober", "unter", "gross", "klein", "west", "east",
+    "north", "south", "upper", "lower", "great", "little", "mount",
+    "fort", "port", "cape", "hong", "buenos", "costa", "puerto",
+    "ciudad", "villa", "valle", "monte", "campo", "ponta", "vila",
+    "nova", "novo", "alta", "alto", "baja", "sierra", "cabo", "playa",
+    "isla", "banja", "siroki", "gornji", "donji", "sremska", "backa",
+    "bielsko", "gorzow", "zielona", "jelenia", "nowy", "stary", "nowa",
+    "stalowa", "ruda", "tarnowskie", "jastrzebie", "milton", "crystal",
+    "salt", "kansas", "la", "le", "el",
+}
+
+CITY_DEMONYM_MAP = {
+    "grazer": "Graz",
+    "karlsruher": "Karlsruhe",
+    "wolfsberger": "Wolfsberg",
+    "hamburger": "Hamburg",
+    "chemnitzer": "Chemnitz",
+    "hallescher": "Halle",
+    "dresdner": "Dresden",
+    "berliner": "Berlin",
+    "wiener": "Vienna",
+    "munchner": "Munich",
+    "nurnberger": "Nuremberg",
+    "frankfurter": "Frankfurt",
+    "kolner": "Koln",
+    "linzer": "Linz",
+    "salzburger": "Salzburg",
+    "aachener": "Aachen",
+    "bielefelder": "Bielefeld",
+    "stuttgarter": "Stuttgart",
+    "wurzburger": "Wurzburg",
+    "debreceni": "Debrecen",
+    "paksi": "Paks",
+    "zalaegerszegi": "Zalaegerszeg",
+    "szombathelyi": "Szombathely",
+    "kecskemeti": "Kecskemet",
+    "gyori": "Gyor",
+    "fehervari": "Fehervar",
+    "diosgyori": "Miskolc",
+    "sint-truidense": "Sint-Truiden",
+    "aalesunds": "Aalesund",
+    "halmstads": "Halmstad",
 }
 
 NEUTRAL_CLUB_SUFFIXES = [
@@ -432,28 +598,104 @@ def _make_shortname(name: str, team_id: int) -> str:
 
 
 def _extract_reserve_tag(orig_name: str) -> tuple[str, str]:
-    m = re.search(r"\s+(U-?(?:17|18|19|20|21|23)|II|III|IV|B)\s*$", orig_name)
+    s = orig_name.strip()
+    if re.match(r"^Jong\s+", s, flags=re.I):
+        return re.sub(r"^Jong\s+", "", s, flags=re.I).strip(), "U21"
+    m = re.search(
+        r"\s+(U-?(?:17|18|19|20|21|22|23)|Sub-?(?:17|18|19|20|21|22|23)|II|III|IV|B|C|2|Reserves?|Primavera)\s*$",
+        s,
+        flags=re.I,
+    )
     if m:
-        return orig_name[: m.start()].strip(), m.group(1).replace("-", "")
-    return orig_name, ""
+        tag = m.group(1).replace("-", "")
+        low = tag.lower()
+        if low.startswith("sub"):
+            tag = "U" + tag[3:]
+        elif low in ("reserve", "reserves"):
+            tag = "B"
+        elif low == "primavera":
+            tag = "U19"
+        elif low == "2":
+            tag = "II"
+        else:
+            tag = tag.upper()
+        return s[: m.start()].strip(), tag
+    return s, ""
+
+
+def _normalize_city_token(token: str) -> str:
+    low = strip_accents(token).lower()
+    if low in CITY_DEMONYM_MAP:
+        return CITY_DEMONYM_MAP[low]
+    # Turkish "-spor" clubs (Alanyaspor -> Alanya, Konyaspor -> Konya, Rizespor -> Rize)
+    if low.endswith("spor") and len(token) >= 7:
+        return token[:-4]
+    # Slash-separated club names like "Bodø/Glimt" -> keep the city half ("Bodø")
+    if "/" in token:
+        left = token.split("/", 1)[0].strip()
+        if len(left) >= 3:
+            return left
+    # "-Sport" hyphenated suffix like "Lausanne-Sport" -> "Lausanne"
+    if low.endswith("-sport") and len(token) > 8:
+        return token[:-6]
+    return token
 
 
 def _strip_brands_and_legal(raw: str) -> list[str]:
     text = raw
+    # Strip short 2-3 letter state/region abbreviations like (PA), (SP), (SdE),
+    # while keeping real city names in parentheses like (Río Cuarto), (Chivilcoy).
+    text = re.sub(r"\(\s*[A-Za-z]{2,3}\s*\)", " ", text)
     text = re.sub(r"\bolympic\b", "Olympia", text, flags=re.I)
     for pat in BRAND_STOP_PATTERNS:
         text = re.sub(pat, " ", text, flags=re.I)
-    # Remove leading numeric prefixes like 1.FC, 1.FSV, 1.
+    # Remove leading/standalone numeric prefixes & founding years (1.FC, 1899, 1904, 05, 96)
     text = re.sub(r"\b\d+\.?\s*", " ", text)
-    # Remove punctuation except apostrophes and hyphens inside words
-    text = re.sub(r"[()\"',./&]+", " ", text)
+    # Remove punctuation except apostrophes, hyphens, and slashes inside words
+    text = re.sub(r"[()\"',.&]+", " ", text)
     tokens = [t.strip("-") for t in text.split() if t.strip("-")]
-    kept = [
-        t for t in tokens
-        if strip_accents(t).lower() not in LEGAL_TOKENS
-        and not re.fullmatch(r"\d+", t)
-    ]
+    kept: list[str] = []
+    for t in tokens:
+        t = _normalize_city_token(t)
+        low = strip_accents(t).lower()
+        if not t or low in LEGAL_TOKENS or re.fullmatch(r"\d+", t):
+            continue
+        kept.append(t)
     return kept
+
+
+def _extract_city_core(tokens: list[str], country_name: str, tid: int) -> str:
+    if not tokens:
+        return f"Metro {tid % 900 + 100}"
+    work = list(tokens)
+    # Strip trailing/leading 2-4 letter ALL-CAPS club acronyms (FCO, HSC, AF, SAD, VTK, PSM, SHB, etc.)
+    while len(work) > 1 and re.fullmatch(r"[A-Z]{2,4}", work[-1]):
+        work.pop()
+    while len(work) > 1 and re.fullmatch(r"[A-Z]{2,4}", work[0]):
+        work.pop(0)
+    # Strip trailing English/world nickname suffixes while another token remains
+    while len(work) > 1 and strip_accents(work[-1]).lower() in CLUB_NICKNAME_SUFFIXES:
+        work.pop()
+    # Strip leading sports-society / club-brand words while another token remains
+    while len(work) > 1 and strip_accents(work[0]).lower() in CLUB_BRAND_PREFIXES:
+        work.pop(0)
+    # One more pass in case stripping exposed another trailing acronym/suffix
+    while len(work) > 1 and (
+        re.fullmatch(r"[A-Z]{2,4}", work[-1])
+        or strip_accents(work[-1]).lower() in CLUB_NICKNAME_SUFFIXES
+    ):
+        work.pop()
+    if len(work) == 1:
+        return work[0]
+    city_first = strip_accents(country_name).lower() in CITY_FIRST_COUNTRIES
+    if city_first:
+        if strip_accents(work[0]).lower() in MULTI_WORD_CITY_PREFIXES:
+            return f"{work[0]} {work[1]}"
+        return work[0]
+    # City-last convention (Russia, Eastern/Central/Southern/Northern Europe, Balkans, Japan, LatAm, etc.)
+    if strip_accents(work[-2]).lower() in MULTI_WORD_CITY_PREFIXES:
+        return f"{work[-2]} {work[-1]}"
+    return work[-1]
 
 
 def generate_clean_clubs(
@@ -467,10 +709,25 @@ def generate_clean_clubs(
     # Sort deterministically by (league_id, id)
     sorted_teams = sorted(teams_rows, key=lambda r: (str(r["league_id"]), int(r["id"])))
 
+    # Index curated parent club names by normalized original name so reserve/youth
+    # sides (e.g. "Hertha BSC II", "Arsenal FC U21", "Juventus Primavera") inherit
+    # their parent's curated city name automatically.
+    curated_by_orig: dict[str, dict[str, str]] = {}
+    for row in sorted_teams:
+        tid_s = str(int(row["id"]))
+        if tid_s in clubs_map:
+            key = norm_key(str(row.get("name") or ""))
+            if key:
+                curated_by_orig[key] = clubs_map[tid_s]
+            stem_k = norm_key(" ".join(_strip_brands_and_legal(str(row.get("name") or ""))))
+            if stem_k and stem_k not in curated_by_orig:
+                curated_by_orig[stem_k] = clubs_map[tid_s]
+
     for row in sorted_teams:
         tid = int(row["id"])
         lid = str(row["league_id"])
         orig = str(row["name"] or "")
+        country_name = str(row.get("country_name") or "")
         c1 = str(row.get("color1") or "")
         c2 = str(row.get("color2") or "")
         used = used_per_league.setdefault(lid, set())
@@ -484,21 +741,26 @@ def generate_clean_clubs(
             continue
 
         curated = clubs_map.get(str(tid))
+        if not curated:
+            stem_raw_chk, reserve_tag_chk = _extract_reserve_tag(orig)
+            if reserve_tag_chk:
+                parent_cur = curated_by_orig.get(norm_key(stem_raw_chk))
+                if not parent_cur:
+                    parent_cur = curated_by_orig.get(
+                        norm_key(" ".join(_strip_brands_and_legal(stem_raw_chk)))
+                    )
+                if parent_cur:
+                    curated = {
+                        "name": f"{parent_cur['name']} {reserve_tag_chk}",
+                        "shortname": parent_cur.get("shortname", ""),
+                    }
         if curated:
             cname = curated["name"]
             short = curated.get("shortname") or _make_shortname(cname, tid)
         else:
             stem_raw, reserve_tag = _extract_reserve_tag(orig)
             tokens = _strip_brands_and_legal(stem_raw)
-
-            # Pick 1-2 geographic/core tokens
-            if len(tokens) >= 2:
-                # Prefer the token most likely to be a place/base word (up to 2 words)
-                core = " ".join(tokens[:2]) if len(tokens[0]) <= 3 else tokens[0]
-            elif len(tokens) == 1:
-                core = tokens[0]
-            else:
-                core = f"Metro {tid % 900 + 100}"
+            core = _extract_city_core(tokens, country_name, tid)
 
             # Clean accents slightly? Keep readable ASCII-safe or clean Unicode; keep ASCII-friendly core
             color1_w = color_word_from_hex(c1)
