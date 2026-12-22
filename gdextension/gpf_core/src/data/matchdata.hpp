@@ -11,6 +11,17 @@
 
 #include "teamdata.hpp"
 
+struct MatchRules {
+  bool strictRules = false;          // false = legacy Quick Match (choice at 90')
+  bool allowDraw = true;             // true = draw at 90' ends match
+  int tiebreakMethod = 0;            // 0 = none, 1 = extra_time_pens, 2 = pens
+  bool isSecondLeg = false;
+  int leg1Home = 0;                  // team0 goals in leg 1 (away)
+  int leg1Away = 0;                  // team1 goals in leg 1 (home)
+  bool awayGoals = false;
+  bool awayGoalsExtraTime = true;
+};
+
 class MatchData {
 
   public:
@@ -36,6 +47,9 @@ class MatchData {
     void AddShot(int teamID) { shots[teamID] += 1; }
     int GetShots(int teamID) { return shots[teamID]; }
 
+    void SetMatchRules(const MatchRules &value) { rules = value; }
+    const MatchRules &GetMatchRules() const { return rules; }
+
   protected:
     void Init();
 
@@ -48,6 +62,7 @@ class MatchData {
     unsigned long possessionTime_ms[2];
     float possession60seconds; // -600 to 600 for possession of team 1 / 2 respectively
     int shots[2];
+    MatchRules rules;
 
 };
 

@@ -85,8 +85,8 @@ void TriggerEmotion(int emotionType, int madeGoal) { CastHumanoid()->ForceEmotio
     void Put2D();
     void Hide2D();
 
-    void GiveYellowCard(unsigned long giveTime_ms) { cards++; cardEffectiveTime_ms = giveTime_ms; }
-    void GiveRedCard(unsigned long giveTime_ms) { cards += 3; cardEffectiveTime_ms = giveTime_ms; }
+    void GiveYellowCard(unsigned long giveTime_ms);
+    void GiveRedCard(unsigned long giveTime_ms);
     int GetCards() const { return cards; }
 
     void ProcessState(EnvState *state);

@@ -439,6 +439,23 @@ void Player::Put2D() {
 void Player::Hide2D() {
 }
 
+void Player::GiveYellowCard(unsigned long giveTime_ms) {
+  cards++;
+  cardEffectiveTime_ms = giveTime_ms;
+  if (match && playerData) {
+    match->RecordCard(team ? team->GetID() : 0, playerData->GetDatabaseID(),
+                      cards == 1 ? "yellow" : "yellow_red");
+  }
+}
+
+void Player::GiveRedCard(unsigned long giveTime_ms) {
+  cards += 3;
+  cardEffectiveTime_ms = giveTime_ms;
+  if (match && playerData) {
+    match->RecordCard(team ? team->GetID() : 0, playerData->GetDatabaseID(), "red");
+  }
+}
+
 void Player::SendOff() {
   float x = random(0, 3);
   std::string message;

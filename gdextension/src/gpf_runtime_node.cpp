@@ -165,6 +165,9 @@ bool read_package_player(const Dictionary &source, PlayerDataRaw &player, String
     // The package carries the database base stat; the overall shown in the
     // squad/order screens reads it back through GetRaw().baseStat.
     player.baseStat = (float)(double)value_or(source, "base_stat", 0.0);
+    const double fatigue_pct = (double)value_or(source, "fatigue", 100.0);
+    player.initialFatigue = std::clamp((float)(fatigue_pct / 100.0), 0.05f, 1.0f);
+    player.blocked = (bool)value_or(source, "blocked", false);
 
     const Variant stats_value = value_or(source, "stats");
     if (stats_value.get_type() != Variant::DICTIONARY) {
@@ -309,6 +312,8 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("finish_match_build"), &GpfRuntimeNode::finish_match_build);
     ClassDB::bind_method(D_METHOD("set_match_package", "package"), &GpfRuntimeNode::set_match_package);
     ClassDB::bind_method(D_METHOD("has_match_package"), &GpfRuntimeNode::has_match_package);
+    ClassDB::bind_method(D_METHOD("clear_prematch_plan_data"), &GpfRuntimeNode::clear_prematch_plan_data);
+    ClassDB::bind_method(D_METHOD("get_match_report"), &GpfRuntimeNode::get_match_report);
     ClassDB::bind_method(D_METHOD("set_gameplay_settings", "values"), &GpfRuntimeNode::set_gameplay_settings);
     ClassDB::bind_method(D_METHOD("set_camera_settings", "values"), &GpfRuntimeNode::set_camera_settings);
     ClassDB::bind_method(D_METHOD("set_gamepad_settings", "values"), &GpfRuntimeNode::set_gamepad_settings);
@@ -395,6 +400,8 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("debug_set_ball", "position", "momentum"), &GpfRuntimeNode::debug_set_ball);
     ClassDB::bind_method(D_METHOD("debug_set_last_touch_team", "team_id"), &GpfRuntimeNode::debug_set_last_touch_team);
     ClassDB::bind_method(D_METHOD("debug_give_yellow_card", "team_id", "prefer_goalie"), &GpfRuntimeNode::debug_give_yellow_card, DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("debug_give_red_card", "team_id", "prefer_goalie"), &GpfRuntimeNode::debug_give_red_card, DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("debug_simulate_touch", "team_id", "player_slot", "touch_type"), &GpfRuntimeNode::debug_simulate_touch);
     ClassDB::bind_method(D_METHOD("debug_spam_message", "text", "time_ms"), &GpfRuntimeNode::debug_spam_message);
     ClassDB::bind_method(D_METHOD("debug_force_set_piece", "set_piece_type", "team_id"), &GpfRuntimeNode::debug_force_set_piece);
     ClassDB::bind_method(D_METHOD("debug_force_shootout"), &GpfRuntimeNode::debug_force_shootout);
@@ -1220,6 +1227,29 @@ bool GpfRuntimeNode::set_match_package(const Dictionary &package) {
     }
     package_duration = std::clamp(duration, 0.0f, 2.0f);
     package_difficulty = std::clamp(difficulty, 0.0f, 1.0f);
+    package_rules = MatchRules{};
+    const Variant rules_value = value_or(package, "rules");
+    if (rules_value.get_type() == Variant::DICTIONARY) {
+        const Dictionary rules_dict = rules_value;
+        if (!rules_dict.is_empty()) {
+            package_rules.strictRules = true;
+            package_rules.allowDraw = (bool)value_or(rules_dict, "allow_draw", true);
+            const Variant tb_val = value_or(rules_dict, "tiebreak_method", "none");
+            if (tb_val.get_type() == Variant::INT) {
+                package_rules.tiebreakMethod = (int)tb_val;
+            } else {
+                const String tb_str = String(tb_val).strip_edges().to_lower();
+                if (tb_str == "pens") package_rules.tiebreakMethod = 2;
+                else if (tb_str == "extra_time_pens" || tb_str == "golden_goal") package_rules.tiebreakMethod = 1;
+                else package_rules.tiebreakMethod = 0;
+            }
+            package_rules.isSecondLeg = (bool)value_or(rules_dict, "is_second_leg", false);
+            package_rules.leg1Home = (int)value_or(rules_dict, "leg1_home", 0);
+            package_rules.leg1Away = (int)value_or(rules_dict, "leg1_away", 0);
+            package_rules.awayGoals = (bool)value_or(rules_dict, "away_goals", false);
+            package_rules.awayGoalsExtraTime = (bool)value_or(rules_dict, "away_goals_extra_time", true);
+        }
+    }
     match_package_ready = true;
 
     // The pre-match hub edits MatchData, not the raw package. Build it as soon
@@ -1246,11 +1276,13 @@ void GpfRuntimeNode::ensure_prematch_plan_data() {
         // start sends the package again). Replace only on a different fixture.
         if (prematch_plan_data->GetTeamData(0)->GetDatabaseID() == match_package[0].databaseID &&
             prematch_plan_data->GetTeamData(1)->GetDatabaseID() == match_package[1].databaseID) {
+            prematch_plan_data->SetMatchRules(package_rules);
             return;
         }
         clear_prematch_plan_data();
     }
     MatchData *data = new MatchData(match_package[0], match_package[1]);
+    data->SetMatchRules(package_rules);
     for (int team = 0; team < 2; ++team) {
         for (int role = 0; role < e_TeamRole_SIZE; ++role) {
             if (package_roles[team][role] >= 0) {
@@ -1451,9 +1483,11 @@ bool GpfRuntimeNode::start_match_prepare() {
     // fresh one only for paths that never created the pre-match state.
     MatchData *match_data = prematch_plan_data;
     if (match_data) {
+        match_data->SetMatchRules(package_rules);
         prematch_plan_data = nullptr; // Match now owns it.
     } else {
         match_data = new MatchData(match_package[0], match_package[1]);
+        match_data->SetMatchRules(package_rules);
         for (int team = 0; team < 2; ++team) {
             for (int role = 0; role < e_TeamRole_SIZE; ++role) {
                 if (package_roles[team][role] >= 0) {
@@ -1744,21 +1778,51 @@ void GpfRuntimeNode::step_one_tick() {
     // ever played.
     const e_MatchPhase phase = match->GetMatchPhase();
     if ((int)phase != last_match_phase) {
-        const bool decisive = match->GetScore(0) != match->GetScore(1);
-        const bool ended_regular = phase == e_MatchPhase_1stExtraTime &&
-                                   last_match_phase == (int)e_MatchPhase_2ndHalf;
-        const bool ended_extra = phase == e_MatchPhase_2ndExtraTime &&
-                                 last_match_phase == (int)e_MatchPhase_1stExtraTime;
-        // A thin client never decides the match: the host's snapshot carries the
-        // final state.
-        if (decisive && (ended_regular || ended_extra) && !match->IsShootoutActive() &&
-            !is_net_client()) {
-            ended_in_regular_time = ended_regular;
-            game_over_seen = true;
-            match->Pause(true);
-            match->GameOver();
+        if (!match->IsShootoutActive() && !is_net_client()) {
+            const MatchRules &rules = match->GetMatchRules();
+            if (!rules.strictRules) {
+                const bool decisive = match->GetScore(0) != match->GetScore(1);
+                const bool ended_regular = phase == e_MatchPhase_1stExtraTime &&
+                                           last_match_phase == (int)e_MatchPhase_2ndHalf;
+                const bool ended_extra = phase == e_MatchPhase_2ndExtraTime &&
+                                         last_match_phase == (int)e_MatchPhase_1stExtraTime;
+                // A thin client never decides the match: the host's snapshot carries the
+                // final state.
+                if (decisive && (ended_regular || ended_extra)) {
+                    ended_in_regular_time = ended_regular;
+                    game_over_seen = true;
+                    match->Pause(true);
+                    match->GameOver();
+                }
+            } else {
+                if (phase == e_MatchPhase_1stExtraTime &&
+                    last_match_phase == (int)e_MatchPhase_2ndHalf) {
+                    match->RecordScoreAt90();
+                    if (rules.allowDraw || !match->IsTieLevel(false)) {
+                        match->SetEndedInRegularTime(true);
+                        ended_in_regular_time = true;
+                        game_over_seen = true;
+                        match->Pause(true);
+                        match->GameOver();
+                    } else if (rules.tiebreakMethod == 2) {
+                        match->SetMatchPhase(e_MatchPhase_Penalties);
+                        match->SetShootoutOrderPending(true);
+                        match->Pause(true);
+                    }
+                } else if (phase == e_MatchPhase_Penalties &&
+                           last_match_phase == (int)e_MatchPhase_2ndExtraTime) {
+                    if (!match->IsTieLevel(true)) {
+                        game_over_seen = true;
+                        match->Pause(true);
+                        match->GameOver();
+                    } else {
+                        match->SetShootoutOrderPending(true);
+                        match->Pause(true);
+                    }
+                }
+            }
         }
-        last_match_phase = (int)phase;
+        last_match_phase = (int)match->GetMatchPhase();
     }
 }
 
@@ -2284,10 +2348,16 @@ Dictionary GpfRuntimeNode::get_snapshot() const {
     result["match_time_ms"] = (int)match->GetMatchTime_ms();
     result["in_play"] = match->IsInPlay();
     result["in_set_piece"] = match->IsInSetPiece();
-    result["match_phase"] = ended_in_regular_time
+    const bool ended_reg = ended_in_regular_time || match->HasEndedInRegularTime();
+    result["match_phase"] = ended_reg
         ? (int)e_MatchPhase_2ndHalf
         : (int)match->GetMatchPhase();
-    result["ended_in_regular_time"] = ended_in_regular_time;
+    result["ended_in_regular_time"] = ended_reg;
+    const MatchRules &rules = match->GetMatchRules();
+    result["strict_rules"] = rules.strictRules;
+    result["is_second_leg"] = rules.isSecondLeg;
+    result["leg1_home"] = rules.leg1Home;
+    result["leg1_away"] = rules.leg1Away;
     result["team0_side"] = (int)match->GetTeam(0)->GetSide();
     result["team1_side"] = (int)match->GetTeam(1)->GetSide();
     SetPiecePresentation *presentation = match->GetSetPiecePresentation();
@@ -3220,6 +3290,139 @@ void GpfRuntimeNode::debug_give_yellow_card(int team_id, bool prefer_goalie) {
         players[i]->GiveYellowCard(match->GetActualTime_ms());
         return;
     }
+}
+
+void GpfRuntimeNode::debug_give_red_card(int team_id, bool prefer_goalie) {
+    if (!runtime_ready || !match || team_id < 0 || team_id > 1) {
+        return;
+    }
+    Team *team = match->GetTeam(team_id);
+    if (!team) {
+        return;
+    }
+    std::vector<Player *> players;
+    match->GetActiveTeamPlayers(team_id, players);
+    Player *goalie = team->GetGoalie();
+    for (size_t i = 0; i < players.size(); ++i) {
+        if (!players[i] || !players[i]->GetPlayerData()) {
+            continue;
+        }
+        if ((players[i] == goalie) != prefer_goalie) {
+            continue;
+        }
+        players[i]->GiveRedCard(match->GetActualTime_ms());
+        return;
+    }
+}
+
+void GpfRuntimeNode::debug_simulate_touch(int team_id, int player_slot, int touch_type) {
+    if (!runtime_ready || !match || team_id < 0 || team_id > 1) {
+        return;
+    }
+    Team *team = match->GetTeam(team_id);
+    if (!team) {
+        return;
+    }
+    const std::vector<Player *> &all = team->GetAllPlayers();
+    if (player_slot < 0 || player_slot >= (int)all.size() || !all[player_slot]) {
+        return;
+    }
+    team->SetLastTouchPlayer(all[player_slot], (e_TouchType)touch_type);
+}
+
+Dictionary GpfRuntimeNode::get_match_report() const {
+    Dictionary result;
+    if (!runtime_ready || !match) {
+        return result;
+    }
+    const int score0 = match->GetScore(0);
+    const int score1 = match->GetScore(1);
+    const bool had_et = match->WasExtraTimePlayed();
+    const int score90_0 = match->HasScoreAt90Recorded() ? match->GetScoreAt90(0) : score0;
+    const int score90_1 = match->HasScoreAt90Recorded() ? match->GetScoreAt90(1) : score1;
+    const bool had_shootout = match->IsShootoutActive() ||
+                              match->GetShootoutKickCount(0) > 0 ||
+                              match->GetShootoutKickCount(1) > 0;
+    const e_MatchPhase phase = match->GetMatchPhase();
+    const int ended_minute = (phase == e_MatchPhase_Penalties)
+        ? (had_et ? 120 : 90)
+        : std::clamp((int)(match->GetMatchTime_ms() / 60000) + 1, 1, 120);
+
+    result["score0"] = score0;
+    result["score1"] = score1;
+    result["score90_0"] = score90_0;
+    result["score90_1"] = score90_1;
+    result["had_extra_time"] = had_et;
+    result["et_score0"] = had_et ? (score0 - score90_0) : 0;
+    result["et_score1"] = had_et ? (score1 - score90_1) : 0;
+    result["had_shootout"] = had_shootout;
+    result["shootout_score0"] = match->GetShootoutScore(0);
+    result["shootout_score1"] = match->GetShootoutScore(1);
+    result["match_phase"] = (int)phase;
+    result["ended_minute"] = ended_minute;
+
+    for (int t = 0; t < 2; ++t) {
+        Array starters;
+        const std::vector<int> &ids = match->GetStartingDbIds(t);
+        for (size_t i = 0; i < ids.size(); ++i) {
+            starters.append(ids[i]);
+        }
+        result[t == 0 ? "starters0" : "starters1"] = starters;
+    }
+
+    Array goals;
+    const std::vector<GoalRecord> &grecords = match->GetGoalRecords();
+    for (size_t i = 0; i < grecords.size(); ++i) {
+        Dictionary g;
+        g["team"] = grecords[i].teamId;
+        g["scorer_id"] = grecords[i].scorerDbId;
+        g["assist_id"] = grecords[i].assistDbId;
+        g["minute"] = grecords[i].minute;
+        g["penalty"] = grecords[i].penalty;
+        g["own_goal"] = grecords[i].ownGoal;
+        g["extra_time"] = grecords[i].extraTime;
+        goals.append(g);
+    }
+    result["goals"] = goals;
+
+    Array cards;
+    const std::vector<CardRecord> &crecords = match->GetCardRecords();
+    for (size_t i = 0; i < crecords.size(); ++i) {
+        Dictionary c;
+        c["team"] = crecords[i].teamId;
+        c["player_id"] = crecords[i].playerDbId;
+        c["minute"] = crecords[i].minute;
+        c["kind"] = String(crecords[i].kind.c_str());
+        cards.append(c);
+    }
+    result["cards"] = cards;
+
+    Array subs;
+    const std::vector<SubRecord> &srecords = match->GetSubRecords();
+    for (size_t i = 0; i < srecords.size(); ++i) {
+        Dictionary s;
+        s["team"] = srecords[i].teamId;
+        s["out_id"] = srecords[i].outDbId;
+        s["in_id"] = srecords[i].inDbId;
+        s["minute"] = srecords[i].minute;
+        subs.append(s);
+    }
+    result["subs"] = subs;
+
+    Dictionary fatigue;
+    for (int t = 0; t < 2; ++t) {
+        Team *team = match->GetTeam(t);
+        if (!team) continue;
+        const std::vector<Player *> &all = team->GetAllPlayers();
+        for (size_t i = 0; i < all.size(); ++i) {
+            Player *p = all[i];
+            if (!p || !p->GetPlayerData()) continue;
+            const int pct = std::clamp((int)std::lround(p->GetFatigueFactorInv() * 100.0f), 0, 100);
+            fatigue[p->GetPlayerData()->GetDatabaseID()] = pct;
+        }
+    }
+    result["fatigue"] = fatigue;
+    return result;
 }
 
 void GpfRuntimeNode::debug_force_set_piece(int set_piece_type, int team_id) {

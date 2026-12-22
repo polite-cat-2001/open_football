@@ -74,6 +74,30 @@ struct SubstitutionNotice {
   unsigned long time_ms;
 };
 
+struct GoalRecord {
+  int teamId = 0;
+  int scorerDbId = -1;
+  int assistDbId = -1;
+  int minute = 1;
+  bool penalty = false;
+  bool ownGoal = false;
+  bool extraTime = false;
+};
+
+struct CardRecord {
+  int teamId = 0;
+  int playerDbId = -1;
+  int minute = 1;
+  std::string kind; // "yellow" | "yellow_red" | "red"
+};
+
+struct SubRecord {
+  int teamId = 0;
+  int outDbId = -1;
+  int inDbId = -1;
+  int minute = 1;
+};
+
 struct PlayerBounce {
   Player *opp;
   float force;
@@ -324,7 +348,11 @@ class Match {
     // The set-piece type is the single source of truth: `inSetPiece` is derived
     // (type != None) and is never serialized on its own. Taker identity stays in
     // the RefereeBuffer on the host and arrives via the snapshot on a thin client.
-    void StartSetPiece(e_SetPiece setPiece) { setPieceType = setPiece; }
+    void StartSetPiece(e_SetPiece setPiece) {
+      setPieceType = setPiece;
+      lastRestartSetPiece = setPiece;
+      touchesSinceRestart = 0;
+    }
     void StopSetPiece() {
       setPieceType = e_SetPiece_None;
       // The taker menu is only valid for the live set piece (#30).
@@ -345,6 +373,21 @@ class Match {
     int GetLastGoalTeamID() const { return lastGoalTeamID; }
     Player *GetLastGoalScorer() const { return lastGoalScorer; }
     void SetLastTouchTeamID(int id, e_TouchType touchType = e_TouchType_Intentional_Kicked) { lastTouchTeamIDs[touchType] = id; lastTouchTeamID = id; referee->BallTouched(); }
+    void OnPlayerTouch(Player *player, e_TouchType touchType);
+    void RecordCard(int teamID, int playerDbId, const std::string &kind);
+    const MatchRules &GetMatchRules() const { return matchData->GetMatchRules(); }
+    void SetEndedInRegularTime(bool value) { endedInRegularTime = value; }
+    bool HasEndedInRegularTime() const { return endedInRegularTime; }
+    void MarkExtraTimePlayed() { extraTimePlayed = true; }
+    bool WasExtraTimePlayed() const { return extraTimePlayed; }
+    void RecordScoreAt90();
+    bool HasScoreAt90Recorded() const { return scoreAt90Recorded; }
+    int GetScoreAt90(int teamID) const { return (teamID >= 0 && teamID < 2) ? scoreAt90[teamID] : 0; }
+    bool IsTieLevel(bool afterExtraTime) const;
+    const std::vector<int> &GetStartingDbIds(int teamID) const { return startingDbIds[teamID]; }
+    const std::vector<GoalRecord> &GetGoalRecords() const { return goalRecords; }
+    const std::vector<CardRecord> &GetCardRecords() const { return cardRecords; }
+    const std::vector<SubRecord> &GetSubRecords() const { return subRecords; }
     int GetLastTouchTeamID(e_TouchType touchType) const { return lastTouchTeamIDs[touchType]; }
     int GetLastTouchTeamID() const { return lastTouchTeamID; }
     Team *GetLastTouchTeam(e_TouchType touchType) { if (lastTouchTeamIDs[touchType] != -1) return teams[lastTouchTeamIDs[touchType]]; else return 0; }
@@ -672,6 +715,26 @@ class Match {
     int remoteAppliedSubstitutions;
 
     bool gameOver;
+    bool endedInRegularTime = false;
+    bool extraTimePlayed = false;
+    int scoreAt90[2] = {0, 0};
+    bool scoreAt90Recorded = false;
+
+    // Assist & restart touch tracking (host-authoritative).
+    Player *lastIntentionalTouchPlayer = nullptr;
+    int lastIntentionalTouchTeamID = -1;
+    unsigned long lastIntentionalTouchActualTime_ms = 0;
+    Player *prevIntentionalTouchPlayer = nullptr;
+    int prevIntentionalTouchTeamID = -1;
+    unsigned long prevIntentionalTouchActualTime_ms = 0;
+    e_SetPiece lastRestartSetPiece = e_SetPiece_None;
+    int touchesSinceRestart = 0;
+
+    // Match report telemetry journals.
+    std::vector<int> startingDbIds[2];
+    std::vector<GoalRecord> goalRecords;
+    std::vector<CardRecord> cardRecords;
+    std::vector<SubRecord> subRecords;
 
     blunted::IntrusivePtr<Node> fullbodyNode;
     std::map<Vector3, Vector3> colorCoords;

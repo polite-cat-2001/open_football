@@ -325,6 +325,17 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   teams[0]->InitPlayers(fullbodyNode, colorCoords);
   teams[1]->InitPlayers(fullbodyNode, colorCoords);
 
+  for (int t = 0; t < 2; t++) {
+    startingDbIds[t].clear();
+    std::vector<Player*> starters;
+    teams[t]->GetActivePlayers(starters);
+    for (unsigned int i = 0; i < starters.size(); i++) {
+      if (starters.at(i) && starters.at(i)->GetPlayerData()) {
+        startingDbIds[t].push_back(starters.at(i)->GetPlayerData()->GetDatabaseID());
+      }
+    }
+  }
+
   std::vector<Player*> activePlayers;
   teams[0]->GetActivePlayers(activePlayers);
   designatedPossessionPlayer = activePlayers.at(0);
@@ -433,6 +444,14 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   lastTouchTeamID = -1;
   lastGoalScorer = 0;
   bestPossessionTeamID = -1;
+  lastIntentionalTouchPlayer = nullptr;
+  lastIntentionalTouchTeamID = -1;
+  lastIntentionalTouchActualTime_ms = 0;
+  prevIntentionalTouchPlayer = nullptr;
+  prevIntentionalTouchTeamID = -1;
+  prevIntentionalTouchActualTime_ms = 0;
+  lastRestartSetPiece = e_SetPiece_None;
+  touchesSinceRestart = 0;
   SetMatchPhase(e_MatchPhase_PreMatch);
 
   gameSequenceInfo = GetScheduler()->GetTaskSequenceInfo("game");
@@ -903,6 +922,79 @@ void Match::OnPlayerLeftPitch(Player *player) {
   if (!player) return;
   if (ballRetainer == player) ballRetainer = 0;
   if (lastGoalScorer == player) lastGoalScorer = 0;
+  if (lastIntentionalTouchPlayer == player) {
+    lastIntentionalTouchPlayer = nullptr;
+    lastIntentionalTouchTeamID = -1;
+    lastIntentionalTouchActualTime_ms = 0;
+  }
+  if (prevIntentionalTouchPlayer == player) {
+    prevIntentionalTouchPlayer = nullptr;
+    prevIntentionalTouchTeamID = -1;
+    prevIntentionalTouchActualTime_ms = 0;
+  }
+}
+
+void Match::OnPlayerTouch(Player *player, e_TouchType touchType) {
+  if (!player || !player->GetTeam()) return;
+  if (touchType != e_TouchType_Intentional_Kicked && touchType != e_TouchType_Intentional_Nonkicked) {
+    return;
+  }
+  touchesSinceRestart++;
+  const int teamID = player->GetTeam()->GetID();
+  if (lastIntentionalTouchPlayer == nullptr || teamID != lastIntentionalTouchTeamID) {
+    prevIntentionalTouchPlayer = nullptr;
+    prevIntentionalTouchTeamID = -1;
+    prevIntentionalTouchActualTime_ms = 0;
+    lastIntentionalTouchPlayer = player;
+    lastIntentionalTouchTeamID = teamID;
+    lastIntentionalTouchActualTime_ms = actualTime_ms;
+  } else if (player != lastIntentionalTouchPlayer) {
+    prevIntentionalTouchPlayer = lastIntentionalTouchPlayer;
+    prevIntentionalTouchTeamID = lastIntentionalTouchTeamID;
+    prevIntentionalTouchActualTime_ms = lastIntentionalTouchActualTime_ms;
+    lastIntentionalTouchPlayer = player;
+    lastIntentionalTouchTeamID = teamID;
+    lastIntentionalTouchActualTime_ms = actualTime_ms;
+  } else {
+    lastIntentionalTouchActualTime_ms = actualTime_ms;
+  }
+}
+
+void Match::RecordCard(int teamID, int playerDbId, const std::string &kind) {
+  if (teamID < 0 || teamID > 1 || playerDbId <= 0) return;
+  CardRecord rec;
+  rec.teamId = teamID;
+  rec.playerDbId = playerDbId;
+  rec.minute = std::clamp((int)(matchTime_ms / 60000) + 1, 1, 120);
+  rec.kind = kind;
+  cardRecords.push_back(rec);
+}
+
+void Match::RecordScoreAt90() {
+  if (scoreAt90Recorded) return;
+  scoreAt90[0] = matchData->GetGoalCount(0);
+  scoreAt90[1] = matchData->GetGoalCount(1);
+  scoreAt90Recorded = true;
+}
+
+bool Match::IsTieLevel(bool afterExtraTime) const {
+  const MatchRules &rules = matchData->GetMatchRules();
+  const int s0 = matchData->GetGoalCount(0);
+  const int s1 = matchData->GetGoalCount(1);
+  if (!rules.isSecondLeg) {
+    return s0 == s1;
+  }
+  const int agg0 = rules.leg1Home + s0;
+  const int agg1 = rules.leg1Away + s1;
+  if (agg0 != agg1) return false;
+  if (rules.awayGoals) {
+    const int away0 = rules.leg1Home;
+    const int away1 = (!afterExtraTime || rules.awayGoalsExtraTime)
+        ? s1
+        : (scoreAt90Recorded ? scoreAt90[1] : s1);
+    if (away0 != away1) return false;
+  }
+  return true;
 }
 
 void Match::GetAllTeamPlayers(int teamID, std::vector<Player*> &players) {
@@ -925,6 +1017,7 @@ bool Match::QueueSubstitution(int teamID, int outPlayerID, int inPlayerID) {
   Player *out = team->GetPlayer(outPlayerID);
   Player *in = team->GetPlayer(inPlayerID);
   if (!out || !in || outPlayerID == inPlayerID) return false;
+  if (out->GetPlayerData()->IsBlocked() || in->GetPlayerData()->IsBlocked()) return false;
   if (team->HasLeftPitch(inPlayerID)) return false; // already went off; no return
 
   // The outgoing player must be on the pitch now, or already queued to come on
@@ -1061,6 +1154,14 @@ int Match::ApplyPendingSubstitutions() {
       notice.time_ms = actualTime_ms;
       substitutionNotices.push_back(notice);
       substitutionNoticeCounter++;
+
+      SubRecord srec;
+      srec.teamId = sub.teamID;
+      srec.outDbId = out->GetPlayerData() ? out->GetPlayerData()->GetDatabaseID() : -1;
+      srec.inDbId = (inPlayer && inPlayer->GetPlayerData()) ? inPlayer->GetPlayerData()->GetDatabaseID() : -1;
+      srec.minute = std::clamp((int)(matchTime_ms / 60000) + 1, 1, 120);
+      subRecords.push_back(srec);
+
       applied++;
     } else {
       remaining.push_back(sub);
@@ -1112,6 +1213,14 @@ void Match::ResetSituation(const Vector3 &focusPos) {
   lastTouchTeamID = -1;
   lastGoalScorer = 0;
   bestPossessionTeamID = -1;
+  lastIntentionalTouchPlayer = nullptr;
+  lastIntentionalTouchTeamID = -1;
+  lastIntentionalTouchActualTime_ms = 0;
+  prevIntentionalTouchPlayer = nullptr;
+  prevIntentionalTouchTeamID = -1;
+  prevIntentionalTouchActualTime_ms = 0;
+  lastRestartSetPiece = e_SetPiece_None;
+  touchesSinceRestart = 0;
 
   mentalImages.clear();
   possessionSideHistory->Clear();
@@ -1138,7 +1247,7 @@ void Match::SetMatchPhase(e_MatchPhase newMatchPhase) {
   else if (matchPhase == e_MatchPhase_2ndHalf)      matchTime_ms = 2700000;
   else if (matchPhase == e_MatchPhase_1stExtraTime) matchTime_ms = 5400000;
   else if (matchPhase == e_MatchPhase_2ndExtraTime) matchTime_ms = 6300000;
-  else if (matchPhase == e_MatchPhase_Penalties)    matchTime_ms = 7200000;
+  else if (matchPhase == e_MatchPhase_Penalties)    matchTime_ms = extraTimePlayed ? 7200000 : 5400000;
 
   if (matchPhase == e_MatchPhase_2ndHalf) {
     teams[0]->RelaxFatigue(0.05f);
@@ -2074,6 +2183,32 @@ void Match::Process() {
           } else {
             SpamMessage("It's an OWN GOAL! oh noes!", 4000);
           }
+        }
+
+        if (!shootoutActive) {
+          const int goalTeamID = GetLastGoalTeamID();
+          const bool isDirectPenalty = (lastRestartSetPiece == e_SetPiece_Penalty && touchesSinceRestart == 1);
+          const int scorerDbId = (lastGoalScorer && lastGoalScorer->GetPlayerData())
+              ? lastGoalScorer->GetPlayerData()->GetDatabaseID() : -1;
+          int assistDbId = -1;
+          if (!ownGoal && !isDirectPenalty &&
+              prevIntentionalTouchPlayer != nullptr &&
+              prevIntentionalTouchPlayer != lastGoalScorer &&
+              prevIntentionalTouchTeamID == goalTeamID &&
+              prevIntentionalTouchPlayer->GetPlayerData() != nullptr &&
+              actualTime_ms >= prevIntentionalTouchActualTime_ms &&
+              (actualTime_ms - prevIntentionalTouchActualTime_ms) <= 10000) {
+            assistDbId = prevIntentionalTouchPlayer->GetPlayerData()->GetDatabaseID();
+          }
+          GoalRecord grec;
+          grec.teamId = goalTeamID;
+          grec.scorerDbId = scorerDbId;
+          grec.assistDbId = assistDbId;
+          grec.minute = std::clamp((int)(matchTime_ms / 60000) + 1, 1, 120);
+          grec.penalty = (!ownGoal && isDirectPenalty);
+          grec.ownGoal = ownGoal;
+          grec.extraTime = (matchPhase == e_MatchPhase_1stExtraTime || matchPhase == e_MatchPhase_2ndExtraTime);
+          goalRecords.push_back(grec);
         }
 
       }
