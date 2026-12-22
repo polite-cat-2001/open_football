@@ -19,10 +19,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import unicodedata
@@ -32,6 +34,11 @@ from typing import Any
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
 MAPS_DIR = SCRIPT_DIR / "clean_base_maps"
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+import build_team_eligibility
+import of_lower
 
 # ---------------------------------------------------------------------------
 # Normalization & deterministic hashing helpers
@@ -433,6 +440,7 @@ def _extract_reserve_tag(orig_name: str) -> tuple[str, str]:
 
 def _strip_brands_and_legal(raw: str) -> list[str]:
     text = raw
+    text = re.sub(r"\bolympic\b", "Olympia", text, flags=re.I)
     for pat in BRAND_STOP_PATTERNS:
         text = re.sub(pat, " ", text, flags=re.I)
     # Remove leading numeric prefixes like 1.FC, 1.FSV, 1.
@@ -1358,6 +1366,613 @@ def run_preview(source_dir: Path, count: int, player_mode: str, out_report: Path
         conn.close()
 
 
+# ---------------------------------------------------------------------------
+# Full Clean-Base Build (Ticket 11)
+# ---------------------------------------------------------------------------
+
+RUNTIME_ASSET_JSONS: tuple[str, ...] = (
+    "competitions.json",
+    "confederations.json",
+    "league_regulations.json",
+    "league_pyramids.json",
+    "continental_2026.json",
+    "europe_2026_27.json",
+    "club_coefficients.json",
+    "country_coefficients.json",
+    "intl_calendar.json",
+)
+
+EDITORIAL_EXACT_KEYS = frozenset({
+    "source",
+    "source_name",
+    "basis",
+    "notes",
+    "allocation_rule",
+    "traps",
+    "title_holders",
+    "conflicts",
+    "missing",
+    "selection",
+    "confidence",
+})
+
+UEFA_CUP_SLOT_MIGRATION: dict[str, tuple[str | None, str | None]] = {
+    "England": ("FAC", "CGB"),
+    "Italy": ("CIT", None),
+    "Spain": ("CDR", None),
+    "Germany": ("DFB", None),
+    "France": ("FRC", None),
+    "Portugal": ("POPO", None),
+}
+
+CONF_COMP_CANONICAL: dict[tuple[str, str], str] = {
+    ("conmebol", "libertadores"): "CLI",
+    ("conmebol", "sudamericana"): "CS",
+    ("afc", "acl_elite"): "ACLE",
+    ("afc", "acl_two"): "ACL2",
+    ("afc", "afc_challenge_league"): "AFCP",
+    ("caf", "champions_league"): "CAF_CL",
+    ("caf", "confederation_cup"): "CAF_CC",
+    ("concacaf", "champions_cup"): "CCL",
+    ("ofc", "champions_league"): "OFC_CL",
+}
+
+
+def _is_editorial_key(key: str) -> bool:
+    lk = key.lower()
+    if lk.startswith("_"):
+        return True
+    if lk in EDITORIAL_EXACT_KEYS:
+        return True
+    if lk.startswith("quote"):
+        return True
+    if "note" in lk:
+        return True
+    return False
+
+
+def _strip_editorial(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {
+            k: _strip_editorial(v)
+            for k, v in obj.items()
+            if not _is_editorial_key(str(k))
+        }
+    if isinstance(obj, list):
+        return [_strip_editorial(v) for v in obj]
+    return obj
+
+
+def _sanitize_intl_label(label: str) -> str:
+    s = (label or "").strip()
+    if not s:
+        return "International Window"
+    year_m = re.search(r"\b(20\d{2})\b", s)
+    year_s = f" {year_m.group(1)}" if year_m else ""
+    sl = s.lower()
+    if "world cup" in sl or "fifa" in sl:
+        return f"World Finals{year_s}"
+    if "uefa euro" in sl or "euro 20" in sl:
+        return f"European Finals{year_s}"
+    if "africa cup of nations" in sl or "afcon" in sl or "caf" in sl:
+        return f"African Finals{year_s}"
+    if "gold cup" in sl or "concacaf" in sl:
+        return f"North American Finals{year_s}"
+    if "asian cup" in sl or "afc" in sl:
+        suffix = " (final stage)" if "final stage" in sl else ""
+        return f"Asian Finals{year_s}{suffix}"
+    if "copa america" in sl or "copa américa" in sl or "conmebol" in sl:
+        return f"South American Finals{year_s}"
+    if "olympic" in sl:
+        return f"Summer Games{year_s}"
+    return s
+
+
+def sanitize_runtime_jsons(
+    source_assets_data: Path,
+    out_assets_data: Path,
+    tournaments_map: dict[str, Any],
+    clean_cups: dict[str, dict[str, str]],
+) -> dict[str, int]:
+    """Sanitize all 9 runtime assets/data/*.json files strictly per Spec §3.1."""
+    out_assets_data.mkdir(parents=True, exist_ok=True)
+    continental_names = tournaments_map.get("continental", {})
+    written: dict[str, int] = {}
+
+    for fname in RUNTIME_ASSET_JSONS:
+        src_path = source_assets_data / fname
+        if not src_path.is_file():
+            raise FileNotFoundError(f"Missing runtime JSON in source: {src_path}")
+        raw = json.loads(src_path.read_text(encoding="utf-8"))
+
+        if fname == "competitions.json":
+            cleaned = _strip_editorial(raw)
+            comps = cleaned.get("competitions", {})
+            for cid, entry in comps.items():
+                if isinstance(entry, dict) and cid in clean_cups:
+                    entry["label"] = clean_cups[cid]["name"]
+            cleaned["competitions"] = comps
+
+        elif fname == "confederations.json":
+            cleaned = _strip_editorial(raw)
+            # UEFA cup_slots migration to main_cup_id / second_cup_id + clean extras
+            uefa = cleaned.get("uefa", {})
+            if isinstance(uefa, dict):
+                cup_slots = uefa.get("cup_slots")
+                if isinstance(cup_slots, list):
+                    for slot in cup_slots:
+                        if not isinstance(slot, dict):
+                            continue
+                        assoc = str(slot.get("association") or slot.get("country") or "")
+                        if assoc in UEFA_CUP_SLOT_MIGRATION:
+                            m_id, s_id = UEFA_CUP_SLOT_MIGRATION[assoc]
+                            slot["main_cup_id"] = m_id
+                            slot["second_cup_id"] = s_id
+                        slot.pop("main_cup", None)
+                        slot.pop("second_cup", None)
+                elif isinstance(cup_slots, dict):
+                    for country, slot in cup_slots.items():
+                        if not isinstance(slot, dict):
+                            continue
+                        if country in UEFA_CUP_SLOT_MIGRATION:
+                            m_id, s_id = UEFA_CUP_SLOT_MIGRATION[country]
+                            slot["main_cup_id"] = m_id
+                            slot["second_cup_id"] = s_id
+                        slot.pop("main_cup", None)
+                        slot.pop("second_cup", None)
+                coeffs = uefa.get("coefficients", [])
+                if isinstance(coeffs, list):
+                    for item in coeffs:
+                        if isinstance(item, dict) and "extra" in item:
+                            ex = str(item.get("extra") or "")
+                            item["extra"] = "+1 (EPS)" if "EPS" in ex else None
+            # Clean continental competition names for non-UEFA blocks
+            for conf_key in ("conmebol", "afc", "caf", "concacaf", "ofc"):
+                block = cleaned.get(conf_key)
+                if not isinstance(block, dict):
+                    continue
+                comps = block.get("competitions", [])
+                if isinstance(comps, list):
+                    for comp in comps:
+                        if not isinstance(comp, dict):
+                            continue
+                        cid = str(comp.get("id", ""))
+                        canon = CONF_COMP_CANONICAL.get((conf_key, cid))
+                        if canon and canon in continental_names:
+                            comp["name"] = continental_names[canon]["name"]
+
+        elif fname == "league_regulations.json":
+            cleaned = _strip_editorial(raw)
+            leagues = cleaned.get("leagues", {})
+            if isinstance(leagues, dict):
+                for lid, lobj in leagues.items():
+                    if not isinstance(lobj, dict):
+                        continue
+                    fmt = lobj.get("format")
+                    if not isinstance(fmt, dict):
+                        continue
+                    stages = fmt.get("stages")
+                    if not isinstance(stages, list):
+                        continue
+                    for st in stages:
+                        if not isinstance(st, dict):
+                            continue
+                        if lid == "BU1" and st.get("label") == "Conference League group":
+                            st["label"] = "Conference Cup group"
+                        elif lid == "EC1N":
+                            if st.get("id") == "sudamericana":
+                                st["id"] = "copa_plata"
+                            if st.get("label") == "Copa Sudamericana quadrangular":
+                                st["label"] = "Copa Plata quadrangular"
+
+        elif fname == "league_pyramids.json":
+            leagues_out: dict[str, Any] = {}
+            for lid, lobj in (raw.get("leagues") or {}).items():
+                if not isinstance(lobj, dict):
+                    continue
+                item: dict[str, Any] = {}
+                for k in ("level", "size", "closed_up", "closed_down", "country"):
+                    if k in lobj:
+                        item[k] = lobj[k]
+                leagues_out[lid] = item
+            boundaries_out: list[dict[str, Any]] = []
+            for b in (raw.get("boundaries") or []):
+                if not isinstance(b, dict):
+                    continue
+                b_item: dict[str, Any] = {}
+                for k in ("country", "upper", "lower", "up_total", "down_total", "up_playoff", "down_playoff"):
+                    if k in b:
+                        b_item[k] = b[k]
+                boundaries_out.append(b_item)
+            cleaned = {
+                "leagues": leagues_out,
+                "boundaries": boundaries_out,
+            }
+
+        elif fname == "continental_2026.json":
+            cleaned = _strip_editorial(raw)
+            for conf_key in ("CONCACAF", "CONMEBOL", "AFC"):
+                cblock = cleaned.get(conf_key)
+                if not isinstance(cblock, dict):
+                    continue
+                comps = cblock.get("competitions", {})
+                if isinstance(comps, dict):
+                    for cid, entry in comps.items():
+                        if not isinstance(entry, dict):
+                            continue
+                        entry.pop("missing", None)
+                        entry.pop("replacements", None)
+                        if cid in continental_names:
+                            entry["label"] = continental_names[cid]["name"]
+
+        elif fname == "europe_2026_27.json":
+            cleaned = _strip_editorial(raw)
+            reps = cleaned.get("replacements")
+            if isinstance(reps, dict):
+                clean_reps: dict[str, list[dict[str, Any]]] = {}
+                for cid, rows in reps.items():
+                    if not isinstance(rows, list):
+                        continue
+                    c_rows: list[dict[str, Any]] = []
+                    for r in rows:
+                        if isinstance(r, dict) and r.get("replacement_id") is not None:
+                            c_rows.append({"replacement_id": str(r["replacement_id"])})
+                    if c_rows:
+                        clean_reps[cid] = c_rows
+                cleaned["replacements"] = clean_reps
+
+        elif fname == "club_coefficients.json":
+            cleaned = _strip_editorial(raw)
+            clubs_in = cleaned.get("clubs", {})
+            if isinstance(clubs_in, dict):
+                clubs_out: dict[str, Any] = {}
+                for cid, cobj in clubs_in.items():
+                    if not isinstance(cobj, dict):
+                        continue
+                    clubs_out[cid] = {
+                        k: cobj[k]
+                        for k in ("country", "points", "country_part")
+                        if k in cobj
+                    }
+                cleaned["clubs"] = clubs_out
+
+        elif fname == "country_coefficients.json":
+            cleaned = _strip_editorial(raw)
+
+        elif fname == "intl_calendar.json":
+            cleaned = _strip_editorial(raw)
+            rules = cleaned.get("rules", [])
+            if isinstance(rules, list):
+                for r in rules:
+                    if isinstance(r, dict):
+                        r.pop("source", None)
+                        if "label" in r:
+                            r["label"] = _sanitize_intl_label(str(r["label"]))
+
+        else:
+            cleaned = _strip_editorial(raw)
+
+        out_path = out_assets_data / fname
+        text = json.dumps(cleaned, ensure_ascii=False, indent=2) + "\n"
+        out_path.write_text(text, encoding="utf-8")
+        written[fname] = len(text)
+
+    return written
+
+
+def _sha256_16(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()[:16].lower()
+
+
+def _place_file_fast(src: Path, dst: Path, hardlink: bool = True) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists() or dst.is_symlink():
+        dst.unlink()
+    if hardlink:
+        try:
+            os.link(src, dst)
+            return
+        except OSError:
+            pass
+    shutil.copy2(src, dst)
+
+
+def run_full_build(
+    source_dir: Path,
+    out_data: Path,
+    out_assets_data: Path | None,
+    player_mode: str,
+    copy_runtime_media: bool,
+) -> int:
+    """Build the complete clean base distribution into out_data (and optionally out_assets_data)."""
+    db_path = resolve_source_db(source_dir)
+    src_data_dir = db_path.parent.parent.parent  # .../data
+    src_assets_data = (
+        source_dir / "assets" / "data"
+        if (source_dir / "assets" / "data").is_dir()
+        else REPO_ROOT / "assets" / "data"
+    )
+    tournaments_map, clubs_map, players_top = load_maps()
+
+    comp_path = src_assets_data / "competitions.json"
+    competitions_json = json.loads(comp_path.read_text(encoding="utf-8")) if comp_path.is_file() else {}
+
+    src_conn = open_readonly_sqlite(db_path)
+    try:
+        cur = src_conn.cursor()
+
+        # Read source schema DDL for base tables
+        table_ddls: dict[str, str] = {}
+        for row in cur.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='table' AND name IN ('countries','leagues','teams','players','meta')"
+        ):
+            table_ddls[str(row["name"])] = str(row["sql"])
+
+        country_rows = [dict(r) for r in cur.execute("SELECT * FROM countries ORDER BY id")]
+        league_rows = [
+            dict(r)
+            for r in cur.execute(
+                """
+                SELECT l.*, c.name AS country_name
+                FROM leagues l
+                LEFT JOIN countries c ON l.country_id = c.id
+                ORDER BY l.id
+                """
+            )
+        ]
+        team_rows = [
+            dict(r)
+            for r in cur.execute(
+                """
+                SELECT t.*, c.name AS country_name
+                FROM teams t
+                LEFT JOIN countries c ON t.country_id = c.id
+                ORDER BY t.id
+                """
+            )
+        ]
+        player_rows = [dict(r) for r in cur.execute("SELECT * FROM players ORDER BY id")]
+    finally:
+        src_conn.close()
+
+    # 1. Generate clean names across 100% of entities
+    clean_leagues = generate_clean_leagues(league_rows, tournaments_map)
+    clean_cups = generate_clean_cups(competitions_json, tournaments_map)
+    clean_clubs = generate_clean_clubs(team_rows, clubs_map)
+
+    # Generate all 125k+ clean players and verify 100% invariant
+    clean_players: dict[int, dict[str, str]] = {}
+    team_used: dict[int, set[str]] = {}
+    unchanged_players: list[tuple[int, str, str]] = []
+    for r in player_rows:
+        pid = int(r["id"])
+        tid = int(r.get("team_id") or 0)
+        used_set = team_used.setdefault(tid, set())
+        cp = generate_clean_player(r, player_mode, players_top, used_set)
+        clean_players[pid] = cp
+        orig_first = str(r.get("firstname") or "").strip()
+        orig_last = str(r.get("lastname") or "").strip()
+        is_mono = (not orig_first) or (not orig_last)
+        if is_mono:
+            if norm_key(cp["name"]) == norm_key(str(r.get("name") or "")):
+                unchanged_players.append((pid, str(r.get("name") or ""), cp["name"]))
+        else:
+            if norm_key(cp["lastname"]) == norm_key(orig_last):
+                unchanged_players.append((pid, orig_last, cp["lastname"]))
+
+    if unchanged_players:
+        print(f"ERROR: {len(unchanged_players)} players failed clean invariant: {unchanged_players[:5]}", file=sys.stderr)
+        return 2
+
+    # 2. Write clean open_football.sqlite atomically
+    out_db_dir = out_data / "databases" / "default"
+    out_db_dir.mkdir(parents=True, exist_ok=True)
+    out_db_path = out_db_dir / "open_football.sqlite"
+    tmp_db_path = out_db_dir / "open_football.sqlite.tmp"
+    if tmp_db_path.exists():
+        tmp_db_path.unlink()
+
+    out_conn = sqlite3.connect(str(tmp_db_path))
+    try:
+        out_conn.execute("PRAGMA journal_mode=OFF")
+        out_conn.execute("PRAGMA synchronous=OFF")
+        for tbl in ("countries", "leagues", "teams", "players", "meta"):
+            out_conn.execute(table_ddls[tbl])
+
+        with out_conn:
+            # countries (unchanged)
+            if country_rows:
+                cols = list(country_rows[0].keys())
+                placeholders = ",".join("?" for _ in cols)
+                out_conn.executemany(
+                    f"INSERT INTO countries({','.join(cols)}) VALUES ({placeholders})",
+                    [tuple(r[c] for c in cols) for r in country_rows],
+                )
+
+            # leagues (clean names, cleared logo_url)
+            league_cols = [c for c in league_rows[0].keys() if c != "country_name"]
+            league_tuples = []
+            for r in league_rows:
+                lid = str(r["id"])
+                row_copy = dict(r)
+                if lid == "NAT":
+                    row_copy["name"] = "National Teams"
+                else:
+                    row_copy["name"] = clean_leagues[lid]["name"]
+                row_copy["logo_url"] = ""
+                league_tuples.append(tuple(row_copy[c] for c in league_cols))
+            out_conn.executemany(
+                f"INSERT INTO leagues({','.join(league_cols)}) VALUES ({','.join('?' for _ in league_cols)})",
+                league_tuples,
+            )
+
+            # teams (clean names/shortnames/stadiums, cleared logo_url/career_logo/kit_url)
+            team_cols = [c for c in team_rows[0].keys() if c != "country_name"]
+            team_tuples = []
+            for r in team_rows:
+                tid = int(r["id"])
+                row_copy = dict(r)
+                if str(r.get("league_id") or "") != "NAT":
+                    cc = clean_clubs[tid]
+                    row_copy["name"] = cc["name"]
+                    row_copy["shortname"] = cc["shortname"]
+                    row_copy["stadium_name"] = cc["stadium_name"]
+                else:
+                    row_copy["stadium_name"] = None
+                row_copy["logo_url"] = ""
+                row_copy["career_logo"] = ""
+                row_copy["kit_url"] = ""
+                team_tuples.append(tuple(row_copy[c] for c in team_cols))
+            out_conn.executemany(
+                f"INSERT INTO teams({','.join(team_cols)}) VALUES ({','.join('?' for _ in team_cols)})",
+                team_tuples,
+            )
+
+            # players (clean name/firstname/lastname/birth_date)
+            player_cols = list(player_rows[0].keys())
+            player_tuples = []
+            for r in player_rows:
+                pid = int(r["id"])
+                cp = clean_players[pid]
+                row_copy = dict(r)
+                row_copy["name"] = cp["name"]
+                row_copy["firstname"] = cp["firstname"]
+                row_copy["lastname"] = cp["lastname"]
+                row_copy["birth_date"] = cp["birth_date"]
+                player_tuples.append(tuple(row_copy[c] for c in player_cols))
+            out_conn.executemany(
+                f"INSERT INTO players({','.join(player_cols)}) VALUES ({','.join('?' for _ in player_cols)})",
+                player_tuples,
+            )
+
+            # clean meta (zero Transfermarkt mentions)
+            meta_rows = [
+                ("schema_version", "1"),
+                ("base_kind", "clean"),
+                ("player_names_mode", player_mode),
+                ("built_at", datetime.datetime.now(datetime.timezone.utc).isoformat()),
+                ("countries", str(len(country_rows))),
+                ("leagues", str(len(league_rows))),
+                ("teams", str(len(team_rows))),
+                ("players", str(len(player_rows))),
+            ]
+            out_conn.executemany("INSERT INTO meta(key, value) VALUES (?, ?)", meta_rows)
+
+            # Standard catalog indexes
+            out_conn.execute("CREATE INDEX idx_leagues_country ON leagues(country_id)")
+            out_conn.execute("CREATE INDEX idx_teams_country ON teams(country_id)")
+            out_conn.execute("CREATE INDEX idx_teams_league ON teams(league_id)")
+            out_conn.execute("CREATE INDEX idx_players_team ON players(team_id)")
+            out_conn.execute("CREATE INDEX idx_players_national ON players(nationalteam_id)")
+
+        # Career search indexes + of_names table
+        of_lower.apply_indexes(out_conn, rebuild=True)
+        out_conn.execute("ANALYZE")
+    finally:
+        out_conn.close()
+
+    os.replace(tmp_db_path, out_db_path)
+
+    # 3. Eligibility JSON
+    elig_payload = build_team_eligibility.build_eligibility(out_data)
+    elig_path = out_db_dir / "open_football_eligibility.json"
+    elig_path.write_text(json.dumps(elig_payload, separators=(",", ":")), encoding="utf-8")
+
+    # 4. Manifest JSON
+    base_hash = _sha256_16(out_db_path)
+    clubs_count = sum(1 for r in team_rows if str(r.get("league_id") or "") != "NAT")
+    nat_count = len(team_rows) - clubs_count
+    manifest_payload = {
+        "schema_version": 1,
+        "base_kind": "clean",
+        "base_hash": base_hash,
+        "sqlite_size": out_db_path.stat().st_size,
+        "player_names_mode": player_mode,
+        "coverage": {
+            "countries": len(country_rows),
+            "leagues": len(league_rows),
+            "teams": len(team_rows),
+            "players": len(player_rows),
+            "clubs": clubs_count,
+            "national_teams": nat_count,
+        },
+    }
+    manifest_path = out_db_dir / "open_football_manifest.json"
+    manifest_path.write_text(json.dumps(manifest_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    # 5. Clean kits.json (replace club names with clean club names; preserve colors/patterns)
+    src_kits = src_data_dir / "databases" / "default" / "kits.json"
+    if src_kits.is_file():
+        kits_raw = json.loads(src_kits.read_text(encoding="utf-8"))
+        nat_names = {str(int(r["id"])): str(r["name"]) for r in team_rows if str(r.get("league_id") or "") == "NAT"}
+        teams_kits_out: dict[str, Any] = {}
+        for tid_str, kobj in (kits_raw.get("teams") or {}).items():
+            if not isinstance(kobj, dict):
+                continue
+            tid_int = int(tid_str) if tid_str.isdigit() else -1
+            if tid_int in clean_clubs:
+                cname = clean_clubs[tid_int]["name"]
+            elif tid_str in nat_names:
+                cname = nat_names[tid_str]
+            else:
+                cname = f"Club {tid_str}"
+            teams_kits_out[tid_str] = {
+                "name": cname,
+                "kits": kobj.get("kits", []),
+            }
+        clean_kits = {
+            "version": int(kits_raw.get("version", 1)),
+            "teams": teams_kits_out,
+        }
+        (out_db_dir / "kits.json").write_text(
+            json.dumps(clean_kits, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+
+    # 6. Copy official country flags (images_countries/ only; NO images_leagues* / images_teams/)
+    src_flags = src_data_dir / "databases" / "default" / "images_countries"
+    dst_flags = out_db_dir / "images_countries"
+    if src_flags.is_dir():
+        dst_flags.mkdir(parents=True, exist_ok=True)
+        for p in sorted(src_flags.iterdir()):
+            if p.is_file():
+                _place_file_fast(p, dst_flags / p.name, hardlink=True)
+
+    # 7. Optional runtime media (animations, stadium, config) from source data/
+    if copy_runtime_media:
+        for rel_file in (".gdignore", "football.config"):
+            src_f = src_data_dir / rel_file
+            if src_f.is_file():
+                _place_file_fast(src_f, out_data / rel_file, hardlink=False)
+        src_media = src_data_dir / "media"
+        dst_media = out_data / "media"
+        if src_media.is_dir():
+            for p in src_media.rglob("*"):
+                if p.is_file():
+                    rel = p.relative_to(src_media)
+                    _place_file_fast(p, dst_media / rel, hardlink=True)
+
+    # 8. Sanitize all 9 runtime assets/data/*.json files
+    sanitized_info: dict[str, int] = {}
+    if out_assets_data is not None:
+        sanitized_info = sanitize_runtime_jsons(src_assets_data, out_assets_data, tournaments_map, clean_cups)
+
+    print(
+        f"Built clean base in {out_data}:\n"
+        f"  sqlite={out_db_path} ({out_db_path.stat().st_size:,} bytes, hash={base_hash})\n"
+        f"  countries={len(country_rows)}, leagues={len(league_rows)}, teams={len(team_rows)}, players={len(player_rows)} (mode={player_mode})\n"
+        f"  eligibility: {len(elig_payload['club'])} clubs, {len(elig_payload['national'])} national teams\n"
+        f"  sanitized assets/data/*.json: {len(sanitized_info)} files"
+    )
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -1384,6 +1999,23 @@ def main() -> int:
         default=None,
         help="Optional path to also write the markdown preview report",
     )
+    parser.add_argument(
+        "--out-data",
+        type=Path,
+        default=None,
+        help="Full build output data/ directory (writes clean SQLite, eligibility, manifest, kits, flags)",
+    )
+    parser.add_argument(
+        "--out-assets-data",
+        type=Path,
+        default=None,
+        help="Optional output assets/data/ directory for the 9 sanitized runtime JSON files",
+    )
+    parser.add_argument(
+        "--copy-runtime-media",
+        action="store_true",
+        help="Also copy/hardlink data/media/, football.config, .gdignore from --source-dir into --out-data",
+    )
     args = parser.parse_args()
 
     if not str(args.source_dir):
@@ -1392,7 +2024,16 @@ def main() -> int:
     if args.preview > 0:
         return run_preview(args.source_dir, args.preview, args.player_names, args.out_report)
 
-    print("Full clean-base build mode will be enabled in Ticket 11 after visual gate approval. Use --preview 50.")
+    if args.out_data is not None:
+        return run_full_build(
+            source_dir=args.source_dir,
+            out_data=args.out_data,
+            out_assets_data=args.out_assets_data,
+            player_mode=args.player_names,
+            copy_runtime_media=args.copy_runtime_media,
+        )
+
+    parser.error("Pass --preview <N> or --out-data <dir>")
     return 1
 
 
