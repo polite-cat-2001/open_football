@@ -60,6 +60,7 @@ var _leagues_by_country := {}
 var _league_rows := {}
 var _teams_by_league := {}
 var _team_rows := {}
+var _team_tactics := {}
 var _career_club_rows := {}
 var _sql: RefCounted
 var _names_ready := false
@@ -862,6 +863,102 @@ func team_by_id(team_id: int) -> Dictionary:
 	return team
 
 
+func load_team_tactics(team_id: int) -> Dictionary:
+	if team_id <= 0:
+		return {}
+	if _team_tactics.has(team_id):
+		return (_team_tactics[team_id] as Dictionary).duplicate(true)
+	const COLS := [
+		"shortname", "formation_xml", "formation_factory_xml",
+		"tactics_xml", "tactics_factory_xml",
+	]
+	var row: Dictionary = {}
+	var db := sql_query()
+	if db != null:
+		var sql_rows: Array = db.call("select",
+			"SELECT %s FROM teams WHERE id = ? LIMIT 1" % ", ".join(COLS), [team_id])
+		if not sql_rows.is_empty():
+			row = sql_rows[0] as Dictionary
+	else:
+		var reader := _require_reader("teams")
+		if reader == null:
+			return {}
+		var rows := reader.select_indexed("teams", "id", team_id, PackedStringArray(COLS))
+		if not _query_ok("teams") or rows.is_empty():
+			return {}
+		row = rows[0]
+	if row.is_empty():
+		return {}
+	var result := {
+		"formation_xml": _text(row.get("formation_xml")),
+		"formation_factory_xml": _text(row.get("formation_factory_xml")),
+		"tactics_xml": _text(row.get("tactics_xml")),
+		"tactics_factory_xml": _text(row.get("tactics_factory_xml")),
+		"short_name": _text(row.get("shortname")),
+	}
+	_team_tactics[team_id] = result
+	return result.duplicate(true)
+
+
+func load_match_players_by_ids(ids: Array[int]) -> Dictionary:
+	const COLS := [
+		"id", "skincolor", "hairstyle", "haircolor", "height", "strong_foot",
+		"base_stat", "age", "profile_xml", "firstname", "lastname",
+	]
+	var clean_ids: Array[int] = []
+	var seen := {}
+	for raw_id in ids:
+		var pid := int(raw_id)
+		if pid <= 0 or seen.has(pid):
+			continue
+		seen[pid] = true
+		clean_ids.append(pid)
+	if clean_ids.is_empty():
+		return {}
+	var out := {}
+	var db := sql_query()
+	if db != null:
+		var col_sql := ", ".join(PackedStringArray(COLS))
+		var offset := 0
+		while offset < clean_ids.size():
+			var chunk := clean_ids.slice(offset, mini(offset + SQL_IN_CHUNK, clean_ids.size()))
+			offset += SQL_IN_CHUNK
+			var rows: Array = db.call("select",
+				"SELECT %s FROM players WHERE id IN (%s)" % [col_sql, _sql_placeholders(chunk.size())],
+				chunk)
+			for raw_row in rows:
+				var row := raw_row as Dictionary
+				var pid := _int(row.get("id"))
+				if pid > 0:
+					out[pid] = _match_player_hydration_from_row(row)
+		return out
+	var reader := _require_reader("players")
+	if reader == null:
+		return {}
+	var packed := PackedStringArray(COLS)
+	for pid in clean_ids:
+		var rows := reader.select_indexed("players", "id", pid, packed)
+		if not _query_ok("players") or rows.is_empty():
+			continue
+		out[pid] = _match_player_hydration_from_row(rows[0])
+	return out
+
+
+func _match_player_hydration_from_row(row: Dictionary) -> Dictionary:
+	return {
+		"skin_color": _int(row.get("skincolor"), 1),
+		"hair_style": _text(row.get("hairstyle")),
+		"hair_color": _text(row.get("haircolor")),
+		"height_m": _float(row.get("height"), 1.8),
+		"strong_foot": _int(row.get("strong_foot"), 0),
+		"base_stat": _float(row.get("base_stat"), 0.0),
+		"age": _int(row.get("age"), 25),
+		"profile_xml": _text(row.get("profile_xml")),
+		"firstname": _text(row.get("firstname")),
+		"lastname": _text(row.get("lastname")),
+	}
+
+
 func league_by_id(league_id: String) -> Dictionary:
 	if _league_rows.has(league_id):
 		return _league_rows[league_id]
@@ -1290,6 +1387,7 @@ func _reset() -> void:
 	_league_rows.clear()
 	_teams_by_league.clear()
 	_team_rows.clear()
+	_team_tactics.clear()
 	_national_league_id = ""
 	_national_league_loaded = false
 	_loaded_root = ""
