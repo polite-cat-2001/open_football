@@ -6,6 +6,13 @@ extends MatchOverScreen
 signal advance_requested
 signal restart_requested
 
+var _career := false
+
+
+func set_career(enabled: bool) -> void:
+	_career = enabled
+	_apply_restart_state()
+
 
 func _tile_specs() -> Array:
 	return [
@@ -32,12 +39,22 @@ func _on_tile_pressed(id: String) -> void:
 		restart_requested.emit()
 
 
-# A LAN rematch must go back through the network lobby, so the local restart is
-# shown but dead instead of desyncing the peers.
+# A LAN rematch must go back through the network lobby, and a career match
+# cannot be restarted once kicked off, so the local restart is shown disabled.
 func _apply_online() -> void:
+	_apply_restart_state()
+
+
+func _apply_restart_state() -> void:
 	if _tiles.size() < 2:
 		return
 	var restart := _tiles[1]
-	restart.set_page("RESTART MATCH", "resume",
-		"ONLINE LOBBY" if _online else "")
-	restart.set_tile_disabled(_online)
+	if _career:
+		restart.set_page("RESTART MATCH", "resume", "CAREER")
+		restart.set_tile_disabled(true)
+	elif _online:
+		restart.set_page("RESTART MATCH", "resume", "ONLINE LOBBY")
+		restart.set_tile_disabled(true)
+	else:
+		restart.set_page("RESTART MATCH", "resume", "")
+		restart.set_tile_disabled(false)
