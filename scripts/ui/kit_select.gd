@@ -3,6 +3,7 @@ extends Control
 # kit index and the 1P/2P ready flow; layout and input live in the shared view.
 
 const TEAM_SELECT_SCENE := "res://scenes/team_select.tscn"
+const CONTROLLER_SELECT_SCENE := "res://scenes/controller_select.tscn"
 const PREMATCH_SCENE := "res://scenes/prematch.tscn"
 const UI_ASSETS := preload("res://scripts/data/ui_assets.gd")
 
@@ -33,11 +34,22 @@ func _ready() -> void:
 	_load_data()
 
 
+func _is_career() -> bool:
+	return not CareerSession.pending_match.is_empty()
+
+
 func _load_data() -> void:
 	var perf_on := OS.get_environment("GPF_PERF") != ""
 	var perf_t := Time.get_ticks_usec()
 	_error = false
 	_status = ""
+	if _is_career():
+		var ctx := CareerSession.pending_match
+		var ht: Dictionary = ctx.get("home_team", {})
+		var at: Dictionary = ctx.get("away_team", {})
+		if int(ShellState.home_team.get("id", 0)) != int(ht.get("id", -1)) \
+				or int(ShellState.away_team.get("id", 0)) != int(at.get("id", -1)):
+			ShellState.set_teams(ht, at)
 	if not ShellState.has_selection():
 		_leave.call_deferred()
 		return
@@ -50,7 +62,12 @@ func _load_data() -> void:
 	sides = [_side_model(0), _side_model(1)]
 	for side in sides:
 		var index := int(side["side"])
-		var team: Dictionary = ShellState.home_team if index == 0 else ShellState.away_team
+		var team: Dictionary
+		if _is_career():
+			team = CareerSession.pending_match.get("home_team", {}) if index == 0 \
+				else CareerSession.pending_match.get("away_team", {})
+		else:
+			team = ShellState.home_team if index == 0 else ShellState.away_team
 		side["team"] = team.duplicate(true)
 		side["team_texture"] = UI_ASSETS.usable_texture(UI_ASSETS.team_logo(team))
 		side["kits"] = catalog.kits_for(team)
@@ -281,4 +298,4 @@ func _leave() -> void:
 	if _leaving:
 		return
 	_leaving = true
-	UiTransition.change_scene(TEAM_SELECT_SCENE)
+	UiTransition.change_scene(CONTROLLER_SELECT_SCENE if _is_career() else TEAM_SELECT_SCENE)

@@ -4,6 +4,7 @@ extends Control
 # input live in the view.
 
 const MAIN_MENU_SCENE := "res://scenes/main_menu.tscn"
+const CAREER_HUB_SCENE := "res://scenes/career_hub.tscn"
 const KIT_SCENE := "res://scenes/kit_select.tscn"
 const TEAM_SELECT_SCENE := "res://scenes/team_select.tscn"
 const MATCH_SCENE := "res://scenes/gpf_slice.tscn"
@@ -33,6 +34,10 @@ func _perf(label: String) -> void:
 	_perf_t = now
 
 
+func _is_career() -> bool:
+	return not CareerSession.pending_match.is_empty() and CareerSession.career != null
+
+
 func _ready() -> void:
 	_perf_t = Time.get_ticks_usec()
 	view.start_requested.connect(_on_start_requested)
@@ -41,9 +46,13 @@ func _ready() -> void:
 	view.lineup_changed.connect(_on_lineups_changed)
 	view.option_changed.connect(_on_option_changed)
 	view.exit_requested.connect(_on_exit_requested)
-	if not catalog.load_data_root(data_root):
+	if _is_career():
+		ShellState.set_match_options(CareerSession.career.match_settings())
+	if not _is_career() and not catalog.load_data_root(data_root):
 		_leave_to(TEAM_SELECT_SCENE)
 		return
+	elif _is_career():
+		catalog.load_data_root(data_root)
 	_perf("catalog")
 	# The match scene (stadium, goals, fullbody, scripts) takes ~0.4 s to load; do
 	# it here, while the hub is up, instead of under the loader curtain.
@@ -78,6 +87,23 @@ func _exit_tree() -> void:
 
 
 func _load_lineups() -> void:
+	if _is_career():
+		var ctx := CareerSession.pending_match
+		var ht: Dictionary = ctx.get("home_team", {})
+		var at: Dictionary = ctx.get("away_team", {})
+		if int(ShellState.home_team.get("id", 0)) != int(ht.get("id", -1)) \
+				or int(ShellState.away_team.get("id", 0)) != int(at.get("id", -1)):
+			ShellState.set_teams(ht, at)
+		home_lineup = ctx.get("home_lineup") as MatchLineup
+		away_lineup = ctx.get("away_lineup") as MatchLineup
+		if home_lineup == null or away_lineup == null:
+			CareerSession.clear_pending_match()
+			_leave_to(CAREER_HUB_SCENE)
+			return
+		view.setup_game_plan(home_lineup, away_lineup, _human_teams(), {
+			"local_two_player": _device_keys().size() > 1,
+		})
+		return
 	if not ShellState.has_selection():
 		_leave_to(TEAM_SELECT_SCENE)
 		return
@@ -105,17 +131,20 @@ func _refresh_state() -> void:
 
 func _build_state(start_label: String) -> Dictionary:
 	var sides: Array = []
+	var career_mode := _is_career()
 	for index in 2:
 		var team: Dictionary = ShellState.home_team if index == 0 else ShellState.away_team
 		var lineup: MatchLineup = home_lineup if index == 0 else away_lineup
 		var controller := _controller_for_side(index)
+		var rating: Dictionary = TeamRatings.from_players(lineup.players) if career_mode \
+			else catalog.load_team_rating(int(team.get("id", 0)))
 		sides.append({
 			"side": index,
 			"label": "HOME" if index == 0 else "AWAY",
 			"team": {
 				"name": str(team.get("name", "")),
 				"texture": UiAssets.usable_texture(UiAssets.team_logo(team)),
-				"rating": catalog.load_team_rating(int(team.get("id", 0))),
+				"rating": rating,
 			},
 			"lineup": MatchHubState.lineup_rows(lineup),
 			"kit": MatchHubState.kit_for_side(kit_catalog, index, team),
@@ -124,10 +153,11 @@ func _build_state(start_label: String) -> Dictionary:
 		})
 	var options := ShellState.match_options
 	var devices := _device_keys()
+	var comp_label := str(CareerSession.pending_match.get("competition_name", "")) if career_mode \
+		else MatchHubState.competition_name(catalog, ShellState.home_team, ShellState.away_team)
 	return {
 		"meta": {
-			"competition": MatchHubState.competition_name(catalog, ShellState.home_team,
-				ShellState.away_team),
+			"competition": comp_label,
 			"difficulty": float(options.get("difficulty", 0.8)),
 			"duration": float(options.get("duration", 1.0)),
 		},
@@ -258,11 +288,21 @@ func _on_option_changed(field: String, value: float) -> void:
 	var options := ShellState.match_options.duplicate(true)
 	options[field] = value
 	ShellState.set_match_options(options)
+	if _is_career():
+		CareerSession.career.set_match_setting(field, value)
+		if CareerSession.career.autosave and CareerSession.store != null:
+			CareerSession.store.save(CareerSession.career)
+		else:
+			CareerSession.options_dirty = true
 	_refresh_state()
 
 
 func _on_exit_requested() -> void:
 	if _match_started:
+		return
+	if _is_career():
+		CareerSession.clear_pending_match()
+		UiTransition.change_scene(CAREER_HUB_SCENE)
 		return
 	UiTransition.change_scene(MAIN_MENU_SCENE)
 
@@ -288,8 +328,16 @@ func build_package() -> Dictionary:
 	}
 	var lineups := {"home": home_lineup, "away": away_lineup}
 	var kits := {"home": ShellState.kit_home, "away": ShellState.kit_away}
-	var package := package_builder.build(catalog, ShellState.home_team, ShellState.away_team,
-		options, lineups, kits)
+	var package: Dictionary
+	if _is_career():
+		CareerSession.pending_match["home_lineup"] = home_lineup
+		CareerSession.pending_match["away_lineup"] = away_lineup
+		var cat: TeamCatalog = CareerSession.catalog if CareerSession.catalog != null else catalog
+		package = package_builder.build_from_career(
+			cat, CareerSession.career, CareerSession.pending_match, lineups, options, kits)
+	else:
+		package = package_builder.build(catalog, ShellState.home_team, ShellState.away_team,
+			options, lineups, kits)
 	if package.is_empty():
 		package_builder.error = package_builder.error if not package_builder.error.is_empty() \
 			else "Match package could not be built."

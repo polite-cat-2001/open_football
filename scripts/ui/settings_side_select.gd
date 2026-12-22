@@ -39,14 +39,49 @@ func _ready() -> void:
 	view.row_cancel_requested.connect(_on_row_cancel)
 	view.back_requested.connect(_close)
 	_build_participants()
-	view.setup(_rows(), {
+	var opts := {
 		"input_mode": "devices",
 		"show_names": false,
 		"row_layout": "stack",
 		"back_label": "back",
 		"title": "SIDE SELECT",
-	})
+	}
+	var teams_opt := _career_teams_option()
+	if not teams_opt.is_empty():
+		opts["teams"] = teams_opt
+	view.setup(_rows(), opts)
 	_show_animated()
+
+
+func _career_teams_option() -> Dictionary:
+	var home_team: Dictionary = {}
+	var away_team: Dictionary = {}
+	var own_side := ""
+	if not CareerSession.pending_match.is_empty():
+		home_team = CareerSession.pending_match.get("home_team", {})
+		away_team = CareerSession.pending_match.get("away_team", {})
+		own_side = str(CareerSession.pending_match.get("own_side", ""))
+	elif bool(ShellState.match_package.get("career", false)):
+		home_team = ShellState.home_team
+		away_team = ShellState.away_team
+	else:
+		return {}
+	if home_team.is_empty() or away_team.is_empty():
+		return {}
+	return {
+		"home": {
+			"name": str(home_team.get("name", "")),
+			"short_name": str(home_team.get("short_name", home_team.get("shortname", ""))),
+			"crest": UiAssets.usable_texture(UiAssets.team_logo(home_team)),
+			"own": own_side == "home",
+		},
+		"away": {
+			"name": str(away_team.get("name", "")),
+			"short_name": str(away_team.get("short_name", away_team.get("shortname", ""))),
+			"crest": UiAssets.usable_texture(UiAssets.team_logo(away_team)),
+			"own": own_side == "away",
+		},
+	}
 
 
 func _show_animated() -> void:

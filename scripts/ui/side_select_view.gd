@@ -30,6 +30,8 @@ var _show_names := false
 var _row_layout := "stack"
 var _back_label := "back"
 var _body_height := 0.0
+var _teams: Dictionary = {}
+var _team_boxes: Dictionary = {}
 
 
 func _ready() -> void:
@@ -70,8 +72,58 @@ func setup(new_rows: Array, options: Dictionary = {}) -> void:
 		_gamepad_hints() if _ui_nav != null and _ui_nav.using_gamepad()
 		else _keyboard_hints()
 	)
+	set_teams(options.get("teams", {}) if options.get("teams") is Dictionary else {})
 	apply_rows(new_rows)
 	_layout()
+
+
+func set_teams(teams: Dictionary) -> void:
+	_teams = teams.duplicate(true)
+	if body == null:
+		return
+	var has_teams := (_teams.get("home") is Dictionary) and (_teams.get("away") is Dictionary)
+	if not has_teams:
+		for key in _team_boxes:
+			var box: Control = _team_boxes[key]["root"]
+			if box != null:
+				box.visible = false
+		return
+	if _team_boxes.is_empty():
+		_team_boxes["home"] = _create_team_box(true)
+		_team_boxes["away"] = _create_team_box(false)
+	for side_key in ["home", "away"]:
+		var info: Dictionary = _teams[side_key]
+		var nodes: Dictionary = _team_boxes[side_key]
+		(nodes["root"] as Control).visible = true
+		var crest_tex = info.get("crest")
+		var crest: TextureRect = nodes["crest"]
+		crest.texture = crest_tex if crest_tex is Texture2D else null
+		crest.visible = crest.texture != null
+		var club_name := str(info.get("name", ""))
+		if club_name.is_empty():
+			club_name = str(info.get("short_name", ""))
+		(nodes["name"] as Label).text = club_name
+		(nodes["chip"] as Control).visible = bool(info.get("own", false))
+	_layout_team_boxes()
+
+
+func teams_visible() -> bool:
+	if _team_boxes.is_empty():
+		return false
+	return (_team_boxes["home"]["root"] as Control).visible \
+		and (_team_boxes["away"]["root"] as Control).visible
+
+
+func team_name_text(side_key: String) -> String:
+	if not _team_boxes.has(side_key):
+		return ""
+	return (_team_boxes[side_key]["name"] as Label).text
+
+
+func team_own_visible(side_key: String) -> bool:
+	if not _team_boxes.has(side_key):
+		return false
+	return (_team_boxes[side_key]["chip"] as Control).visible
 
 
 func apply_rows(new_rows: Array) -> void:
@@ -125,6 +177,7 @@ func apply_rows(new_rows: Array) -> void:
 		(node["name_label"] as Label).text = name
 
 	_update_row_geometry()
+	_layout_team_boxes()
 	for i in _rows.size():
 		var id := str(_rows[i].get("id", "row:%d" % i))
 		var node: Dictionary = _row_nodes.get(id, {})
@@ -300,6 +353,7 @@ func _layout() -> void:
 	hints.size = Vector2(UiTokens.PANEL_W, hints_height)
 
 	_update_row_geometry()
+	_layout_team_boxes()
 	for i in _rows.size():
 		var id := str(_rows[i].get("id", "row:%d" % i))
 		var node: Dictionary = _row_nodes.get(id, {})
@@ -373,6 +427,87 @@ func _place_ready_badge(node: Dictionary, side: int) -> void:
 	else:
 		y = UiTokens.SIDE_READY_LIFT
 	ready.position = Vector2(x, y)
+
+
+func _create_team_box(is_home: bool) -> Dictionary:
+	var root := HBoxContainer.new()
+	root.name = "HomeTeamHeader" if is_home else "AwayTeamHeader"
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_theme_constant_override(&"separation", 12)
+	root.alignment = BoxContainer.ALIGNMENT_BEGIN if is_home else BoxContainer.ALIGNMENT_END
+	body.add_child(root)
+
+	var crest := TextureRect.new()
+	crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	crest.custom_minimum_size = Vector2(44.0, 44.0)
+	crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+
+	var text_col := VBoxContainer.new()
+	text_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text_col.add_theme_constant_override(&"separation", 2)
+	text_col.alignment = BoxContainer.ALIGNMENT_CENTER
+
+	var name_lbl := Label.new()
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_lbl.add_theme_font_override(&"font", UiTheme.barlow(700))
+	name_lbl.add_theme_font_size_override(&"font_size", 22)
+	name_lbl.add_theme_color_override(&"font_color", UiTokens.INK)
+	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if is_home else HORIZONTAL_ALIGNMENT_RIGHT
+	name_lbl.clip_text = true
+	name_lbl.custom_minimum_size = Vector2(260.0, 26.0)
+	text_col.add_child(name_lbl)
+
+	var chip_row := HBoxContainer.new()
+	chip_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip_row.alignment = BoxContainer.ALIGNMENT_BEGIN if is_home else BoxContainer.ALIGNMENT_END
+	var chip_panel := PanelContainer.new()
+	chip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var chip_style := StyleBoxFlat.new()
+	chip_style.bg_color = UiTokens.FOCUS_FILL
+	chip_style.content_margin_left = 8
+	chip_style.content_margin_right = 8
+	chip_style.content_margin_top = 1
+	chip_style.content_margin_bottom = 1
+	chip_panel.add_theme_stylebox_override(&"panel", chip_style)
+	var chip_lbl := Label.new()
+	chip_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip_lbl.text = "YOUR CLUB"
+	chip_lbl.add_theme_font_override(&"font", UiTheme.inter(700))
+	chip_lbl.add_theme_font_size_override(&"font_size", 11)
+	chip_lbl.add_theme_color_override(&"font_color", UiTokens.FOCUS_MARK)
+	chip_panel.add_child(chip_lbl)
+	chip_panel.visible = false
+	chip_row.add_child(chip_panel)
+	text_col.add_child(chip_row)
+
+	if is_home:
+		root.add_child(crest)
+		root.add_child(text_col)
+	else:
+		root.add_child(text_col)
+		root.add_child(crest)
+
+	return {
+		"root": root,
+		"crest": crest,
+		"name": name_lbl,
+		"chip": chip_panel,
+	}
+
+
+func _layout_team_boxes() -> void:
+	if _team_boxes.is_empty() or body == null:
+		return
+	var margin_x := UiTokens.SIDE_LABEL_OFFSET + UiTokens.SIDE_LABEL_BOX + 20.0
+	var box_w := maxf(240.0, (body.size.x - margin_x * 2.0 - 40.0) * 0.5)
+	var box_h := 52.0
+	var home_root: Control = _team_boxes["home"]["root"]
+	home_root.position = Vector2(margin_x, 16.0)
+	home_root.size = Vector2(box_w, box_h)
+	var away_root: Control = _team_boxes["away"]["root"]
+	away_root.position = Vector2(body.size.x - margin_x - box_w, 16.0)
+	away_root.size = Vector2(box_w, box_h)
 
 
 func _create_row() -> Dictionary:

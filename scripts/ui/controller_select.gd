@@ -5,6 +5,8 @@ extends Control
 
 const MAIN_MENU_SCENE := "res://scenes/main_menu.tscn"
 const TEAM_SELECT_SCENE := "res://scenes/team_select.tscn"
+const KIT_SELECT_SCENE := "res://scenes/kit_select.tscn"
+const CAREER_HUB_SCENE := "res://scenes/career_hub.tscn"
 
 @onready var view: SideSelectView = $SideSelectView
 
@@ -19,31 +21,63 @@ func _ready() -> void:
 	theme = UiTheme.load_or_build()
 	_build_participants()
 	status_label = view.status_label
-	view.setup(_rows(), {
+	var opts := {
 		"input_mode": "devices",
 		"show_names": false,
 		"row_layout": "stack",
-		"back_label": "leave",
-	})
+		"back_label": "back" if _is_career_local() else "leave",
+	}
+	if _is_career_local():
+		opts["teams"] = _career_teams_option()
+	view.setup(_rows(), opts)
 	view.row_move_requested.connect(_on_row_move)
 	view.row_confirm_requested.connect(_on_row_confirm)
 	view.row_cancel_requested.connect(_on_row_cancel)
 	view.back_requested.connect(_leave)
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
-	_warm_catalog.call_deferred()
+	if not _is_career_local():
+		_warm_catalog.call_deferred()
 	# Windowed only: the crossfade hides the load, and a headless test that quits
 	# with the task still running leaves shutdown errors.
 	if DisplayServer.get_name() != "headless":
-		ResourceLoader.load_threaded_request(TEAM_SELECT_SCENE, "PackedScene")
+		var next_scene := KIT_SELECT_SCENE if _is_career_local() else TEAM_SELECT_SCENE
+		ResourceLoader.load_threaded_request(next_scene, "PackedScene")
 
 
 func _exit_tree() -> void:
 	# Adopt a finished preload so its task does not linger in the loader. An
 	# in-progress one is left alone: waiting here would stall the exit (up to
 	# ~800 ms backing out of the kit screen right after entry).
-	if ResourceLoader.load_threaded_get_status(TEAM_SELECT_SCENE) \
-			== ResourceLoader.THREAD_LOAD_LOADED:
-		ResourceLoader.load_threaded_get(TEAM_SELECT_SCENE)
+	for path in [TEAM_SELECT_SCENE, KIT_SELECT_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
+
+
+func _is_career_local() -> bool:
+	return not CareerSession.pending_match.is_empty() \
+		and str(CareerSession.pending_match.get("mode", "")) == "local"
+
+
+func _career_teams_option() -> Dictionary:
+	var ctx := CareerSession.pending_match
+	var home_team: Dictionary = ctx.get("home_team", {})
+	var away_team: Dictionary = ctx.get("away_team", {})
+	var own_side := str(ctx.get("own_side", "home"))
+	return {
+		"home": {
+			"name": str(home_team.get("name", "")),
+			"short_name": str(home_team.get("short_name", home_team.get("shortname", ""))),
+			"crest": UiAssets.usable_texture(UiAssets.team_logo(home_team)),
+			"own": own_side == "home",
+		},
+		"away": {
+			"name": str(away_team.get("name", "")),
+			"short_name": str(away_team.get("short_name", away_team.get("shortname", ""))),
+			"crest": UiAssets.usable_texture(UiAssets.team_logo(away_team)),
+			"own": own_side == "away",
+		},
+	}
 
 
 # Team select would otherwise validate the database and scan countries on its
@@ -250,6 +284,11 @@ func _commit() -> void:
 		return
 	_committed = true
 	ShellState.set_controllers(active)
+	if _is_career_local():
+		var ctx := CareerSession.pending_match
+		ShellState.set_teams(ctx.get("home_team", {}), ctx.get("away_team", {}))
+		UiTransition.change_scene(KIT_SELECT_SCENE)
+		return
 	UiTransition.change_scene(TEAM_SELECT_SCENE)
 
 
@@ -257,6 +296,10 @@ func _leave() -> void:
 	if _committed:
 		return
 	_committed = true
+	if _is_career_local():
+		CareerSession.clear_pending_match()
+		UiTransition.change_scene(CAREER_HUB_SCENE)
+		return
 	UiTransition.change_scene(MAIN_MENU_SCENE)
 
 
