@@ -120,7 +120,7 @@ namespace blunted {
     subjectMutex.unlock();
   }
 
-  void Light::EnqueueShadowMap(boost::intrusive_ptr<Camera> camera, std::deque < boost::intrusive_ptr<Geometry> > visibleGeometry) {
+  void Light::EnqueueShadowMap(blunted::IntrusivePtr<Camera> camera, std::deque < blunted::IntrusivePtr<Geometry> > visibleGeometry) {
     subjectMutex.lock();
 
     int observersSize = observers.size();

@@ -24,9 +24,9 @@ namespace blunted {
 
       virtual AudioSystem *GetAudioSystem();
 
-      virtual ISystemObject *CreateSystemObject(boost::intrusive_ptr<Object> object);
+      virtual ISystemObject *CreateSystemObject(blunted::IntrusivePtr<Object> object);
 
-      virtual boost::intrusive_ptr<ISceneInterpreter> GetInterpreter(e_SceneType sceneType);
+      virtual blunted::IntrusivePtr<ISceneInterpreter> GetInterpreter(e_SceneType sceneType);
 
     protected:
       AudioSystem *audioSystem;
@@ -47,7 +47,7 @@ namespace blunted {
       virtual void SetErrorCorrection(float value) {}
       virtual void SetConstraintForceMixing(float value) {}
 
-      virtual ISystemObject *CreateSystemObject(boost::intrusive_ptr<Object> object);
+      virtual ISystemObject *CreateSystemObject(blunted::IntrusivePtr<Object> object);
 
     protected:
       AudioScene *caller;
@@ -63,7 +63,7 @@ namespace blunted {
       virtual void OnLoad();
       virtual void OnUnload();
 
-      virtual ISystemObject *CreateSystemObject(boost::intrusive_ptr<Object> object);
+      virtual ISystemObject *CreateSystemObject(blunted::IntrusivePtr<Object> object);
 
     protected:
       AudioScene *caller;

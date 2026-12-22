@@ -8,8 +8,6 @@
 
 #include "../main.hpp"
 
-#include <boost/algorithm/string.hpp>
-
 Vector3 GetDefaultRolePosition(e_PlayerRole role) {
   switch (role) {
 
@@ -110,7 +108,7 @@ void TeamData::InitFromRaw() {
   if (shortName.compare("") == 0) {
     shortName = name;
     shortName.erase(remove_if(shortName.begin(), shortName.end(), isspace), shortName.end());
-    shortName = boost::to_upper_copy(shortName.substr(0, 3));
+    shortName = blunted::to_upper_copy(shortName.substr(0, 3));
   }
 
 

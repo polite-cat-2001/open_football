@@ -12,7 +12,7 @@ namespace blunted {
   signal_LogCallback callback;
 
   std::ofstream logFile;
-  boost::mutex mutex;
+  std::mutex mutex;
 
   void LogOpen() {
     logFile.open("log.txt", std::ios::out);
@@ -22,7 +22,7 @@ namespace blunted {
     if (logFile.is_open()) logFile.close();
   }
 
-  boost::signals2::connection BindLog(const signal_LogCallback::slot_type &slot) {
+  Connection BindLog(const signal_LogCallback::slot_type &slot) {
     return callback.connect(slot);
   }
 

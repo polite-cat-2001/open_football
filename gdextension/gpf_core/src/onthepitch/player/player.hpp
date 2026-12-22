@@ -32,7 +32,7 @@ class Player : public PlayerBase {
     Team *GetTeam();
 
     // get ready for some action
-    virtual void Activate(boost::intrusive_ptr<Node> humanoidSourceNode, boost::intrusive_ptr<Node> fullbodySourceNode, std::map<Vector3, Vector3> &colorCoords, boost::intrusive_ptr < Resource<Surface> > kit, boost::shared_ptr<AnimCollection> animCollection);
+    virtual void Activate(blunted::IntrusivePtr<Node> humanoidSourceNode, blunted::IntrusivePtr<Node> fullbodySourceNode, std::map<Vector3, Vector3> &colorCoords, blunted::IntrusivePtr < Resource<Surface> > kit, std::shared_ptr<AnimCollection> animCollection);
     // go back to bench/take a shower
     virtual void Deactivate();
 

@@ -17,20 +17,20 @@ namespace blunted {
   class OrbitCamera : public IUserTask {
 
     public:
-      OrbitCamera(boost::shared_ptr<Scene3D> scene3D, const Vector3 &position);
+      OrbitCamera(std::shared_ptr<Scene3D> scene3D, const Vector3 &position);
       virtual ~OrbitCamera();
 
-      boost::intrusive_ptr<Node> GetCameraNode();
+      blunted::IntrusivePtr<Node> GetCameraNode();
 
       virtual void GetPhase();
       virtual void ProcessPhase();
       virtual void PutPhase();
 
     protected:
-      boost::intrusive_ptr<Camera> orbitCamera;
-      boost::intrusive_ptr<Light> light;
-      boost::intrusive_ptr<Light> light2;
-      boost::intrusive_ptr<Node> orbitCameraNode;
+      blunted::IntrusivePtr<Camera> orbitCamera;
+      blunted::IntrusivePtr<Light> light;
+      blunted::IntrusivePtr<Light> light2;
+      blunted::IntrusivePtr<Node> orbitCameraNode;
 
       radian mouseVert, mouseHoriz;
 

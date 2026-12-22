@@ -2,8 +2,9 @@
 #define _HPP_NETSERVER
 
 #include <asio.hpp>
-#include <boost/shared_ptr.hpp>
-#include <boost/thread.hpp>
+#include <memory>
+#include <mutex>
+#include <thread>
 
 #include <atomic>
 #include <map>
@@ -108,8 +109,8 @@ class NetServer {
     bool HasUdpEndpoint(uint32_t sessionId);
 
     // One virtual input device per connected client, created on handshake.
-    boost::shared_ptr<NetHIDDevice> GetHIDevice(uint32_t sessionId);
-    std::vector<boost::shared_ptr<NetHIDDevice> > GetHIDevices();
+    std::shared_ptr<NetHIDDevice> GetHIDevice(uint32_t sessionId);
+    std::vector<std::shared_ptr<NetHIDDevice> > GetHIDevices();
 
     // Any peer may request pause; the host applies and broadcasts the state.
     void BroadcastPause(bool paused, bool phaseBreak);
@@ -189,17 +190,17 @@ class NetServer {
     void StartUdp();
     void StartUdpReceive();
     void HandleUdpReceive(const asio::error_code &error, std::size_t bytesTransferred);
-    void DoSendUdp(boost::shared_ptr<std::vector<uint8_t> > packet, const asio::ip::udp::endpoint &endpoint);
+    void DoSendUdp(std::shared_ptr<std::vector<uint8_t> > packet, const asio::ip::udp::endpoint &endpoint);
     void DoAccept();
-    void HandleAccept(boost::shared_ptr<NetServerConnection> connection, const asio::error_code &error);
-    void HandleClientHello(boost::shared_ptr<NetServerConnection> connection, const NetClientHello &hello);
-    void HandleLobbyAction(boost::shared_ptr<NetServerConnection> connection, const NetLobbyAction &action);
-    void HandlePlanCommit(boost::shared_ptr<NetServerConnection> connection, const NetPlanCommit &commit);
-  void HandleShootoutOrder(boost::shared_ptr<NetServerConnection> connection, const NetShootoutOrder &order);
-    void HandleInputFrame(boost::shared_ptr<NetServerConnection> connection, const NetInputFrame &frame);
+    void HandleAccept(std::shared_ptr<NetServerConnection> connection, const asio::error_code &error);
+    void HandleClientHello(std::shared_ptr<NetServerConnection> connection, const NetClientHello &hello);
+    void HandleLobbyAction(std::shared_ptr<NetServerConnection> connection, const NetLobbyAction &action);
+    void HandlePlanCommit(std::shared_ptr<NetServerConnection> connection, const NetPlanCommit &commit);
+  void HandleShootoutOrder(std::shared_ptr<NetServerConnection> connection, const NetShootoutOrder &order);
+    void HandleInputFrame(std::shared_ptr<NetServerConnection> connection, const NetInputFrame &frame);
     void HandlePauseRequest(bool paused);
     void HandleReplayStop();
-    void RemoveConnection(boost::shared_ptr<NetServerConnection> connection);
+    void RemoveConnection(std::shared_ptr<NetServerConnection> connection);
     void RemovePlayer(uint32_t playerId);
     void BroadcastLobbyState();
     void RecomputeChoppers();
@@ -208,66 +209,66 @@ class NetServer {
     uint16_t port;
     std::atomic<bool> running;
     asio::io_context ioContext;
-    boost::shared_ptr<asio::ip::tcp::acceptor> acceptor;
-    boost::shared_ptr<asio::ip::udp::socket> udpSocket;
+    std::shared_ptr<asio::ip::tcp::acceptor> acceptor;
+    std::shared_ptr<asio::ip::udp::socket> udpSocket;
     std::vector<uint8_t> udpRecvBuffer;
     asio::ip::udp::endpoint udpSenderEndpoint;
-    boost::shared_ptr<asio::executor_work_guard<asio::io_context::executor_type> > workGuard;
-    boost::thread ioThread;
-    boost::shared_ptr<asio::steady_timer> pingTimer;
+    std::shared_ptr<asio::executor_work_guard<asio::io_context::executor_type> > workGuard;
+    std::thread ioThread;
+    std::shared_ptr<asio::steady_timer> pingTimer;
 
-    boost::mutex udpMutex;
+    std::mutex udpMutex;
     std::map<uint32_t, asio::ip::udp::endpoint> udpEndpoints; // session -> client UDP address
     std::map<uint32_t, uint32_t> udpLastInputSeq;                    // session -> last applied input seq
     uint32_t snapshotSeq = 0;
 
-    boost::mutex connectionsMutex;
-    std::vector<boost::shared_ptr<NetServerConnection> > connections;
+    std::mutex connectionsMutex;
+    std::vector<std::shared_ptr<NetServerConnection> > connections;
     uint32_t nextSessionId;
 
-    boost::mutex lobbyMutex;
+    std::mutex lobbyMutex;
     NetLobbyState lobbyState;
     std::vector<NetCatalogEntry> catalog;
 
-    boost::mutex pauseMutex;
+    std::mutex pauseMutex;
     bool pauseRequestPending;
     bool pauseRequestState;
 
-    boost::mutex replayMutex;
+    std::mutex replayMutex;
     bool replayStopPending;
 
-    boost::mutex resumeMutex;
+    std::mutex resumeMutex;
     bool allResumeReadyPending;
     bool sideSelectCancelPending;
 
-    boost::mutex subRequestMutex;
+    std::mutex subRequestMutex;
     std::vector<NetSubRequest> subRequests;
 
-    boost::mutex planSwapMutex;
+    std::mutex planSwapMutex;
     std::vector<NetPlanSwapRequest> planSwapRequests;
 
-    boost::mutex planSchemeMutex;
+    std::mutex planSchemeMutex;
     std::vector<NetPlanSchemeRequest> planSchemeRequests;
 
-    boost::mutex planRoleMutex;
+    std::mutex planRoleMutex;
     std::vector<NetPlanRoleRequest> planRoleRequests;
 
-    boost::mutex planCommitMutex;
+    std::mutex planCommitMutex;
     std::vector<NetPlanCommitRequest> planCommitRequests;
 
-    boost::mutex shootoutOrderMutex;
+    std::mutex shootoutOrderMutex;
     std::vector<NetShootoutOrderRequest> shootoutOrderRequests;
 
-    boost::mutex hubVoteMutex;
+    std::mutex hubVoteMutex;
     bool hubVoteResultPending;
     int hubVoteResult;
 
-    boost::mutex disconnectMutex;
+    std::mutex disconnectMutex;
     std::vector<uint32_t> disconnectedPlayers;
     std::vector<uint32_t> joinedPlayers;
 
-    boost::mutex retiredMutex;
-    std::vector<boost::shared_ptr<NetHIDDevice> > retiredDevices;
+    std::mutex retiredMutex;
+    std::vector<std::shared_ptr<NetHIDDevice> > retiredDevices;
 };
 
 #endif

@@ -1,4 +1,4 @@
-﻿// written by bastiaan konings schuiling 2008 - 2015
+// written by bastiaan konings schuiling 2008 - 2015
 // this work is public domain. the code is undocumented, scruffy, untested, and should generally not be used for anything important.
 // i do not offer support, so don't ask. to be used for inspiration :)
 
@@ -242,7 +242,7 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
 
   Log(e_Notice, "Match", "Match", "Creating dynamicNode");
 
-  dynamicNode = boost::intrusive_ptr<Node>(new Node("dynamicNode"));
+  dynamicNode = blunted::IntrusivePtr<Node>(new Node("dynamicNode"));
   GetScene3D()->AddNode(dynamicNode);
 
   Log(e_Notice, "Match", "Match", "Adding debugpilons");
@@ -267,7 +267,7 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
 
   Log(e_Notice, "Match", "Match", "Loading player animations");
 
-  anims = boost::shared_ptr<AnimCollection>(new AnimCollection(GetScene3D()));
+  anims = std::shared_ptr<AnimCollection>(new AnimCollection(GetScene3D()));
   anims->Load("media/animations");
 
 
@@ -337,7 +337,7 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
 
   Log(e_Notice, "Match", "Match", "Creating referee/linesmen models");
 
-  boost::intrusive_ptr < Resource<Surface> > kit;
+  blunted::IntrusivePtr < Resource<Surface> > kit;
   officials = new Officials(this, fullbodyNode, colorCoords, kit, anims);
 
   dynamicNode->AddObject(officials->GetYellowCardGeom());
@@ -353,7 +353,7 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   camera->Init();
 
   camera->SetFOV(25);
-  cameraNode = boost::intrusive_ptr<Node>(new Node("cameraNode"));
+  cameraNode = blunted::IntrusivePtr<Node>(new Node("cameraNode"));
   cameraNode->AddObject(camera);
   cameraNode->SetPosition(Vector3(40, 0, 100));
   GetDynamicNode()->AddNode(cameraNode);
@@ -400,8 +400,8 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
 
   Log(e_Notice, "Match", "Match", "Loading crowd sounds");
 
-  boost::intrusive_ptr < Resource<SoundBuffer> > soundBufferRes = ResourceManagerPool::GetInstance().GetManager<SoundBuffer>(e_ResourceType_SoundBuffer)->Fetch("media/sounds/crowd01.wav", true, true);
-  crowd01 = boost::static_pointer_cast<Sound>(ObjectFactory::GetInstance().CreateObject("crowd01sound", e_ObjectType_Sound));
+  blunted::IntrusivePtr < Resource<SoundBuffer> > soundBufferRes = ResourceManagerPool::GetInstance().GetManager<SoundBuffer>(e_ResourceType_SoundBuffer)->Fetch("media/sounds/crowd01.wav", true, true);
+  crowd01 = blunted::static_pointer_cast<Sound>(ObjectFactory::GetInstance().CreateObject("crowd01sound", e_ObjectType_Sound));
   GetScene3D()->CreateSystemObjects(crowd01);
   crowd01->SetSoundBuffer(soundBufferRes);
   crowd01->SetGain(0.0f);
@@ -410,7 +410,7 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   GetScene3D()->AddObject(crowd01);
 
   soundBufferRes = ResourceManagerPool::GetInstance().GetManager<SoundBuffer>(e_ResourceType_SoundBuffer)->Fetch("media/sounds/crowd02.wav", true, true);
-  crowd02 = boost::static_pointer_cast<Sound>(ObjectFactory::GetInstance().CreateObject("crowd02sound", e_ObjectType_Sound));
+  crowd02 = blunted::static_pointer_cast<Sound>(ObjectFactory::GetInstance().CreateObject("crowd02sound", e_ObjectType_Sound));
   GetScene3D()->CreateSystemObjects(crowd02);
   crowd02->SetSoundBuffer(soundBufferRes);
   crowd02->SetGain(0.0f);
@@ -470,10 +470,10 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
 
   Log(e_Notice, "Match", "Match", "Initialising replay data array");
 
-  std::list < boost::intrusive_ptr<Spatial> > spatials;
+  std::list < blunted::IntrusivePtr<Spatial> > spatials;
   GetReplaySpatials(spatials);
 
-  std::list < boost::intrusive_ptr<Spatial> >::iterator spatialIter = spatials.begin();
+  std::list < blunted::IntrusivePtr<Spatial> >::iterator spatialIter = spatials.begin();
   while (spatialIter != spatials.end()) {
     ReplaySpatial *spatial = new ReplaySpatial(GetReplaySize_ms() / 10);
     spatial->spatial = *spatialIter;
@@ -498,7 +498,7 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
 
   int maxTestLights = 0;
   if (maxTestLights > 0) {
-    std::vector<boost::intrusive_ptr<Light>> lightTest(maxTestLights);
+    std::vector<blunted::IntrusivePtr<Light>> lightTest(maxTestLights);
     for (int li = 0; li < maxTestLights; li++) {
       lightTest[li] = static_pointer_cast<Light>(ObjectFactory::GetInstance().CreateObject("testLight #" + int_to_str(li), e_ObjectType_Light));
       scene3D->CreateSystemObjects(lightTest[li]);
@@ -602,7 +602,7 @@ void Match::Pause(bool doPause) {
   if (remotePresentation) {
     // Thin client: the host arbitrates pause. Apply locally for UI feedback and
     // request it from the host; the PauseState broadcast confirms/corrects us.
-    boost::shared_ptr<NetClient> client = sessionState->GetNetClient();
+    std::shared_ptr<NetClient> client = sessionState->GetNetClient();
     if (client) client->SendPauseRequest(doPause);
     pause = doPause;
     pauseMenuRequested = doPause;
@@ -613,7 +613,7 @@ void Match::Pause(bool doPause) {
   pause = doPause;
   pauseMenuRequested = doPause;
   if (!doPause) phaseBreak = false;
-  boost::shared_ptr<NetServer> server = sessionState->GetNetServer();
+  std::shared_ptr<NetServer> server = sessionState->GetNetServer();
   if (server) {
     // Resume votes only matter while paused; clear them on any pause change.
     server->ResetResumeVotes();
@@ -642,19 +642,19 @@ void Match::SetSetPieceTaker(Player *newTaker) {
 
 bool Match::ConsumeReplayStop() {
   if (remotePresentation) {
-    boost::shared_ptr<NetClient> client = sessionState->GetNetClient();
+    std::shared_ptr<NetClient> client = sessionState->GetNetClient();
     return client && client->ConsumeReplayStop();
   }
-  boost::shared_ptr<NetServer> server = sessionState->GetNetServer();
+  std::shared_ptr<NetServer> server = sessionState->GetNetServer();
   return server && server->ConsumeReplayStop();
 }
 
 void Match::BroadcastReplayStop() {
   if (remotePresentation) {
-    boost::shared_ptr<NetClient> client = sessionState->GetNetClient();
+    std::shared_ptr<NetClient> client = sessionState->GetNetClient();
     if (client) client->SendReplayStop();
   } else {
-    boost::shared_ptr<NetServer> server = sessionState->GetNetServer();
+    std::shared_ptr<NetServer> server = sessionState->GetNetServer();
     if (server) server->BroadcastReplayStop();
   }
 }
@@ -803,7 +803,7 @@ void Match::GetMatchEnvironment(NetMatchEnvironment &environment) {
 }
 
 void Match::BroadcastMatchOptions() {
-  boost::shared_ptr<NetServer> server = sessionState->GetNetServer();
+  std::shared_ptr<NetServer> server = sessionState->GetNetServer();
   if (!server) return;
   NetMatchEnvironment environment;
   GetMatchEnvironment(environment);
@@ -812,7 +812,7 @@ void Match::BroadcastMatchOptions() {
   server->BroadcastMessage(e_NetMessage_MatchEnvironment, buffer);
 }
 
-void Match::RandomizeAdboards(boost::intrusive_ptr<Node> /*stadiumNode*/) {
+void Match::RandomizeAdboards(blunted::IntrusivePtr<Node> /*stadiumNode*/) {
 }
 
 void Match::UpdateControllerSetup() {
@@ -2181,7 +2181,7 @@ void Match::ResolveRemoteAnimTable(const std::vector<std::string> &names) {
 
 void Match::CaptureRemoteSnapshot(NetBuffer &buffer) {
   Snapshot snapshot = CaptureSnapshot(this);
-  boost::shared_ptr<NetServer> server = sessionState->GetNetServer();
+  std::shared_ptr<NetServer> server = sessionState->GetNetServer();
   snapshot.maxRtt_ms = server ? server->GetMaxClientRtt_ms() : 0;
   WriteSnapshot(buffer, snapshot);
 }
@@ -2589,7 +2589,7 @@ void Match::Put() {
 
 }
 
-boost::intrusive_ptr<Node> Match::GetDynamicNode() {
+blunted::IntrusivePtr<Node> Match::GetDynamicNode() {
   return dynamicNode;
 }
 
@@ -2604,10 +2604,10 @@ void Match::ApplyReplayFrame(unsigned long replayTime_ms) {
     if (iter2 == replay.at(i).frames.end()) printf("FRAME NOT FOUND, SHOULD NOT HAPPEN AAARGHH\n");
     */
 
-    boost::circular_buffer<ReplaySpatialFrame>::iterator iter = replay.at(i)->frames.begin();
+    blunted::CircularBuffer<ReplaySpatialFrame>::iterator iter = replay.at(i)->frames.begin();
     while (iter != replay.at(i)->frames.end()) {
       if (iter->frameTime_ms >= replayTime_ms) {
-        boost::circular_buffer<ReplaySpatialFrame>::iterator iterPrev = iter;
+        blunted::CircularBuffer<ReplaySpatialFrame>::iterator iterPrev = iter;
         if (iterPrev != replay.at(i)->frames.begin()) iterPrev--;
         const ReplaySpatialFrame &frame1 = *iterPrev;//->frames.at(frame - 1);
         const ReplaySpatialFrame &frame2 = *iter;//->frames.at(frame);
@@ -2641,7 +2641,7 @@ void Match::ApplyReplayFrame(unsigned long replayTime_ms) {
   }
 }
 
-void Match::GetReplaySpatials(std::list < boost::intrusive_ptr<Spatial> > &spatials) {
+void Match::GetReplaySpatials(std::list < blunted::IntrusivePtr<Spatial> > &spatials) {
 
   spatials.push_back(teams[0]->GetSceneNode());
   teams[0]->GetSceneNode()->GetSpatials(spatials);
@@ -3332,8 +3332,8 @@ void Match::CheckHumanoidCollision(Player *p1, Player *p2, std::vector<PlayerBou
   if ((p1->GetCurrentFunctionType() == e_FunctionType_Sliding || p1->GetCurrentFunctionType() == e_FunctionType_Interfere) && p1->GetFrameNum() > 5 && p1->GetFrameNum() < 28) tackle += 1;
   if ((p2->GetCurrentFunctionType() == e_FunctionType_Sliding || p2->GetCurrentFunctionType() == e_FunctionType_Interfere) && p2->GetFrameNum() > 5 && p2->GetFrameNum() < 28) tackle += 2;
   if (distance < 2.0f && tackle > 0 && tackle < 3) { // if tackle is 3, ignore both
-    std::list < boost::intrusive_ptr<Geometry> > tacklerObjectList;
-    std::list < boost::intrusive_ptr<Geometry> > victimObjectList;
+    std::list < blunted::IntrusivePtr<Geometry> > tacklerObjectList;
+    std::list < blunted::IntrusivePtr<Geometry> > victimObjectList;
     /*
     if (tackle == 0) { // todo: this way, p1 would have an advantage
       if (p1->GetCurrentFunctionType() == e_FunctionType_Trap ||
@@ -3368,7 +3368,7 @@ void Match::CheckHumanoidCollision(Player *p1, Player *p2, std::vector<PlayerBou
     }
 
     // iterate through all body parts of tackler
-    std::list < boost::intrusive_ptr<Geometry> >::iterator objIter = tacklerObjectList.begin();
+    std::list < blunted::IntrusivePtr<Geometry> >::iterator objIter = tacklerObjectList.begin();
     while (objIter != tacklerObjectList.end()) {
 
       AABB objAABB = (*objIter)->GetAABB();
@@ -3377,7 +3377,7 @@ void Match::CheckHumanoidCollision(Player *p1, Player *p2, std::vector<PlayerBou
       objAABB.minxyz += 0.1f;
       objAABB.maxxyz -= 0.1f;
 
-      std::list < boost::intrusive_ptr<Geometry> >::iterator victimIter = victimObjectList.begin();
+      std::list < blunted::IntrusivePtr<Geometry> >::iterator victimIter = victimObjectList.begin();
       while (victimIter != victimObjectList.end()) {
 
         std::string bodyPartName = (*victimIter)->GetName();
@@ -3429,7 +3429,7 @@ void Match::CheckBallCollisions() {
   GetTeam(0)->GetActivePlayers(players);
   GetTeam(1)->GetActivePlayers(players);
 
-  std::list < boost::intrusive_ptr<Geometry> > objectList;
+  std::list < blunted::IntrusivePtr<Geometry> > objectList;
   Vector3 bounceVec;
   float bias = 0.0;
   int bounceCount = 0; // this shit is shit, average properly in combination with bias or something like that
@@ -3494,7 +3494,7 @@ void Match::CheckBallCollisions() {
         if (((players[i]->GetPosition() + Vector3(0, 0, 0.8f)) - ball->Predict(0)).GetLength() < 2.5f) { // premature optimization is the root of all evil :D
           players[i]->GetHumanoidNode()->GetObjects(e_ObjectType_Geometry, objectList);
 
-          std::list < boost::intrusive_ptr<Geometry> >::iterator objIter = objectList.begin();
+          std::list < blunted::IntrusivePtr<Geometry> >::iterator objIter = objectList.begin();
           while (objIter != objectList.end()) {
 
             AABB objAABB = (*objIter)->GetAABB();

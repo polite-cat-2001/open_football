@@ -38,18 +38,18 @@ namespace blunted {
         loaders.insert(std::make_pair(extension, loader));
       }
 
-      boost::intrusive_ptr < Resource<T> > Fetch(const std::string &filename, bool load = true, bool useExisting = true) {
+      blunted::IntrusivePtr < Resource<T> > Fetch(const std::string &filename, bool load = true, bool useExisting = true) {
         bool foo;
         return Fetch(filename, load, foo, useExisting);
       }
 
-      boost::intrusive_ptr < Resource<T> > Fetch(const std::string &filename, bool load, bool &alreadyThere, bool useExisting) {
+      blunted::IntrusivePtr < Resource<T> > Fetch(const std::string &filename, bool load, bool &alreadyThere, bool useExisting) {
         std::string adaptedFilename = get_file_name(filename);
 
         // resource already loaded?
 
         bool success = false;
-        boost::intrusive_ptr < Resource<T> > foundResource;
+        blunted::IntrusivePtr < Resource<T> > foundResource;
 
         if (useExisting) {
           foundResource = Find(adaptedFilename, success);
@@ -69,7 +69,7 @@ namespace blunted {
           // create resource
 
           alreadyThere = false;
-          boost::intrusive_ptr < Resource <T> > resource(new Resource<T>(adaptedFilename));
+          blunted::IntrusivePtr < Resource <T> > resource(new Resource<T>(adaptedFilename));
 
           // try to load
 
@@ -88,29 +88,29 @@ namespace blunted {
         }
       }
 
-      boost::intrusive_ptr < Resource<T> > FetchCopy(const std::string &filename, const std::string &newName) {
-        boost::intrusive_ptr < Resource<T> > resource = Fetch(filename);
+      blunted::IntrusivePtr < Resource<T> > FetchCopy(const std::string &filename, const std::string &newName) {
+        blunted::IntrusivePtr < Resource<T> > resource = Fetch(filename);
 
         // todo: this lock is probably needed, but slows down everything very much.. find out why
         resource->resourceMutex.lock();
-        boost::intrusive_ptr < Resource<T> > resourceCopy(new Resource<T>(*resource, newName));
+        blunted::IntrusivePtr < Resource<T> > resourceCopy(new Resource<T>(*resource, newName));
         resource->resourceMutex.unlock();
 
         Register(resourceCopy);
         return resourceCopy;
       }
 
-      boost::intrusive_ptr < Resource<T> > FetchCopy(const std::string &filename, const std::string &newName, bool &alreadyThere) {
-        boost::intrusive_ptr < Resource<T> > resourceCopy;
+      blunted::IntrusivePtr < Resource<T> > FetchCopy(const std::string &filename, const std::string &newName, bool &alreadyThere) {
+        blunted::IntrusivePtr < Resource<T> > resourceCopy;
         if (resources.data.find(newName) != resources.data.end()) {
           //Log(e_Warning, "ResourceManager", "FetchCopy", "Duplicate key '" + newName + "' - returning existing resource instead of copy (maybe just use Fetch() instead?)");
           resourceCopy = Fetch(newName, false, true);
         } else {
-          boost::intrusive_ptr < Resource<T> > resource = Fetch(filename, true, alreadyThere, true);
+          blunted::IntrusivePtr < Resource<T> > resource = Fetch(filename, true, alreadyThere, true);
 
           // todo: this lock is probably needed, but slows down everything very much.. find out why
           resource->resourceMutex.lock();
-          resourceCopy = boost::intrusive_ptr < Resource<T> >(new Resource<T>(*resource, newName));
+          resourceCopy = blunted::IntrusivePtr < Resource<T> >(new Resource<T>(*resource, newName));
           resource->resourceMutex.unlock();
 
           Register(resourceCopy);
@@ -129,7 +129,7 @@ namespace blunted {
 
         resources.Lock();
 
-        typename std::map < std::string, boost::intrusive_ptr< Resource<T> > >::iterator resIter = resources.data.begin();
+        typename std::map < std::string, blunted::IntrusivePtr< Resource<T> > >::iterator resIter = resources.data.begin();
         while (resIter != resources.data.end()) {
           if (resIter->second->GetRefCount() == 1) {
             //printf("removing unused %s resource '%s'\n", typeDescription.c_str(), resIter->second->GetIdentString().c_str());
@@ -144,22 +144,22 @@ namespace blunted {
 
     protected:
 
-      boost::intrusive_ptr < Resource<T> > Find(const std::string &identString, bool &success) {
+      blunted::IntrusivePtr < Resource<T> > Find(const std::string &identString, bool &success) {
         resources.Lock();
-        typename std::map < std::string, boost::intrusive_ptr< Resource<T> > >::iterator resIter = resources.data.find(identString);
+        typename std::map < std::string, blunted::IntrusivePtr< Resource<T> > >::iterator resIter = resources.data.find(identString);
         if (resIter != resources.data.end()) {
           success = true;
-          boost::intrusive_ptr < Resource<T> > resource = (*resIter).second;
+          blunted::IntrusivePtr < Resource<T> > resource = (*resIter).second;
           resources.Unlock();
           return resource;
         } else {
           success = false;
           resources.Unlock();
-          return boost::intrusive_ptr < Resource<T> >();
+          return blunted::IntrusivePtr < Resource<T> >();
         }
       }
 
-      void Register(boost::intrusive_ptr < Resource<T> > resource) {
+      void Register(blunted::IntrusivePtr < Resource<T> > resource) {
 
         resources.Lock();
 
@@ -177,7 +177,7 @@ namespace blunted {
 
       std::map < std::string, Loader<T>* > loaders;
 
-      Lockable < std::map < std::string, boost::intrusive_ptr < Resource <T> > > > resources;
+      Lockable < std::map < std::string, blunted::IntrusivePtr < Resource <T> > > > resources;
 
       std::string typeDescription;
 

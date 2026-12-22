@@ -2,8 +2,9 @@
 #define _HPP_NETCLIENT
 
 #include <asio.hpp>
-#include <boost/shared_ptr.hpp>
-#include <boost/thread.hpp>
+#include <memory>
+#include <mutex>
+#include <thread>
 
 #include <atomic>
 #include <deque>
@@ -74,12 +75,12 @@ class NetClient {
     void StartUdpReceive();
     void HandleUdpReceive(const asio::error_code &error, std::size_t bytesTransferred);
     void SendUdpHello();
-    void DoSendUdp(boost::shared_ptr<std::vector<uint8_t> > packet);
+    void DoSendUdp(std::shared_ptr<std::vector<uint8_t> > packet);
     void DoConnect(const std::string &ip, uint16_t port);
     void HandleConnect(const asio::error_code &error);
     void SendClientHello();
     void SendMessage(e_NetMessageType type, NetBuffer &body);
-    void Enqueue(boost::shared_ptr<std::vector<uint8_t> > packet);
+    void Enqueue(std::shared_ptr<std::vector<uint8_t> > packet);
     void ReadHeader();
     void HandleHeader(const asio::error_code &error);
     void HandleBody(const asio::error_code &error);
@@ -94,16 +95,16 @@ class NetClient {
     asio::io_context ioContext;
     asio::ip::tcp::socket socket;
     asio::ip::tcp::resolver resolver;
-    boost::shared_ptr<asio::ip::udp::socket> udpSocket;
+    std::shared_ptr<asio::ip::udp::socket> udpSocket;
     asio::ip::udp::endpoint hostUdpEndpoint;
     bool hostUdpResolved = false;
     std::vector<uint8_t> udpRecvBuffer;
     asio::ip::udp::endpoint udpSenderEndpoint;
     std::atomic<bool> udpReady{false}; // received at least one snapshot over UDP
     uint32_t inputSeq = 0;
-    boost::shared_ptr<asio::executor_work_guard<asio::io_context::executor_type> > workGuard;
-    boost::thread ioThread;
-    boost::shared_ptr<asio::steady_timer> pingTimer;
+    std::shared_ptr<asio::executor_work_guard<asio::io_context::executor_type> > workGuard;
+    std::thread ioThread;
+    std::shared_ptr<asio::steady_timer> pingTimer;
 
     std::atomic<int> rtt_ms{-1};
     std::atomic<unsigned long> lastPacketTime_ms{0};
@@ -113,18 +114,18 @@ class NetClient {
 
     uint8_t header[4];
     std::vector<uint8_t> body;
-    std::deque<boost::shared_ptr<std::vector<uint8_t> > > writeQueue;
+    std::deque<std::shared_ptr<std::vector<uint8_t> > > writeQueue;
 
     // serverHello/lobbyState/catalog are written on the io thread; stateMutex
     // serializes access with the game/menu thread (getters return copies).
-    mutable boost::mutex stateMutex;
+    mutable std::mutex stateMutex;
     NetServerHello serverHello;
     NetLobbyState lobbyState;
     std::vector<NetCatalogEntry> catalog;
     std::string playerName;
     std::atomic<uint32_t> playerId;
 
-    boost::mutex pendingMutex;
+    std::mutex pendingMutex;
     bool matchStartPending;
     NetMatchSetup matchSetup;
     bool animationTablePending;

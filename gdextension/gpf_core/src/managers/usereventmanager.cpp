@@ -55,17 +55,17 @@ namespace blunted {
   }
 
   bool UserEventManager::GetKeyboardState(GpfKey code) const {
-    boost::mutex::scoped_lock lock(keyPressedMutex);
+    std::unique_lock<std::mutex> lock(keyPressedMutex);
     return keyPressed.count(code) > 0;
   }
 
   std::map<GpfKey, TimedKeyPress> UserEventManager::GetKeyboardState() const {
-    boost::mutex::scoped_lock lock(keyPressedMutex);
+    std::unique_lock<std::mutex> lock(keyPressedMutex);
     return keyPressed;
   }
 
   void UserEventManager::SetKeyboardState(GpfKey key, bool newState) {
-    boost::mutex::scoped_lock lock(keyPressedMutex);
+    std::unique_lock<std::mutex> lock(keyPressedMutex);
     if (!newState) {
       keyPressed.erase(key);
     } else {
@@ -76,28 +76,28 @@ namespace blunted {
   }
 
   unsigned long UserEventManager::GetLastKeyPressDiff_ms() {
-    boost::mutex::scoped_lock lock(keyPressedMutex);
+    std::unique_lock<std::mutex> lock(keyPressedMutex);
     return EnvironmentManager::GetInstance().GetTime_ms() - lastKeyTime_ms;
   }
 
   unsigned long UserEventManager::GetLastKeyPressDiff_ms(GpfKey key) {
-    boost::mutex::scoped_lock lock(keyPressedMutex);
+    std::unique_lock<std::mutex> lock(keyPressedMutex);
     return EnvironmentManager::GetInstance().GetTime_ms() - keyPressed[key].pressTime_ms;
   }
 
   void UserEventManager::SetKeyModifiers(uint32_t mods) {
-    boost::mutex::scoped_lock lock(keyPressedMutex);
+    std::unique_lock<std::mutex> lock(keyPressedMutex);
     keyModifiers = mods;
   }
 
   uint32_t UserEventManager::GetKeyModifiers() const {
-    boost::mutex::scoped_lock lock(keyPressedMutex);
+    std::unique_lock<std::mutex> lock(keyPressedMutex);
     return keyModifiers;
   }
 
   bool UserEventManager::GetMouseButtonState(int buttonID) const {
     if (buttonID < 0 || buttonID >= 8) return false;
-    boost::mutex::scoped_lock lock(mousePressedMutex);
+    std::unique_lock<std::mutex> lock(mousePressedMutex);
     return mousePressed[buttonID];
   }
 
@@ -106,7 +106,7 @@ namespace blunted {
   }
 
   GpfJoystickId UserEventManager::RegisterVirtualGamepad(const std::string &name) {
-    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
     if (gamepadCount >= _JOYSTICK_MAX) return 0;
     const int slot = gamepadCount;
     const GpfJoystickId id = nextVirtualGamepadId++;
@@ -124,7 +124,7 @@ namespace blunted {
 
   void UserEventManager::UnregisterVirtualGamepad(GpfJoystickId id) {
     if (id == 0) return;
-    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
     int slot = -1;
     for (int i = 0; i < gamepadCount; i++) {
       if (joystickID[i] == id) {
@@ -156,14 +156,14 @@ namespace blunted {
   }
 
   std::string UserEventManager::GetGamepadName(int slot) const {
-    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
     if (slot < 0 || slot >= gamepadCount) return std::string();
     return gamepadName[slot];
   }
 
   void UserEventManager::SetJoyButtonStateById(GpfJoystickId id, int button, bool pressed) {
     if (id == 0 || button < 0 || button >= _JOYSTICK_MAXBUTTONS) return;
-    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
     for (int i = 0; i < gamepadCount; i++) {
       if (joystickID[i] == id) {
         joyButtonPressed[i][button] = pressed;
@@ -174,7 +174,7 @@ namespace blunted {
 
   void UserEventManager::SetJoyAxisStateById(GpfJoystickId id, int axis, float normalizedValue) {
     if (id == 0 || axis < 0 || axis >= _JOYSTICK_MAXAXES) return;
-    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
     for (int i = 0; i < gamepadCount; i++) {
       if (joystickID[i] == id) {
         const bool trigger = (axis == GPF_AXIS_LEFT_TRIGGER || axis == GPF_AXIS_RIGHT_TRIGGER);
@@ -187,19 +187,19 @@ namespace blunted {
   }
 
   int UserEventManager::GetJoystickCount() const {
-    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
     return gamepadCount;
   }
 
   GpfJoystickId UserEventManager::GetJoystickID(int slot) const {
-    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
     if (slot < 0 || slot >= gamepadCount) return 0;
     return joystickID[slot];
   }
 
   int UserEventManager::GetSlotForJoystickID(GpfJoystickId id) const {
     if (id == 0) return -1;
-    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
     for (int i = 0; i < gamepadCount; i++) {
       if (joystickID[i] == id) return i;
     }
@@ -207,25 +207,25 @@ namespace blunted {
   }
 
   bool UserEventManager::HasAxis(int slot, int axis) const {
-    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
     return slot >= 0 && slot < gamepadCount && axis >= 0 && axis < GPF_GAMEPAD_AXIS_COUNT;
   }
 
   bool UserEventManager::GetJoyButtonState(int joyID, int joyButtonID) const {
     if (joyID < 0 || joyID >= _JOYSTICK_MAX || joyButtonID < 0 || joyButtonID >= _JOYSTICK_MAXBUTTONS) return false;
-    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
     return joyButtonPressed[joyID][joyButtonID];
   }
 
   void UserEventManager::SetJoyButtonState(int joyID, int joyButtonID, bool newState) {
     if (joyID < 0 || joyID >= _JOYSTICK_MAX || joyButtonID < 0 || joyButtonID >= _JOYSTICK_MAXBUTTONS) return;
-    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
     joyButtonPressed[joyID][joyButtonID] = newState;
   }
 
   float UserEventManager::GetJoystickAxis(int joyID, int axisID, bool deadzone) const {
     if (joyID < 0 || joyID >= _JOYSTICK_MAX || axisID < 0 || axisID >= _JOYSTICK_MAXAXES) return 0.0f;
-    boost::mutex::scoped_lock lock(joyButtonPressedMutex);
+    std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
     float value = joyAxis[joyID][axisID];
     if (deadzone && std::fabs(value) < 0.05f) value = 0.0f;
     return value;

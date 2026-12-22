@@ -25,7 +25,7 @@ namespace blunted {
 
       void DeleteTexture();
       int CreateTexture(e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, int width, int height, bool alpha, bool repeat, bool mipmaps, bool filter, bool compareDepth = false);
-      void CreateTextureAsync(boost::intrusive_ptr<Resource<Texture> > resource, e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, int width, int height, bool alpha, bool repeat, bool mipmaps, bool filter);
+      void CreateTextureAsync(blunted::IntrusivePtr<Resource<Texture> > resource, e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, int width, int height, bool alpha, bool repeat, bool mipmaps, bool filter);
 
       void SetID(int value);
       int GetID();

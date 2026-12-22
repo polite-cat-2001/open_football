@@ -2,9 +2,8 @@
 #define _HPP_DELAYEDHIDDEVICE
 
 #include <deque>
+#include <mutex>
 #include <string>
-
-#include <boost/thread/mutex.hpp>
 
 #include "hid/ihidevice.hpp"
 

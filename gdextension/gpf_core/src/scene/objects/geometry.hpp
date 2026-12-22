@@ -23,8 +23,8 @@ namespace blunted {
 
       virtual void Exit();
 
-      void SetGeometryData(boost::intrusive_ptr < Resource<GeometryData> > geometryData);
-      boost::intrusive_ptr < Resource<GeometryData> > GetGeometryData();
+      void SetGeometryData(blunted::IntrusivePtr < Resource<GeometryData> > geometryData);
+      blunted::IntrusivePtr < Resource<GeometryData> > GetGeometryData();
 
       virtual void OnUpdateGeometryData(bool updateMaterials = true);
 
@@ -37,15 +37,15 @@ namespace blunted {
       virtual void ApplyForceAtRelativePosition(float force, const Vector3 &direction, const Vector3 &position);
 
     protected:
-      boost::intrusive_ptr < Resource<GeometryData> > geometryData;
+      blunted::IntrusivePtr < Resource<GeometryData> > geometryData;
 
   };
 
   class IGeometryInterpreter : public Interpreter {
 
     public:
-      virtual void OnLoad(boost::intrusive_ptr<Geometry> geom) = 0;
-      virtual void OnUpdateGeometry(boost::intrusive_ptr<Geometry> geometry, bool updateMaterials) = 0;
+      virtual void OnLoad(blunted::IntrusivePtr<Geometry> geom) = 0;
+      virtual void OnUpdateGeometry(blunted::IntrusivePtr<Geometry> geometry, bool updateMaterials) = 0;
       virtual void OnUnload() = 0;
       virtual void OnMove(const Vector3 &position) = 0;
       virtual void OnRotate(const Quaternion &rotation) = 0;

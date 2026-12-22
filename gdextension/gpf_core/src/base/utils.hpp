@@ -7,9 +7,7 @@
 
 #include "defines.hpp"
 
-#define BOOST_FILESYSTEM_VERSION 3
-#define BOOST_FILESYSTEM_NO_DEPRECATED
-#include "boost/filesystem.hpp"
+#include <filesystem>
 
 namespace blunted {
 
@@ -56,6 +54,8 @@ namespace blunted {
   void tokenize(const std::string& str, std::vector<std::string> &tokens, const std::string &delimiters = " ");
 
   std::string StripString(const std::string &input); // strips special chars
+  void trim(std::string &s);
+  std::string to_upper_copy(const std::string &s);
 
   std::string file_to_string(std::string filename);
   void file_to_vector(std::string filename, std::vector<std::string> &destination);
@@ -70,9 +70,9 @@ namespace blunted {
   Vector3 GetVectorFromString(const std::string &vecString);
   Quaternion GetQuaternionFromString(const std::string &quatString);
 
-  int CopyDirectory(boost::filesystem::path const &source, boost::filesystem::path const &destination);
-  bool CreateDirectory(boost::filesystem::path const &dir);
-  bool CopyFile(boost::filesystem::path const &source, boost::filesystem::path const &destinationDir);
+  int CopyDirectory(std::filesystem::path const &source, std::filesystem::path const &destination);
+  bool CreateDirectory(std::filesystem::path const &dir);
+  bool CopyFile(std::filesystem::path const &source, std::filesystem::path const &destinationDir);
 
   unsigned long GetHashFromCharString(const char *str);
 

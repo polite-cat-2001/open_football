@@ -7,8 +7,8 @@
 
 #include "defines.hpp"
 
-#include <boost/thread/mutex.hpp>
-#include <boost/thread/condition.hpp>
+#include <condition_variable>
+#include <mutex>
 
 #include "types/refcounted.hpp"
 #include "types/lockable.hpp"
@@ -31,9 +31,9 @@ namespace blunted {
     protected:
       virtual bool Execute(void *caller = NULL) = 0;
 
-      boost::mutex mutex; // locks 'handled & processed'
+      std::mutex mutex; // locks 'handled & processed'
       bool handled;
-      boost::condition processed;
+      std::condition_variable processed;
 
       Lockable<std::string> name;
 

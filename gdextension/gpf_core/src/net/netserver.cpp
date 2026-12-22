@@ -1,7 +1,6 @@
 #include "netserver.hpp"
 
-#include <boost/enable_shared_from_this.hpp>
-#include <boost/make_shared.hpp>
+#include <memory>
 
 #include <algorithm>
 #include <chrono>
@@ -23,7 +22,7 @@ unsigned long SteadyNow_ms() {
 }
 }
 
-class NetServerConnection : public boost::enable_shared_from_this<NetServerConnection> {
+class NetServerConnection : public std::enable_shared_from_this<NetServerConnection> {
 
   public:
     NetServerConnection(asio::io_context &ioContext, NetServer *server)
@@ -34,8 +33,8 @@ class NetServerConnection : public boost::enable_shared_from_this<NetServerConne
     uint32_t GetSessionId() const { return sessionId; }
     void SetSessionId(uint32_t id) { sessionId = id; }
 
-    boost::shared_ptr<NetHIDDevice> GetHIDevice() const { return hidDevice; }
-    void SetHIDevice(boost::shared_ptr<NetHIDDevice> device) { hidDevice = device; }
+    std::shared_ptr<NetHIDDevice> GetHIDevice() const { return hidDevice; }
+    void SetHIDevice(std::shared_ptr<NetHIDDevice> device) { hidDevice = device; }
 
     int GetRtt_ms() const { return rtt_ms.load(); }
     unsigned long GetLastPacketTime_ms() const { return lastPacketTime_ms.load(); }
@@ -86,12 +85,12 @@ class NetServerConnection : public boost::enable_shared_from_this<NetServerConne
     }
 
     void SendMessage(e_NetMessageType type, NetBuffer &body) {
-      boost::shared_ptr<std::vector<uint8_t> > payload = boost::make_shared<std::vector<uint8_t> >();
+      std::shared_ptr<std::vector<uint8_t> > payload = std::make_shared<std::vector<uint8_t> >();
       payload->push_back((uint8_t)type);
       const std::vector<uint8_t> &bodyData = body.Data();
       payload->insert(payload->end(), bodyData.begin(), bodyData.end());
 
-      boost::shared_ptr<std::vector<uint8_t> > packet = boost::make_shared<std::vector<uint8_t> >();
+      std::shared_ptr<std::vector<uint8_t> > packet = std::make_shared<std::vector<uint8_t> >();
       packet->resize(kHeaderSize + payload->size());
       NetWriteU32LE(&packet->at(0), (uint32_t)payload->size());
       std::copy(payload->begin(), payload->end(), packet->begin() + kHeaderSize);
@@ -101,7 +100,7 @@ class NetServerConnection : public boost::enable_shared_from_this<NetServerConne
     }
 
   private:
-    void Enqueue(boost::shared_ptr<std::vector<uint8_t> > packet) {
+    void Enqueue(std::shared_ptr<std::vector<uint8_t> > packet) {
       bool writeInProgress = !writeQueue.empty();
       writeQueue.push_back(packet);
       if (!writeInProgress) DoWrite();
@@ -180,10 +179,10 @@ class NetServerConnection : public boost::enable_shared_from_this<NetServerConne
     asio::ip::tcp::socket socket;
     NetServer *server;
     uint32_t sessionId;
-    boost::shared_ptr<NetHIDDevice> hidDevice;
+    std::shared_ptr<NetHIDDevice> hidDevice;
     uint8_t header[kHeaderSize];
     std::vector<uint8_t> body;
-    std::deque<boost::shared_ptr<std::vector<uint8_t> > > writeQueue;
+    std::deque<std::shared_ptr<std::vector<uint8_t> > > writeQueue;
 
     uint32_t pingSeq = 0;
     uint32_t lastReceivedSeq = 0;
@@ -203,7 +202,7 @@ bool NetServer::Start() {
   if (running.load()) return true;
 
   asio::error_code error;
-  acceptor = boost::make_shared<asio::ip::tcp::acceptor>(ioContext);
+  acceptor = std::make_shared<asio::ip::tcp::acceptor>(ioContext);
   asio::ip::tcp::endpoint endpoint(asio::ip::tcp::v4(), port);
   acceptor->open(endpoint.protocol(), error);
   if (error) { acceptor.reset(); return false; }
@@ -214,7 +213,7 @@ bool NetServer::Start() {
   if (error) { acceptor->close(); acceptor.reset(); return false; }
 
   {
-    boost::mutex::scoped_lock lock(lobbyMutex);
+    std::unique_lock<std::mutex> lock(lobbyMutex);
     lobbyState = NetLobbyState();
     NetLobbyPlayer host;
     host.id = 0;
@@ -225,13 +224,13 @@ bool NetServer::Start() {
     RecomputeChoppers();
   }
 
-  workGuard = boost::shared_ptr<asio::executor_work_guard<asio::io_context::executor_type> >(
+  workGuard = std::shared_ptr<asio::executor_work_guard<asio::io_context::executor_type> >(
       new asio::executor_work_guard<asio::io_context::executor_type>(asio::make_work_guard(ioContext)));
   running.store(true);
   StartUdp();
   DoAccept();
   StartPingTimer();
-  ioThread = boost::thread([this]() { Run(); });
+  ioThread = std::thread([this]() { Run(); });
   return true;
 }
 
@@ -256,13 +255,13 @@ void NetServer::Stop() {
     udpSocket->close(error);
   }
   {
-    boost::mutex::scoped_lock lock(udpMutex);
+    std::unique_lock<std::mutex> lock(udpMutex);
     udpEndpoints.clear();
     udpLastInputSeq.clear();
   }
 
   {
-    boost::mutex::scoped_lock lock(connectionsMutex);
+    std::unique_lock<std::mutex> lock(connectionsMutex);
     for (unsigned int i = 0; i < connections.size(); i++) {
       asio::error_code error;
       connections.at(i)->GetSocket().close(error);
@@ -271,7 +270,7 @@ void NetServer::Stop() {
   }
 
   {
-    boost::mutex::scoped_lock lock(retiredMutex);
+    std::unique_lock<std::mutex> lock(retiredMutex);
     retiredDevices.clear();
   }
 
@@ -287,7 +286,7 @@ void NetServer::Run() {
 
 void NetServer::StartUdp() {
   asio::error_code error;
-  udpSocket = boost::make_shared<asio::ip::udp::socket>(ioContext);
+  udpSocket = std::make_shared<asio::ip::udp::socket>(ioContext);
   udpSocket->open(asio::ip::udp::v4(), error);
   if (error) { udpSocket.reset(); return; }
   udpSocket->set_option(asio::socket_base::reuse_address(true), error);
@@ -317,13 +316,13 @@ void NetServer::HandleUdpReceive(const asio::error_code &error, std::size_t byte
       // Learn the client's UDP endpoint from the datagram itself (no NAT here:
       // direct LAN / Hamachi). Even a retransmitted Hello just refreshes it.
       {
-        boost::mutex::scoped_lock lock(udpMutex);
+        std::unique_lock<std::mutex> lock(udpMutex);
         udpEndpoints[sessionId] = udpSenderEndpoint;
       }
       if (type == e_NetUdpType_Input) {
         bool fresh = false;
         {
-          boost::mutex::scoped_lock lock(udpMutex);
+          std::unique_lock<std::mutex> lock(udpMutex);
           std::map<uint32_t, uint32_t>::iterator iter = udpLastInputSeq.find(sessionId);
           if (iter == udpLastInputSeq.end() || seq >= iter->second) {
             udpLastInputSeq[sessionId] = seq;
@@ -335,7 +334,7 @@ void NetServer::HandleUdpReceive(const asio::error_code &error, std::size_t byte
           buffer.Data().assign(udpRecvBuffer.begin() + net_udpHeaderSize, udpRecvBuffer.begin() + bytesTransferred);
           buffer.ResetRead();
           NetInputFrame frame = ReadInputFrame(buffer);
-          boost::shared_ptr<NetHIDDevice> device = GetHIDevice(sessionId);
+          std::shared_ptr<NetHIDDevice> device = GetHIDevice(sessionId);
           if (device) device->SetInput(frame);
         }
       }
@@ -345,7 +344,7 @@ void NetServer::HandleUdpReceive(const asio::error_code &error, std::size_t byte
   StartUdpReceive();
 }
 
-void NetServer::DoSendUdp(boost::shared_ptr<std::vector<uint8_t> > packet, const asio::ip::udp::endpoint &endpoint) {
+void NetServer::DoSendUdp(std::shared_ptr<std::vector<uint8_t> > packet, const asio::ip::udp::endpoint &endpoint) {
   if (!udpSocket) return;
   udpSocket->async_send_to(asio::buffer(*packet), endpoint,
       [packet](const asio::error_code &, std::size_t) {
@@ -354,14 +353,14 @@ void NetServer::DoSendUdp(boost::shared_ptr<std::vector<uint8_t> > packet, const
 }
 
 bool NetServer::HasUdpEndpoint(uint32_t sessionId) {
-  boost::mutex::scoped_lock lock(udpMutex);
+  std::unique_lock<std::mutex> lock(udpMutex);
   return udpEndpoints.find(sessionId) != udpEndpoints.end();
 }
 
 void NetServer::BroadcastSnapshot(NetBuffer &body) {
-  std::vector<boost::shared_ptr<NetServerConnection> > current;
+  std::vector<std::shared_ptr<NetServerConnection> > current;
   {
-    boost::mutex::scoped_lock lock(connectionsMutex);
+    std::unique_lock<std::mutex> lock(connectionsMutex);
     current = connections;
   }
   if (current.empty()) return;
@@ -374,12 +373,12 @@ void NetServer::BroadcastSnapshot(NetBuffer &body) {
     asio::ip::udp::endpoint endpoint;
     bool hasEndpoint = false;
     {
-      boost::mutex::scoped_lock lock(udpMutex);
+      std::unique_lock<std::mutex> lock(udpMutex);
       std::map<uint32_t, asio::ip::udp::endpoint>::iterator iter = udpEndpoints.find(sessionId);
       if (iter != udpEndpoints.end()) { endpoint = iter->second; hasEndpoint = true; }
     }
     if (hasEndpoint) {
-      boost::shared_ptr<std::vector<uint8_t> > packet = boost::make_shared<std::vector<uint8_t> >();
+      std::shared_ptr<std::vector<uint8_t> > packet = std::make_shared<std::vector<uint8_t> >();
       NetWriteUdpHeader(*packet, e_NetUdpType_Snapshot, sessionId, seq);
       packet->insert(packet->end(), payload.begin(), payload.end());
       asio::post(ioContext, [this, packet, endpoint]() { DoSendUdp(packet, endpoint); });
@@ -391,7 +390,7 @@ void NetServer::BroadcastSnapshot(NetBuffer &body) {
 }
 
 void NetServer::StartPingTimer() {
-  pingTimer = boost::make_shared<asio::steady_timer>(ioContext);
+  pingTimer = std::make_shared<asio::steady_timer>(ioContext);
   SchedulePingTimer();
 }
 
@@ -403,9 +402,9 @@ void NetServer::SchedulePingTimer() {
 void NetServer::HandlePingTimer(const asio::error_code &error) {
   if (error || !running.load()) return;
 
-  std::vector<boost::shared_ptr<NetServerConnection> > current;
+  std::vector<std::shared_ptr<NetServerConnection> > current;
   {
-    boost::mutex::scoped_lock lock(connectionsMutex);
+    std::unique_lock<std::mutex> lock(connectionsMutex);
     current = connections;
   }
 
@@ -422,7 +421,7 @@ void NetServer::HandlePingTimer(const asio::error_code &error) {
 
 int NetServer::GetMaxClientRtt_ms() {
   int maxRtt = 0;
-  boost::mutex::scoped_lock lock(connectionsMutex);
+  std::unique_lock<std::mutex> lock(connectionsMutex);
   for (unsigned int i = 0; i < connections.size(); i++) {
     int rtt = connections.at(i)->GetRtt_ms();
     if (rtt > maxRtt) maxRtt = rtt;
@@ -431,7 +430,7 @@ int NetServer::GetMaxClientRtt_ms() {
 }
 
 bool NetServer::ConsumeDisconnectedPlayer(uint32_t &playerId) {
-  boost::mutex::scoped_lock lock(disconnectMutex);
+  std::unique_lock<std::mutex> lock(disconnectMutex);
   if (disconnectedPlayers.empty()) return false;
   playerId = disconnectedPlayers.front();
   disconnectedPlayers.erase(disconnectedPlayers.begin());
@@ -439,7 +438,7 @@ bool NetServer::ConsumeDisconnectedPlayer(uint32_t &playerId) {
 }
 
 bool NetServer::ConsumeJoinedPlayer(uint32_t &playerId) {
-  boost::mutex::scoped_lock lock(disconnectMutex);
+  std::unique_lock<std::mutex> lock(disconnectMutex);
   if (joinedPlayers.empty()) return false;
   playerId = joinedPlayers.front();
   joinedPlayers.erase(joinedPlayers.begin());
@@ -447,19 +446,19 @@ bool NetServer::ConsumeJoinedPlayer(uint32_t &playerId) {
 }
 
 void NetServer::ClearRosterEvents() {
-  boost::mutex::scoped_lock lock(disconnectMutex);
+  std::unique_lock<std::mutex> lock(disconnectMutex);
   disconnectedPlayers.clear();
   joinedPlayers.clear();
 }
 
 void NetServer::ClearRetiredDevices() {
-  boost::mutex::scoped_lock lock(retiredMutex);
+  std::unique_lock<std::mutex> lock(retiredMutex);
   retiredDevices.clear();
 }
 
 void NetServer::SetSideSelectMode(bool on) {
   {
-    boost::mutex::scoped_lock lock(lobbyMutex);
+    std::unique_lock<std::mutex> lock(lobbyMutex);
     if (lobbyState.sideSelect == on) return;
     lobbyState.sideSelect = on;
     lobbyState.phase = e_NetLobbyPhase_Sides;
@@ -473,7 +472,7 @@ void NetServer::SetSideSelectMode(bool on) {
     RecomputeChoppers();
   }
   {
-    boost::mutex::scoped_lock lock(resumeMutex);
+    std::unique_lock<std::mutex> lock(resumeMutex);
     allResumeReadyPending = false;
     sideSelectCancelPending = false;
   }
@@ -486,18 +485,18 @@ void NetServer::RecomputeResumeReady() {
   for (unsigned int i = 0; i < lobbyState.players.size(); i++) {
     if (!lobbyState.players.at(i).resumeReady) { allReady = false; break; }
   }
-  boost::mutex::scoped_lock lock(resumeMutex);
+  std::unique_lock<std::mutex> lock(resumeMutex);
   if (allReady) allResumeReadyPending = true;
 }
 
 void NetServer::ResetResumeVotes() {
   {
-    boost::mutex::scoped_lock lock(lobbyMutex);
+    std::unique_lock<std::mutex> lock(lobbyMutex);
     for (unsigned int i = 0; i < lobbyState.players.size(); i++) lobbyState.players.at(i).resumeReady = false;
     lobbyState.revision++;
   }
   {
-    boost::mutex::scoped_lock lock(resumeMutex);
+    std::unique_lock<std::mutex> lock(resumeMutex);
     allResumeReadyPending = false;
     sideSelectCancelPending = false;
   }
@@ -505,21 +504,21 @@ void NetServer::ResetResumeVotes() {
 }
 
 bool NetServer::ConsumeAllResumeReady() {
-  boost::mutex::scoped_lock lock(resumeMutex);
+  std::unique_lock<std::mutex> lock(resumeMutex);
   if (!allResumeReadyPending) return false;
   allResumeReadyPending = false;
   return true;
 }
 
 bool NetServer::ConsumeSideSelectCancel() {
-  boost::mutex::scoped_lock lock(resumeMutex);
+  std::unique_lock<std::mutex> lock(resumeMutex);
   if (!sideSelectCancelPending) return false;
   sideSelectCancelPending = false;
   return true;
 }
 
 bool NetServer::ConsumeSubRequest(NetSubRequest &request) {
-  boost::mutex::scoped_lock lock(subRequestMutex);
+  std::unique_lock<std::mutex> lock(subRequestMutex);
   if (subRequests.empty()) return false;
   request = subRequests.front();
   subRequests.erase(subRequests.begin());
@@ -527,7 +526,7 @@ bool NetServer::ConsumeSubRequest(NetSubRequest &request) {
 }
 
 bool NetServer::ConsumePlanSwapRequest(NetPlanSwapRequest &request) {
-  boost::mutex::scoped_lock lock(planSwapMutex);
+  std::unique_lock<std::mutex> lock(planSwapMutex);
   if (planSwapRequests.empty()) return false;
   request = planSwapRequests.front();
   planSwapRequests.erase(planSwapRequests.begin());
@@ -541,7 +540,7 @@ void NetServer::BroadcastPlanSwap(const NetPlanSwap &swap) {
 }
 
 bool NetServer::ConsumePlanSchemeRequest(NetPlanSchemeRequest &request) {
-  boost::mutex::scoped_lock lock(planSchemeMutex);
+  std::unique_lock<std::mutex> lock(planSchemeMutex);
   if (planSchemeRequests.empty()) return false;
   request = planSchemeRequests.front();
   planSchemeRequests.erase(planSchemeRequests.begin());
@@ -555,7 +554,7 @@ void NetServer::BroadcastPlanScheme(const NetPlanScheme &scheme) {
 }
 
 bool NetServer::ConsumePlanRoleRequest(NetPlanRoleRequest &request) {
-  boost::mutex::scoped_lock lock(planRoleMutex);
+  std::unique_lock<std::mutex> lock(planRoleMutex);
   if (planRoleRequests.empty()) return false;
   request = planRoleRequests.front();
   planRoleRequests.erase(planRoleRequests.begin());
@@ -569,7 +568,7 @@ void NetServer::BroadcastPlanRole(const NetPlanRole &role) {
 }
 
 bool NetServer::ConsumePlanCommit(NetPlanCommitRequest &request) {
-  boost::mutex::scoped_lock lock(planCommitMutex);
+  std::unique_lock<std::mutex> lock(planCommitMutex);
   if (planCommitRequests.empty()) return false;
   request = planCommitRequests.front();
   planCommitRequests.erase(planCommitRequests.begin());
@@ -577,7 +576,7 @@ bool NetServer::ConsumePlanCommit(NetPlanCommitRequest &request) {
 }
 
 bool NetServer::ConsumeShootoutOrder(NetShootoutOrderRequest &request) {
-  boost::mutex::scoped_lock lock(shootoutOrderMutex);
+  std::unique_lock<std::mutex> lock(shootoutOrderMutex);
   if (shootoutOrderRequests.empty()) return false;
   request = shootoutOrderRequests.front();
   shootoutOrderRequests.erase(shootoutOrderRequests.begin());
@@ -585,7 +584,7 @@ bool NetServer::ConsumeShootoutOrder(NetShootoutOrderRequest &request) {
 }
 
 bool NetServer::ConsumeHubVoteResult(int &vote) {
-  boost::mutex::scoped_lock lock(hubVoteMutex);
+  std::unique_lock<std::mutex> lock(hubVoteMutex);
   if (!hubVoteResultPending) return false;
   hubVoteResultPending = false;
   vote = hubVoteResult;
@@ -593,9 +592,9 @@ bool NetServer::ConsumeHubVoteResult(int &vote) {
 }
 
 void NetServer::SendToPlayer(uint32_t playerId, e_NetMessageType type, NetBuffer &body) {
-  boost::shared_ptr<NetServerConnection> target;
+  std::shared_ptr<NetServerConnection> target;
   {
-    boost::mutex::scoped_lock lock(connectionsMutex);
+    std::unique_lock<std::mutex> lock(connectionsMutex);
     for (unsigned int i = 0; i < connections.size(); i++) {
       if (connections.at(i)->GetSessionId() == playerId) { target = connections.at(i); break; }
     }
@@ -604,15 +603,15 @@ void NetServer::SendToPlayer(uint32_t playerId, e_NetMessageType type, NetBuffer
 }
 
 void NetServer::DoAccept() {
-  boost::shared_ptr<NetServerConnection> connection = boost::make_shared<NetServerConnection>(ioContext, this);
+  std::shared_ptr<NetServerConnection> connection = std::make_shared<NetServerConnection>(ioContext, this);
   acceptor->async_accept(connection->GetSocket(),
       [this, connection](const asio::error_code &error) { HandleAccept(connection, error); });
 }
 
-void NetServer::HandleAccept(boost::shared_ptr<NetServerConnection> connection, const asio::error_code &error) {
+void NetServer::HandleAccept(std::shared_ptr<NetServerConnection> connection, const asio::error_code &error) {
   if (!error) {
     {
-      boost::mutex::scoped_lock lock(connectionsMutex);
+      std::unique_lock<std::mutex> lock(connectionsMutex);
       connections.push_back(connection);
     }
     connection->Start();
@@ -621,7 +620,7 @@ void NetServer::HandleAccept(boost::shared_ptr<NetServerConnection> connection, 
   if (running.load()) DoAccept();
 }
 
-void NetServer::HandleClientHello(boost::shared_ptr<NetServerConnection> connection, const NetClientHello &hello) {
+void NetServer::HandleClientHello(std::shared_ptr<NetServerConnection> connection, const NetClientHello &hello) {
   NetServerHello response;
   response.sessionId = nextSessionId++;
 
@@ -646,7 +645,7 @@ void NetServer::HandleClientHello(boost::shared_ptr<NetServerConnection> connect
     response.reason = e_NetReject_AnimationMismatch;
     response.reasonText = "animation set mismatch";
   } else {
-    boost::mutex::scoped_lock lock(lobbyMutex);
+    std::unique_lock<std::mutex> lock(lobbyMutex);
     if (lobbyState.players.size() >= (unsigned int)net_maxPlayers) {
       response.reason = e_NetReject_LobbyFull;
       response.reasonText = "lobby is full";
@@ -657,9 +656,9 @@ void NetServer::HandleClientHello(boost::shared_ptr<NetServerConnection> connect
 
   if (response.accepted) {
     connection->SetSessionId(response.sessionId);
-    connection->SetHIDevice(boost::make_shared<NetHIDDevice>("net_client_" + blunted::int_to_str(response.sessionId), e_HIDeviceType_Keyboard, response.sessionId));
+    connection->SetHIDevice(std::make_shared<NetHIDDevice>("net_client_" + blunted::int_to_str(response.sessionId), e_HIDeviceType_Keyboard, response.sessionId));
 
-    boost::mutex::scoped_lock lock(lobbyMutex);
+    std::unique_lock<std::mutex> lock(lobbyMutex);
     NetLobbyPlayer player;
     player.id = response.sessionId;
     player.name = hello.playerName.empty() ? ("Player " + blunted::int_to_str(response.sessionId)) : hello.playerName;
@@ -672,7 +671,7 @@ void NetServer::HandleClientHello(boost::shared_ptr<NetServerConnection> connect
     lobbyState.revision++;
     RecomputeChoppers();
     {
-      boost::mutex::scoped_lock lock(disconnectMutex);
+      std::unique_lock<std::mutex> lock(disconnectMutex);
       joinedPlayers.push_back(response.sessionId);
     }
   }
@@ -684,7 +683,7 @@ void NetServer::HandleClientHello(boost::shared_ptr<NetServerConnection> connect
   if (response.accepted) {
     NetBuffer catalogBuffer;
     {
-      boost::mutex::scoped_lock lock(lobbyMutex);
+      std::unique_lock<std::mutex> lock(lobbyMutex);
       WriteCatalog(catalogBuffer, catalog);
     }
     connection->SendMessage(e_NetMessage_Catalog, catalogBuffer);
@@ -692,49 +691,49 @@ void NetServer::HandleClientHello(boost::shared_ptr<NetServerConnection> connect
   }
 }
 
-void NetServer::HandleLobbyAction(boost::shared_ptr<NetServerConnection> connection, const NetLobbyAction &action) {
+void NetServer::HandleLobbyAction(std::shared_ptr<NetServerConnection> connection, const NetLobbyAction &action) {
   NetLobbyAction attributed = action;
   attributed.playerId = connection->GetSessionId();
   ApplyLobbyAction(attributed);
 }
 
-void NetServer::HandlePlanCommit(boost::shared_ptr<NetServerConnection> connection, const NetPlanCommit &commit) {
+void NetServer::HandlePlanCommit(std::shared_ptr<NetServerConnection> connection, const NetPlanCommit &commit) {
   NetPlanCommitRequest request;
   request.playerId = connection->GetSessionId();
   request.commit = commit;
-  boost::mutex::scoped_lock lock(planCommitMutex);
+  std::unique_lock<std::mutex> lock(planCommitMutex);
   planCommitRequests.push_back(request);
 }
 
-void NetServer::HandleShootoutOrder(boost::shared_ptr<NetServerConnection> connection, const NetShootoutOrder &order) {
+void NetServer::HandleShootoutOrder(std::shared_ptr<NetServerConnection> connection, const NetShootoutOrder &order) {
   NetShootoutOrderRequest request;
   request.playerId = connection->GetSessionId();
   request.order = order;
-  boost::mutex::scoped_lock lock(shootoutOrderMutex);
+  std::unique_lock<std::mutex> lock(shootoutOrderMutex);
   shootoutOrderRequests.push_back(request);
 }
 
-void NetServer::HandleInputFrame(boost::shared_ptr<NetServerConnection> connection, const NetInputFrame &frame) {
-  boost::shared_ptr<NetHIDDevice> device = connection->GetHIDevice();
+void NetServer::HandleInputFrame(std::shared_ptr<NetServerConnection> connection, const NetInputFrame &frame) {
+  std::shared_ptr<NetHIDDevice> device = connection->GetHIDevice();
   if (device) device->SetInput(frame);
 }
 
-boost::shared_ptr<NetHIDDevice> NetServer::GetHIDevice(uint32_t sessionId) {
-  boost::mutex::scoped_lock lock(connectionsMutex);
+std::shared_ptr<NetHIDDevice> NetServer::GetHIDevice(uint32_t sessionId) {
+  std::unique_lock<std::mutex> lock(connectionsMutex);
   for (unsigned int i = 0; i < connections.size(); i++) {
     if (connections.at(i)->GetSessionId() == sessionId) return connections.at(i)->GetHIDevice();
   }
-  return boost::shared_ptr<NetHIDDevice>();
+  return std::shared_ptr<NetHIDDevice>();
 }
 
 void NetServer::HandlePauseRequest(bool paused) {
-  boost::mutex::scoped_lock lock(pauseMutex);
+  std::unique_lock<std::mutex> lock(pauseMutex);
   pauseRequestPending = true;
   pauseRequestState = paused;
 }
 
 bool NetServer::ConsumePauseRequest(bool &paused) {
-  boost::mutex::scoped_lock lock(pauseMutex);
+  std::unique_lock<std::mutex> lock(pauseMutex);
   if (!pauseRequestPending) return false;
   paused = pauseRequestState;
   pauseRequestPending = false;
@@ -750,7 +749,7 @@ void NetServer::BroadcastPause(bool paused, bool phaseBreak) {
 
 void NetServer::HandleReplayStop() {
   {
-    boost::mutex::scoped_lock lock(replayMutex);
+    std::unique_lock<std::mutex> lock(replayMutex);
     replayStopPending = true;
   }
   BroadcastReplayStop();
@@ -762,17 +761,17 @@ void NetServer::BroadcastReplayStop() {
 }
 
 bool NetServer::ConsumeReplayStop() {
-  boost::mutex::scoped_lock lock(replayMutex);
+  std::unique_lock<std::mutex> lock(replayMutex);
   if (!replayStopPending) return false;
   replayStopPending = false;
   return true;
 }
 
-std::vector<boost::shared_ptr<NetHIDDevice> > NetServer::GetHIDevices() {
-  std::vector<boost::shared_ptr<NetHIDDevice> > devices;
-  boost::mutex::scoped_lock lock(connectionsMutex);
+std::vector<std::shared_ptr<NetHIDDevice> > NetServer::GetHIDevices() {
+  std::vector<std::shared_ptr<NetHIDDevice> > devices;
+  std::unique_lock<std::mutex> lock(connectionsMutex);
   for (unsigned int i = 0; i < connections.size(); i++) {
-    boost::shared_ptr<NetHIDDevice> device = connections.at(i)->GetHIDevice();
+    std::shared_ptr<NetHIDDevice> device = connections.at(i)->GetHIDevice();
     if (device) devices.push_back(device);
   }
   return devices;
@@ -782,7 +781,7 @@ void NetServer::ApplyLobbyAction(const NetLobbyAction &action) {
   bool changed = false;
 
   {
-    boost::mutex::scoped_lock lock(lobbyMutex);
+    std::unique_lock<std::mutex> lock(lobbyMutex);
 
     NetLobbyPlayer *player = 0;
     for (unsigned int i = 0; i < lobbyState.players.size(); i++) {
@@ -808,7 +807,7 @@ void NetServer::ApplyLobbyAction(const NetLobbyAction &action) {
         request.outSlot = action.value;
         request.inSlot = action.value2;
         request.cancel = (action.type == e_NetLobbyAction_CancelSubstitution);
-        boost::mutex::scoped_lock lock(subRequestMutex);
+        std::unique_lock<std::mutex> lock(subRequestMutex);
         subRequests.push_back(request);
         return;
       }
@@ -920,7 +919,7 @@ void NetServer::ApplyLobbyAction(const NetLobbyAction &action) {
             clearHubVotes();
             RecomputeChoppers();
             changed = true;
-            boost::mutex::scoped_lock lock(resumeMutex);
+            std::unique_lock<std::mutex> lock(resumeMutex);
             sideSelectCancelPending = true;
           }
         }
@@ -933,7 +932,7 @@ void NetServer::ApplyLobbyAction(const NetLobbyAction &action) {
         request.dbA = action.value;
         request.dbB = action.value2;
         {
-          boost::mutex::scoped_lock lock(planSwapMutex);
+          std::unique_lock<std::mutex> lock(planSwapMutex);
           planSwapRequests.push_back(request);
         }
         return;
@@ -945,7 +944,7 @@ void NetServer::ApplyLobbyAction(const NetLobbyAction &action) {
         request.side = action.side;
         request.scheme = action.value;
         {
-          boost::mutex::scoped_lock lock(planSchemeMutex);
+          std::unique_lock<std::mutex> lock(planSchemeMutex);
           planSchemeRequests.push_back(request);
         }
         return;
@@ -958,7 +957,7 @@ void NetServer::ApplyLobbyAction(const NetLobbyAction &action) {
         request.role = action.value;
         request.slot = action.value2;
         {
-          boost::mutex::scoped_lock lock(planRoleMutex);
+          std::unique_lock<std::mutex> lock(planRoleMutex);
           planRoleRequests.push_back(request);
         }
         return;
@@ -990,7 +989,7 @@ void NetServer::ApplyLobbyAction(const NetLobbyAction &action) {
             RecomputeChoppers();
             clearHubVotes();
           } else {
-            boost::mutex::scoped_lock lock(hubVoteMutex);
+            std::unique_lock<std::mutex> lock(hubVoteMutex);
             hubVoteResultPending = true;
             hubVoteResult = agreed;
           }
@@ -1032,7 +1031,7 @@ void NetServer::ApplyLobbyAction(const NetLobbyAction &action) {
   }
 }
 
-void NetServer::RemoveConnection(boost::shared_ptr<NetServerConnection> connection) {
+void NetServer::RemoveConnection(std::shared_ptr<NetServerConnection> connection) {
   asio::error_code error;
   connection->GetSocket().close(error);
 
@@ -1042,11 +1041,11 @@ void NetServer::RemoveConnection(boost::shared_ptr<NetServerConnection> connecti
   // keeps running until it detects the disconnect. Keep the device alive (with
   // all buttons released) until the host rebinds controllers, otherwise
   // Match::Process dereferences freed memory.
-  boost::shared_ptr<NetHIDDevice> device = connection->GetHIDevice();
+  std::shared_ptr<NetHIDDevice> device = connection->GetHIDevice();
   if (device) device->Clear();
 
   {
-    boost::mutex::scoped_lock lock(connectionsMutex);
+    std::unique_lock<std::mutex> lock(connectionsMutex);
     for (unsigned int i = 0; i < connections.size(); i++) {
       if (connections.at(i) == connection) {
         connections.erase(connections.begin() + i);
@@ -1056,19 +1055,19 @@ void NetServer::RemoveConnection(boost::shared_ptr<NetServerConnection> connecti
   }
 
   if (device) {
-    boost::mutex::scoped_lock lock(retiredMutex);
+    std::unique_lock<std::mutex> lock(retiredMutex);
     retiredDevices.push_back(device);
   }
 
   {
-    boost::mutex::scoped_lock lock(udpMutex);
+    std::unique_lock<std::mutex> lock(udpMutex);
     udpEndpoints.erase(playerId);
     udpLastInputSeq.erase(playerId);
   }
 
   if (running.load() && playerId != 0) {
     {
-      boost::mutex::scoped_lock lock(disconnectMutex);
+      std::unique_lock<std::mutex> lock(disconnectMutex);
       disconnectedPlayers.push_back(playerId);
     }
     RemovePlayer(playerId);
@@ -1077,7 +1076,7 @@ void NetServer::RemoveConnection(boost::shared_ptr<NetServerConnection> connecti
 
 void NetServer::RemovePlayer(uint32_t playerId) {
   {
-    boost::mutex::scoped_lock lock(lobbyMutex);
+    std::unique_lock<std::mutex> lock(lobbyMutex);
     for (unsigned int i = 0; i < lobbyState.players.size(); i++) {
       if (lobbyState.players.at(i).id == playerId) {
         lobbyState.players.erase(lobbyState.players.begin() + i);
@@ -1100,13 +1099,13 @@ void NetServer::RemovePlayer(uint32_t playerId) {
 void NetServer::BroadcastLobbyState() {
   NetBuffer buffer;
   {
-    boost::mutex::scoped_lock lock(lobbyMutex);
+    std::unique_lock<std::mutex> lock(lobbyMutex);
     WriteLobbyState(buffer, lobbyState);
   }
 
-  std::vector<boost::shared_ptr<NetServerConnection> > current;
+  std::vector<std::shared_ptr<NetServerConnection> > current;
   {
-    boost::mutex::scoped_lock lock(connectionsMutex);
+    std::unique_lock<std::mutex> lock(connectionsMutex);
     current = connections;
   }
 
@@ -1138,24 +1137,24 @@ void NetServer::RecomputeChoppers() {
 }
 
 NetLobbyState NetServer::GetLobbyState() {
-  boost::mutex::scoped_lock lock(lobbyMutex);
+  std::unique_lock<std::mutex> lock(lobbyMutex);
   return lobbyState;
 }
 
 void NetServer::SetCatalog(const std::vector<NetCatalogEntry> &catalog) {
-  boost::mutex::scoped_lock lock(lobbyMutex);
+  std::unique_lock<std::mutex> lock(lobbyMutex);
   this->catalog = catalog;
 }
 
 std::vector<NetCatalogEntry> NetServer::GetCatalog() {
-  boost::mutex::scoped_lock lock(lobbyMutex);
+  std::unique_lock<std::mutex> lock(lobbyMutex);
   return catalog;
 }
 
 void NetServer::BroadcastMessage(e_NetMessageType type, NetBuffer &body) {
-  std::vector<boost::shared_ptr<NetServerConnection> > current;
+  std::vector<std::shared_ptr<NetServerConnection> > current;
   {
-    boost::mutex::scoped_lock lock(connectionsMutex);
+    std::unique_lock<std::mutex> lock(connectionsMutex);
     current = connections;
   }
 
@@ -1166,7 +1165,7 @@ void NetServer::BroadcastMessage(e_NetMessageType type, NetBuffer &body) {
 
 void NetServer::SetHostName(const std::string &name) {
   {
-    boost::mutex::scoped_lock lock(lobbyMutex);
+    std::unique_lock<std::mutex> lock(lobbyMutex);
     for (unsigned int i = 0; i < lobbyState.players.size(); i++) {
       if (lobbyState.players.at(i).isHost) { lobbyState.players.at(i).name = name; break; }
     }

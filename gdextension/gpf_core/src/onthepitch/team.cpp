@@ -18,7 +18,7 @@ Team::Team(int id, Match *match, TeamData *teamData) : id(id), match(match), tea
   assert(id == 0 || id == 1);
   assert(teamData->GetPlayerNum() >= playerNum); // does team have enough players?
 
-  teamNode = boost::intrusive_ptr<Node>(new Node("team node #" + int_to_str(id)));
+  teamNode = blunted::IntrusivePtr<Node>(new Node("team node #" + int_to_str(id)));
   teamNode->SetLocalMode(e_LocalMode_Absolute);
   match->GetDynamicNode()->AddNode(teamNode);
 
@@ -62,7 +62,7 @@ void Team::Exit() {
   match->GetDynamicNode()->DeleteNode(teamNode);
 }
 
-void Team::InitPlayers(boost::intrusive_ptr<Node> fullbodyNode, std::map<Vector3, Vector3> &colorCoords) {
+void Team::InitPlayers(blunted::IntrusivePtr<Node> fullbodyNode, std::map<Vector3, Vector3> &colorCoords) {
 
   this->fullbodyNode = fullbodyNode;
   this->colorCoords = &colorCoords;

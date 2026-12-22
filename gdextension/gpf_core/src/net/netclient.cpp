@@ -1,6 +1,6 @@
 #include "netclient.hpp"
 
-#include <boost/make_shared.hpp>
+#include <memory>
 
 #include <algorithm>
 #include <chrono>
@@ -43,9 +43,9 @@ bool NetClient::Connect(const NetAddress &address) {
   running.store(true);
   state.store(e_NetConnectionState_Connecting);
 
-  workGuard = boost::shared_ptr<asio::executor_work_guard<asio::io_context::executor_type> >(
+  workGuard = std::shared_ptr<asio::executor_work_guard<asio::io_context::executor_type> >(
       new asio::executor_work_guard<asio::io_context::executor_type>(asio::make_work_guard(ioContext)));
-  ioThread = boost::thread([this]() { Run(); });
+  ioThread = std::thread([this]() { Run(); });
   asio::post(ioContext, [this, ip = address.ip, port = address.port]() { DoConnect(ip, port); });
   return true;
 }
@@ -99,7 +99,7 @@ void NetClient::StartUdp() {
   asio::ip::tcp::endpoint remote = socket.remote_endpoint(error);
   if (error) return; // still handshaking; snapshots fall back to TCP
 
-  udpSocket = boost::make_shared<asio::ip::udp::socket>(ioContext);
+  udpSocket = std::make_shared<asio::ip::udp::socket>(ioContext);
   udpSocket->open(asio::ip::udp::v4(), error);
   if (error) { udpSocket.reset(); return; }
   // Bind explicitly to an ephemeral port: async_receive_from on an unbound
@@ -134,7 +134,7 @@ void NetClient::HandleUdpReceive(const asio::error_code &error, std::size_t byte
     std::vector<uint8_t> payload(udpRecvBuffer.begin() + net_udpHeaderSize, udpRecvBuffer.begin() + bytesTransferred);
     // Snapshot payload starts with matchTime_ms then actualTime_ms (host clock).
     unsigned long hostTime = payload.size() >= 8 ? (unsigned long)NetReadU32LE(payload.data() + 4) : 0;
-    boost::mutex::scoped_lock lock(pendingMutex);
+    std::unique_lock<std::mutex> lock(pendingMutex);
     snapshotBuffer.push_back(NetRawSnapshot(SteadyNow_ms(), hostTime, payload));
     while (snapshotBuffer.size() > 64) snapshotBuffer.pop_front();
     udpReady.store(true);
@@ -145,12 +145,12 @@ void NetClient::HandleUdpReceive(const asio::error_code &error, std::size_t byte
 
 void NetClient::SendUdpHello() {
   if (!udpSocket || !hostUdpResolved) return;
-  boost::shared_ptr<std::vector<uint8_t> > packet = boost::make_shared<std::vector<uint8_t> >();
+  std::shared_ptr<std::vector<uint8_t> > packet = std::make_shared<std::vector<uint8_t> >();
   NetWriteUdpHeader(*packet, e_NetUdpType_Hello, playerId.load(), 0);
   asio::post(socket.get_executor(), [this, packet]() { DoSendUdp(packet); });
 }
 
-void NetClient::DoSendUdp(boost::shared_ptr<std::vector<uint8_t> > packet) {
+void NetClient::DoSendUdp(std::shared_ptr<std::vector<uint8_t> > packet) {
   if (!udpSocket || !hostUdpResolved) return;
   udpSocket->async_send_to(asio::buffer(*packet), hostUdpEndpoint,
       [packet](const asio::error_code &, std::size_t) {
@@ -159,7 +159,7 @@ void NetClient::DoSendUdp(boost::shared_ptr<std::vector<uint8_t> > packet) {
 }
 
 void NetClient::StartPingTimer() {
-  pingTimer = boost::make_shared<asio::steady_timer>(ioContext);
+  pingTimer = std::make_shared<asio::steady_timer>(ioContext);
   SchedulePingTimer();
 }
 
@@ -235,11 +235,11 @@ void NetClient::SendClientHello() {
 }
 
 void NetClient::SendMessage(e_NetMessageType type, NetBuffer &body) {
-  boost::shared_ptr<std::vector<uint8_t> > payload = boost::make_shared<std::vector<uint8_t> >();
+  std::shared_ptr<std::vector<uint8_t> > payload = std::make_shared<std::vector<uint8_t> >();
   payload->push_back((uint8_t)type);
   payload->insert(payload->end(), body.Data().begin(), body.Data().end());
 
-  boost::shared_ptr<std::vector<uint8_t> > packet = boost::make_shared<std::vector<uint8_t> >();
+  std::shared_ptr<std::vector<uint8_t> > packet = std::make_shared<std::vector<uint8_t> >();
   packet->resize(kHeaderSize + payload->size());
   NetWriteU32LE(&packet->at(0), (uint32_t)payload->size());
   std::copy(payload->begin(), payload->end(), packet->begin() + kHeaderSize);
@@ -247,7 +247,7 @@ void NetClient::SendMessage(e_NetMessageType type, NetBuffer &body) {
   asio::post(socket.get_executor(), [this, packet]() { Enqueue(packet); });
 }
 
-void NetClient::Enqueue(boost::shared_ptr<std::vector<uint8_t> > packet) {
+void NetClient::Enqueue(std::shared_ptr<std::vector<uint8_t> > packet) {
   bool writeInProgress = !writeQueue.empty();
   writeQueue.push_back(packet);
   if (!writeInProgress) DoWrite();
@@ -276,7 +276,7 @@ void NetClient::SendInputFrame(const NetInputFrame &frame) {
   WriteInputFrame(body, frame);
 
   if (udpSocket && hostUdpResolved) {
-    boost::shared_ptr<std::vector<uint8_t> > packet = boost::make_shared<std::vector<uint8_t> >();
+    std::shared_ptr<std::vector<uint8_t> > packet = std::make_shared<std::vector<uint8_t> >();
     NetWriteUdpHeader(*packet, e_NetUdpType_Input, playerId.load(), ++inputSeq);
     packet->insert(packet->end(), body.Data().begin(), body.Data().end());
     asio::post(socket.get_executor(), [this, packet]() { DoSendUdp(packet); });
@@ -298,7 +298,7 @@ void NetClient::SendReplayStop() {
 }
 
 bool NetClient::ConsumeReplayStop() {
-  boost::mutex::scoped_lock lock(pendingMutex);
+  std::unique_lock<std::mutex> lock(pendingMutex);
   if (!replayStopPending) return false;
   replayStopPending = false;
   return true;
@@ -335,7 +335,7 @@ void NetClient::Dispatch(e_NetMessageType type, NetBuffer &buffer) {
   if (type == e_NetMessage_ServerHello) {
     NetServerHello hello = ReadServerHello(buffer);
     {
-      boost::mutex::scoped_lock lock(stateMutex);
+      std::unique_lock<std::mutex> lock(stateMutex);
       serverHello = hello;
     }
     playerId.store(hello.sessionId);
@@ -345,17 +345,17 @@ void NetClient::Dispatch(e_NetMessageType type, NetBuffer &buffer) {
       socket.close(error);
     }
   } else if (type == e_NetMessage_LobbyState) {
-    boost::mutex::scoped_lock lock(stateMutex);
+    std::unique_lock<std::mutex> lock(stateMutex);
     lobbyState = ReadLobbyState(buffer);
   } else if (type == e_NetMessage_Catalog) {
-    boost::mutex::scoped_lock lock(stateMutex);
+    std::unique_lock<std::mutex> lock(stateMutex);
     catalog = ReadCatalog(buffer);
   } else if (type == e_NetMessage_MatchSetup) {
-    boost::mutex::scoped_lock lock(pendingMutex);
+    std::unique_lock<std::mutex> lock(pendingMutex);
     matchSetup = ReadMatchSetup(buffer);
     matchStartPending = true;
   } else if (type == e_NetMessage_AnimationTable) {
-    boost::mutex::scoped_lock lock(pendingMutex);
+    std::unique_lock<std::mutex> lock(pendingMutex);
     animationTable = ReadAnimationTable(buffer);
     animationTablePending = true;
   } else if (type == e_NetMessage_Snapshot) {
@@ -363,29 +363,29 @@ void NetClient::Dispatch(e_NetMessageType type, NetBuffer &buffer) {
     // the same queue as the UDP ones.
     const std::vector<uint8_t> &data = buffer.Data();
     unsigned long hostTime = data.size() >= 8 ? (unsigned long)NetReadU32LE(data.data() + 4) : 0;
-    boost::mutex::scoped_lock lock(pendingMutex);
+    std::unique_lock<std::mutex> lock(pendingMutex);
     snapshotBuffer.push_back(NetRawSnapshot(SteadyNow_ms(), hostTime, std::vector<uint8_t>(data.begin(), data.end())));
     while (snapshotBuffer.size() > 64) snapshotBuffer.pop_front();
   } else if (type == e_NetMessage_MatchEnvironment) {
-    boost::mutex::scoped_lock lock(pendingMutex);
+    std::unique_lock<std::mutex> lock(pendingMutex);
     environment = ReadMatchEnvironment(buffer);
     environmentPending = true;
   } else if (type == e_NetMessage_PauseState) {
-    boost::mutex::scoped_lock lock(pendingMutex);
+    std::unique_lock<std::mutex> lock(pendingMutex);
     pauseState = buffer.GetBool();
     pauseStatePhaseBreak = buffer.GetBool();
     pauseStatePending = true;
   } else if (type == e_NetMessage_ReplayStop) {
-    boost::mutex::scoped_lock lock(pendingMutex);
+    std::unique_lock<std::mutex> lock(pendingMutex);
     replayStopPending = true;
   } else if (type == e_NetMessage_PlanSwap) {
-    boost::mutex::scoped_lock lock(pendingMutex);
+    std::unique_lock<std::mutex> lock(pendingMutex);
     planSwaps.push_back(ReadPlanSwap(buffer));
   } else if (type == e_NetMessage_PlanScheme) {
-    boost::mutex::scoped_lock lock(pendingMutex);
+    std::unique_lock<std::mutex> lock(pendingMutex);
     planSchemes.push_back(ReadPlanScheme(buffer));
   } else if (type == e_NetMessage_PlanRole) {
-    boost::mutex::scoped_lock lock(pendingMutex);
+    std::unique_lock<std::mutex> lock(pendingMutex);
     planRoles.push_back(ReadPlanRole(buffer));
   } else if (type == e_NetMessage_Keepalive) {
     HandleKeepalive(ReadKeepalive(buffer));
@@ -393,7 +393,7 @@ void NetClient::Dispatch(e_NetMessageType type, NetBuffer &buffer) {
 }
 
 bool NetClient::ConsumeMatchSetup(NetMatchSetup &setup) {
-  boost::mutex::scoped_lock lock(pendingMutex);
+  std::unique_lock<std::mutex> lock(pendingMutex);
   if (!matchStartPending) return false;
   setup = matchSetup;
   matchStartPending = false;
@@ -401,7 +401,7 @@ bool NetClient::ConsumeMatchSetup(NetMatchSetup &setup) {
 }
 
 bool NetClient::ConsumeAnimationTable(std::vector<std::string> &names) {
-  boost::mutex::scoped_lock lock(pendingMutex);
+  std::unique_lock<std::mutex> lock(pendingMutex);
   if (!animationTablePending) return false;
   names = animationTable;
   animationTablePending = false;
@@ -409,13 +409,13 @@ bool NetClient::ConsumeAnimationTable(std::vector<std::string> &names) {
 }
 
 void NetClient::DrainSnapshots(std::deque<NetRawSnapshot> &out) {
-  boost::mutex::scoped_lock lock(pendingMutex);
+  std::unique_lock<std::mutex> lock(pendingMutex);
   out.insert(out.end(), snapshotBuffer.begin(), snapshotBuffer.end());
   snapshotBuffer.clear();
 }
 
 bool NetClient::ConsumeEnvironment(NetMatchEnvironment &out) {
-  boost::mutex::scoped_lock lock(pendingMutex);
+  std::unique_lock<std::mutex> lock(pendingMutex);
   if (!environmentPending) return false;
   out = environment;
   environmentPending = false;
@@ -423,7 +423,7 @@ bool NetClient::ConsumeEnvironment(NetMatchEnvironment &out) {
 }
 
 bool NetClient::ConsumePauseState(bool &out, bool &phaseBreak) {
-  boost::mutex::scoped_lock lock(pendingMutex);
+  std::unique_lock<std::mutex> lock(pendingMutex);
   if (!pauseStatePending) return false;
   out = pauseState;
   phaseBreak = pauseStatePhaseBreak;
@@ -432,7 +432,7 @@ bool NetClient::ConsumePauseState(bool &out, bool &phaseBreak) {
 }
 
 bool NetClient::ConsumePlanSwap(NetPlanSwap &swap) {
-  boost::mutex::scoped_lock lock(pendingMutex);
+  std::unique_lock<std::mutex> lock(pendingMutex);
   if (planSwaps.empty()) return false;
   swap = planSwaps.front();
   planSwaps.pop_front();
@@ -440,7 +440,7 @@ bool NetClient::ConsumePlanSwap(NetPlanSwap &swap) {
 }
 
 bool NetClient::ConsumePlanScheme(NetPlanScheme &scheme) {
-  boost::mutex::scoped_lock lock(pendingMutex);
+  std::unique_lock<std::mutex> lock(pendingMutex);
   if (planSchemes.empty()) return false;
   scheme = planSchemes.front();
   planSchemes.pop_front();
@@ -448,7 +448,7 @@ bool NetClient::ConsumePlanScheme(NetPlanScheme &scheme) {
 }
 
 bool NetClient::ConsumePlanRole(NetPlanRole &role) {
-  boost::mutex::scoped_lock lock(pendingMutex);
+  std::unique_lock<std::mutex> lock(pendingMutex);
   if (planRoles.empty()) return false;
   role = planRoles.front();
   planRoles.pop_front();
@@ -461,24 +461,24 @@ void NetClient::Fail(const e_NetRejectReason reason, const std::string &reasonTe
   hello.reason = reason;
   hello.reasonText = reasonText;
   {
-    boost::mutex::scoped_lock lock(stateMutex);
+    std::unique_lock<std::mutex> lock(stateMutex);
     serverHello = hello;
   }
   state.store(e_NetConnectionState_Disconnected);
 }
 
 NetServerHello NetClient::GetServerHello() const {
-  boost::mutex::scoped_lock lock(stateMutex);
+  std::unique_lock<std::mutex> lock(stateMutex);
   return serverHello;
 }
 
 NetLobbyState NetClient::GetLobbyState() const {
-  boost::mutex::scoped_lock lock(stateMutex);
+  std::unique_lock<std::mutex> lock(stateMutex);
   return lobbyState;
 }
 
 std::vector<NetCatalogEntry> NetClient::GetCatalog() const {
-  boost::mutex::scoped_lock lock(stateMutex);
+  std::unique_lock<std::mutex> lock(stateMutex);
   return catalog;
 }
 

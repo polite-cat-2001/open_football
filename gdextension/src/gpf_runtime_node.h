@@ -10,7 +10,7 @@
 #include <godot_cpp/variant/string.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
-#include <boost/shared_ptr.hpp>
+#include <memory>
 
 #include <atomic>
 #include <map>
@@ -100,8 +100,8 @@ private:
     // LAN session. The original MenuTask owns the pointers the C++ runtime
     // checks; this node holds the same objects so the Godot shell can drive the
     // lobby before and during a match.
-    boost::shared_ptr<NetServer> net_server;
-    boost::shared_ptr<NetClient> net_client;
+    std::shared_ptr<NetServer> net_server;
+    std::shared_ptr<NetClient> net_client;
 
     netsim::Net goal_nets[2];
     netsim::Params goal_net_params;

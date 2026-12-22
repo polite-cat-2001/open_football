@@ -5,7 +5,9 @@
 #ifndef _HPP_LOG
 #define _HPP_LOG
 
-#include "defines.hpp"
+#include "base/signal.hpp"
+
+#include <string>
 
 namespace blunted {
 
@@ -16,12 +18,12 @@ namespace blunted {
     e_FatalError
   };
 
-  typedef boost::signals2::signal < void(e_LogType, std::string, std::string, std::string) > signal_LogCallback;
+  typedef Signal<void(e_LogType, std::string, std::string, std::string)> signal_LogCallback;
 
   void LogOpen();
   void LogClose();
 
-  boost::signals2::connection BindLog(const signal_LogCallback::slot_type &slot);
+  Connection BindLog(const signal_LogCallback::slot_type &slot);
 
   void Log(e_LogType logType, std::string className, std::string methodName, std::string message);
 

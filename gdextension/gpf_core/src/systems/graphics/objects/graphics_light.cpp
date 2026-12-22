@@ -24,13 +24,13 @@ namespace blunted {
   GraphicsLight::~GraphicsLight() {
   }
 
-  boost::intrusive_ptr<Interpreter> GraphicsLight::GetInterpreter(e_ObjectType objectType) {
+  blunted::IntrusivePtr<Interpreter> GraphicsLight::GetInterpreter(e_ObjectType objectType) {
     if (objectType == e_ObjectType_Light) {
-      boost::intrusive_ptr<GraphicsLight_LightInterpreter> LightInterpreter(new GraphicsLight_LightInterpreter(this));
+      blunted::IntrusivePtr<GraphicsLight_LightInterpreter> LightInterpreter(new GraphicsLight_LightInterpreter(this));
       return LightInterpreter;
     }
     Log(e_FatalError, "GraphicsLight", "GetInterpreter", "No appropriate interpreter found for this ObjectType");
-    return boost::intrusive_ptr<GraphicsLight_LightInterpreter>();
+    return blunted::IntrusivePtr<GraphicsLight_LightInterpreter>();
   }
 
   void GraphicsLight::SetPosition(const Vector3 &newPosition) {
@@ -92,14 +92,14 @@ namespace blunted {
       // verbose printf("erasing shadowmap %s (framebuffer)\n", (*iter).cameraName.c_str());
 
       // delete framebuffer
-      boost::intrusive_ptr<Renderer3DMessage_DeleteFrameBuffer> deleteFrameBuffer(new Renderer3DMessage_DeleteFrameBuffer((*iter).frameBufferID, e_TargetAttachment_Depth));
+      blunted::IntrusivePtr<Renderer3DMessage_DeleteFrameBuffer> deleteFrameBuffer(new Renderer3DMessage_DeleteFrameBuffer((*iter).frameBufferID, e_TargetAttachment_Depth));
       renderer3D->messageQueue.PushMessage(deleteFrameBuffer);
       deleteFrameBuffer->Wait();
 
       // happens automagically when noone links to texture anymore.. disabled here so we don't delete the texture twice
       /*
       (*iter).texture->resourceMutex.lock();
-      boost::intrusive_ptr<Renderer3DMessage_DeleteTexture> deleteTexture(new Renderer3DMessage_DeleteTexture((*iter).texture->GetResource()->GetID()));
+      blunted::IntrusivePtr<Renderer3DMessage_DeleteTexture> deleteTexture(new Renderer3DMessage_DeleteTexture((*iter).texture->GetResource()->GetID()));
       renderer3D->messageQueue.PushMessage(deleteTexture);
       deleteTexture->Wait();
       (*iter).texture->resourceMutex.unlock();
@@ -143,7 +143,7 @@ namespace blunted {
     return vb1.vertexBuffer->GetResource()->GetID() < vb2.vertexBuffer->GetResource()->GetID();
   }
 
-  void GraphicsLight_LightInterpreter::EnqueueShadowMap(boost::intrusive_ptr<Camera> camera, std::deque < boost::intrusive_ptr<Geometry> > visibleGeometry) {
+  void GraphicsLight_LightInterpreter::EnqueueShadowMap(blunted::IntrusivePtr<Camera> camera, std::deque < blunted::IntrusivePtr<Geometry> > visibleGeometry) {
     if (!caller->GetShadow()) return;
 
     int index = -1;
@@ -170,7 +170,7 @@ namespace blunted {
         //map.texture->GetResource()->CreateTexture(e_InternalPixelFormat_DepthComponent16, e_PixelFormat_DepthComponent, 8192, 8192, false, false, false, true, true);
 
         // create framebuffer for shadowmap
-        boost::intrusive_ptr<Renderer3DMessage_CreateFrameBuffer> createFrameBuffer(new Renderer3DMessage_CreateFrameBuffer(e_TargetAttachment_Depth, map.texture->GetResource()->GetID()));
+        blunted::IntrusivePtr<Renderer3DMessage_CreateFrameBuffer> createFrameBuffer(new Renderer3DMessage_CreateFrameBuffer(e_TargetAttachment_Depth, map.texture->GetResource()->GetID()));
         renderer3D->messageQueue.PushMessage(createFrameBuffer);
         createFrameBuffer->Wait();
         map.frameBufferID = createFrameBuffer->frameBufferID;
@@ -185,9 +185,9 @@ namespace blunted {
 
     // add geometry
 
-    std::deque < boost::intrusive_ptr<Geometry> >::iterator visibleGeometryIter = visibleGeometry.begin();
+    std::deque < blunted::IntrusivePtr<Geometry> >::iterator visibleGeometryIter = visibleGeometry.begin();
     while (visibleGeometryIter != visibleGeometry.end()) {
-      boost::intrusive_ptr<GraphicsGeometry_GeometryInterpreter> interpreter = static_pointer_cast<GraphicsGeometry_GeometryInterpreter>((*visibleGeometryIter)->GetInterpreter(e_SystemType_Graphics));
+      blunted::IntrusivePtr<GraphicsGeometry_GeometryInterpreter> interpreter = static_pointer_cast<GraphicsGeometry_GeometryInterpreter>((*visibleGeometryIter)->GetInterpreter(e_SystemType_Graphics));
 
       (*visibleGeometryIter)->LockSubject();
 
@@ -260,7 +260,7 @@ namespace blunted {
     std::vector<ShadowMap>::iterator iter = caller->shadowMaps.begin();
 
     while (iter != caller->shadowMaps.end()) {
-      boost::intrusive_ptr<Renderer3DMessage_RenderShadowMap> renderShadowMap(new Renderer3DMessage_RenderShadowMap(*iter));
+      blunted::IntrusivePtr<Renderer3DMessage_RenderShadowMap> renderShadowMap(new Renderer3DMessage_RenderShadowMap(*iter));
       caller->GetGraphicsScene()->GetGraphicsSystem()->GetRenderer3D()->messageQueue.PushMessage(renderShadowMap);
       renderShadowMap->Wait();
 

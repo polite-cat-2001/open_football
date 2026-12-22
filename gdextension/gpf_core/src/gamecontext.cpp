@@ -38,20 +38,20 @@ using namespace blunted;
 GraphicsSystem *graphicsSystem;
 AudioSystem *audioSystem;
 
-boost::shared_ptr<Scene2D> scene2D;
-boost::shared_ptr<Scene3D> scene3D;
+std::shared_ptr<Scene2D> scene2D;
+std::shared_ptr<Scene3D> scene3D;
 
-boost::shared_ptr<GameTask> gameTask;
-boost::shared_ptr<GpfSessionState> sessionState;
+std::shared_ptr<GameTask> gameTask;
+std::shared_ptr<GpfSessionState> sessionState;
 
-boost::intrusive_ptr<Geometry> greenPilon;
-boost::intrusive_ptr<Geometry> bluePilon;
-boost::intrusive_ptr<Geometry> yellowPilon;
-boost::intrusive_ptr<Geometry> redPilon;
+blunted::IntrusivePtr<Geometry> greenPilon;
+blunted::IntrusivePtr<Geometry> bluePilon;
+blunted::IntrusivePtr<Geometry> yellowPilon;
+blunted::IntrusivePtr<Geometry> redPilon;
 
-boost::intrusive_ptr<Geometry> smallDebugCircle1;
-boost::intrusive_ptr<Geometry> smallDebugCircle2;
-boost::intrusive_ptr<Geometry> largeDebugCircle;
+blunted::IntrusivePtr<Geometry> smallDebugCircle1;
+blunted::IntrusivePtr<Geometry> smallDebugCircle2;
+blunted::IntrusivePtr<Geometry> largeDebugCircle;
 
 Properties *config;
 
@@ -67,11 +67,11 @@ std::string GetConfigFilename() {
   return configFile;
 }
 
-boost::shared_ptr<Scene2D> GetScene2D() {
+std::shared_ptr<Scene2D> GetScene2D() {
   return scene2D;
 }
 
-boost::shared_ptr<Scene3D> GetScene3D() {
+std::shared_ptr<Scene3D> GetScene3D() {
   return scene3D;
 }
 
@@ -79,11 +79,11 @@ GraphicsSystem *GetGraphicsSystem() {
   return graphicsSystem;
 }
 
-boost::shared_ptr<GameTask> GetGameTask() {
+std::shared_ptr<GameTask> GetGameTask() {
   return gameTask;
 }
 
-boost::shared_ptr<GpfSessionState> GetSessionState() {
+std::shared_ptr<GpfSessionState> GetSessionState() {
   return sessionState;
 }
 
@@ -141,14 +141,14 @@ void SetSmallDebugCircle1(const Vector3 &pos) { smallDebugCircle1->SetPosition(p
 void SetSmallDebugCircle2(const Vector3 &pos) { smallDebugCircle2->SetPosition(pos, false); }
 void SetLargeDebugCircle(const Vector3 &pos) { largeDebugCircle->SetPosition(pos, false); }
 
-boost::intrusive_ptr<Geometry> GetGreenDebugPilon() { return greenPilon; }
-boost::intrusive_ptr<Geometry> GetBlueDebugPilon() { return bluePilon; }
-boost::intrusive_ptr<Geometry> GetYellowDebugPilon() { return yellowPilon; }
-boost::intrusive_ptr<Geometry> GetRedDebugPilon() { return redPilon; }
+blunted::IntrusivePtr<Geometry> GetGreenDebugPilon() { return greenPilon; }
+blunted::IntrusivePtr<Geometry> GetBlueDebugPilon() { return bluePilon; }
+blunted::IntrusivePtr<Geometry> GetYellowDebugPilon() { return yellowPilon; }
+blunted::IntrusivePtr<Geometry> GetRedDebugPilon() { return redPilon; }
 
-boost::intrusive_ptr<Geometry> GetSmallDebugCircle1() { return smallDebugCircle1; }
-boost::intrusive_ptr<Geometry> GetSmallDebugCircle2() { return smallDebugCircle2; }
-boost::intrusive_ptr<Geometry> GetLargeDebugCircle() { return largeDebugCircle; }
+blunted::IntrusivePtr<Geometry> GetSmallDebugCircle1() { return smallDebugCircle1; }
+blunted::IntrusivePtr<Geometry> GetSmallDebugCircle2() { return smallDebugCircle2; }
+blunted::IntrusivePtr<Geometry> GetLargeDebugCircle() { return largeDebugCircle; }
 
 bool InitGameSystems(Properties &cfg) {
   config = &cfg;
@@ -172,15 +172,15 @@ bool InitGameContext(Properties &cfg) {
 
   if (!InitGameSystems(cfg)) return false;
 
-  scene2D = boost::shared_ptr<Scene2D>(new Scene2D("scene2D", *config));
+  scene2D = std::shared_ptr<Scene2D>(new Scene2D("scene2D", *config));
   SceneManager::GetInstance().RegisterScene(scene2D);
 
-  scene3D = boost::shared_ptr<Scene3D>(new Scene3D("scene3D"));
+  scene3D = std::shared_ptr<Scene3D>(new Scene3D("scene3D"));
   SceneManager::GetInstance().RegisterScene(scene3D);
 
   // debug pilons
 
-  boost::intrusive_ptr<Resource<GeometryData> > geometry = ResourceManagerPool::GetInstance().GetManager<GeometryData>(e_ResourceType_GeometryData)->Fetch("media/objects/helpers/green.ase", true);
+  blunted::IntrusivePtr<Resource<GeometryData> > geometry = ResourceManagerPool::GetInstance().GetManager<GeometryData>(e_ResourceType_GeometryData)->Fetch("media/objects/helpers/green.ase", true);
   greenPilon = static_pointer_cast<Geometry>(ObjectFactory::GetInstance().CreateObject("greenPilon", e_ObjectType_Geometry));
   scene3D->CreateSystemObjects(greenPilon);
   greenPilon->SetGeometryData(geometry);

@@ -47,7 +47,7 @@ namespace blunted {
     subjectMutex.unlock();
   }
 
-  void Scene2D::AddObject(boost::intrusive_ptr<Object> object) {
+  void Scene2D::AddObject(blunted::IntrusivePtr<Object> object) {
     if (!SupportedObjectType(object->GetObjectType())) {
       Log(e_FatalError, "Scene2D", "AddObject", "Object type not supported");
     }
@@ -56,9 +56,9 @@ namespace blunted {
     objects.Unlock();
   }
 
-  void Scene2D::DeleteObject(boost::intrusive_ptr<Object> object) {
+  void Scene2D::DeleteObject(blunted::IntrusivePtr<Object> object) {
     objects.Lock();
-    std::vector <boost::intrusive_ptr<Object> >::iterator objIter = objects.data.begin();
+    std::vector <blunted::IntrusivePtr<Object> >::iterator objIter = objects.data.begin();
     while (objIter != objects.data.end()) {
       if ((*objIter) == object) {
         (*objIter)->Exit();
@@ -70,9 +70,9 @@ namespace blunted {
     objects.Unlock();
   }
 
-  void Scene2D::RemoveObject(boost::intrusive_ptr<Object> object) {
+  void Scene2D::RemoveObject(blunted::IntrusivePtr<Object> object) {
     objects.Lock();
-    std::vector <boost::intrusive_ptr<Object> >::iterator objIter = objects.data.begin();
+    std::vector <blunted::IntrusivePtr<Object> >::iterator objIter = objects.data.begin();
     while (objIter != objects.data.end()) {
       if ((*objIter) == object) {
         objIter = objects.data.erase(objIter);
@@ -83,7 +83,7 @@ namespace blunted {
     objects.Unlock();
   }
 
-  void Scene2D::GetObjects(e_ObjectType targetObjectType, std::vector < boost::intrusive_ptr<Object> > &gatherObjects) {
+  void Scene2D::GetObjects(e_ObjectType targetObjectType, std::vector < blunted::IntrusivePtr<Object> > &gatherObjects) {
     if (!SupportedObjectType(targetObjectType)) return;
     objects.Lock();
     int objectsSize = objects.data.size();
@@ -93,7 +93,7 @@ namespace blunted {
     objects.Unlock();
   }
 
-  bool SortObjects(const boost::intrusive_ptr<Object> &a, const boost::intrusive_ptr<Object> &b) {
+  bool SortObjects(const blunted::IntrusivePtr<Object> &a, const blunted::IntrusivePtr<Object> &b) {
     return a->GetPokePriority() < b->GetPokePriority();
   }
 

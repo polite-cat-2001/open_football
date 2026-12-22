@@ -43,7 +43,7 @@ namespace blunted {
   void Texture::DeleteTexture() {
     if (textureID != -1) {
       assert(renderer3D);
-      boost::intrusive_ptr<Renderer3DMessage_DeleteTexture> deleteTexture(new Renderer3DMessage_DeleteTexture(textureID));
+      blunted::IntrusivePtr<Renderer3DMessage_DeleteTexture> deleteTexture(new Renderer3DMessage_DeleteTexture(textureID));
       renderer3D->messageQueue.PushMessage(deleteTexture);
       deleteTexture->Wait();
 
@@ -54,7 +54,7 @@ namespace blunted {
   int Texture::CreateTexture(e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, int width, int height, bool alpha, bool repeat, bool mipmaps, bool filter, bool compareDepth) {
     assert(renderer3D);
 
-    boost::intrusive_ptr<Renderer3DMessage_CreateTexture> createTexture(new Renderer3DMessage_CreateTexture(internalPixelFormat, pixelFormat, width, height, alpha, repeat, mipmaps, filter, compareDepth)); // false == multisample
+    blunted::IntrusivePtr<Renderer3DMessage_CreateTexture> createTexture(new Renderer3DMessage_CreateTexture(internalPixelFormat, pixelFormat, width, height, alpha, repeat, mipmaps, filter, compareDepth)); // false == multisample
     renderer3D->messageQueue.PushMessage(createTexture);
     createTexture->Wait();
 
@@ -66,10 +66,10 @@ namespace blunted {
     return textureID;
   }
 
-  void Texture::CreateTextureAsync(boost::intrusive_ptr<Resource<Texture> > resource, e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, int width, int height, bool alpha, bool repeat, bool mipmaps, bool filter) {
+  void Texture::CreateTextureAsync(blunted::IntrusivePtr<Resource<Texture> > resource, e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, int width, int height, bool alpha, bool repeat, bool mipmaps, bool filter) {
     assert(renderer3D);
 
-    boost::intrusive_ptr<Renderer3DMessage_CreateTexture> createTexture(new Renderer3DMessage_CreateTexture(internalPixelFormat, pixelFormat, width, height, alpha, repeat, mipmaps, filter, false, resource));
+    blunted::IntrusivePtr<Renderer3DMessage_CreateTexture> createTexture(new Renderer3DMessage_CreateTexture(internalPixelFormat, pixelFormat, width, height, alpha, repeat, mipmaps, filter, false, resource));
     renderer3D->messageQueue.PushMessage(createTexture);
 
     this->width = width;

@@ -28,7 +28,7 @@
 #include "types/command.hpp"
 #include "types/lockable.hpp"
 
-#include <boost/circular_buffer.hpp>
+#include "base/circular_buffer.hpp"
 
 #include <fstream>
 #include <iostream>
@@ -47,10 +47,10 @@ struct Snapshot;
 
 struct ReplaySpatial {
   ReplaySpatial(int frameCount) {
-    frames = boost::circular_buffer<ReplaySpatialFrame>(frameCount);
+    frames = blunted::CircularBuffer<ReplaySpatialFrame>(frameCount);
   }
-  boost::intrusive_ptr<Spatial> spatial;
-  boost::circular_buffer<ReplaySpatialFrame> frames;
+  blunted::IntrusivePtr<Spatial> spatial;
+  blunted::CircularBuffer<ReplaySpatialFrame> frames;
 };
 
 // Requested substitution, applied at the next restart (see ApplyPendingSubstitutions).
@@ -187,7 +187,7 @@ class Match {
     // Host pause options: sun (weather) + kit numbers, mirrored to clients.
     void GetMatchEnvironment(NetMatchEnvironment &environment);
     void BroadcastMatchOptions();
-    void RandomizeAdboards(boost::intrusive_ptr<Node> stadiumNode);
+    void RandomizeAdboards(blunted::IntrusivePtr<Node> stadiumNode);
     void UpdateControllerSetup();
     void SpamMessage(const std::string &msg, int time_ms = 3000);
     // Corner notice listing who came off / on. A batch of substitutions applied
@@ -214,7 +214,7 @@ class Match {
     void GetActiveTeamPlayers(int teamID, std::vector<Player*> &players);
     void GetOfficialPlayers(std::vector<PlayerBase*> &players);
 
-    boost::shared_ptr<AnimCollection> GetAnimCollection() { return anims; }
+    std::shared_ptr<AnimCollection> GetAnimCollection() { return anims; }
 
     // Remote presentation (thin LAN client): no simulation, poses arrive as
     // snapshots and are replayed through the normal Put pipeline.
@@ -470,12 +470,12 @@ class Match {
 
     void UpdateIngameCamera();
 
-    boost::intrusive_ptr<Camera> GetCamera() { return camera; }
+    blunted::IntrusivePtr<Camera> GetCamera() { return camera; }
     Vector3 GetPresentationCameraPosition() { return cameraNode->GetDerivedPosition(); }
     Quaternion GetPresentationCameraRotation() { return cameraNode->GetDerivedRotation() * camera->GetRotation(); }
     float GetPresentationCameraFOV() { return camera->GetFOV(); }
     void GetPresentationCameraCapping(float &nearCap, float &farCap) { camera->GetCapping(nearCap, farCap); }
-    boost::shared_ptr<AnimCollection> GetAnims() { return anims; }
+    std::shared_ptr<AnimCollection> GetAnims() { return anims; }
 
     void Get();
     void Process();
@@ -484,7 +484,7 @@ class Match {
     void FetchPutBuffers();
     void Put();
 
-    boost::intrusive_ptr<Node> GetDynamicNode();
+    blunted::IntrusivePtr<Node> GetDynamicNode();
 
     void ApplyReplayFrame(unsigned long replayTime_ms);
 
@@ -531,17 +531,17 @@ class Match {
     //void AddMissingAnim(const MissingAnim &someAnim);
 
     // not sure about how signals work in this game at the moment. whole menu/game thing needs a rethink, i guess
-    boost::signals2::signal<void(Match*)> sig_OnMatchPhaseChange;
-    boost::signals2::signal<void(Match*)> sig_OnShortReplayMoment;
-    boost::signals2::signal<void(Match*)> sig_OnExtendedReplayMoment;
-    boost::signals2::signal<void(Match*)> sig_OnGameOver;
-    boost::signals2::signal<void(Match*)> sig_OnCreatedMatch;
-    boost::signals2::signal<void(Match*)> sig_OnExitedMatch;
+    blunted::Signal<void(Match*)> sig_OnMatchPhaseChange;
+    blunted::Signal<void(Match*)> sig_OnShortReplayMoment;
+    blunted::Signal<void(Match*)> sig_OnExtendedReplayMoment;
+    blunted::Signal<void(Match*)> sig_OnGameOver;
+    blunted::Signal<void(Match*)> sig_OnCreatedMatch;
+    blunted::Signal<void(Match*)> sig_OnExitedMatch;
 
   protected:
     void UpdateIngameCameraStartEffect();
     void UpdateSetPieceTakerHint();
-    void GetReplaySpatials(std::list < boost::intrusive_ptr<Spatial> > &spatials);
+    void GetReplaySpatials(std::list < blunted::IntrusivePtr<Spatial> > &spatials);
     void CaptureReplayFrame(unsigned long replayTime_ms);
     bool CheckForGoal(signed int side);
 
@@ -592,14 +592,14 @@ class Match {
 
     Officials *officials;
 
-    boost::intrusive_ptr<Node> dynamicNode;
+    blunted::IntrusivePtr<Node> dynamicNode;
 
-    boost::intrusive_ptr<Node> cameraNode;
-    boost::intrusive_ptr<Camera> camera;
-    boost::intrusive_ptr<Node> sunNode;
+    blunted::IntrusivePtr<Node> cameraNode;
+    blunted::IntrusivePtr<Camera> camera;
+    blunted::IntrusivePtr<Node> sunNode;
 
-    boost::intrusive_ptr<Node> stadiumNode;
-    boost::intrusive_ptr<Node> goalsNode;
+    blunted::IntrusivePtr<Node> stadiumNode;
+    blunted::IntrusivePtr<Node> goalsNode;
 
     // camera user settings
     float cameraUserZoom;
@@ -607,7 +607,7 @@ class Match {
     float cameraUserFOV;
     float cameraUserAngleFactor;
 
-    boost::shared_ptr<AnimCollection> anims;
+    std::shared_ptr<AnimCollection> anims;
 
     const std::vector<IHIDevice*> &controllers;
 
@@ -673,7 +673,7 @@ class Match {
 
     bool gameOver;
 
-    boost::intrusive_ptr<Node> fullbodyNode;
+    blunted::IntrusivePtr<Node> fullbodyNode;
     std::map<Vector3, Vector3> colorCoords;
 
     ValueHistory<float> *possessionSideHistory;
@@ -721,12 +721,12 @@ class Match {
 
     SetPiecePresentation *setPiecePresentation;
 
-    boost::shared_ptr<GpfSessionState> sessionState;
+    std::shared_ptr<GpfSessionState> sessionState;
 
-    boost::shared_ptr<Scene3D> scene3D;
+    std::shared_ptr<Scene3D> scene3D;
 
-    boost::intrusive_ptr<Sound> crowd01;
-    boost::intrusive_ptr<Sound> crowd02;
+    blunted::IntrusivePtr<Sound> crowd01;
+    blunted::IntrusivePtr<Sound> crowd02;
 
     std::vector<ReplaySpatial*> replay;
     bool nettingHasChanged;
@@ -751,7 +751,7 @@ class Match {
     Vector3 goalNetPrevBallPos;
     unsigned long goalNetPrevTime_ms;
 
-    //boost::intrusive_ptr<Light> lightTest[100];
+    //blunted::IntrusivePtr<Light> lightTest[100];
 
     // todo: this is temporary
     bool _positionLogging;

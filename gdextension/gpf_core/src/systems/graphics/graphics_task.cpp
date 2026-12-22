@@ -25,18 +25,18 @@ namespace blunted {
 
   GraphicsTask::GraphicsTask(GraphicsSystem *system) : ISystemTask(), graphicsSystem(system) {
     shadowSkipFrameCounter = 0;
-    swapBuffers = boost::intrusive_ptr<Renderer3DMessage_SwapBuffers>();
+    swapBuffers = blunted::IntrusivePtr<Renderer3DMessage_SwapBuffers>();
     lastSwapTime_ms.SetData(EnvironmentManager::GetInstance().GetTime_ms());
   }
 
   GraphicsTask::~GraphicsTask() {
     graphicsSystem = NULL;
     // if a previous swapbuffer is still busy, wait
-    if (swapBuffers != boost::intrusive_ptr<Renderer3DMessage_SwapBuffers>()) {
+    if (swapBuffers != blunted::IntrusivePtr<Renderer3DMessage_SwapBuffers>()) {
       swapBuffers->Wait();
     }
     swapBuffers.reset();
-    swapBuffers = boost::intrusive_ptr<Renderer3DMessage_SwapBuffers>();
+    swapBuffers = blunted::IntrusivePtr<Renderer3DMessage_SwapBuffers>();
   }
 
   void GraphicsTask::operator()() {
@@ -48,7 +48,7 @@ namespace blunted {
 
     // the actual, per frame system task
     while (!quit) {
-      boost::intrusive_ptr<Command> message(messageQueue.WaitForMessage());
+      blunted::IntrusivePtr<Command> message(messageQueue.WaitForMessage());
       //assert(message.get());
       //printf("gfx task got message!\n");
       SetState(e_ThreadState_Busy); // recently added
@@ -91,7 +91,7 @@ namespace blunted {
 
   void GraphicsTask::GetPhase() {
 
-    boost::mutex::scoped_lock getPhaseLock(graphicsSystem->getPhaseMutex);
+    std::unique_lock<std::mutex> getPhaseLock(graphicsSystem->getPhaseMutex);
 
     TaskManager *taskManager = TaskManager::GetInstancePtr();
     Renderer3D *renderer3D = graphicsSystem->GetRenderer3D();
@@ -99,20 +99,20 @@ namespace blunted {
     // collect visibles
 
     bool success;
-    boost::shared_ptr<IScene> scene = SceneManager::GetInstance().GetScene("scene3D", success);
+    std::shared_ptr<IScene> scene = SceneManager::GetInstance().GetScene("scene3D", success);
     if (success) {
-      std::list < boost::intrusive_ptr<Camera> > cameras;
-      boost::static_pointer_cast<Scene3D>(scene)->GetObjects<Camera>(e_ObjectType_Camera, cameras);
+      std::list < blunted::IntrusivePtr<Camera> > cameras;
+      blunted::static_pointer_cast<Scene3D>(scene)->GetObjects<Camera>(e_ObjectType_Camera, cameras);
       //printf("cameras.size: %i\n", (signed int)cameras.size());
 
-      std::vector < boost::intrusive_ptr<GraphicsTaskCommand_EnqueueView> > enqueueView; // [cameras.size()]
-      std::list < boost::intrusive_ptr<Camera> >::iterator cameraIter = cameras.begin();
+      std::vector < blunted::IntrusivePtr<GraphicsTaskCommand_EnqueueView> > enqueueView; // [cameras.size()]
+      std::list < blunted::IntrusivePtr<Camera> >::iterator cameraIter = cameras.begin();
       int i = 0;
       // enqueue all camera views
       while (cameraIter != cameras.end()) {
 
         if ((*cameraIter)->IsEnabled()) {
-          enqueueView.push_back(boost::intrusive_ptr<GraphicsTaskCommand_EnqueueView>(new GraphicsTaskCommand_EnqueueView((*cameraIter), shadowSkipFrameCounter)));
+          enqueueView.push_back(blunted::IntrusivePtr<GraphicsTaskCommand_EnqueueView>(new GraphicsTaskCommand_EnqueueView((*cameraIter), shadowSkipFrameCounter)));
           taskManager->EnqueueWork(enqueueView.back(), false);
         }
 
@@ -135,14 +135,14 @@ namespace blunted {
     // player's Humanoid / captions) take getPhaseMutex. GetPhase already holds
     // it for its own scene traversal; ProcessPhase must too, because its worker
     // commands (PokeObjects on scene3D/scene2D) walk the same object lists.
-    boost::mutex::scoped_lock processPhaseLock(graphicsSystem->getPhaseMutex);
+    std::unique_lock<std::mutex> processPhaseLock(graphicsSystem->getPhaseMutex);
 
     TaskManager *taskManager = TaskManager::GetInstancePtr();
     Renderer3D *renderer3D = graphicsSystem->GetRenderer3D();
 
     // poke lights
     if (shadowSkipFrameCounter == 0) {
-      boost::intrusive_ptr<GraphicsTaskCommand_RenderShadowMaps> renderShadowMaps(new GraphicsTaskCommand_RenderShadowMaps());
+      blunted::IntrusivePtr<GraphicsTaskCommand_RenderShadowMaps> renderShadowMaps(new GraphicsTaskCommand_RenderShadowMaps());
       taskManager->EnqueueWork(renderShadowMaps, true);
       //renderShadowMaps->Execute();
 
@@ -150,14 +150,14 @@ namespace blunted {
     }
 
     // poke camera
-    boost::intrusive_ptr<GraphicsTaskCommand_RenderCamera> renderCamera(new GraphicsTaskCommand_RenderCamera());
+    blunted::IntrusivePtr<GraphicsTaskCommand_RenderCamera> renderCamera(new GraphicsTaskCommand_RenderCamera());
     taskManager->EnqueueWork(renderCamera, true);
     //renderCamera->Execute();
 
     renderCamera->Wait();
 
     // render the Overlay2D queue
-    boost::intrusive_ptr<Renderer3DMessage_RenderOverlay2D> renderOverlay2D(new Renderer3DMessage_RenderOverlay2D(graphicsSystem->GetOverlay2DQueue()));
+    blunted::IntrusivePtr<Renderer3DMessage_RenderOverlay2D> renderOverlay2D(new Renderer3DMessage_RenderOverlay2D(graphicsSystem->GetOverlay2DQueue()));
     renderer3D->messageQueue.PushMessage(renderOverlay2D, true);
 
   }
@@ -179,7 +179,7 @@ namespace blunted {
     // update: last frame time thing obviously doesn't work when only setting lastswaptime at next frame time, so waiting here for retrace again.
     //         kinda seems more fluent, though this may be psychological
 
-    if (swapBuffers != boost::intrusive_ptr<Renderer3DMessage_SwapBuffers>()) {
+    if (swapBuffers != blunted::IntrusivePtr<Renderer3DMessage_SwapBuffers>()) {
       swapBuffers->Wait();
       unsigned long readyTime_ms = swapBuffers->GetReadyTime_ms();
       frameTimes_ms.Lock();
@@ -205,7 +205,7 @@ namespace blunted {
 
   bool GraphicsTaskCommand_RenderCamera::Execute(void *caller) {
     bool success;
-    boost::shared_ptr<IScene> scene = SceneManager::GetInstance().GetScene("scene3D", success);
+    std::shared_ptr<IScene> scene = SceneManager::GetInstance().GetScene("scene3D", success);
     if (success) scene->PokeObjects(e_ObjectType_Camera, e_SystemType_Graphics);
 
     return true;
@@ -213,7 +213,7 @@ namespace blunted {
 
   bool GraphicsTaskCommand_EnqueueView::Execute(void *caller) {
     bool success;
-    boost::shared_ptr<IScene> scene = SceneManager::GetInstance().GetScene("scene3D", success);
+    std::shared_ptr<IScene> scene = SceneManager::GetInstance().GetScene("scene3D", success);
 
     if (success) {
       // test camera->SetPosition(Vector3(sin((float)EnvironmentManager::GetInstance().GetTime_ms() * 0.001f) * 60, 0, 0), true);
@@ -243,16 +243,16 @@ namespace blunted {
 
       /* per-objecttype version
 
-      std::list < boost::intrusive_ptr<Geometry> > visibleGeometry;
-      boost::static_pointer_cast<Scene3D>(scene)->GetObjects<Geometry>(e_ObjectType_Geometry, visibleGeometry, bounding);
+      std::list < blunted::IntrusivePtr<Geometry> > visibleGeometry;
+      blunted::static_pointer_cast<Scene3D>(scene)->GetObjects<Geometry>(e_ObjectType_Geometry, visibleGeometry, bounding);
       //printf("geometry.size: %i\n", visibleGeometry.size());
 
-      std::list < boost::intrusive_ptr<Light> > visibleLights;
-      boost::static_pointer_cast<Scene3D>(scene)->GetObjects<Light>(e_ObjectType_Light, visibleLights, bounding);
+      std::list < blunted::IntrusivePtr<Light> > visibleLights;
+      blunted::static_pointer_cast<Scene3D>(scene)->GetObjects<Light>(e_ObjectType_Light, visibleLights, bounding);
       //printf("lights.size: %i\n", visibleLights.size());
 
-      std::list < boost::intrusive_ptr<Skybox> > skyboxes;
-      boost::static_pointer_cast<Scene3D>(scene)->GetObjects<Skybox>(e_ObjectType_Skybox, skyboxes);
+      std::list < blunted::IntrusivePtr<Skybox> > skyboxes;
+      blunted::static_pointer_cast<Scene3D>(scene)->GetObjects<Skybox>(e_ObjectType_Skybox, skyboxes);
       //printf("skyboxes.size: %i\n", skyboxes.size());
 
       */
@@ -260,19 +260,19 @@ namespace blunted {
 
       // altogether function (may be slow in scenes with lots of objects)
 
-      std::deque < boost::intrusive_ptr<Object> > visibleObjects;
-      //std::list < boost::intrusive_ptr<Object> > visibleObjects;
-      boost::static_pointer_cast<Scene3D>(scene)->GetObjects(visibleObjects, bounding);
+      std::deque < blunted::IntrusivePtr<Object> > visibleObjects;
+      //std::list < blunted::IntrusivePtr<Object> > visibleObjects;
+      blunted::static_pointer_cast<Scene3D>(scene)->GetObjects(visibleObjects, bounding);
 
       // Objects flagged 'no_cull' (e.g. pre-match hub captain previews, which
       // sit outside the conservative camera culling planes) bypass the bounds
       // test and are always included.
       {
-        std::list < boost::intrusive_ptr<Object> > allObjects;
-        boost::static_pointer_cast<Scene3D>(scene)->GetObjects(allObjects);
+        std::list < blunted::IntrusivePtr<Object> > allObjects;
+        blunted::static_pointer_cast<Scene3D>(scene)->GetObjects(allObjects);
         std::set<Object*> alreadyVisible;
         for (unsigned int i = 0; i < visibleObjects.size(); i++) alreadyVisible.insert(visibleObjects.at(i).get());
-        std::list < boost::intrusive_ptr<Object> >::iterator allIter = allObjects.begin();
+        std::list < blunted::IntrusivePtr<Object> >::iterator allIter = allObjects.begin();
         while (allIter != allObjects.end()) {
           if ((*allIter)->PropertyExists("no_cull") && (*allIter)->GetProperty("no_cull") == "true" &&
               alreadyVisible.find((*allIter).get()) == alreadyVisible.end()) {
@@ -282,17 +282,17 @@ namespace blunted {
         }
       }
 
-      std::deque < boost::intrusive_ptr<Geometry> > visibleGeometry;
-      std::deque < boost::intrusive_ptr<Light> > visibleLights;
-      std::deque < boost::intrusive_ptr<Skybox> > skyboxes;
+      std::deque < blunted::IntrusivePtr<Geometry> > visibleGeometry;
+      std::deque < blunted::IntrusivePtr<Light> > visibleLights;
+      std::deque < blunted::IntrusivePtr<Skybox> > skyboxes;
 
-      std::deque < boost::intrusive_ptr<Object> >::iterator objectIter = visibleObjects.begin();
+      std::deque < blunted::IntrusivePtr<Object> >::iterator objectIter = visibleObjects.begin();
       while (objectIter != visibleObjects.end()) {
         if ((*objectIter)->IsEnabled()) {
           e_ObjectType objectType = (*objectIter)->GetObjectType();
-          if      (objectType == e_ObjectType_Geometry) visibleGeometry.push_back(boost::static_pointer_cast<Geometry>(*objectIter));
-          else if (objectType == e_ObjectType_Light)    visibleLights.push_back(boost::static_pointer_cast<Light>(*objectIter));
-          else if (objectType == e_ObjectType_Skybox)   skyboxes.push_back(boost::static_pointer_cast<Skybox>(*objectIter));
+          if      (objectType == e_ObjectType_Geometry) visibleGeometry.push_back(blunted::static_pointer_cast<Geometry>(*objectIter));
+          else if (objectType == e_ObjectType_Light)    visibleLights.push_back(blunted::static_pointer_cast<Light>(*objectIter));
+          else if (objectType == e_ObjectType_Skybox)   skyboxes.push_back(blunted::static_pointer_cast<Skybox>(*objectIter));
         }
         objectIter++;
       }
@@ -301,7 +301,7 @@ namespace blunted {
       // prepare shadow maps
 
       if (shadowSkipFrameCounter == 0) {
-        std::deque < boost::intrusive_ptr<Light> >::iterator lightIter = visibleLights.begin();
+        std::deque < blunted::IntrusivePtr<Light> >::iterator lightIter = visibleLights.begin();
         while (lightIter != visibleLights.end()) {
           if ((*lightIter)->IsEnabled()) {
             if ((*lightIter)->GetShadow()) {
@@ -321,12 +321,12 @@ namespace blunted {
     return true;
   }
 
-  void GraphicsTaskCommand_EnqueueView::EnqueueShadowMap(boost::intrusive_ptr<Light> light) {
+  void GraphicsTaskCommand_EnqueueView::EnqueueShadowMap(blunted::IntrusivePtr<Light> light) {
     // todo: bounding box (this is a hax)
     bool success;
-    boost::shared_ptr<IScene> scene = SceneManager::GetInstance().GetScene("scene3D", success);
+    std::shared_ptr<IScene> scene = SceneManager::GetInstance().GetScene("scene3D", success);
     if (success) {
-      std::deque < boost::intrusive_ptr<Geometry> > visibleGeometry;
+      std::deque < blunted::IntrusivePtr<Geometry> > visibleGeometry;
       vector_Planes bounding;
       Plane plane(Vector3(0, -40, 0), Vector3(0, 1, 0.3).GetNormalized());
       bounding.push_back(plane);
@@ -336,15 +336,15 @@ namespace blunted {
       bounding.push_back(plane);
       plane.Set(Vector3(60, 0, 0), Vector3(-1, 0, 0.3).GetNormalized());
       bounding.push_back(plane);
-      boost::static_pointer_cast<Scene3D>(scene)->GetObjects<Geometry>(e_ObjectType_Geometry, visibleGeometry, bounding);
-      //boost::static_pointer_cast<Scene3D>(scene)->GetObjects<Geometry>(e_ObjectType_Geometry, visibleGeometry);
+      blunted::static_pointer_cast<Scene3D>(scene)->GetObjects<Geometry>(e_ObjectType_Geometry, visibleGeometry, bounding);
+      //blunted::static_pointer_cast<Scene3D>(scene)->GetObjects<Geometry>(e_ObjectType_Geometry, visibleGeometry);
       light->EnqueueShadowMap(camera, visibleGeometry);
     }
   }
 
   bool GraphicsTaskCommand_RenderShadowMaps::Execute(void *caller) {
     bool success;
-    boost::shared_ptr<IScene> scene = SceneManager::GetInstance().GetScene("scene3D", success);
+    std::shared_ptr<IScene> scene = SceneManager::GetInstance().GetScene("scene3D", success);
     if (success) {
       scene->PokeObjects(e_ObjectType_Light, e_SystemType_Graphics);
     }

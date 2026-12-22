@@ -10,10 +10,10 @@
 namespace blunted {
 
   struct Material {
-    boost::intrusive_ptr < Resource<Surface> > diffuseTexture;
-    boost::intrusive_ptr < Resource<Surface> > normalTexture;
-    boost::intrusive_ptr < Resource<Surface> > specularTexture;
-    boost::intrusive_ptr < Resource<Surface> > illuminationTexture;
+    blunted::IntrusivePtr < Resource<Surface> > diffuseTexture;
+    blunted::IntrusivePtr < Resource<Surface> > normalTexture;
+    blunted::IntrusivePtr < Resource<Surface> > specularTexture;
+    blunted::IntrusivePtr < Resource<Surface> > illuminationTexture;
     float shininess;
     float specular_amount;
     Vector3 self_illumination;

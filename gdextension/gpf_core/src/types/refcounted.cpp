@@ -13,44 +13,28 @@ namespace blunted {
   }
 
   RefCounted::RefCounted(const RefCounted &src) : refCount(0) {
+    (void)src;
   }
 
   RefCounted& RefCounted::operator=(const RefCounted &src) {
+    (void)src;
     return *this;
   }
 
   unsigned long RefCounted::GetRefCount() {
-    int i = refCount;
-    return i;
+    return static_cast<unsigned long>(refCount.load(std::memory_order_relaxed));
   }
 
   void intrusive_ptr_add_ref(RefCounted *p) {
     assert(p);
-#ifdef WIN32
-    InterlockedIncrement(&(p->refCount));
-#else
-    p->refCountMutex.lock();
-    ++(p->refCount);
-    p->refCountMutex.unlock();
-#endif
-
+    p->refCount.fetch_add(1, std::memory_order_relaxed);
   }
 
   void intrusive_ptr_release(RefCounted *p) {
     assert(p);
-
-#ifdef WIN32
-    if (InterlockedDecrement(&(p->refCount)) == 0) delete p;
-#else
-    p->refCountMutex.lock();
-    if (--(p->refCount) == 0) {
-      p->refCountMutex.unlock();
+    if (p->refCount.fetch_sub(1, std::memory_order_acq_rel) == 1) {
       delete p;
-    } else {
-      p->refCountMutex.unlock();
     }
-#endif
-
   }
 
 }

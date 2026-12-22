@@ -39,14 +39,6 @@
 #include "loaders/imageloader.hpp"
 #include "loaders/wavloader.hpp"
 
-namespace boost {
-  void assertion_failed(char const * expr, char const * function, char const * file, long line) {
-    char errorString[256];
-    sprintf(errorString, "%s @ line %li: %s %s\n", file, line, function, expr);
-    blunted::Log(blunted::e_FatalError, "boost", "assertion_failed", errorString);
-  }
-}
-
 namespace blunted {
 
   ASELoader *aseLoader;
@@ -98,9 +90,9 @@ namespace blunted {
 
     // initialize resource managers
 
-    boost::shared_ptr < ResourceManager<GeometryData> > geometryDataResourceManager(new ResourceManager<GeometryData>("geometrydata"));
-    boost::shared_ptr < ResourceManager<Surface> > surfaceResourceManager(new ResourceManager<Surface>("surface"));
-    boost::shared_ptr < ResourceManager<SoundBuffer> > soundBufferResourceManager(new ResourceManager<SoundBuffer>("soundbuffer"));
+    std::shared_ptr < ResourceManager<GeometryData> > geometryDataResourceManager(new ResourceManager<GeometryData>("geometrydata"));
+    std::shared_ptr < ResourceManager<Surface> > surfaceResourceManager(new ResourceManager<Surface>("surface"));
+    std::shared_ptr < ResourceManager<SoundBuffer> > soundBufferResourceManager(new ResourceManager<SoundBuffer>("soundbuffer"));
 
     ResourceManagerPool::GetInstance().RegisterManager(e_ResourceType_GeometryData, geometryDataResourceManager);
     ResourceManagerPool::GetInstance().RegisterManager(e_ResourceType_Surface, surfaceResourceManager);
@@ -193,19 +185,19 @@ namespace blunted {
   // additional functions
 
   void RegisterObjectTypes(ObjectFactory *objectFactory) {
-    boost::intrusive_ptr<Camera> camera(new Camera("Camera prototype"));
+    blunted::IntrusivePtr<Camera> camera(new Camera("Camera prototype"));
     objectFactory->RegisterPrototype(e_ObjectType_Camera, camera);
-    boost::intrusive_ptr<Geometry> geometry(new Geometry("Geometry prototype"));
+    blunted::IntrusivePtr<Geometry> geometry(new Geometry("Geometry prototype"));
     objectFactory->RegisterPrototype(e_ObjectType_Geometry, geometry);
-    boost::intrusive_ptr<Skybox> skybox(new Skybox("Skybox prototype"));
+    blunted::IntrusivePtr<Skybox> skybox(new Skybox("Skybox prototype"));
     objectFactory->RegisterPrototype(e_ObjectType_Skybox, skybox);
-    boost::intrusive_ptr<Light> light(new Light("Light prototype"));
+    blunted::IntrusivePtr<Light> light(new Light("Light prototype"));
     objectFactory->RegisterPrototype(e_ObjectType_Light, light);
-    boost::intrusive_ptr<Joint> joint(new Joint("Joint prototype"));
+    blunted::IntrusivePtr<Joint> joint(new Joint("Joint prototype"));
     objectFactory->RegisterPrototype(e_ObjectType_Joint, joint);
-    boost::intrusive_ptr<AudioReceiver> audioReceiver(new AudioReceiver("AudioReceiver prototype"));
+    blunted::IntrusivePtr<AudioReceiver> audioReceiver(new AudioReceiver("AudioReceiver prototype"));
     objectFactory->RegisterPrototype(e_ObjectType_AudioReceiver, audioReceiver);
-    boost::intrusive_ptr<Sound> sound(new Sound("Sound prototype"));
+    blunted::IntrusivePtr<Sound> sound(new Sound("Sound prototype"));
     objectFactory->RegisterPrototype(e_ObjectType_Sound, sound);
   }
 

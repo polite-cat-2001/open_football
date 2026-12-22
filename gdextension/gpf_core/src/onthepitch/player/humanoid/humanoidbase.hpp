@@ -20,10 +20,10 @@ using namespace blunted;
 class PlayerBase;
 class Match;
 
-typedef std::map < const std::string, boost::intrusive_ptr<Node> > NodeMap;
+typedef std::map < const std::string, blunted::IntrusivePtr<Node> > NodeMap;
 
 struct Joint {
-  boost::intrusive_ptr<Node> node;
+  blunted::IntrusivePtr<Node> node;
   Vector3 position;
   Quaternion orientation;
   Vector3 origPos;
@@ -162,7 +162,7 @@ struct AnimApplyBuffer {
 };
 
 struct TemporalHumanoidNode {
-  boost::intrusive_ptr<Node> actualNode;
+  blunted::IntrusivePtr<Node> actualNode;
   Vector3 cachedPosition;
   Quaternion cachedOrientation;
   TemporalSmoother<Vector3> position;
@@ -198,7 +198,7 @@ static const Vector3 emptyVec(0);
 class HumanoidBase {
 
   public:
-    HumanoidBase(PlayerBase *player, Match *match, boost::intrusive_ptr<Node> humanoidSourceNode, boost::intrusive_ptr<Node> fullbodySourceNode, std::map<Vector3, Vector3> &colorCoords, boost::shared_ptr<AnimCollection> animCollection, boost::intrusive_ptr<Node> fullbodyTargetNode, boost::intrusive_ptr < Resource<Surface> > kit, int bodyUpdatePhaseOffset);
+    HumanoidBase(PlayerBase *player, Match *match, blunted::IntrusivePtr<Node> humanoidSourceNode, blunted::IntrusivePtr<Node> fullbodySourceNode, std::map<Vector3, Vector3> &colorCoords, std::shared_ptr<AnimCollection> animCollection, blunted::IntrusivePtr<Node> fullbodyTargetNode, blunted::IntrusivePtr < Resource<Surface> > kit, int bodyUpdatePhaseOffset);
     virtual ~HumanoidBase();
 
     void PrepareFullbodyModel(std::map<Vector3, Vector3> &colorCoords);
@@ -235,8 +235,8 @@ class HumanoidBase {
     void OffsetPosition(const Vector3 &offset);
     void TripMe(const Vector3 &tripVector, int tripType);
 
-    boost::intrusive_ptr<Node> GetHumanoidNode() { return humanoidNode; }
-    boost::intrusive_ptr<Node> GetFullbodyNode() { return fullbodyNode; }
+    blunted::IntrusivePtr<Node> GetHumanoidNode() { return humanoidNode; }
+    blunted::IntrusivePtr<Node> GetFullbodyNode() { return fullbodyNode; }
 
     virtual float GetDecayingPositionOffsetLength() const { return decayingPositionOffset.GetLength(); }
     virtual float GetDecayingDifficultyFactor() const { return decayingDifficultyFactor; }
@@ -248,7 +248,7 @@ class HumanoidBase {
 
     void Hide() { fullbodyNode->SetPosition(Vector3(1000, 1000, -1000)); if (hairStyle) hairStyle->SetPosition(Vector3(1000, 1000, -1000)); } // hax ;)
 
-    void SetKit(boost::intrusive_ptr < Resource<Surface> > newKit);
+    void SetKit(blunted::IntrusivePtr < Resource<Surface> > newKit);
 
     // Remote presentation: the client does not simulate, it replays the host's
     // per-frame pose (animation + frame + world position/orientation) directly.
@@ -303,26 +303,26 @@ class HumanoidBase {
     Vector3 ForceIntoPreferredDirectionVec(const Vector3 &src) const;
     radian ForceIntoPreferredDirectionAngle(radian angle) const;
 
-    boost::intrusive_ptr<Node> fullbodyNode;
+    blunted::IntrusivePtr<Node> fullbodyNode;
     std::vector<FloatArray> uniqueFullbodyMesh;
     std::vector < std::vector<WeightedVertex> > weightedVerticesVec; // < subgeoms < vertices > >
     unsigned int fullbodySubgeomCount;
     std::vector<int*> uniqueIndicesVec;
     std::vector<Joint> joints;
     Vector3 fullbodyOffset;
-    boost::intrusive_ptr<Node> fullbodyTargetNode;
+    blunted::IntrusivePtr<Node> fullbodyTargetNode;
 
-    boost::intrusive_ptr<Node> humanoidNode;
-    boost::shared_ptr<Scene3D> scene3D;
+    blunted::IntrusivePtr<Node> humanoidNode;
+    std::shared_ptr<Scene3D> scene3D;
 
-    boost::intrusive_ptr<Geometry> hairStyle;
+    blunted::IntrusivePtr<Geometry> hairStyle;
 
     std::string kitDiffuseTextureIdentString;
 
     Match *match;
     PlayerBase *player;
 
-    boost::shared_ptr<AnimCollection> anims;
+    std::shared_ptr<AnimCollection> anims;
     NodeMap nodeMap;
 
     AnimApplyBuffer animApplyBuffer;

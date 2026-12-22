@@ -164,8 +164,8 @@ void GameTask::ProcessPhase() {
 
 void GameTask::PutPhase() {
 
-  std::vector < boost::intrusive_ptr<UpdateFullbodyModel> > updateFullbodyModels;
-  std::vector < boost::intrusive_ptr<UploadFullbodyModel> > uploadFullbodyModels;
+  std::vector < blunted::IntrusivePtr<UpdateFullbodyModel> > updateFullbodyModels;
+  std::vector < blunted::IntrusivePtr<UploadFullbodyModel> > uploadFullbodyModels;
   std::vector<PlayerBase*> playersToProcess;
 
   matchLifetimeMutex.lock();
@@ -204,7 +204,7 @@ void GameTask::PutPhase() {
       }
       playerStartIndex += playersPerThread;
 
-      boost::intrusive_ptr<UpdateFullbodyModel> updateFullbodyModel(new UpdateFullbodyModel(playersToProcessInThread));
+      blunted::IntrusivePtr<UpdateFullbodyModel> updateFullbodyModel(new UpdateFullbodyModel(playersToProcessInThread));
       updateFullbodyModels.push_back(updateFullbodyModel);
       TaskManager::GetInstance().EnqueueWork(updateFullbodyModel, true);
     }
@@ -221,14 +221,14 @@ void GameTask::PutPhase() {
     unsigned int playersPerThread = 7;
     unsigned int playerStartIndex = 0;
     while (playerStartIndex < playersToProcess.size()) {
-      std::vector < boost::intrusive_ptr<Geometry> > geometryToUploadInThread;
+      std::vector < blunted::IntrusivePtr<Geometry> > geometryToUploadInThread;
       for (unsigned int p = 0; p < playersPerThread; p++) {
         if (playerStartIndex + p >= playersToProcess.size()) break;
-        geometryToUploadInThread.push_back(boost::static_pointer_cast<Geometry>(playersToProcess.at(playerStartIndex + p)->GetFullbodyNode()->GetObject("fullbody")));
+        geometryToUploadInThread.push_back(blunted::static_pointer_cast<Geometry>(playersToProcess.at(playerStartIndex + p)->GetFullbodyNode()->GetObject("fullbody")));
       }
       playerStartIndex += playersPerThread;
 
-      boost::intrusive_ptr<UploadFullbodyModel> uploadFullbodyModel(new UploadFullbodyModel(geometryToUploadInThread));
+      blunted::IntrusivePtr<UploadFullbodyModel> uploadFullbodyModel(new UploadFullbodyModel(geometryToUploadInThread));
       uploadFullbodyModels.push_back(uploadFullbodyModel);
       TaskManager::GetInstance().EnqueueWork(uploadFullbodyModel, true);
 

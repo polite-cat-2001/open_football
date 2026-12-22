@@ -20,7 +20,7 @@ NetHIDDevice::~NetHIDDevice() {
 }
 
 void NetHIDDevice::Process() {
-  boost::mutex::scoped_lock lock(mutex);
+  std::unique_lock<std::mutex> lock(mutex);
 
   for (int i = 0; i < e_ButtonFunction_Size; i++) previous[i] = current[i];
 
@@ -43,32 +43,32 @@ void NetHIDDevice::Process() {
 }
 
 bool NetHIDDevice::GetButton(e_ButtonFunction buttonFunction) {
-  boost::mutex::scoped_lock lock(mutex);
+  std::unique_lock<std::mutex> lock(mutex);
   return current[buttonFunction];
 }
 
 float NetHIDDevice::GetButtonValue(e_ButtonFunction buttonFunction) {
-  boost::mutex::scoped_lock lock(mutex);
+  std::unique_lock<std::mutex> lock(mutex);
   return current[buttonFunction] ? 1.0f : 0.0f;
 }
 
 void NetHIDDevice::SetButton(e_ButtonFunction buttonFunction, bool state) {
-  boost::mutex::scoped_lock lock(mutex);
+  std::unique_lock<std::mutex> lock(mutex);
   current[buttonFunction] = state;
 }
 
 bool NetHIDDevice::GetPreviousButtonState(e_ButtonFunction buttonFunction) {
-  boost::mutex::scoped_lock lock(mutex);
+  std::unique_lock<std::mutex> lock(mutex);
   return previous[buttonFunction];
 }
 
 Vector3 NetHIDDevice::GetDirection() {
-  boost::mutex::scoped_lock lock(mutex);
+  std::unique_lock<std::mutex> lock(mutex);
   return direction;
 }
 
 void NetHIDDevice::SetInput(const NetInputFrame &frame) {
-  boost::mutex::scoped_lock lock(mutex);
+  std::unique_lock<std::mutex> lock(mutex);
   for (int i = 0; i < e_ButtonFunction_Size; i++) {
     pendingButtons[i] = (frame.buttons & (1u << i)) != 0;
   }
@@ -78,14 +78,14 @@ void NetHIDDevice::SetInput(const NetInputFrame &frame) {
 }
 
 int NetHIDDevice::ConsumeSetPieceTakerSlot() {
-  boost::mutex::scoped_lock lock(mutex);
+  std::unique_lock<std::mutex> lock(mutex);
   if (takerSlot == consumedTakerSlot) return -1;
   consumedTakerSlot = takerSlot;
   return takerSlot;
 }
 
 void NetHIDDevice::Clear() {
-  boost::mutex::scoped_lock lock(mutex);
+  std::unique_lock<std::mutex> lock(mutex);
   pending = false;
   direction = Vector3(0);
   takerSlot = -1;

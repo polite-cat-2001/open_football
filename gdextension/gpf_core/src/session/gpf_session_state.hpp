@@ -81,10 +81,10 @@ class GpfSessionState {
       return queuedFixture.GetData().matchData;
     }
 
-    void SetNetServer(boost::shared_ptr<NetServer> server) { netServer = server; }
-    boost::shared_ptr<NetServer> GetNetServer() { return netServer; }
-    void SetNetClient(boost::shared_ptr<NetClient> client) { netClient = client; }
-    boost::shared_ptr<NetClient> GetNetClient() { return netClient; }
+    void SetNetServer(std::shared_ptr<NetServer> server) { netServer = server; }
+    std::shared_ptr<NetServer> GetNetServer() { return netServer; }
+    void SetNetClient(std::shared_ptr<NetClient> client) { netClient = client; }
+    std::shared_ptr<NetClient> GetNetClient() { return netClient; }
 
     unsigned int GetPlanRevision(int side) const {
       return (side == 0 || side == 1) ? planRevision[side] : 0;
@@ -107,8 +107,8 @@ class GpfSessionState {
 
     unsigned int planRevision[2] = {0, 0};
     blunted::Lockable<QueuedFixture> queuedFixture;
-    boost::shared_ptr<NetServer> netServer;
-    boost::shared_ptr<NetClient> netClient;
+    std::shared_ptr<NetServer> netServer;
+    std::shared_ptr<NetClient> netClient;
 };
 
 #endif

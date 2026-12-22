@@ -31,7 +31,7 @@ namespace blunted {
         bool quit = false;
         while (!quit) {
           bool isMessage;
-          boost::intrusive_ptr<Command> message = messageQueue.WaitForMessage(isMessage, 1);
+          blunted::IntrusivePtr<Command> message = messageQueue.WaitForMessage(isMessage, 1);
           if (isMessage) {
             if (!message->Handle(this)) quit = true;
             message.reset();

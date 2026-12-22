@@ -5,25 +5,27 @@
 #include "bluntmath.hpp"
 
 #include <cmath>
+#include <ctime>
 #include <limits>
-
-#include <boost/random.hpp>
-
-#include <boost/thread/mutex.hpp>
+#include <mutex>
+#include <random>
 
 namespace blunted {
 
   unsigned int fastrandseed;
   unsigned int max_uint;
 
-  boost::mutex randMutex;
+  std::mutex randMutex;
 
-  typedef boost::mt19937 BaseGenerator;
-  typedef boost::uniform_real<float> Distribution;
-  typedef boost::variate_generator<BaseGenerator, Distribution> Generator;
-  BaseGenerator base;
-  Distribution dist;
-  Generator rng(base, dist);
+  std::mt19937 rngEngine;
+
+  inline float boost_compat_uniform_01(std::mt19937 &eng) {
+    constexpr float kDivisor = static_cast<float>(0xFFFFFFFFu) + 1.0f; // 4294967296.0f (2^32)
+    for (;;) {
+      const float value = static_cast<float>(eng()) / kDivisor;
+      if (value < 1.0f) return value;
+    }
+  }
 
   real clamp(const real value, const real min, const real max) {
     assert(max >= min);
@@ -68,23 +70,23 @@ namespace blunted {
   }
 
   void randomseed() {
-    rng.engine().seed(static_cast<unsigned int>(std::time(0)));
+    rngEngine.seed(static_cast<unsigned int>(std::time(0)));
   }
 
   void randomseed(unsigned int seed) {
-    rng.engine().seed(seed);
+    rngEngine.seed(seed);
   }
 
   void randomize(unsigned int seed) {
     srand(seed);
     rand(); // mingw32? buggy compiler? first value seems bogus
-    randomseed(seed); // for the boost random
+    randomseed(seed);
     fastrandseed = seed; // deterministic fast RNG
     max_uint = std::numeric_limits<unsigned int>::max();
   }
 
   inline real boostrandom() {
-    return rng();
+    return boost_compat_uniform_01(rngEngine);
   }
 
   real random(real min, real max) {

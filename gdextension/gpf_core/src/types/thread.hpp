@@ -10,7 +10,8 @@
 #include "types/messagequeue.hpp"
 #include "types/lockable.hpp"
 
-#include "boost/thread.hpp"
+#include <functional>
+#include <thread>
 
 namespace blunted {
 
@@ -66,7 +67,7 @@ namespace blunted {
 
 
       void Run() {
-        thread = boost::thread(boost::ref( *this ));
+        thread = std::thread(std::ref( *this ));
       }
 
       void Join() {
@@ -76,9 +77,9 @@ namespace blunted {
       // thread main loop
       virtual void operator()() = 0;
 
-      MessageQueue < boost::intrusive_ptr<Command> > messageQueue;
+      MessageQueue < blunted::IntrusivePtr<Command> > messageQueue;
 
-      boost::thread thread;
+      std::thread thread;
 
     protected:
       Lockable<e_ThreadState> state;
