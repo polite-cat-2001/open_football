@@ -12,10 +12,12 @@ const DEFAULT_DATA_ROOT := "res://data"
 const DATABASE_RELATIVE_PATH := "databases/default/open_football.sqlite"
 const ELIGIBILITY_RELATIVE_PATH := "databases/default/open_football_eligibility.json"
 const MANIFEST_RELATIVE_PATH := "databases/default/open_football_manifest.json"
+const NATIONAL_LEAGUE_ID := "NAT"
 const NATIONAL_LEAGUE_NAME := "National Teams"
 const MIN_MATCH_PLAYERS := 11
 const FAST_FILTER_LIMIT := 32
 const SQL_IN_CHUNK := 500
+const SQL_OVERLAY_BATCH := 400
 const SQUAD_PLAYER_COLUMNS := [
 	"id", "team_id", "nationalteam_id", "firstname", "lastname", "role", "age",
 	"base_stat", "profile_xml", "formationorder", "nationalteamformationorder",
@@ -53,6 +55,8 @@ static var _shared: TeamCatalog = null
 var _reader: SqliteReader
 var _loaded := false
 var _loaded_root := ""
+var _loaded_db_path := ""
+var _loaded_patch_revision := -1
 var _countries: Array = []
 var _countries_loaded := false
 var _country_rows := {}
@@ -91,41 +95,55 @@ var _rating_cancel := false
 
 func load_data_root(root: String = "") -> bool:
 	var data_root := resolve_data_root(root)
-	if _loaded and data_root == _loaded_root:
+	PatchRegistry.ensure_manifest_ready()
+	var paths := PatchRegistry.active_database_paths(data_root)
+	var db_path := str(paths.get("sqlite", ""))
+	var rev := PatchRegistry.revision()
+	if _loaded and data_root == _loaded_root and db_path == _loaded_db_path and rev == _loaded_patch_revision:
 		return true
 	close()
 	_reset()
-	var database_path := data_root.path_join(DATABASE_RELATIVE_PATH)
-	if not FileAccess.file_exists(database_path):
+	if not FileAccess.file_exists(db_path):
 		error = ("Team database not found at %s. " \
-			+ "Set GPF_DATA_ROOT to the GameplayFootball data folder.") % database_path
+			+ "Set GPF_DATA_ROOT to the GameplayFootball data folder.") % db_path
 		return false
 
 	var reader := SqliteReader.new()
-	if not reader.open(database_path):
-		error = "Team database could not be read: %s (%s)." % [database_path, reader.error]
+	if not reader.open(db_path):
+		error = "Team database could not be read: %s (%s)." % [db_path, reader.error]
 		return false
 	for table_name in ["countries", "leagues", "teams", "players"]:
 		if not reader.has_table(table_name):
 			error = "Team database could not be read: %s (missing table %s)." % [
-				database_path, table_name,
+				db_path, table_name,
 			]
 			reader.close()
 			return false
 	var leagues := reader.select_all("leagues", PackedStringArray(["id"]))
 	if not reader.error.is_empty():
-		error = "Team database could not be read: %s (%s)." % [database_path, reader.error]
+		error = "Team database could not be read: %s (%s)." % [db_path, reader.error]
 		reader.close()
 		return false
 	if leagues.is_empty():
-		error = "Team database has no leagues or teams: %s." % database_path
+		error = "Team database has no leagues or teams: %s." % db_path
 		reader.close()
 		return false
 
 	_reader = reader
 	_loaded = true
 	_loaded_root = data_root
-	_load_eligibility(data_root)
+	_loaded_db_path = db_path
+	_loaded_patch_revision = rev
+	_load_eligibility(str(paths.get("eligibility", "")))
+	return true
+
+
+func reload_patches() -> bool:
+	var prev_root := _loaded_root
+	close()
+	_reset()
+	if not prev_root.is_empty():
+		return load_data_root(prev_root)
 	return true
 
 
@@ -146,12 +164,14 @@ func is_loaded() -> bool:
 
 
 func close() -> void:
-	if _sql != null:
-		_sql.call("close")
-		_sql = null
+	prefetch_wait()
 	if _career_clubs_job != null:
 		_career_clubs_job.take()
 		_career_clubs_job = null
+	if _sql != null:
+		_sql.call("close")
+		_sql = null
+	_names_ready = false
 	if _reader != null:
 		_reader.close()
 		_reader = null
@@ -173,7 +193,7 @@ func resolve_data_root(root: String = "") -> String:
 
 
 func database_path(root: String = "") -> String:
-	return resolve_data_root(root).path_join(DATABASE_RELATIVE_PATH)
+	return str(PatchRegistry.active_database_paths(resolve_data_root(root)).get("sqlite", ""))
 
 
 func countries() -> Array:
@@ -243,7 +263,7 @@ func teams_for_league(league_id: String) -> Array:
 	# The generated eligibility file mirrors the original SQL count (see
 	# tools/build_team_eligibility.py); without it, small leagues probe the
 	# players index per team and large ones pay for one whole-index count pass.
-	var national := str(league_by_id(league_id).get("name", "")) == NATIONAL_LEAGUE_NAME
+	var national := _is_national_league_id(league_id)
 	var cache_key := "national" if national else "club"
 	var eligibility_set: Dictionary = _eligibility.get(cache_key, {})
 	var use_eligibility := _eligibility_loaded
@@ -385,11 +405,13 @@ func career_player_briefs(player_ids: Array) -> Dictionary:
 			var role := _text(row.get("career_role"))
 			if role.is_empty():
 				role = _text(row.get("role"))
-			out[k] = {
+			var entry := {
 				"id": k,
 				"name": _text(row.get("name")),
 				"role": role,
 			}
+			_apply_player_overlay(entry)
+			out[k] = entry
 	return out
 
 
@@ -542,17 +564,22 @@ func career_player_facts(player_ids: Array, today: String) -> Dictionary:
 	var db := sql_query()
 	if db == null:
 		return facts
+	prepare_sql_names()
 	var placeholders := PackedStringArray()
 	for _index in ids.size():
 		placeholders.append("?")
-	var age_expr := "CASE WHEN p.birth_date IS NULL OR p.birth_date = '' THEN p.age"
-	age_expr += " ELSE CAST((julianday(?) - julianday(p.birth_date)) / 365.2425 AS INTEGER) END"
+	var has_bdays := PatchRegistry.has_player_birth_date_overrides()
+	var bday_col := "COALESCE(bd.birth_date, p.birth_date)" if has_bdays else "p.birth_date"
+	var from_sql := "FROM players p LEFT JOIN temp.of_birth_dates bd ON bd.id = p.id" \
+		if has_bdays else "FROM players p"
+	var age_expr := "CASE WHEN %s IS NULL OR %s = '' THEN p.age" % [bday_col, bday_col]
+	age_expr += " ELSE CAST((julianday(?) - julianday(%s)) / 365.2425 AS INTEGER) END" % bday_col
 	var params: Array = [today]
 	params.append_array(ids)
 	var rows: Array = db.call("select",
 		"SELECT p.id AS id, p.career_role AS career_role, p.role AS role,"
-		+ " %s AS age, p.height_cm AS height_cm, p.height AS height" % age_expr
-		+ " FROM players p WHERE p.id IN (%s)" % ", ".join(placeholders), params)
+		+ " %s AS age, p.height_cm AS height_cm, p.height AS height " % age_expr
+		+ from_sql + " WHERE p.id IN (%s)" % ", ".join(placeholders), params)
 	for raw_row in rows:
 		var row := raw_row as Dictionary
 		var role := _text(row.get("career_role"))
@@ -579,7 +606,8 @@ func sql_query() -> RefCounted:
 	if _sql == null:
 		error = "SQLite bridge cannot be created."
 		return null
-	if not bool(_sql.call("open", database_path(_loaded_root))):
+	var db_path := _loaded_db_path if not _loaded_db_path.is_empty() else database_path(_loaded_root)
+	if not bool(_sql.call("open", db_path)):
 		error = "cannot open the database for SQL: %s" % str(_sql.call("last_error_message"))
 		_sql = null
 		return null
@@ -591,27 +619,111 @@ func prepare_sql_names() -> bool:
 	# One sorted lowercase name per player, built once per connection: SQLite's
 	# own lower() is ASCII-only, and calling the Unicode one 121k times per page
 	# would cost ~0.2 s. Indexed open_football.sqlite ships a permanent `of_names`
-	# table; unindexed DBs fall back transparently to a TEMP TABLE.
+	# table; unindexed DBs or active player-name overlays build a TEMP TABLE that
+	# shadows main.of_names transparently.
 	var db := sql_query()
 	if db == null:
 		return false
 	if _names_ready:
 		return true
-	if _has_permanent_of_names(db):
-		_names_ready = true
-		return true
-	if not bool(db.call("exec",
-			"CREATE TEMP TABLE IF NOT EXISTS of_names(id INTEGER PRIMARY KEY, low TEXT)")):
-		return false
-	# OR IGNORE: a retry after a partial build must not fail on duplicate ids.
-	if not bool(db.call("exec",
-			"INSERT OR IGNORE INTO of_names(id, low) SELECT id, of_lower(name) FROM players")):
-		return false
-	if not bool(db.call("exec",
-			"CREATE INDEX IF NOT EXISTS of_names_low ON of_names(low, CAST(id AS TEXT))")):
-		return false
+	PatchRegistry.ensure_players_ready()
+	var has_name_ov := PatchRegistry.has_player_name_overrides()
+	var has_bday_ov := PatchRegistry.has_player_birth_date_overrides()
+	var has_perm := _has_permanent_of_names(db)
+	if has_name_ov:
+		if not bool(db.call("exec",
+				"CREATE TEMP TABLE IF NOT EXISTS of_names(id INTEGER PRIMARY KEY, low TEXT)")):
+			return false
+		if not bool(db.call("exec", "DELETE FROM temp.of_names")):
+			return false
+		var copy_sql := "INSERT OR REPLACE INTO temp.of_names(id, low) SELECT id, low FROM main.of_names" \
+			if has_perm else "INSERT OR REPLACE INTO temp.of_names(id, low) SELECT id, of_lower(name) FROM players"
+		if not bool(db.call("exec", copy_sql)):
+			return false
+		var name_overrides := PatchRegistry.iter_player_name_overrides()
+		if not _upsert_temp_names(db, name_overrides):
+			return false
+		if not bool(db.call("exec",
+				"CREATE INDEX IF NOT EXISTS temp.of_names_low ON of_names(low, CAST(id AS TEXT))")):
+			return false
+	elif not has_perm:
+		if not bool(db.call("exec",
+				"CREATE TEMP TABLE IF NOT EXISTS of_names(id INTEGER PRIMARY KEY, low TEXT)")):
+			return false
+		# OR IGNORE: a retry after a partial build must not fail on duplicate ids.
+		if not bool(db.call("exec",
+				"INSERT OR IGNORE INTO of_names(id, low) SELECT id, of_lower(name) FROM players")):
+			return false
+		if not bool(db.call("exec",
+				"CREATE INDEX IF NOT EXISTS temp.of_names_low ON of_names(low, CAST(id AS TEXT))")):
+			return false
+	if has_bday_ov:
+		if not bool(db.call("exec",
+				"CREATE TEMP TABLE IF NOT EXISTS of_birth_dates(id INTEGER PRIMARY KEY, birth_date TEXT)")):
+			return false
+		if not bool(db.call("exec", "DELETE FROM temp.of_birth_dates")):
+			return false
+		var bday_overrides := PatchRegistry.iter_player_birth_date_overrides()
+		if not _upsert_temp_birth_dates(db, bday_overrides):
+			return false
 	_names_ready = true
 	return true
+
+
+func _upsert_temp_names(db: RefCounted, overrides: Dictionary) -> bool:
+	if overrides.is_empty():
+		return true
+	var keys := overrides.keys()
+	if not bool(db.call("exec", "BEGIN IMMEDIATE")):
+		return false
+	var offset := 0
+	var total := keys.size()
+	while offset < total:
+		var count := mini(SQL_OVERLAY_BATCH, total - offset)
+		var tuples := PackedStringArray()
+		tuples.resize(count)
+		var params: Array = []
+		params.resize(count * 2)
+		for i in count:
+			var pid = keys[offset + i]
+			tuples[i] = "(?, of_lower(?))"
+			params[i * 2] = int(pid)
+			params[i * 2 + 1] = str(overrides[pid])
+		var sql := "INSERT OR REPLACE INTO temp.of_names(id, low) VALUES " + ", ".join(tuples)
+		db.call("select", sql, params)
+		if not str(db.call("last_error_message")).is_empty():
+			db.call("exec", "ROLLBACK")
+			return false
+		offset += count
+	return bool(db.call("exec", "COMMIT"))
+
+
+func _upsert_temp_birth_dates(db: RefCounted, overrides: Dictionary) -> bool:
+	if overrides.is_empty():
+		return true
+	var keys := overrides.keys()
+	if not bool(db.call("exec", "BEGIN IMMEDIATE")):
+		return false
+	var offset := 0
+	var total := keys.size()
+	while offset < total:
+		var count := mini(SQL_OVERLAY_BATCH, total - offset)
+		var tuples := PackedStringArray()
+		tuples.resize(count)
+		var params: Array = []
+		params.resize(count * 2)
+		for i in count:
+			var pid = keys[offset + i]
+			tuples[i] = "(?, ?)"
+			params[i * 2] = int(pid)
+			params[i * 2 + 1] = str(overrides[pid])
+		var sql := "INSERT OR REPLACE INTO temp.of_birth_dates(id, birth_date) VALUES " + ", ".join(tuples)
+		db.call("select", sql, params)
+		if not str(db.call("last_error_message")).is_empty():
+			db.call("exec", "ROLLBACK")
+			return false
+		offset += count
+	return bool(db.call("exec", "COMMIT"))
 
 
 func _has_permanent_of_names(db: RefCounted) -> bool:
@@ -643,12 +755,14 @@ func career_leagues() -> Array:
 	if not _query_ok("leagues"):
 		return []
 	for row in rows:
-		if _text(row.get("name")) == NATIONAL_LEAGUE_NAME:
+		var row_lid := _text(row.get("id"))
+		if _is_national_league_id(row_lid):
 			# The unified database adds a synthetic national-team competition;
 			# the prototype's career pickers only know real leagues.
 			continue
-		_league_rows[str(row.get("id", ""))] = _league_from_row(row)
-		_career_leagues.append(_league_rows[str(row.get("id", ""))])
+		var league := _league_from_row(row)
+		_league_rows[row_lid] = league
+		_career_leagues.append(league)
 	_career_leagues.sort_custom(_compare_leagues)
 	_career_leagues_loaded = true
 	return _career_leagues
@@ -675,7 +789,11 @@ func career_clubs() -> Array:
 	var countries := reader.select_all("countries", PackedStringArray(COUNTRY_COLUMNS))
 	if not _query_ok("teams"):
 		return []
-	_take_clubs(_clubs_from_tables(teams, leagues, countries, national_league_id()))
+	PatchRegistry.ensure_manifest_ready()
+	var team_overlays := PatchRegistry.shared()._team_overlays
+	var tourn_overrides := PatchRegistry.tournament_overrides()
+	_take_clubs(_clubs_from_tables(teams, leagues, countries, national_league_id(),
+		team_overlays, tourn_overrides))
 	return _career_clubs
 
 
@@ -685,8 +803,11 @@ func warm_clubs() -> void:
 	# still on the dashboard instead of one SQL read per new club per page.
 	if _career_clubs_loaded or _career_clubs_job != null or not _loaded:
 		return
-	var database := database_path(_loaded_root)
+	PatchRegistry.ensure_manifest_ready()
+	var database := _loaded_db_path if not _loaded_db_path.is_empty() else database_path(_loaded_root)
 	var national := national_league_id()
+	var team_overlays := PatchRegistry.shared()._team_overlays
+	var tourn_overrides := PatchRegistry.tournament_overrides()
 	_career_clubs_job = CareerJob.new()
 	_career_clubs_job.start(func() -> Dictionary:
 		var reader := SqliteReader.new()
@@ -696,7 +817,8 @@ func warm_clubs() -> void:
 		var leagues := reader.select_all("leagues", PackedStringArray(LEAGUE_COLUMNS))
 		var countries := reader.select_all("countries", PackedStringArray(COUNTRY_COLUMNS))
 		reader.close()
-		return _clubs_from_tables(teams, leagues, countries, national))
+		return _clubs_from_tables(teams, leagues, countries, national,
+			team_overlays, tourn_overrides))
 
 
 func _take_clubs(warmed) -> void:
@@ -713,24 +835,28 @@ func _take_clubs(warmed) -> void:
 
 # Runs on the worker too: reads only its arguments.
 func _clubs_from_tables(teams: Array, leagues: Array, countries: Array,
-		national: String) -> Dictionary:
+		national: String, team_overlays: Dictionary = {},
+		tourn_overrides: Dictionary = {}) -> Dictionary:
 	var country_names := {}
 	for row in countries:
 		country_names[str(_int(row.get("id")))] = _text(row.get("name"))
 	var league_rows := {}
 	for row in leagues:
-		league_rows[str(row.get("id", ""))] = row
+		var lid := str(row.get("id", ""))
+		var ldict := (row as Dictionary).duplicate()
+		_apply_league_overlay_with(ldict, tourn_overrides)
+		league_rows[lid] = ldict
 	var rows := {}
 	var clubs: Array = []
 	for row in teams:
-		var team := _team_from_row(row)
+		var team := _team_from_row_with(row, team_overlays)
 		var team_id := int(team.get("id", 0))
 		var league_id := str(team.get("league_id", ""))
 		var league: Dictionary = league_rows.get(league_id, {})
 		var club := _club_from_tables(team, league,
 			str(country_names.get(str(team.get("country_id", "")), "")))
 		rows[team_id] = club
-		if not national.is_empty() and league_id == national:
+		if league_id == NATIONAL_LEAGUE_ID or (not national.is_empty() and league_id == national):
 			continue
 		var logo := str(team.get("career_logo", ""))
 		clubs.append({
@@ -827,15 +953,27 @@ func national_league_id() -> String:
 	var reader := _require_reader("leagues")
 	if reader == null:
 		return ""
-	var rows := reader.select_any("leagues", [{"column": "name", "value": NATIONAL_LEAGUE_NAME}],
+	var rows := reader.select_indexed("leagues", "id", NATIONAL_LEAGUE_ID,
 		PackedStringArray(["id"]))
-	if not _query_ok("leagues") or rows.is_empty():
-		_national_league_loaded = true
-		_national_league_id = ""
-		return _national_league_id
+	if not _query_ok("leagues"):
+		return ""
+	if rows.is_empty():
+		rows = reader.select_any("leagues", [{"column": "name", "value": NATIONAL_LEAGUE_NAME}],
+			PackedStringArray(["id"]))
+		if not _query_ok("leagues") or rows.is_empty():
+			_national_league_loaded = true
+			_national_league_id = ""
+			return _national_league_id
 	_national_league_loaded = true
 	_national_league_id = _text(rows[0].get("id"))
 	return _national_league_id
+
+
+func _is_national_league_id(league_id: String) -> bool:
+	if league_id == NATIONAL_LEAGUE_ID:
+		return true
+	var nat_id := national_league_id()
+	return not nat_id.is_empty() and league_id == nat_id
 
 
 func team_by_id(team_id: int) -> Dictionary:
@@ -887,8 +1025,8 @@ func league_by_id(league_id: String) -> Dictionary:
 
 
 func read_manifest_coverage(root: String = "") -> Dictionary:
-	var path := resolve_data_root(root).path_join(MANIFEST_RELATIVE_PATH)
-	if not FileAccess.file_exists(path):
+	var path := str(PatchRegistry.active_database_paths(resolve_data_root(root)).get("manifest", ""))
+	if path.is_empty() or not FileAccess.file_exists(path):
 		return {}
 	var text := FileAccess.get_file_as_string(path)
 	var data = JSON.parse_string(text)
@@ -914,16 +1052,20 @@ func load_squad(team_id: int) -> Dictionary:
 	var reader := _require_reader("players")
 	if reader == null:
 		return {}
-	var league := league_by_id(str(team.get("league_id", "")))
-	var national := str(league.get("name", "")) == NATIONAL_LEAGUE_NAME
+	var league_id := str(team.get("league_id", ""))
+	var league := league_by_id(league_id)
+	var national := _is_national_league_id(league_id)
 
 	var team_rows := reader.select_indexed("teams", "id", team_id,
 		PackedStringArray(["id", "name", "league_id", "country_id", "shortname", "color1", "color2",
-			"logo_url", "career_logo", "kit_url", "formation_xml", "formation_factory_xml",
+			"colors", "logo_url", "career_logo", "kit_url", "stadium_name",
+			"formation_xml", "formation_factory_xml",
 			"tactics_xml", "tactics_factory_xml"]))
 	if not _query_ok("teams") or team_rows.is_empty():
 		return {}
 	var team_row: Dictionary = team_rows[0]
+	team_row["colors"] = _json_array(team_row.get("colors"))
+	_apply_team_overlay(team_row)
 	var formation := Formation.parse_and_normalize(str(team_row.get("formation_xml", "")))
 
 	var club_rows := reader.select_indexed("players", "team_id", team_id,
@@ -974,8 +1116,7 @@ func load_team_rating(team_id: int) -> Dictionary:
 	var team := team_by_id(team_id)
 	if team.is_empty():
 		return {}
-	var league := league_by_id(str(team.get("league_id", "")))
-	var national := str(league.get("name", "")) == NATIONAL_LEAGUE_NAME
+	var national := _is_national_league_id(str(team.get("league_id", "")))
 	var reader := _require_reader("players")
 	if reader == null:
 		return {}
@@ -1031,6 +1172,7 @@ func _start_rating_worker() -> void:
 	_rating_wanted = []
 	if ids.is_empty():
 		return
+	PatchRegistry.ensure_manifest_ready()
 	_rating_job = TeamCatalog.new()
 	_rating_job_ids = ids
 	_rating_thread = Thread.new()
@@ -1056,8 +1198,10 @@ func _publish_ratings() -> void:
 	_rating_job = null
 	var ids := _rating_job_ids
 	_rating_job_ids = []
-	# Ratings computed for a different data root belong to another database.
-	if job != null and job._loaded_root == _loaded_root:
+	# Ratings computed for a different data root, database or patch revision belong to another state.
+	if job != null and job._loaded_root == _loaded_root \
+			and job._loaded_db_path == _loaded_db_path \
+			and job._loaded_patch_revision == _loaded_patch_revision:
 		for team_id in ids:
 			if not _ratings.has(team_id) and job._ratings.has(team_id):
 				_ratings[team_id] = job._ratings[team_id]
@@ -1074,8 +1218,7 @@ func can_field_eleven(team_id: int) -> bool:
 	var team := team_by_id(team_id)
 	if team.is_empty():
 		return false
-	var league := league_by_id(str(team.get("league_id", "")))
-	var national := str(league.get("name", "")) == NATIONAL_LEAGUE_NAME
+	var national := _is_national_league_id(str(team.get("league_id", "")))
 	var result := false
 	if _eligibility_loaded:
 		var key := "national" if national else "club"
@@ -1097,7 +1240,7 @@ func _player_from_row(row: Dictionary, order_column: String) -> Dictionary:
 	var age := float(_int(row.get("age")))
 	var base_stat := _float(row.get("base_stat"))
 	var stats := PlayerStats.calculate_profile(_text(row.get("profile_xml")), base_stat, age)
-	return {
+	var player := {
 		"id": _int(row.get("id")),
 		"firstname": first_name,
 		"lastname": last_name,
@@ -1115,6 +1258,7 @@ func _player_from_row(row: Dictionary, order_column: String) -> Dictionary:
 		"strong_foot": _int(row.get("strong_foot"), 0),
 		"tm_id": _int(row.get("id"), 0),
 	}
+	return _apply_player_overlay(player)
 
 
 func _career_player_from_row(row: Dictionary, with_stats := false) -> Dictionary:
@@ -1146,12 +1290,12 @@ func _career_player_from_row(row: Dictionary, with_stats := false) -> Dictionary
 	}
 	if with_stats:
 		player["stats"] = _json_dict(row.get("stats"))
-	return player
+	return _apply_player_overlay(player)
 
 
 func _league_from_row(row: Dictionary) -> Dictionary:
 	var country_id := _int(row.get("country_id"))
-	return {
+	var league := {
 		"id": _text(row.get("id")),
 		"legacy_id": _int(row.get("legacy_id")),
 		"name": _text(row.get("name")),
@@ -1162,10 +1306,11 @@ func _league_from_row(row: Dictionary) -> Dictionary:
 		"tier_name": _text(row.get("tier_name")),
 		"logo_url": _text(row.get("logo_url")),
 	}
+	return _apply_league_overlay(league)
 
 
 func _team_from_row(row: Dictionary) -> Dictionary:
-	return {
+	var team := {
 		"id": _int(row.get("id")),
 		"league_id": _text(row.get("league_id")),
 		"country_id": _int(row.get("country_id")),
@@ -1182,6 +1327,127 @@ func _team_from_row(row: Dictionary) -> Dictionary:
 		"founded_on": _text(row.get("founded_on")),
 		"tm_id": str(_int(row.get("id"))),
 	}
+	return _apply_team_overlay(team)
+
+
+func _team_from_row_with(row: Dictionary, team_overlays: Dictionary) -> Dictionary:
+	var team := {
+		"id": _int(row.get("id")),
+		"league_id": _text(row.get("league_id")),
+		"country_id": _int(row.get("country_id")),
+		"name": _text(row.get("name")),
+		"shortname": _text(row.get("shortname")),
+		"color1": _text(row.get("color1")),
+		"color2": _text(row.get("color2")),
+		"colors": _json_array(row.get("colors")),
+		"logo_url": _text(row.get("logo_url")),
+		"career_logo": _text(row.get("career_logo")),
+		"kit_url": _text(row.get("kit_url")),
+		"stadium_name": _text(row.get("stadium_name")),
+		"stadium_seats": _int(row.get("stadium_seats")),
+		"founded_on": _text(row.get("founded_on")),
+		"tm_id": str(_int(row.get("id"))),
+	}
+	var ov: Dictionary = team_overlays.get(int(team["id"]), {})
+	return _apply_team_overlay_dict(team, ov)
+
+
+func _apply_league_overlay(league: Dictionary) -> Dictionary:
+	return _apply_league_overlay_with(league, PatchRegistry.tournament_overrides())
+
+
+func _apply_league_overlay_with(league: Dictionary, overrides: Dictionary) -> Dictionary:
+	var lid := str(league.get("id", ""))
+	if overrides.has(lid):
+		var ov: Dictionary = overrides[lid]
+		var ov_name := str(ov.get("name", ""))
+		if not ov_name.is_empty():
+			league["name"] = ov_name
+	return league
+
+
+func _apply_team_overlay(team: Dictionary) -> Dictionary:
+	var tid := _int(team.get("id"))
+	if tid <= 0:
+		return team
+	return _apply_team_overlay_dict(team, PatchRegistry.team_overlay(tid))
+
+
+func _apply_team_overlay_dict(team: Dictionary, ov: Dictionary) -> Dictionary:
+	if ov.is_empty():
+		return team
+	if ov.has("name") and not str(ov["name"]).is_empty():
+		team["name"] = str(ov["name"])
+	if ov.has("shortname") and not str(ov["shortname"]).is_empty():
+		team["shortname"] = str(ov["shortname"])
+	if ov.has("stadium_name") and not str(ov["stadium_name"]).is_empty():
+		team["stadium_name"] = str(ov["stadium_name"])
+	var has_c1 := ov.has("color1") and not str(ov["color1"]).is_empty()
+	var has_c2 := ov.has("color2") and not str(ov["color2"]).is_empty()
+	if has_c1:
+		team["color1"] = str(ov["color1"])
+	if has_c2:
+		team["color2"] = str(ov["color2"])
+	if has_c1 or has_c2:
+		var colors: Array = _json_array(team.get("colors")).duplicate()
+		if has_c1:
+			if colors.is_empty():
+				colors.append(str(ov["color1"]))
+			else:
+				colors[0] = str(ov["color1"])
+		if has_c2:
+			if colors.is_empty():
+				colors.append(str(team.get("color1", "")))
+			if colors.size() < 2:
+				colors.append(str(ov["color2"]))
+			else:
+				colors[1] = str(ov["color2"])
+		team["colors"] = colors
+	return team
+
+
+func _apply_player_overlay(player: Dictionary) -> Dictionary:
+	var raw_id := str(player.get("id", ""))
+	if not raw_id.is_valid_int():
+		return player
+	var pid := int(raw_id)
+	if pid <= 0:
+		return player
+	var ov := PatchRegistry.player_overlay(pid)
+	if ov.size() < 4:
+		return player
+	var ov_name := ov[0]
+	var ov_first := ov[1]
+	var ov_last := ov[2]
+	var ov_bday := ov[3]
+	if not ov_name.is_empty():
+		player["name"] = ov_name
+	if player.has("firstname") or player.has("lastname"):
+		if not ov_first.is_empty() or not ov_last.is_empty():
+			if not ov_first.is_empty():
+				player["firstname"] = ov_first
+			if not ov_last.is_empty():
+				player["lastname"] = ov_last
+			elif not ov_first.is_empty() and ov_name == ov_first:
+				player["lastname"] = ""
+			if ov_name.is_empty():
+				player["name"] = ("%s %s" % [
+					str(player.get("firstname", "")),
+					str(player.get("lastname", "")),
+				]).strip_edges()
+		elif not ov_name.is_empty():
+			var space_idx := ov_name.rfind(" ")
+			if space_idx > 0:
+				player["firstname"] = ov_name.substr(0, space_idx).strip_edges()
+				player["lastname"] = ov_name.substr(space_idx + 1).strip_edges()
+			else:
+				player["firstname"] = ov_name
+				player["lastname"] = ""
+	elif ov_name.is_empty() and (not ov_first.is_empty() or not ov_last.is_empty()):
+		player["name"] = ("%s %s" % [ov_first, ov_last]).strip_edges()
+	if not ov_bday.is_empty() and player.has("birth_date"):
+		player["birth_date"] = ov_bday
+	return player
 
 
 func _require_reader(context: String) -> SqliteReader:
@@ -1253,13 +1519,12 @@ func _json_dict(value) -> Dictionary:
 	return parsed if parsed is Dictionary else {}
 
 
-func _load_eligibility(root: String) -> void:
+func _load_eligibility(eligibility_path: String) -> void:
 	_eligibility.clear()
 	_eligibility_loaded = false
-	var path := root.path_join(ELIGIBILITY_RELATIVE_PATH)
-	if not FileAccess.file_exists(path):
+	if eligibility_path.is_empty() or not FileAccess.file_exists(eligibility_path):
 		return
-	var file := FileAccess.open(path, FileAccess.READ)
+	var file := FileAccess.open(eligibility_path, FileAccess.READ)
 	if file == null:
 		return
 	var parsed = JSON.parse_string(file.get_as_text())
@@ -1293,6 +1558,8 @@ func _reset() -> void:
 	_national_league_id = ""
 	_national_league_loaded = false
 	_loaded_root = ""
+	_loaded_db_path = ""
+	_loaded_patch_revision = -1
 	_ratings.clear()
 	_squads.clear()
 	_fieldable.clear()

@@ -35,7 +35,13 @@ static var _file_cache := {}
 static var _warm_thread: Thread = null
 static var _warm_owner: KitCatalog = null
 static var _warm_path := ""
+static var _warm_revision := -1
 static var _warm_teams := {}
+
+
+static func clear_cache() -> void:
+	warm_join()
+	_file_cache.clear()
 
 
 func load_data_root(root: String = "") -> bool:
@@ -43,21 +49,27 @@ func load_data_root(root: String = "") -> bool:
 	available = false
 	_teams.clear()
 	_loaded = true
+	PatchRegistry.ensure_manifest_ready()
+	var rev := PatchRegistry.revision()
 	data_root = root if not root.is_empty() else TeamCatalog.new().resolve_data_root()
 	var path := data_root.path_join(FILE)
+	var cache_key := "%s|rev:%d" % [path, rev]
 	warm_join()
-	if _file_cache.has(path):
-		_teams = _file_cache[path]
+	if _file_cache.has(cache_key):
+		_teams = _file_cache[cache_key]
 		available = not _teams.is_empty()
 		return true
-	if not FileAccess.file_exists(path):
-		return true
-	var teams = _parse_teams(path)
-	if not (teams is Dictionary):
-		error = "Kit specs could not be read: " + path
-		return false
-	_teams = teams
-	_file_cache[path] = _teams
+	var base_teams: Dictionary = {}
+	if FileAccess.file_exists(path):
+		var parsed = _parse_teams(path)
+		if not (parsed is Dictionary):
+			error = "Kit specs could not be read: " + path
+			return false
+		base_teams = parsed
+	var overrides := PatchRegistry.kit_spec_overrides()
+	_teams = _merge_spec_overrides(base_teams, overrides)
+	if not _teams.is_empty():
+		_file_cache[cache_key] = _teams
 	available = not _teams.is_empty()
 	return true
 
@@ -67,15 +79,22 @@ func load_data_root(root: String = "") -> bool:
 static func warm_async(root: String = "") -> void:
 	if _warm_thread != null:
 		return
-	var data_root := root if not root.is_empty() else TeamCatalog.new().resolve_data_root()
-	var path := data_root.path_join(FILE)
-	if _file_cache.has(path) or not FileAccess.file_exists(path):
+	PatchRegistry.ensure_manifest_ready()
+	var rev := PatchRegistry.revision()
+	var resolved_root := root if not root.is_empty() else TeamCatalog.new().resolve_data_root()
+	var path := resolved_root.path_join(FILE)
+	var cache_key := "%s|rev:%d" % [path, rev]
+	var overrides := PatchRegistry.kit_spec_overrides()
+	if _file_cache.has(cache_key):
 		return
-	_warm_path = path
+	if not FileAccess.file_exists(path) and overrides.is_empty():
+		return
+	_warm_path = cache_key
+	_warm_revision = rev
 	_warm_teams = {}
 	_warm_owner = KitCatalog.new()
 	_warm_thread = Thread.new()
-	_warm_thread.start(_warm_owner._warm_worker.bind(path))
+	_warm_thread.start(_warm_owner._warm_worker.bind(path, overrides))
 
 
 # Main thread: adopt a running or finished warmup instead of parsing here.
@@ -84,10 +103,10 @@ static func warm_join() -> void:
 		_warm_owner._warm_finish()
 
 
-func _warm_worker(path: String) -> void:
-	var teams = _parse_teams(path)
-	if teams is Dictionary:
-		_warm_teams = teams
+func _warm_worker(path: String, overrides: Dictionary) -> void:
+	var base_teams: Variant = _parse_teams(path) if FileAccess.file_exists(path) else {}
+	if base_teams is Dictionary:
+		_warm_teams = _merge_spec_overrides(base_teams, overrides)
 	call_deferred("_warm_finish")
 
 
@@ -95,11 +114,52 @@ func _warm_finish() -> void:
 	if _warm_thread != null:
 		_warm_thread.wait_to_finish()
 		_warm_thread = null
-	if not _warm_path.is_empty() and not _warm_teams.is_empty():
+	if not _warm_path.is_empty() and _warm_revision == PatchRegistry.revision() \
+			and not _warm_teams.is_empty():
 		_file_cache[_warm_path] = _warm_teams
 	_warm_path = ""
+	_warm_revision = -1
 	_warm_teams = {}
 	_warm_owner = null
+
+
+static func _merge_spec_overrides(base_teams: Dictionary, overrides: Dictionary) -> Dictionary:
+	if overrides.is_empty():
+		return base_teams
+	var merged := base_teams.duplicate()
+	for raw_tid in overrides.keys():
+		var tid_str := str(raw_tid)
+		var patch_map: Dictionary = overrides[raw_tid]
+		if patch_map.is_empty():
+			continue
+		if merged.has(tid_str) and merged[tid_str] is Dictionary:
+			var existing_entry: Dictionary = merged[tid_str]
+			var existing_kits: Array = existing_entry.get("kits", [])
+			var by_id := {}
+			var order: Array[String] = []
+			for k in existing_kits:
+				if k is Dictionary:
+					var kid := str((k as Dictionary).get("id", "main"))
+					if not by_id.has(kid):
+						order.append(kid)
+					by_id[kid] = k
+			for kid in KIT_IDS:
+				if patch_map.has(kid):
+					if not by_id.has(kid):
+						order.append(kid)
+					by_id[kid] = patch_map[kid]
+			for kid in patch_map.keys():
+				var ks := str(kid)
+				if not by_id.has(ks):
+					order.append(ks)
+				by_id[ks] = patch_map[kid]
+			var out_kits: Array = []
+			for kid in order:
+				out_kits.append(by_id[kid])
+			merged[tid_str] = {"kits": out_kits}
+		else:
+			merged[tid_str] = {"_partial": true, "_by_id": patch_map.duplicate(true)}
+	return merged
 
 
 # null means unreadable or invalid (the caller reports it); a valid file with an
@@ -126,19 +186,51 @@ func teams_count() -> int:
 
 
 func kits_for(team: Dictionary) -> Array:
+	if not _loaded:
+		load_data_root()
+	var raw_id = team.get("id", team.get("database_id", 0))
+	var team_id := int(raw_id) if raw_id != null else 0
 	var tm_id := str(team.get("tm_id", "")).strip_edges()
+	if tm_id.is_empty() and team_id > 0:
+		tm_id = str(team_id)
+	if team_id <= 0 and tm_id.is_valid_int():
+		team_id = int(tm_id)
+
+	var result: Array = []
 	if not tm_id.is_empty() and _teams.has(tm_id):
 		var entry = _teams[tm_id]
 		if entry is Dictionary:
-			var kits = entry.get("kits", [])
-			if kits is Array and not kits.is_empty():
-				var result: Array = []
-				for kit in kits:
-					if kit is Dictionary:
-						result.append(_normalize_kit(kit))
-				if not result.is_empty():
-					return result
-	return default_kits(team)
+			if bool((entry as Dictionary).get("_partial", false)):
+				var by_id: Dictionary = (entry as Dictionary).get("_by_id", {})
+				for base_kit in default_kits(team):
+					var kid := str((base_kit as Dictionary).get("id", "main"))
+					if by_id.has(kid) and by_id[kid] is Dictionary:
+						result.append(_normalize_kit(by_id[kid]))
+					else:
+						result.append(base_kit)
+			else:
+				var kits = (entry as Dictionary).get("kits", [])
+				if kits is Array and not kits.is_empty():
+					for kit in kits:
+						if kit is Dictionary:
+							result.append(_normalize_kit(kit))
+	if result.is_empty():
+		result = default_kits(team)
+
+	# Unified final enrichment pass: attach custom PNG kit texture_path + mtime
+	# across every branch (base kits.json, patch kits.json, and default_kits fallback).
+	if team_id > 0:
+		for kit in result:
+			if not (kit is Dictionary):
+				continue
+			var kid := str((kit as Dictionary).get("id", ""))
+			if kid.is_empty():
+				continue
+			var tex_info := PatchRegistry.resolve_kit_texture(team_id, kid)
+			if not tex_info.is_empty():
+				(kit as Dictionary)["texture_path"] = str(tex_info.get("path", ""))
+				(kit as Dictionary)["texture_mtime"] = int(tex_info.get("mtime", 0))
+	return result
 
 
 func default_kit(team: Dictionary, index: int) -> Dictionary:

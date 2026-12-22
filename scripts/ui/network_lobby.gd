@@ -128,12 +128,21 @@ func _clear_entries() -> void:
 		side["live"] = false
 
 
+func _national_league_label() -> String:
+	if catalog != null and not national_league_id.is_empty():
+		var league := catalog.league_by_id(national_league_id)
+		var label := str(league.get("name", ""))
+		if not label.is_empty():
+			return label
+	return TeamCatalog.NATIONAL_LEAGUE_NAME
+
+
 func _build_country_entries() -> void:
 	country_entries.clear()
 	if not national_league_id.is_empty():
 		country_entries.append({
 			"id": "national",
-			"name": TeamCatalog.NATIONAL_LEAGUE_NAME,
+			"name": _national_league_label(),
 			"texture": null,
 			"_texture_loaded": true,
 		})
@@ -153,7 +162,7 @@ func _apply_country(side: Dictionary) -> void:
 	if str(entry.get("id", "")) == "national":
 		side["league_entries"] = [{
 			"id": str(national_league_id),
-			"name": TeamCatalog.NATIONAL_LEAGUE_NAME,
+			"name": _national_league_label(),
 			"texture": null,
 			"_texture_loaded": true,
 		}]

@@ -13,12 +13,17 @@ static var _data: Dictionary = {}
 
 static func data() -> Dictionary:
 	if _data.is_empty():
-		if not FileAccess.file_exists(PATH):
+		var path := PatchRegistry.resolve_data_json("league_pyramids.json")
+		if not FileAccess.file_exists(path):
 			return {}
-		var raw = JSON.parse_string(FileAccess.get_file_as_string(PATH))
+		var raw = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if raw is Dictionary:
 			_data = raw
 	return _data
+
+
+static func reload() -> void:
+	_data.clear()
 
 
 static func record(league_id: String) -> Dictionary:

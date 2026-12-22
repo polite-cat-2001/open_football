@@ -281,7 +281,9 @@ static func enter_unemployed(career: Career, catalog: TeamCatalog,
 	career.data["last_club_id"] = old_club_id
 	career.data["last_league_id"] = old_league_id
 	career.data["club_id"] = ""
+	career.data["club_name"] = ""
 	career.data["league_id"] = ""
+	career.data["league_name"] = ""
 	career.data["player_ids"] = []
 	career.data["lineup"] = []
 	career.data["bench"] = []
@@ -378,7 +380,10 @@ static func switch_club(career: Career, catalog: TeamCatalog, new_club_id: Strin
 
 		career.data["unemployed"] = false
 		career.data["club_id"] = cid
+		career.data["club_name"] = str(club.get("name", ""))
 		career.data["league_id"] = target_league_id
+		var _new_lg := catalog.league_by_id(target_league_id)
+		career.data["league_name"] = str(_new_lg.get("name", club.get("league_name", "")))
 
 		if has_world_state and not wl_state.is_empty():
 			var league_ids: Array = (wl_state.get("league_club_ids", []) as Array).duplicate()
@@ -455,6 +460,10 @@ static func switch_club(career: Career, catalog: TeamCatalog, new_club_id: Strin
 	else:
 		career.data["unemployed"] = false
 		career.data["club_id"] = cid
+		career.data["club_name"] = str(club.get("name", ""))
+		var _cur_lg := catalog.league_by_id(str(career.data.get("league_id", "")))
+		if not _cur_lg.is_empty():
+			career.data["league_name"] = str(_cur_lg.get("name", club.get("league_name", "")))
 
 	# 3. Rebuild squad for the new club from effective world roster (respects club_deltas!).
 	var roster := CareerSquad.roster(catalog, career, int(cid), false)
@@ -606,7 +615,10 @@ static func switch_club_async(tree: SceneTree, career: Career, catalog: TeamCata
 
 		career.data["unemployed"] = false
 		career.data["club_id"] = cid
+		career.data["club_name"] = str(club.get("name", ""))
 		career.data["league_id"] = target_league_id
+		var _new_lg := catalog.league_by_id(target_league_id)
+		career.data["league_name"] = str(_new_lg.get("name", club.get("league_name", "")))
 
 		if has_world_state and not wl_state.is_empty():
 			var league_ids: Array = (wl_state.get("league_club_ids", []) as Array).duplicate()
@@ -680,6 +692,10 @@ static func switch_club_async(tree: SceneTree, career: Career, catalog: TeamCata
 	else:
 		career.data["unemployed"] = false
 		career.data["club_id"] = cid
+		career.data["club_name"] = str(club.get("name", ""))
+		var _cur_lg := catalog.league_by_id(str(career.data.get("league_id", "")))
+		if not _cur_lg.is_empty():
+			career.data["league_name"] = str(_cur_lg.get("name", club.get("league_name", "")))
 
 	slice_start = Time.get_ticks_usec()
 	var roster := CareerSquad.roster(catalog, career, int(cid), false)

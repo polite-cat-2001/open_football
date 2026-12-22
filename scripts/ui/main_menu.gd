@@ -14,6 +14,7 @@ const GpfSliceScript := preload("res://scripts/match/gpf_slice.gd")
 const PLAY_TAB := 0
 const SETTINGS_TAB := 1
 const FocusGrid := preload("res://scripts/ui/ui_focus_grid.gd")
+const UI_MODAL := preload("res://scripts/ui/ui_modal.gd")
 
 enum Zone { GRID, TABS }
 
@@ -39,6 +40,9 @@ var _last_tab := PLAY_TAB
 var _settings_open := false
 var _settings_opener: BentoTile
 var _latest_career_id := ""
+var _latest_career_meta: Dictionary = {}
+var _latest_career_compat: Dictionary = {}
+var _compat_modal
 var _career_store: CareerSaveStore
 var _career_catalog: TeamCatalog
 
@@ -90,6 +94,15 @@ func _ready() -> void:
 			camera_tile, options_tile]:
 		tile.focus_entered.connect(_on_tile_focused)
 
+	_compat_modal = UI_MODAL.new()
+	_compat_modal.name = "CompatModal"
+	add_child(_compat_modal)
+	_compat_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_compat_modal.action_chosen.connect(_on_compat_action)
+	_compat_modal.closed.connect(_on_compat_closed)
+	if not PatchRegistry.shared().patches_reloaded.is_connected(_on_patches_reloaded):
+		PatchRegistry.shared().patches_reloaded.connect(_on_patches_reloaded)
+
 	_layout()
 	get_viewport().size_changed.connect(_layout)
 	call_deferred("_focus_initial")
@@ -99,6 +112,15 @@ func _ready() -> void:
 	KitPreview3D.prewarm.call_deferred(self)
 	_warm_runtime.call_deferred()
 	_drop_scene_loader()
+
+
+func _exit_tree() -> void:
+	if PatchRegistry.shared().patches_reloaded.is_connected(_on_patches_reloaded):
+		PatchRegistry.shared().patches_reloaded.disconnect(_on_patches_reloaded)
+
+
+func _on_patches_reloaded(_rev: int) -> void:
+	_refresh_career()
 
 
 func _drop_scene_loader() -> void:
@@ -192,6 +214,9 @@ func _focus_initial() -> void:
 
 
 func _on_nav_moved(direction: Vector2i) -> void:
+	if _compat_modal != null and _compat_modal.is_open():
+		_compat_modal.move_focus(direction)
+		return
 	if _settings_open:
 		settings_screen.handle_nav(direction)
 		return
@@ -247,6 +272,9 @@ func _focus_grid_neighbour(direction: Vector2i) -> Control:
 
 
 func _on_nav_confirmed() -> void:
+	if _compat_modal != null and _compat_modal.is_open():
+		_compat_modal.activate_focused()
+		return
 	if _settings_open:
 		settings_screen.handle_confirm()
 		return
@@ -259,6 +287,9 @@ func _on_nav_confirmed() -> void:
 
 
 func _on_nav_cancelled() -> void:
+	if _compat_modal != null and _compat_modal.is_open():
+		_compat_modal.close()
+		return
 	if _settings_open:
 		settings_screen.handle_cancel()
 		return
@@ -315,6 +346,8 @@ func _refresh_career() -> void:
 	_career_store = CareerSaveStore.new()
 	_career_catalog = null
 	_latest_career_id = ""
+	_latest_career_meta = {}
+	_latest_career_compat = {}
 	var entries := _career_store.scan_meta()
 	if entries.is_empty() and _career_store.last_error.is_empty():
 		continue_tile.set_copy("CONTINUE CAREER", "Create a new career first", "NO SAVES")
@@ -344,18 +377,31 @@ func _refresh_career() -> void:
 			return ua > ub
 		return str(a.get("id", "")) > str(b.get("id", "")))
 	var latest_meta: Dictionary = {}
+	var latest_compat: Dictionary = {}
 	var club := {}
 	var is_unemployed := false
 	for meta in metas:
-		var cid := str((meta as Dictionary).get("club_id", ""))
-		if bool((meta as Dictionary).get("unemployed", false)) or cid.is_empty():
-			latest_meta = meta
+		var m := meta as Dictionary
+		var cid := str(m.get("club_id", ""))
+		var compat := CareerFactory.evaluate_datapack_compat(m, _career_catalog)
+		var unemp := bool(m.get("unemployed", false)) or cid.is_empty()
+		if bool(compat["datapack_mismatch"]):
+			if bool(compat["datapack_installed"]):
+				latest_meta = m
+				latest_compat = compat
+				is_unemployed = unemp
+				break
+			continue
+		if unemp:
+			latest_meta = m
+			latest_compat = compat
 			is_unemployed = true
 			break
 		if cid.is_valid_int():
 			var candidate := _career_catalog.career_club(int(cid))
 			if not candidate.is_empty():
-				latest_meta = meta
+				latest_meta = m
+				latest_compat = compat
 				club = candidate
 				break
 	if latest_meta.is_empty():
@@ -364,6 +410,8 @@ func _refresh_career() -> void:
 		continue_tile.set_enabled(false)
 		return
 	_latest_career_id = str(latest_meta.get("id", ""))
+	_latest_career_meta = latest_meta
+	_latest_career_compat = latest_compat
 	# The club map behind the pickers and result cards takes a moment to read;
 	# start it while the player is still in the menu.
 	_career_catalog.warm_clubs()
@@ -371,7 +419,20 @@ func _refresh_career() -> void:
 		if latest_meta.get("manager") is Dictionary else {}
 	var manager_name := str(manager_dict.get("name", ""))
 	var updated := str(latest_meta.get("updated_at", ""))
-	if is_unemployed:
+	if bool(latest_compat.get("datapack_mismatch", false)):
+		var fallback_name := "UNEMPLOYED" if is_unemployed else str(latest_meta.get("club_name", "")).strip_edges()
+		if fallback_name.is_empty():
+			fallback_name = "Unknown club"
+		var dp_label := str(latest_compat.get("dp_name", ""))
+		if dp_label.is_empty():
+			dp_label = str(latest_compat.get("dp_id", ""))
+		continue_tile.set_copy(
+			"CONTINUE CAREER",
+			"%s · %s" % [fallback_name, manager_name],
+			"DATAPACK: %s · %s" % [dp_label, _timestamp(updated)]
+		)
+		continue_tile.set_art(null)
+	elif is_unemployed:
 		continue_tile.set_copy(
 			"CONTINUE CAREER",
 			"UNEMPLOYED · %s" % manager_name,
@@ -390,6 +451,93 @@ func _refresh_career() -> void:
 
 
 func _continue_career() -> void:
+	if _latest_career_id.is_empty() or _career_catalog == null:
+		_open_scene(CAREER_START_SCENE)
+		return
+	if UiTransition.is_busy():
+		return
+	var compat := CareerFactory.evaluate_datapack_compat(_latest_career_meta, _career_catalog)
+	_latest_career_compat = compat
+	var status := str(compat.get("status", "ok"))
+	if status != "ok":
+		_open_continue_compat_modal(compat, status)
+		return
+	_finish_continue_career()
+
+
+func _open_continue_compat_modal(compat: Dictionary, status: String) -> void:
+	var confirm_key := "A" if UiNav.using_gamepad() else "ENTER"
+	var cancel_key := "B" if UiNav.using_gamepad() else "ESC"
+	var dp_id := str(compat.get("dp_id", ""))
+	var dp_label := str(compat.get("dp_name", ""))
+	if dp_label.is_empty():
+		dp_label = dp_id
+	match status:
+		"switch_available":
+			_compat_modal.open(
+				"This career uses datapack \"%s\".\n\nSwitch datapack and load?" % dp_label,
+				[
+					{"id": "switch_load", "label": "SWITCH & LOAD", "key": confirm_key},
+					{"id": "cancel", "label": "CANCEL", "key": cancel_key},
+				]
+			)
+		"missing_can_force":
+			_compat_modal.open(
+				"This career uses datapack \"%s\" (id: %s), which is not installed.\n\nLoading with the active database may cause team or player mismatches." % [dp_label, dp_id],
+				[
+					{"id": "load_anyway", "label": "LOAD ANYWAY", "key": confirm_key},
+					{"id": "cancel", "label": "BACK", "key": cancel_key},
+				]
+			)
+		"missing_blocked":
+			_compat_modal.open(
+				"This career requires datapack \"%s\" (id: %s), which is not installed.\n\nIts club or league does not exist in the current database." % [dp_label, dp_id],
+				[
+					{"id": "cancel", "label": "BACK", "key": cancel_key},
+				]
+			)
+		"hash_warn":
+			_compat_modal.open(
+				"Datapack \"%s\" was updated since this save was created.\n\nLoad anyway?" % dp_label,
+				[
+					{"id": "load_anyway", "label": "LOAD", "key": confirm_key},
+					{"id": "cancel", "label": "CANCEL", "key": cancel_key},
+				]
+			)
+		"hash_blocked":
+			_compat_modal.open(
+				"Datapack \"%s\" was updated since this save was created, and this save's club or league no longer exists in the database." % dp_label,
+				[
+					{"id": "cancel", "label": "BACK", "key": cancel_key},
+				]
+			)
+		_:
+			_finish_continue_career()
+
+
+func _on_compat_action(id: String) -> void:
+	var dp_id := str(_latest_career_compat.get("dp_id", ""))
+	_compat_modal.close()
+	if id == "switch_load" and not dp_id.is_empty():
+		var draft := PatchRegistry.current_load_order()
+		draft["active_database"] = dp_id
+		if not PatchRegistry.apply_and_reload(draft, true):
+			_refresh_career()
+			return
+		_career_catalog = TeamCatalog.shared()
+		if not _career_catalog.is_loaded():
+			_career_catalog.load_data_root()
+		_finish_continue_career()
+	elif id == "load_anyway":
+		_finish_continue_career()
+
+
+func _on_compat_closed() -> void:
+	if continue_tile != null and continue_tile.visible:
+		continue_tile.grab_focus()
+
+
+func _finish_continue_career() -> void:
 	if _latest_career_id.is_empty() or _career_catalog == null:
 		_open_scene(CAREER_START_SCENE)
 		return

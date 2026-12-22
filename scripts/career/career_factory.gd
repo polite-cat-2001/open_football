@@ -107,9 +107,16 @@ static func create(
 			"nationality": str(nationality.get("name", "")),
 		},
 		"club_id": str(club_id),
+		"club_name": str(club.get("name", "")),
 		"player_ids": player_ids,
 		"journal": [],
 		"league_id": league_id,
+		"league_name": str(club.get("league_name", "")),
+		"datapack": {
+			"id": PatchRegistry.active_database_id(),
+			"hash": PatchRegistry.active_database_hash(),
+			"name": PatchRegistry.active_database_name(),
+		},
 		"league_club_ids": league_ids,
 		"formation": Career.DEFAULT_FORMATION,
 		"hub_tab": "centre",
@@ -260,9 +267,16 @@ static func create_async(
 			"nationality": str(nationality.get("name", "")),
 		},
 		"club_id": str(club_id),
+		"club_name": str(club.get("name", "")),
 		"player_ids": player_ids,
 		"journal": [],
 		"league_id": league_id,
+		"league_name": str(club.get("league_name", "")),
+		"datapack": {
+			"id": PatchRegistry.active_database_id(),
+			"hash": PatchRegistry.active_database_hash(),
+			"name": PatchRegistry.active_database_name(),
+		},
 		"league_club_ids": league_ids,
 		"formation": Career.DEFAULT_FORMATION,
 		"hub_tab": "centre",
@@ -974,6 +988,83 @@ static func snapshot(catalog: TeamCatalog, career: Career) -> Dictionary:
 	}
 
 
+static func evaluate_datapack_compat(meta: Dictionary, catalog: TeamCatalog) -> Dictionary:
+	var dp: Dictionary = meta.get("datapack", {}) if meta.get("datapack") is Dictionary else {}
+	var dp_id := str(dp.get("id", "")).strip_edges()
+	var dp_hash := str(dp.get("hash", "")).strip_edges()
+	var dp_name := str(dp.get("name", "")).strip_edges()
+	if dp_name.is_empty() and not dp_id.is_empty():
+		dp_name = "Built-in Clean Base" if dp_id == PatchRegistry.BUILTIN_DATABASE_ID else dp_id
+
+	var club_id := str(meta.get("club_id", ""))
+	var league_id := str(meta.get("league_id", ""))
+	var is_unemp := bool(meta.get("unemployed", false)) or club_id.is_empty()
+	var has_club := is_unemp
+	var has_league := is_unemp
+	if not is_unemp and catalog != null and club_id.is_valid_int():
+		var club := catalog.career_club(int(club_id))
+		has_club = not club.is_empty()
+		if league_id.is_empty():
+			has_league = has_club
+		else:
+			has_league = not catalog.league_by_id(league_id).is_empty()
+	var has_club_and_league := has_club and has_league
+
+	if dp_id.is_empty():
+		return {
+			"status": "ok" if has_club_and_league else "missing_club",
+			"dp_id": "",
+			"dp_hash": "",
+			"dp_name": "",
+			"datapack_mismatch": false,
+			"datapack_installed": true,
+			"hash_mismatch": false,
+			"has_club_and_league": has_club_and_league,
+		}
+
+	var active_id := PatchRegistry.active_database_id()
+	var active_hash := PatchRegistry.active_database_hash()
+	if dp_id != active_id:
+		var installed := PatchRegistry.has_database(dp_id)
+		var st := "switch_available" if installed else (
+			"missing_can_force" if has_club_and_league else "missing_blocked"
+		)
+		return {
+			"status": st,
+			"dp_id": dp_id,
+			"dp_hash": dp_hash,
+			"dp_name": dp_name,
+			"datapack_mismatch": true,
+			"datapack_installed": installed,
+			"hash_mismatch": false,
+			"has_club_and_league": has_club_and_league,
+		}
+
+	var hash_mismatch := not dp_hash.is_empty() and not active_hash.is_empty() and dp_hash != active_hash
+	if hash_mismatch:
+		return {
+			"status": "hash_warn" if has_club_and_league else "hash_blocked",
+			"dp_id": dp_id,
+			"dp_hash": dp_hash,
+			"dp_name": dp_name,
+			"datapack_mismatch": false,
+			"datapack_installed": true,
+			"hash_mismatch": true,
+			"has_club_and_league": has_club_and_league,
+		}
+
+	return {
+		"status": "ok" if has_club_and_league else "missing_club",
+		"dp_id": dp_id,
+		"dp_hash": dp_hash,
+		"dp_name": dp_name,
+		"datapack_mismatch": false,
+		"datapack_installed": true,
+		"hash_mismatch": false,
+		"has_club_and_league": has_club_and_league,
+	}
+
+
 static func list_entries(store: CareerSaveStore, catalog: TeamCatalog) -> Array:
 	var items: Array = []
 	for entry in store.scan_meta():
@@ -983,8 +1074,24 @@ static func list_entries(store: CareerSaveStore, catalog: TeamCatalog) -> Array:
 			var manager: Dictionary = m.get("manager", {}) if m.get("manager") is Dictionary else {}
 			var manager_name := str(manager.get("name", ""))
 			var club_id := str(m.get("club_id", ""))
+			var compat := evaluate_datapack_compat(m, catalog)
+			var dp_dict: Dictionary = m.get("datapack", {}) if m.get("datapack") is Dictionary else {}
+			var dp_mismatch := bool(compat["datapack_mismatch"])
+			var dp_installed := bool(compat["datapack_installed"])
+			var hash_mismatch := bool(compat["hash_mismatch"])
+			var dp_fields := {
+				"datapack": dp_dict.duplicate(true),
+				"datapack_id": str(compat["dp_id"]),
+				"datapack_name": str(compat["dp_name"]),
+				"datapack_hash": str(compat["dp_hash"]),
+				"datapack_mismatch": dp_mismatch,
+				"datapack_installed": dp_installed,
+				"hash_mismatch": hash_mismatch,
+				"has_club_and_league": bool(compat["has_club_and_league"]),
+				"compat_status": str(compat["status"]),
+			}
 			if bool(m.get("unemployed", false)) or club_id.is_empty():
-				items.append({
+				var unemp_row := {
 					"id": str(m.get("id", entry.get("id", ""))),
 					"version": int(m.get("version", Career.SAVE_VERSION)),
 					"seed": int(m.get("seed", 0)),
@@ -1002,16 +1109,73 @@ static func list_entries(store: CareerSaveStore, catalog: TeamCatalog) -> Array:
 					"league": {},
 					"compatible": true,
 					"problem": "",
-				})
+				}
+				unemp_row.merge(dp_fields, true)
+				items.append(unemp_row)
 				continue
+
 			var club := catalog.career_club(int(club_id)) if club_id.is_valid_int() else {}
+			if dp_mismatch:
+				var fallback_club := str(m.get("club_name", "")).strip_edges()
+				if fallback_club.is_empty():
+					fallback_club = str(club.get("name", "Unknown club"))
+				var fallback_league := str(m.get("league_name", "")).strip_edges()
+				if fallback_league.is_empty():
+					fallback_league = str(club.get("league_name", ""))
+				var dp_row := {
+					"id": str(m.get("id", entry.get("id", ""))),
+					"version": int(m.get("version", Career.SAVE_VERSION)),
+					"seed": int(m.get("seed", 0)),
+					"date": str(m.get("date", "")),
+					"created_at": str(m.get("created_at", "")),
+					"updated_at": str(m.get("updated_at", "")),
+					"manager_name": manager_name,
+					"club_id": club_id,
+					"club_name": fallback_club,
+					"club_logo": "",
+					"league_name": fallback_league,
+					"country_name": "",
+					"club": {},
+					"league": {},
+					"compatible": true,
+					"problem": "",
+				}
+				dp_row.merge(dp_fields, true)
+				items.append(dp_row)
+				continue
+
 			if club.is_empty():
+				if hash_mismatch:
+					var fallback_club := str(m.get("club_name", "")).strip_edges()
+					if fallback_club.is_empty():
+						fallback_club = "Unknown club"
+					var hb_row := {
+						"id": str(m.get("id", entry.get("id", ""))),
+						"version": int(m.get("version", Career.SAVE_VERSION)),
+						"seed": int(m.get("seed", 0)),
+						"date": str(m.get("date", "")),
+						"created_at": str(m.get("created_at", "")),
+						"updated_at": str(m.get("updated_at", "")),
+						"manager_name": manager_name,
+						"club_id": club_id,
+						"club_name": fallback_club,
+						"club_logo": "",
+						"league_name": str(m.get("league_name", "")),
+						"country_name": "",
+						"club": {},
+						"league": {},
+						"compatible": true,
+						"problem": "",
+					}
+					hb_row.merge(dp_fields, true)
+					items.append(hb_row)
+					continue
 				items.append(_raw_entry(
 					entry, catalog, "Club is missing from the database.", null, m))
 				continue
 			var team := catalog.team_by_id(int(club_id))
 			var league := catalog.league_by_id(str(team.get("league_id", "")))
-			items.append({
+			var ok_row := {
 				"id": str(m.get("id", entry.get("id", ""))),
 				"version": int(m.get("version", Career.SAVE_VERSION)),
 				"seed": int(m.get("seed", 0)),
@@ -1028,7 +1192,9 @@ static func list_entries(store: CareerSaveStore, catalog: TeamCatalog) -> Array:
 				"league": league,
 				"compatible": true,
 				"problem": "",
-			})
+			}
+			ok_row.merge(dp_fields, true)
+			items.append(ok_row)
 			continue
 		items.append(_raw_entry(entry, catalog, str(entry.get("error", ""))))
 	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:

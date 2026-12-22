@@ -14,9 +14,10 @@ static var _access: Dictionary = {}
 
 static func access() -> Dictionary:
 	if _access.is_empty():
-		if not FileAccess.file_exists(ACCESS_PATH):
+		var path := PatchRegistry.resolve_data_json("confederations.json")
+		if not FileAccess.file_exists(path):
 			return {}
-		var raw = JSON.parse_string(FileAccess.get_file_as_string(ACCESS_PATH))
+		var raw = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if raw is Dictionary:
 			_access = raw
 	return _access
