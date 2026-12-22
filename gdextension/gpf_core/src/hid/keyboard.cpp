@@ -25,7 +25,7 @@ void HIDKeyboard::LoadConfig() {
     functionButtonState[i] = false;
     previousFunctionButtonState[i] = false;
 
-    functionMapping[i] = (SDL_Keycode)GetConfiguration()->GetInt(("input_keyboard_" + int_to_str(i)).c_str(), (SDL_Keycode)defaultKeyIDs[i]);
+    functionMapping[i] = (GpfKey)GetConfiguration()->GetInt(("input_keyboard_" + int_to_str(i)).c_str(), (int)defaultKeyIDs[i]);
   }
 }
 

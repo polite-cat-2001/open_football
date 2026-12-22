@@ -7,9 +7,8 @@
 
 #include "base/math/vector3.hpp"
 
+#include "base/input_types.hpp"
 #include "ihidevice.hpp"
-
-#include <SDL3/SDL.h> // for SDL_JoystickID / SDL_Gamepad
 
 using namespace blunted;
 
@@ -37,11 +36,11 @@ class HIDGamepad : public IHIDevice {
 
     virtual int GetGamepadID() const { return gamepadID; }
 
-    SDL_JoystickID GetJoystickID() const { return joystickID; }
+    GpfJoystickId GetJoystickID() const { return joystickID; }
 
   protected:
     int gamepadID;
-    SDL_JoystickID joystickID;
+    GpfJoystickId joystickID;
     float controllerButtonState[e_ControllerButton_Size];
     float previousControllerButtonState[e_ControllerButton_Size];
 

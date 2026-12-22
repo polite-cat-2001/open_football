@@ -7,9 +7,8 @@
 
 #include "defines.hpp"
 
+#include "base/input_types.hpp"
 #include "base/math/vector3.hpp"
-
-#include <SDL3/SDL.h> // for key ids
 
 using namespace blunted;
 
@@ -234,7 +233,7 @@ typedef std::list<int> DataSet;
 typedef std::deque<int> DataSet;
 #endif
 
-const SDL_Keycode defaultKeyIDs[18] = { SDLK_UP, SDLK_RIGHT, SDLK_DOWN, SDLK_LEFT, SDLK_W, SDLK_A, SDLK_S, SDLK_D, SDLK_W, SDLK_A, SDLK_S, SDLK_D, SDLK_Q, SDLK_Z, SDLK_E, SDLK_C, SDLK_TAB, SDLK_RETURN };
+const GpfKey defaultKeyIDs[18] = { GPF_KEY_UP, GPF_KEY_RIGHT, GPF_KEY_DOWN, GPF_KEY_LEFT, GPF_KEY_W, GPF_KEY_A, GPF_KEY_S, GPF_KEY_D, GPF_KEY_W, GPF_KEY_A, GPF_KEY_S, GPF_KEY_D, GPF_KEY_Q, GPF_KEY_Z, GPF_KEY_E, GPF_KEY_C, GPF_KEY_TAB, GPF_KEY_RETURN };
 
 class Player;
 

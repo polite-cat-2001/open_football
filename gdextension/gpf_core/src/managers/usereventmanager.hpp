@@ -22,10 +22,11 @@
 
 #include "types/singleton.hpp"
 
+#include "base/input_types.hpp"
 #include "base/math/vector3.hpp"
 
-#include <SDL3/SDL.h>
 #include <map>
+#include <string>
 
 namespace blunted {
 
@@ -47,42 +48,44 @@ namespace blunted {
 
       virtual void Exit();
 
-      virtual void InputSDLEvent(const SDL_Event &event);
-
-      bool GetKeyboardState(SDL_Keycode code) const;
-      std::map<SDL_Keycode, TimedKeyPress> GetKeyboardState() const;
-      void SetKeyboardState(SDL_Keycode key, bool newState);
+      bool GetKeyboardState(GpfKey code) const;
+      std::map<GpfKey, TimedKeyPress> GetKeyboardState() const;
+      void SetKeyboardState(GpfKey key, bool newState);
       unsigned long GetLastKeyPressDiff_ms();
-      unsigned long GetLastKeyPressDiff_ms(SDL_Keycode key);
+      unsigned long GetLastKeyPressDiff_ms(GpfKey key);
 
-      bool GetMouseButtonState(int sdlButtonID) const;
+      void SetKeyModifiers(uint32_t mods);
+      uint32_t GetKeyModifiers() const;
+
+      bool GetMouseButtonState(int buttonID) const;
       Vector3 GetMouseRelativePos() const;
 
-      int GetJoystickCount() {
-        return gamepadCount;
-      }
-      SDL_Gamepad *GetGamepad(int slot);
-      SDL_JoystickID GetJoystickID(int slot);
-      int GetSlotForJoystickID(SDL_JoystickID id);
-      bool HasAxis(int slot, SDL_GamepadAxis axis);
-      bool GetJoyButtonState(int joyID, int sdlJoyButtonID) const;
-      void SetJoyButtonState(int joyID, int sdlJoyButtonID, bool newState);
+      GpfJoystickId RegisterVirtualGamepad(const std::string &name = "OpenFootball Shell Gamepad");
+      void UnregisterVirtualGamepad(GpfJoystickId id);
+      std::string GetGamepadName(int slot) const;
+      void SetJoyButtonStateById(GpfJoystickId id, int button, bool pressed);
+      void SetJoyAxisStateById(GpfJoystickId id, int axis, float normalizedValue);
+
+      int GetJoystickCount() const;
+      GpfJoystickId GetJoystickID(int slot) const;
+      int GetSlotForJoystickID(GpfJoystickId id) const;
+      bool HasAxis(int slot, int axis) const;
+      bool GetJoyButtonState(int joyID, int joyButtonID) const;
+      void SetJoyButtonState(int joyID, int joyButtonID, bool newState);
 
       float GetJoystickAxis(int joyID, int axisID, bool deadzone = true) const;
 
     protected:
-      void RescanGamepads();
-      // may need to switch to the vectors below in the future. why? SDL_keysym also takes into account unicode and modifier stuff, and contains the SDL_Keycodes.
-      // so basically, it's the parent structure, and we are going to need that info at some point, and we can't make an array with the max size (probably) since
-      // i guess it has a dynamic size.
-      std::map<SDL_Keycode, TimedKeyPress> keyPressed;
+      std::map<GpfKey, TimedKeyPress> keyPressed;
       unsigned long lastKeyTime_ms = 0;
+      uint32_t keyModifiers = GPF_KMOD_NONE;
 
       bool mousePressed[8];
 
-      SDL_Gamepad *gamepad[_JOYSTICK_MAX];
-      SDL_JoystickID joystickID[_JOYSTICK_MAX]; // stable device key per slot
-      int gamepadCount = 0; // actual count, updated in RescanGamepads (thread-safe read for GetJoystickCount)
+      GpfJoystickId nextVirtualGamepadId = 1;
+      GpfJoystickId joystickID[_JOYSTICK_MAX]; // stable device key per slot
+      std::string gamepadName[_JOYSTICK_MAX];
+      int gamepadCount = 0; // active dense range [0..gamepadCount-1]
       bool joyButtonPressed[_JOYSTICK_MAX][_JOYSTICK_MAXBUTTONS];
       float joyAxis[_JOYSTICK_MAX][_JOYSTICK_MAXAXES];
 

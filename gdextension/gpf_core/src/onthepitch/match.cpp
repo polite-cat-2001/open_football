@@ -1822,17 +1822,17 @@ void Match::Process() {
   // Simulation time is advanced internally (10 ms per Process call); it is not
   // tied to the real-time clock, which makes headless runs deterministic.
 
-  if (UserEventManager::GetInstance().GetKeyboardState(SDLK_F1)) {
+  if (UserEventManager::GetInstance().GetKeyboardState(GPF_KEY_F1)) {
     SetRandomSunParams();
-    UserEventManager::GetInstance().SetKeyboardState(SDLK_F1, false);
+    UserEventManager::GetInstance().SetKeyboardState(GPF_KEY_F1, false);
   }
 
   // debug: F2 toggles parking the non-human outfield team off the pitch so shots can be tested unobstructed
-  if (UserEventManager::GetInstance().GetKeyboardState(SDLK_F2)) {
+  if (UserEventManager::GetInstance().GetKeyboardState(GPF_KEY_F2)) {
     debugRemoveOpponents = !debugRemoveOpponents;
     DebugParkOpponents(debugRemoveOpponents);
     Log(e_Notice, "Match", "Match", std::string("debugRemoveOpponents = ") + (debugRemoveOpponents ? "true" : "false"));
-    UserEventManager::GetInstance().SetKeyboardState(SDLK_F2, false);
+    UserEventManager::GetInstance().SetKeyboardState(GPF_KEY_F2, false);
   }
 
   // debug set-piece activation (spec В§11): P/F/Y force an attacking penalty / free kick / corner
@@ -1840,13 +1840,13 @@ void Match::Process() {
   // defends). Only from a clean play state: never during a set piece or the goal celebration
   // (StopPlay is active until the kickoff).
   {
-    bool alt = (SDL_GetModState() & SDL_KMOD_ALT) != 0;
-    bool debugPenalty = UserEventManager::GetInstance().GetKeyboardState(SDLK_P);
-    bool debugFreeKick = UserEventManager::GetInstance().GetKeyboardState(SDLK_F);
-    bool debugCorner = UserEventManager::GetInstance().GetKeyboardState(SDLK_Y);
-    if (debugPenalty) UserEventManager::GetInstance().SetKeyboardState(SDLK_P, false);
-    if (debugFreeKick) UserEventManager::GetInstance().SetKeyboardState(SDLK_F, false);
-    if (debugCorner) UserEventManager::GetInstance().SetKeyboardState(SDLK_Y, false);
+    bool alt = (UserEventManager::GetInstance().GetKeyModifiers() & GPF_KMOD_ALT) != 0;
+    bool debugPenalty = UserEventManager::GetInstance().GetKeyboardState(GPF_KEY_P);
+    bool debugFreeKick = UserEventManager::GetInstance().GetKeyboardState(GPF_KEY_F);
+    bool debugCorner = UserEventManager::GetInstance().GetKeyboardState(GPF_KEY_Y);
+    if (debugPenalty) UserEventManager::GetInstance().SetKeyboardState(GPF_KEY_P, false);
+    if (debugFreeKick) UserEventManager::GetInstance().SetKeyboardState(GPF_KEY_F, false);
+    if (debugCorner) UserEventManager::GetInstance().SetKeyboardState(GPF_KEY_Y, false);
 
     if ((debugPenalty || debugFreeKick || debugCorner) && IsInPlay() && !IsInSetPiece()) {
       // The pressing peer's own team, not just "some team with a human": in a network

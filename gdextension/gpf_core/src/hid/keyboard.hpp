@@ -5,9 +5,8 @@
 #ifndef _HPP_HIDKEYBOARD
 #define _HPP_HIDKEYBOARD
 
+#include "base/input_types.hpp"
 #include "base/math/vector3.hpp"
-
-#include <SDL3/SDL.h>
 
 #include "ihidevice.hpp"
 
@@ -30,12 +29,12 @@ class HIDKeyboard : public IHIDevice {
     virtual bool GetPreviousButtonState(e_ButtonFunction buttonFunction);
     virtual Vector3 GetDirection();
 
-    void SetFunctionMapping(int index, SDL_Keycode key) {
+    void SetFunctionMapping(int index, GpfKey key) {
       boost::mutex::scoped_lock blah(mutex);
       functionMapping[index] = key;
     }
 
-    SDL_Keycode GetFunctionMapping(e_ButtonFunction buttonFunction) {
+    GpfKey GetFunctionMapping(e_ButtonFunction buttonFunction) {
       boost::mutex::scoped_lock blah(mutex);
       return functionMapping[buttonFunction];
     }
@@ -44,7 +43,7 @@ class HIDKeyboard : public IHIDevice {
     bool functionButtonState[e_ButtonFunction_Size];
     bool previousFunctionButtonState[e_ButtonFunction_Size];
 
-    SDL_Keycode functionMapping[e_ButtonFunction_Size];
+    GpfKey functionMapping[e_ButtonFunction_Size];
 
 };
 
