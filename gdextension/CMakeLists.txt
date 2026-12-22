@@ -18,9 +18,14 @@ if(NOT EXISTS "${GPF_CORE_SRC}/blunted.cpp")
     message(FATAL_ERROR "Vendored gpf_core sources not found in ${GPF_CORE_SRC}")
 endif()
 
+# Position-independent code for static libraries linked into shared extensions on Unix/Android.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
 # Match dynamic MSVC runtime (/MD) and keep C++ exceptions enabled across
 # godot-cpp, gpf_core, standalone Asio, and open_football_gdext (uniform ABI).
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+endif()
 set(GODOTCPP_DISABLE_EXCEPTIONS OFF CACHE BOOL "" FORCE)
 add_subdirectory(godot-cpp)
 
@@ -42,9 +47,11 @@ set(GPF_COMMON_INCLUDES
 )
 
 set(GPF_COMMON_DEFS
-    WIN32 _WINDOWS _MBCS NOMINMAX
     ASIO_STANDALONE
 )
+if(WIN32)
+    list(APPEND GPF_COMMON_DEFS NOMINMAX _WIN32_WINNT=0x0601)
+endif()
 
 # Unified static core library (blunted2 + onthepitch + net + hid + data + session + gamecontext + misc).
 add_library(gpf_core STATIC
@@ -192,6 +199,9 @@ target_compile_definitions(gpf_core PRIVATE
     ${GPF_COMMON_DEFS}
     GAMEPLAYFOOTBALL_BUILD_HASH="${GPF_BUILD_HASH}"
 )
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(gpf_core PRIVATE $<$<CONFIG:Release>:-O3> -fPIC)
+endif()
 
 set(GPF_RUNTIME_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/register_types.cpp
@@ -203,7 +213,11 @@ set(GPF_RUNTIME_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/sqlite_query.cpp
 )
 
-add_library(open_football_gdext SHARED ${GPF_RUNTIME_SOURCES})
+if(IOS)
+    add_library(open_football_gdext STATIC ${GPF_RUNTIME_SOURCES})
+else()
+    add_library(open_football_gdext SHARED ${GPF_RUNTIME_SOURCES})
+endif()
 
 target_include_directories(open_football_gdext PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -212,22 +226,55 @@ target_include_directories(open_football_gdext PRIVATE
 )
 
 target_compile_definitions(open_football_gdext PRIVATE ${GPF_COMMON_DEFS})
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(open_football_gdext PRIVATE $<$<CONFIG:Release>:-O3> -fPIC)
+endif()
 
 target_link_libraries(open_football_gdext PRIVATE
     godot-cpp
     gpf_core
     sqlite3_static
-    ws2_32.lib synchronization.lib dbghelp.lib
-    kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib
-    uuid.lib comdlg32.lib advapi32.lib
 )
+if(WIN32)
+    target_link_libraries(open_football_gdext PRIVATE
+        ws2_32
+        mswsock
+    )
+elseif(ANDROID)
+    target_link_libraries(open_football_gdext PRIVATE log)
+elseif(UNIX AND NOT APPLE)
+    target_link_libraries(open_football_gdext PRIVATE pthread dl)
+endif()
 
-set(GDEXT_OUTPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bin")
-set_target_properties(open_football_gdext PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${GDEXT_OUTPUT_DIR}"
-    LIBRARY_OUTPUT_DIRECTORY "${GDEXT_OUTPUT_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${GDEXT_OUTPUT_DIR}"
-    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${GDEXT_OUTPUT_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${GDEXT_OUTPUT_DIR}"
-    LIBRARY_OUTPUT_DIRECTORY_DEBUG "${GDEXT_OUTPUT_DIR}"
-)
+if(IOS)
+    add_custom_target(open_football_gdext_ios_merged ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/merged"
+        COMMAND libtool -static -o "${CMAKE_BINARY_DIR}/merged/libopen_football_gdext.a"
+            $<TARGET_FILE:open_football_gdext>
+            $<TARGET_FILE:gpf_core>
+            $<TARGET_FILE:sqlite3_static>
+            $<TARGET_FILE:godot-cpp>
+        DEPENDS open_football_gdext gpf_core sqlite3_static godot-cpp
+        COMMENT "Merging iOS static libraries into merged/libopen_football_gdext.a"
+    )
+else()
+    if(WIN32)
+        set(GDEXT_OUTPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bin/windows")
+    elseif(ANDROID)
+        set(GDEXT_OUTPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bin/android")
+        set_target_properties(open_football_gdext PROPERTIES OUTPUT_NAME "open_football_gdext.arm64")
+    elseif(APPLE)
+        set(GDEXT_OUTPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bin/macos")
+    else()
+        set(GDEXT_OUTPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bin/linux")
+    endif()
+
+    set_target_properties(open_football_gdext PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${GDEXT_OUTPUT_DIR}"
+        LIBRARY_OUTPUT_DIRECTORY "${GDEXT_OUTPUT_DIR}"
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${GDEXT_OUTPUT_DIR}"
+        LIBRARY_OUTPUT_DIRECTORY_RELEASE "${GDEXT_OUTPUT_DIR}"
+        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${GDEXT_OUTPUT_DIR}"
+        LIBRARY_OUTPUT_DIRECTORY_DEBUG "${GDEXT_OUTPUT_DIR}"
+    )
+endif()

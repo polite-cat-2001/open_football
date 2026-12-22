@@ -22,22 +22,6 @@ namespace blunted {
   void WorkerThread::operator()() {
     Log(e_Notice, "WorkerThread", "operator()()", "Starting worker thread");
 
-    bool forceAffinity = false; // for debugging
-    if (forceAffinity && affinity != -1) {
-      #ifdef __linux__
-        cpu_set_t cpus;
-        CPU_ZERO(&cpus);
-        CPU_SET(affinity, &cpus);
-        pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &cpus);
-      #endif
-      #ifdef WIN32
-        DWORD_PTR affinityMask = 1 << affinity;
-        bool success = SetThreadAffinityMask(GetCurrentThread(), affinityMask);
-        if (!success) printf("set process affinity failed: %li\n", GetLastError());
-      #endif
-    }
-
-
     SetState(e_ThreadState_Idle);
 
     bool quit = false;

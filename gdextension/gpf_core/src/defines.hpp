@@ -5,23 +5,11 @@
 #ifndef _HPP_DEFINES
 #define _HPP_DEFINES
 
-#ifdef WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-// winsock2.h must precede windows.h, otherwise windows.h pulls the legacy
-// winsock.h and boost::asio (or anything else using winsock2) fails with
-// "WinSock.h has already been included".
-#include <winsock2.h>
-#include <windows.h>
-#endif
-
 #include <cstdio>
 #include <cstdlib>
 #include <cassert>
 #include <cstring>
 
-#include <fstream>
 #include <cmath>
 
 #include <algorithm>
