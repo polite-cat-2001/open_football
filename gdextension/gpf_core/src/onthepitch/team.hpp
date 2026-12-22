@@ -22,11 +22,11 @@ class Team {
 
     void Exit();
 
-    void InitPlayers(boost::intrusive_ptr<Node> fullbodyNode, std::map<Vector3, Vector3> &colorCoords);
+    void InitPlayers(blunted::IntrusivePtr<Node> fullbodyNode, std::map<Vector3, Vector3> &colorCoords);
 
     Match *GetMatch() { return match; }
     TeamAIController *GetController() { return teamController; }
-    boost::intrusive_ptr<Node> GetSceneNode() { return teamNode; }
+    blunted::IntrusivePtr<Node> GetSceneNode() { return teamNode; }
 
     int GetID() const { return id; }
     signed int GetSide();
@@ -153,11 +153,11 @@ class Team {
     std::set<int> leftPitch; // playerIDs that went off (subbed or sent off)
 
     // Kept from InitPlayers so bench players can be activated on demand.
-    boost::intrusive_ptr<Node> fullbodyNode;
+    blunted::IntrusivePtr<Node> fullbodyNode;
     std::map<Vector3, Vector3> *colorCoords;
 
-    boost::intrusive_ptr<Node> teamNode;
-    boost::intrusive_ptr<Node> playerNode;
+    blunted::IntrusivePtr<Node> teamNode;
+    blunted::IntrusivePtr<Node> playerNode;
 
     std::vector<HumanGamer*> humanGamers;
 
@@ -169,7 +169,7 @@ class Team {
     Player *lastTouchPlayer;
     e_TouchType lastTouchType;
 
-    boost::intrusive_ptr < Resource<Surface> > kit;
+    blunted::IntrusivePtr < Resource<Surface> > kit;
 
 };
 

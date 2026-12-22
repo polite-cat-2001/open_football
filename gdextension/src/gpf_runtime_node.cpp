@@ -775,7 +775,7 @@ bool GpfRuntimeNode::net_host(int port, const String &name) {
         return false;
     }
 
-    boost::shared_ptr<NetServer> server(new NetServer((uint16_t)port));
+    std::shared_ptr<NetServer> server(new NetServer((uint16_t)port));
     if (!server->Start()) {
         last_error = "could not bind port " + String::num_int64(port);
         UtilityFunctions::printerr(last_error);
@@ -786,7 +786,7 @@ bool GpfRuntimeNode::net_host(int port, const String &name) {
 
     net_server = server;
     net_client.reset();
-    sessionState->SetNetClient(boost::shared_ptr<NetClient>());
+    sessionState->SetNetClient(std::shared_ptr<NetClient>());
     sessionState->SetNetServer(server);
     last_error = "";
     return true;
@@ -814,7 +814,7 @@ bool GpfRuntimeNode::net_join(const String &address, int port, const String &nam
         return false;
     }
 
-    boost::shared_ptr<NetClient> client(new NetClient());
+    std::shared_ptr<NetClient> client(new NetClient());
     client->SetPlayerName(to_std_string(name.is_empty() ? String("Player") : name));
     if (!client->Connect(NetAddress(to_std_string(address), (uint16_t)port))) {
         last_error = "could not start the network client";
@@ -824,7 +824,7 @@ bool GpfRuntimeNode::net_join(const String &address, int port, const String &nam
 
     net_client = client;
     net_server.reset();
-    sessionState->SetNetServer(boost::shared_ptr<NetServer>());
+    sessionState->SetNetServer(std::shared_ptr<NetServer>());
     sessionState->SetNetClient(client);
     last_error = "";
     return true;
@@ -844,8 +844,8 @@ bool GpfRuntimeNode::net_leave() {
         net_client.reset();
     }
     if (sessionState) {
-        sessionState->SetNetServer(boost::shared_ptr<NetServer>());
-        sessionState->SetNetClient(boost::shared_ptr<NetClient>());
+        sessionState->SetNetServer(std::shared_ptr<NetServer>());
+        sessionState->SetNetClient(std::shared_ptr<NetClient>());
     }
     last_error = "";
     return was_active;
@@ -1349,10 +1349,10 @@ bool GpfRuntimeNode::start_runtime() {
         return false;
     }
 
-    gameTask = boost::shared_ptr<GameTask>(new GameTask());
-    sessionState = boost::shared_ptr<GpfSessionState>(new GpfSessionState());
+    gameTask = std::shared_ptr<GameTask>(new GameTask());
+    sessionState = std::shared_ptr<GpfSessionState>(new GpfSessionState());
 
-    boost::shared_ptr<TaskSequence> game_sequence(new TaskSequence("game", 10, false));
+    std::shared_ptr<TaskSequence> game_sequence(new TaskSequence("game", 10, false));
     game_sequence->AddUserTaskEntry(gameTask, e_TaskPhase_Get);
     GetScheduler()->RegisterTaskSequence(game_sequence);
 
@@ -1800,11 +1800,11 @@ int GpfRuntimeNode::get_tick() const {
 }
 
 int GpfRuntimeNode::debug_get_scene_object_count() const {
-    boost::shared_ptr<blunted::Scene3D> scene = GetScene3D();
+    std::shared_ptr<blunted::Scene3D> scene = GetScene3D();
     if (!scene) {
         return -1;
     }
-    std::list<boost::intrusive_ptr<blunted::Object> > objects;
+    std::list<blunted::IntrusivePtr<blunted::Object> > objects;
     scene->GetObjects(objects);
     return (int)objects.size();
 }
@@ -2426,7 +2426,7 @@ Dictionary GpfRuntimeNode::get_snapshot() const {
     // parsing and no host-only branch. A hidden card sits at (0, 0, -10).
     Dictionary referee_cards;
     Officials *officials = match->GetOfficials();
-    boost::intrusive_ptr<blunted::Geometry> card_geoms[2] = {
+    blunted::IntrusivePtr<blunted::Geometry> card_geoms[2] = {
         officials ? officials->GetYellowCardGeom() : nullptr,
         officials ? officials->GetRedCardGeom() : nullptr,
     };
@@ -2547,7 +2547,7 @@ Dictionary GpfRuntimeNode::get_snapshot() const {
     result["shootout_goal_x"] = match->GetShootoutGoalX();
     result["shootout_order_pending"] = match->IsShootoutOrderPending();
 
-    boost::intrusive_ptr<blunted::Geometry> ball_geom = match->GetBall()->GetBallGeom();
+    blunted::IntrusivePtr<blunted::Geometry> ball_geom = match->GetBall()->GetBallGeom();
     result["ball_pos"] = to_godot(ball_geom->GetDerivedPosition());
     result["ball_rot"] = to_godot(ball_geom->GetDerivedRotation());
     result["ball_vel"] = to_godot(match->GetBall()->GetMovement());

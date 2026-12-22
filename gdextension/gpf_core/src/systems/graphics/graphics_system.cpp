@@ -26,8 +26,8 @@ namespace blunted {
 
   void GraphicsSystem::Initialize(const Properties &config) {
 
-    textureResourceManager = boost::shared_ptr < ResourceManager<Texture> > (new ResourceManager<Texture>("texture"));
-    vertexBufferResourceManager = boost::shared_ptr < ResourceManager<VertexBuffer> > (new ResourceManager<VertexBuffer>("vertexbuffer"));
+    textureResourceManager = std::shared_ptr < ResourceManager<Texture> > (new ResourceManager<Texture>("texture"));
+    vertexBufferResourceManager = std::shared_ptr < ResourceManager<VertexBuffer> > (new ResourceManager<VertexBuffer>("vertexbuffer"));
     ResourceManagerPool::GetInstance().RegisterManager(e_ResourceType_Texture, textureResourceManager);
     ResourceManagerPool::GetInstance().RegisterManager(e_ResourceType_VertexBuffer, vertexBufferResourceManager);
 
@@ -40,7 +40,7 @@ namespace blunted {
 
     renderer3DTask->Run();
 
-    boost::intrusive_ptr<Renderer3DMessage_CreateContext> createContext(new Renderer3DMessage_CreateContext(width, height, bpp, fullscreen));
+    blunted::IntrusivePtr<Renderer3DMessage_CreateContext> createContext(new Renderer3DMessage_CreateContext(width, height, bpp, fullscreen));
     renderer3DTask->messageQueue.PushMessage(createContext);
     createContext->Wait();
     bool createSuccess = createContext->success;
@@ -56,7 +56,7 @@ namespace blunted {
   }
 
   void GraphicsSystem::SetContextSize(int width, int height, bool fullscreen) {
-    boost::intrusive_ptr<Renderer3DMessage_SetContextSize> setContextSize(new Renderer3DMessage_SetContextSize(width, height, fullscreen));
+    blunted::IntrusivePtr<Renderer3DMessage_SetContextSize> setContextSize(new Renderer3DMessage_SetContextSize(width, height, fullscreen));
     renderer3DTask->messageQueue.PushMessage(setContextSize);
     setContextSize->Wait();
 
@@ -66,7 +66,7 @@ namespace blunted {
 
   void GraphicsSystem::Exit() {
     // shutdown system task
-    boost::intrusive_ptr<Message_Shutdown> shutdown(new Message_Shutdown());
+    blunted::IntrusivePtr<Message_Shutdown> shutdown(new Message_Shutdown());
     task->messageQueue.PushMessage(shutdown);
     shutdown->Wait();
 
@@ -78,7 +78,7 @@ namespace blunted {
     vertexBufferResourceManager.reset();
 
     // shutdown renderer thread
-    boost::intrusive_ptr<Message_Shutdown> R3Dshutdown(new Message_Shutdown());
+    blunted::IntrusivePtr<Message_Shutdown> R3Dshutdown(new Message_Shutdown());
     renderer3DTask->messageQueue.PushMessage(R3Dshutdown);
     R3Dshutdown->Wait();
 
@@ -91,7 +91,7 @@ namespace blunted {
     return systemType;
   }
 
-  ISystemScene *GraphicsSystem::CreateSystemScene(boost::shared_ptr<IScene> scene) {
+  ISystemScene *GraphicsSystem::CreateSystemScene(std::shared_ptr<IScene> scene) {
     if (scene->GetSceneType() == e_SceneType_Scene2D) {
       GraphicsScene *graphicsScene = new GraphicsScene(this);
       scene->Attach(graphicsScene->GetInterpreter(e_SceneType_Scene2D));

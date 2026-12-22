@@ -44,7 +44,7 @@ namespace blunted {
     while (!quit) {
 
       // check mailbox
-      boost::intrusive_ptr<Command> message = taskManager->WaitForWork();
+      blunted::IntrusivePtr<Command> message = taskManager->WaitForWork();
 
       // need to set thread state and command name at the same time
       LockState();

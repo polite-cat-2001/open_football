@@ -46,7 +46,7 @@ class Ball {
     Ball(Match *match);
     virtual ~Ball();
 
-    boost::intrusive_ptr<Geometry> GetBallGeom() { return ball; }
+    blunted::IntrusivePtr<Geometry> GetBallGeom() { return ball; }
 
     inline Vector3 Predict(int predictTime_ms) const {
       unsigned int index = predictTime_ms;
@@ -95,12 +95,12 @@ class Ball {
     void ProcessState(EnvState *state);
 
   protected:
-    boost::shared_ptr<Scene3D> scene3D;
+    std::shared_ptr<Scene3D> scene3D;
 
-    boost::intrusive_ptr<Node> ballNode;
-    boost::intrusive_ptr<Geometry> ball;
-    boost::intrusive_ptr<Sound> sound;
-    boost::intrusive_ptr<Sound> goalpostsound;
+    blunted::IntrusivePtr<Node> ballNode;
+    blunted::IntrusivePtr<Geometry> ball;
+    blunted::IntrusivePtr<Sound> sound;
+    blunted::IntrusivePtr<Sound> goalpostsound;
 
     Vector3 momentum;
     Quaternion rotation_ms;

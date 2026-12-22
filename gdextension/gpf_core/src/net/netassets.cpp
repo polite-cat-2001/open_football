@@ -1,25 +1,15 @@
 #include "netassets.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
-#include <iomanip>
 #include <sstream>
 #include <vector>
 
-#include <boost/filesystem.hpp>
-#include <boost/uuid/detail/sha1.hpp>
+#include "base/sha1.hpp"
 
 std::string NetSha1(const std::string &data) {
-  boost::uuids::detail::sha1 sha;
-  sha.process_bytes(data.data(), data.size());
-  boost::uuids::detail::sha1::digest_type digest;
-  sha.get_digest(digest);
-
-  std::ostringstream oss;
-  for (int i = 0; i < 20; i++) {
-    oss << std::hex << std::setw(2) << std::setfill('0') << (int)digest[i];
-  }
-  return oss.str();
+  return blunted::Sha1Hex(data.data(), data.size());
 }
 
 std::string NetGetBuildHash() {
@@ -61,14 +51,14 @@ std::string NetGetDataHash() {
 
 std::string NetGetAnimationHash() {
   std::string listing;
-  boost::system::error_code ec;
-  boost::filesystem::path root("media/animations");
+  std::error_code ec;
+  std::filesystem::path root("media/animations");
 
-  if (boost::filesystem::exists(root, ec)) {
+  if (std::filesystem::exists(root, ec)) {
     std::vector<std::string> names;
-    for (boost::filesystem::recursive_directory_iterator it(root, ec), end; it != end; it.increment(ec)) {
+    for (std::filesystem::recursive_directory_iterator it(root, ec), end; it != end; it.increment(ec)) {
       if (ec) break;
-      if (boost::filesystem::is_regular_file(it->path(), ec)) {
+      if (std::filesystem::is_regular_file(it->path(), ec)) {
         names.push_back(it->path().generic_string());
       }
     }

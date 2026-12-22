@@ -22,9 +22,9 @@ namespace blunted {
       PhysicsScene(PhysicsSystem *physicsSystem);
       virtual ~PhysicsScene();
 
-      virtual ISystemObject *CreateSystemObject(boost::intrusive_ptr<Object> object);
+      virtual ISystemObject *CreateSystemObject(blunted::IntrusivePtr<Object> object);
 
-      virtual boost::intrusive_ptr<ISceneInterpreter> GetInterpreter(e_SceneType sceneType);
+      virtual blunted::IntrusivePtr<ISceneInterpreter> GetInterpreter(e_SceneType sceneType);
 
       PhysicsSystem *GetPhysicsSystem();
       IPhysicsWrapper *GetPhysicsWrapper();
@@ -49,7 +49,7 @@ namespace blunted {
       virtual void OnLoad();
       virtual void OnUnload();
 
-      virtual ISystemObject *CreateSystemObject(boost::intrusive_ptr<Object> object);
+      virtual ISystemObject *CreateSystemObject(blunted::IntrusivePtr<Object> object);
 
       virtual void SetGravity(const Vector3 &gravity);
       virtual void SetErrorCorrection(float value);

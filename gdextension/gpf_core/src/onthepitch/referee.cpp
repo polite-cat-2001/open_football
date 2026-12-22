@@ -68,8 +68,8 @@ Referee::Referee(Match *match) : match(match) {
 
   // whistle
 
-  boost::intrusive_ptr < Resource<SoundBuffer> > soundBufferRes = ResourceManagerPool::GetInstance().GetManager<SoundBuffer>(e_ResourceType_SoundBuffer)->Fetch("media/sounds/whistle2.wav", true, true);
-  whistle[1] = boost::static_pointer_cast<Sound>(ObjectFactory::GetInstance().CreateObject("whistle1", e_ObjectType_Sound));
+  blunted::IntrusivePtr < Resource<SoundBuffer> > soundBufferRes = ResourceManagerPool::GetInstance().GetManager<SoundBuffer>(e_ResourceType_SoundBuffer)->Fetch("media/sounds/whistle2.wav", true, true);
+  whistle[1] = blunted::static_pointer_cast<Sound>(ObjectFactory::GetInstance().CreateObject("whistle1", e_ObjectType_Sound));
   GetScene3D()->CreateSystemObjects(whistle[1]);
   whistle[1]->SetSoundBuffer(soundBufferRes);
   //whistle[1]->SetGain(0.3 * GetConfiguration()->GetReal("audio_volume", 0.5));
@@ -77,7 +77,7 @@ Referee::Referee(Match *match) : match(match) {
   GetScene3D()->AddObject(whistle[1]);
 
   soundBufferRes = ResourceManagerPool::GetInstance().GetManager<SoundBuffer>(e_ResourceType_SoundBuffer)->Fetch("media/sounds/whistle3.wav", true, true);
-  whistle[3] = boost::static_pointer_cast<Sound>(ObjectFactory::GetInstance().CreateObject("whistle3", e_ObjectType_Sound));
+  whistle[3] = blunted::static_pointer_cast<Sound>(ObjectFactory::GetInstance().CreateObject("whistle3", e_ObjectType_Sound));
   GetScene3D()->CreateSystemObjects(whistle[3]);
   whistle[3]->SetSoundBuffer(soundBufferRes);
   //whistle[3]->SetGain(0.3 * GetConfiguration()->GetReal("audio_volume", 0.5));

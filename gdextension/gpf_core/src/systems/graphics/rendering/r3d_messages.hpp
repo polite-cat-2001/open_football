@@ -87,7 +87,7 @@ namespace blunted {
   class Renderer3DMessage_CreateTexture : public Command {
 
     public:
-      Renderer3DMessage_CreateTexture(e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, int width, int height, bool alpha = false, bool repeat = true, bool mipmaps = true, bool filter = true, bool compareDepth = false, boost::intrusive_ptr<Resource<Texture> > texture = boost::intrusive_ptr<Resource<Texture> >()) : Command("r3dmsg_CreateTexture"), internalPixelFormat(internalPixelFormat), pixelFormat(pixelFormat), width(width), height(height), alpha(alpha), repeat(repeat), mipmaps(mipmaps), filter(filter), compareDepth(compareDepth), texture(texture) {};
+      Renderer3DMessage_CreateTexture(e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, int width, int height, bool alpha = false, bool repeat = true, bool mipmaps = true, bool filter = true, bool compareDepth = false, blunted::IntrusivePtr<Resource<Texture> > texture = blunted::IntrusivePtr<Resource<Texture> >()) : Command("r3dmsg_CreateTexture"), internalPixelFormat(internalPixelFormat), pixelFormat(pixelFormat), width(width), height(height), alpha(alpha), repeat(repeat), mipmaps(mipmaps), filter(filter), compareDepth(compareDepth), texture(texture) {};
 
       int textureID;
 
@@ -95,7 +95,7 @@ namespace blunted {
       virtual bool Execute(void *caller = NULL) {
         Renderer3D *renderer = static_cast<Renderer3D*>(caller);
         textureID = renderer->CreateTexture(internalPixelFormat, pixelFormat, width, height, alpha, repeat, mipmaps, filter, false, compareDepth); // false == multisample
-        if (texture != boost::intrusive_ptr<Resource<Texture> >()) texture->GetResource()->SetID(textureID);
+        if (texture != blunted::IntrusivePtr<Resource<Texture> >()) texture->GetResource()->SetID(textureID);
 
         return true;
       }
@@ -109,7 +109,7 @@ namespace blunted {
       bool mipmaps;
       bool filter;
       bool compareDepth;
-      boost::intrusive_ptr<Resource<Texture> > texture;
+      blunted::IntrusivePtr<Resource<Texture> > texture;
 
   };
 

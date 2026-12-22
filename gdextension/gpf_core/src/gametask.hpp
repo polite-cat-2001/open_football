@@ -45,7 +45,7 @@ class UpdateFullbodyModel : public Command {
 class UploadFullbodyModel : public Command {
 
   public:
-    UploadFullbodyModel(std::vector < boost::intrusive_ptr<Geometry> > geometryToUpload) : Command("UploadFullBodyModel"), geometryToUpload(geometryToUpload) {};
+    UploadFullbodyModel(std::vector < blunted::IntrusivePtr<Geometry> > geometryToUpload) : Command("UploadFullBodyModel"), geometryToUpload(geometryToUpload) {};
     virtual ~UploadFullbodyModel() {};
 
   protected:
@@ -56,7 +56,7 @@ class UploadFullbodyModel : public Command {
       return true;
     }
 
-    std::vector < boost::intrusive_ptr<Geometry> > geometryToUpload; // use shared pointers to geometry objects instead, to assure lifetime
+    std::vector < blunted::IntrusivePtr<Geometry> > geometryToUpload; // use shared pointers to geometry objects instead, to assure lifetime
 
 };
 
@@ -94,14 +94,14 @@ class GameTask : public IUserTask {
 
     virtual std::string GetName() const { return "game"; }
 
-    boost::mutex matchLifetimeMutex;
+    std::mutex matchLifetimeMutex;
 
   protected:
     Match *match;
 
-    boost::timed_mutex matchPutBufferMutex;
+    std::timed_mutex matchPutBufferMutex;
 
-    boost::shared_ptr<Scene3D> scene3D;
+    std::shared_ptr<Scene3D> scene3D;
 
     // Network match glue: input delay, snapshots, roster, pause votes and the
     // explicit Playing/Paused/SideSelect state. GameTask only reacts to it.

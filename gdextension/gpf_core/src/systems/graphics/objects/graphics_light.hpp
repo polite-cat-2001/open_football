@@ -24,7 +24,7 @@ namespace blunted {
       GraphicsLight(GraphicsScene *graphicsScene);
       virtual ~GraphicsLight();
 
-      virtual boost::intrusive_ptr<Interpreter> GetInterpreter(e_ObjectType objectType);
+      virtual blunted::IntrusivePtr<Interpreter> GetInterpreter(e_ObjectType objectType);
 
       virtual void SetPosition(const Vector3 &newPosition);
       virtual Vector3 GetPosition() const;
@@ -64,7 +64,7 @@ namespace blunted {
       virtual void SetShadow(bool shadow);
       virtual bool GetShadow();
       virtual void OnSpatialChange(const Vector3 &position, const Quaternion &rotation);
-      virtual void EnqueueShadowMap(boost::intrusive_ptr<Camera> camera, std::deque < boost::intrusive_ptr<Geometry> > visibleGeometry);
+      virtual void EnqueueShadowMap(blunted::IntrusivePtr<Camera> camera, std::deque < blunted::IntrusivePtr<Geometry> > visibleGeometry);
       virtual ShadowMap GetShadowMap(const std::string &camName);
       virtual void OnPoke();
 

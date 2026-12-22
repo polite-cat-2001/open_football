@@ -33,21 +33,21 @@ void SetSmallDebugCircle1(const Vector3 &pos);
 void SetSmallDebugCircle2(const Vector3 &pos);
 void SetLargeDebugCircle(const Vector3 &pos);
 
-boost::intrusive_ptr<Geometry> GetGreenDebugPilon();
-boost::intrusive_ptr<Geometry> GetBlueDebugPilon();
-boost::intrusive_ptr<Geometry> GetYellowDebugPilon();
-boost::intrusive_ptr<Geometry> GetRedDebugPilon();
+blunted::IntrusivePtr<Geometry> GetGreenDebugPilon();
+blunted::IntrusivePtr<Geometry> GetBlueDebugPilon();
+blunted::IntrusivePtr<Geometry> GetYellowDebugPilon();
+blunted::IntrusivePtr<Geometry> GetRedDebugPilon();
 
-boost::intrusive_ptr<Geometry> GetSmallDebugCircle1();
-boost::intrusive_ptr<Geometry> GetSmallDebugCircle2();
-boost::intrusive_ptr<Geometry> GetLargeDebugCircle();
+blunted::IntrusivePtr<Geometry> GetSmallDebugCircle1();
+blunted::IntrusivePtr<Geometry> GetSmallDebugCircle2();
+blunted::IntrusivePtr<Geometry> GetLargeDebugCircle();
 
 std::string GetConfigFilename();
-boost::shared_ptr<Scene2D> GetScene2D();
-boost::shared_ptr<Scene3D> GetScene3D();
+std::shared_ptr<Scene2D> GetScene2D();
+std::shared_ptr<Scene3D> GetScene3D();
 GraphicsSystem *GetGraphicsSystem();
-boost::shared_ptr<GameTask> GetGameTask();
-boost::shared_ptr<GpfSessionState> GetSessionState();
+std::shared_ptr<GameTask> GetGameTask();
+std::shared_ptr<GpfSessionState> GetSessionState();
 
 bool IsReleaseVersion();
 bool Verbose();
@@ -60,21 +60,21 @@ bool SuperDebug();
 e_DebugMode GetDebugMode();
 
 extern GraphicsSystem *graphicsSystem;
-extern boost::shared_ptr<Scene2D> scene2D;
-extern boost::shared_ptr<Scene3D> scene3D;
-extern boost::shared_ptr<GameTask> gameTask;
-extern boost::shared_ptr<GpfSessionState> sessionState;
+extern std::shared_ptr<Scene2D> scene2D;
+extern std::shared_ptr<Scene3D> scene3D;
+extern std::shared_ptr<GameTask> gameTask;
+extern std::shared_ptr<GpfSessionState> sessionState;
 extern Properties *config;
 extern std::vector<IHIDevice*> controllers;
 extern std::string configFile;
 
-extern boost::intrusive_ptr<Geometry> greenPilon;
-extern boost::intrusive_ptr<Geometry> bluePilon;
-extern boost::intrusive_ptr<Geometry> yellowPilon;
-extern boost::intrusive_ptr<Geometry> redPilon;
-extern boost::intrusive_ptr<Geometry> smallDebugCircle1;
-extern boost::intrusive_ptr<Geometry> smallDebugCircle2;
-extern boost::intrusive_ptr<Geometry> largeDebugCircle;
+extern blunted::IntrusivePtr<Geometry> greenPilon;
+extern blunted::IntrusivePtr<Geometry> bluePilon;
+extern blunted::IntrusivePtr<Geometry> yellowPilon;
+extern blunted::IntrusivePtr<Geometry> redPilon;
+extern blunted::IntrusivePtr<Geometry> smallDebugCircle1;
+extern blunted::IntrusivePtr<Geometry> smallDebugCircle2;
+extern blunted::IntrusivePtr<Geometry> largeDebugCircle;
 
 int PredictFrameTimeToGo_ms(int frameCount);
 

@@ -30,12 +30,12 @@ namespace blunted {
       virtual void Exit();
 
       virtual void SetFOV(float fov);
-      virtual float GetFOV() const { boost::mutex::scoped_lock blah(subjectMutex); return fov; }
+      virtual float GetFOV() const { std::unique_lock<std::mutex> blah(subjectMutex); return fov; }
       virtual void SetCapping(float nearCap, float farCap);
-      virtual void GetCapping(float &nearCap, float &farCap) const { boost::mutex::scoped_lock blah(subjectMutex); nearCap = this->nearCap; farCap = this->farCap; }
+      virtual void GetCapping(float &nearCap, float &farCap) const { std::unique_lock<std::mutex> blah(subjectMutex); nearCap = this->nearCap; farCap = this->farCap; }
 
       // todo: const lists?
-      virtual void EnqueueView(std::deque < boost::intrusive_ptr<Geometry> > &visibleGeometry, std::deque < boost::intrusive_ptr<Light> > &visibleLights, std::deque < boost::intrusive_ptr<Skybox> > &skyboxes);
+      virtual void EnqueueView(std::deque < blunted::IntrusivePtr<Geometry> > &visibleGeometry, std::deque < blunted::IntrusivePtr<Light> > &visibleLights, std::deque < blunted::IntrusivePtr<Skybox> > &skyboxes);
       virtual void Poke(e_SystemType targetSystemType);
 
       virtual void RecursiveUpdateSpatialData(e_SpatialDataType spatialDataType, e_SystemType excludeSystem = e_SystemType_None);
@@ -56,7 +56,7 @@ namespace blunted {
       virtual void SetCapping(float nearCap, float farCap) = 0;
       virtual void OnSpatialChange(const Vector3 &position, const Quaternion &rotation) = 0;
       // todo: const lists?
-      virtual void EnqueueView(const std::string &camName, std::deque < boost::intrusive_ptr<Geometry> > &visibleGeometry, std::deque < boost::intrusive_ptr<Light> > &visibleLights, std::deque < boost::intrusive_ptr<Skybox> > &skyboxes) = 0;
+      virtual void EnqueueView(const std::string &camName, std::deque < blunted::IntrusivePtr<Geometry> > &visibleGeometry, std::deque < blunted::IntrusivePtr<Light> > &visibleLights, std::deque < blunted::IntrusivePtr<Skybox> > &skyboxes) = 0;
       virtual void OnPoke() = 0;
 
     protected:

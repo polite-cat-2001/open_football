@@ -32,17 +32,17 @@ namespace blunted {
   GraphicsGeometry::~GraphicsGeometry() {
   }
 
-  boost::intrusive_ptr<Interpreter> GraphicsGeometry::GetInterpreter(e_ObjectType objectType) {
+  blunted::IntrusivePtr<Interpreter> GraphicsGeometry::GetInterpreter(e_ObjectType objectType) {
     if (objectType == e_ObjectType_Geometry) {
-      boost::intrusive_ptr<GraphicsGeometry_GeometryInterpreter> geometryInterpreter(new GraphicsGeometry_GeometryInterpreter(this));
+      blunted::IntrusivePtr<GraphicsGeometry_GeometryInterpreter> geometryInterpreter(new GraphicsGeometry_GeometryInterpreter(this));
       return geometryInterpreter;
     }
     else if (objectType == e_ObjectType_Skybox) {
-      boost::intrusive_ptr<GraphicsGeometry_SkyboxInterpreter> skyboxInterpreter(new GraphicsGeometry_SkyboxInterpreter(this));
+      blunted::IntrusivePtr<GraphicsGeometry_SkyboxInterpreter> skyboxInterpreter(new GraphicsGeometry_SkyboxInterpreter(this));
       return skyboxInterpreter;
     }
     Log(e_FatalError, "GraphicsGeometry", "GetInterpreter", "No appropriate interpreter found for this ObjectType");
-    return boost::intrusive_ptr<GraphicsGeometry_GeometryInterpreter>();
+    return blunted::IntrusivePtr<GraphicsGeometry_GeometryInterpreter>();
   }
 
   void GraphicsGeometry::SetPosition(const Vector3 &newPosition) {
@@ -67,7 +67,7 @@ namespace blunted {
   GraphicsGeometry_GeometryInterpreter::GraphicsGeometry_GeometryInterpreter(GraphicsGeometry *caller) : caller(caller), usesIndices(false) {
   }
 
-  void LoadMaterials(Renderer3D *renderer3D, const Material *material, Renderer3DMaterial &r3dMaterial, boost::intrusive_ptr < Resource<Texture> > diffuseTexture, boost::intrusive_ptr < Resource<Texture> > normalTexture, boost::intrusive_ptr < Resource<Texture> > specularTexture, boost::intrusive_ptr < Resource<Texture> > illuminationTexture) {
+  void LoadMaterials(Renderer3D *renderer3D, const Material *material, Renderer3DMaterial &r3dMaterial, blunted::IntrusivePtr < Resource<Texture> > diffuseTexture, blunted::IntrusivePtr < Resource<Texture> > normalTexture, blunted::IntrusivePtr < Resource<Texture> > specularTexture, blunted::IntrusivePtr < Resource<Texture> > illuminationTexture) {
     (void)renderer3D;
     (void)diffuseTexture;
     (void)normalTexture;
@@ -78,13 +78,13 @@ namespace blunted {
     r3dMaterial.self_illumination = material->self_illumination;
   }
 
-  void GraphicsGeometry_GeometryInterpreter::OnLoad(boost::intrusive_ptr<Geometry> geometry) {
+  void GraphicsGeometry_GeometryInterpreter::OnLoad(blunted::IntrusivePtr<Geometry> geometry) {
 
     // todo: rewrite that indices/usesIndices thing, it's very unclear what's going on
 
     //printf("loading %s\n", geometry->GetName().c_str());
 
-    boost::intrusive_ptr < Resource<GeometryData> > resource = geometry->GetGeometryData();
+    blunted::IntrusivePtr < Resource<GeometryData> > resource = geometry->GetGeometryData();
 
     resource->resourceMutex.lock();
     bool dynamicBuffer = resource->GetResource()->IsDynamic();
@@ -124,10 +124,10 @@ namespace blunted {
       // material
 
       const Material *material = &triangleMeshes.at(i).material;
-      boost::intrusive_ptr < Resource<Texture> > diffuseTexture;
-      boost::intrusive_ptr < Resource<Texture> > normalTexture;
-      boost::intrusive_ptr < Resource<Texture> > specularTexture;
-      boost::intrusive_ptr < Resource<Texture> > illuminationTexture;
+      blunted::IntrusivePtr < Resource<Texture> > diffuseTexture;
+      blunted::IntrusivePtr < Resource<Texture> > normalTexture;
+      blunted::IntrusivePtr < Resource<Texture> > specularTexture;
+      blunted::IntrusivePtr < Resource<Texture> > illuminationTexture;
 
       Renderer3DMaterial r3dMaterial;
       LoadMaterials(renderer3D, material, r3dMaterial, diffuseTexture, normalTexture, specularTexture, illuminationTexture);
@@ -186,12 +186,12 @@ namespace blunted {
 
   }
 
-  void GraphicsGeometry_GeometryInterpreter::OnUpdateGeometry(boost::intrusive_ptr<Geometry> geometry, bool updateMaterials) {
+  void GraphicsGeometry_GeometryInterpreter::OnUpdateGeometry(blunted::IntrusivePtr<Geometry> geometry, bool updateMaterials) {
 
     // todo: right now, you can only go from using no indices to using indices. you cannot go back to not using indices anymore. fix this.
     // todo: rewrite that indices/usesIndices thing either way, it's very unclear what's going on
 
-    boost::intrusive_ptr < Resource<GeometryData> > resource = geometry->GetGeometryData();
+    blunted::IntrusivePtr < Resource<GeometryData> > resource = geometry->GetGeometryData();
 
     resource->resourceMutex.lock();
 
@@ -259,10 +259,10 @@ namespace blunted {
         // material
 
         const Material *material = &triangleMeshes.at(i).material;
-        boost::intrusive_ptr < Resource<Texture> > diffuseTexture;
-        boost::intrusive_ptr < Resource<Texture> > normalTexture;
-        boost::intrusive_ptr < Resource<Texture> > specularTexture;
-        boost::intrusive_ptr < Resource<Texture> > illuminationTexture;
+        blunted::IntrusivePtr < Resource<Texture> > diffuseTexture;
+        blunted::IntrusivePtr < Resource<Texture> > normalTexture;
+        blunted::IntrusivePtr < Resource<Texture> > specularTexture;
+        blunted::IntrusivePtr < Resource<Texture> > illuminationTexture;
 
         Renderer3DMaterial r3dMaterial;
         LoadMaterials(renderer3D, material, r3dMaterial, diffuseTexture, normalTexture, specularTexture, illuminationTexture);

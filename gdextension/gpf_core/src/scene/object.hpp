@@ -69,7 +69,7 @@ namespace blunted {
 
       Lockable<MustUpdateSpatialData> updateSpatialDataAfterPoke;
 
-      virtual boost::intrusive_ptr<Interpreter> GetInterpreter(e_SystemType targetSystemType);
+      virtual blunted::IntrusivePtr<Interpreter> GetInterpreter(e_SystemType targetSystemType);
       virtual void LockSubject();
       virtual void UnlockSubject();
 

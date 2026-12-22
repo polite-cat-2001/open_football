@@ -89,9 +89,9 @@ namespace blunted {
       bool joyButtonPressed[_JOYSTICK_MAX][_JOYSTICK_MAXBUTTONS];
       float joyAxis[_JOYSTICK_MAX][_JOYSTICK_MAXAXES];
 
-      mutable boost::mutex keyPressedMutex;
-      mutable boost::mutex mousePressedMutex;
-      mutable boost::mutex joyButtonPressedMutex;
+      mutable std::mutex keyPressedMutex;
+      mutable std::mutex mousePressedMutex;
+      mutable std::mutex joyButtonPressedMutex;
 
   };
 

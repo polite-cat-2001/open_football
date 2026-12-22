@@ -1,4 +1,4 @@
-﻿// Copyright 2019 Google LLC & Bastiaan Konings
+// Copyright 2019 Google LLC & Bastiaan Konings
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
@@ -64,7 +64,7 @@ const bool allowTrapReQueue = true;
 const bool allowPreTouchRotationSmuggle = false;
 const bool enableControlledBallCollisions = true;
 
-Humanoid::Humanoid(Player *player, boost::intrusive_ptr<Node> humanoidSourceNode, boost::intrusive_ptr<Node> fullbodySourceNode, std::map<Vector3, Vector3> &colorCoords, boost::shared_ptr<AnimCollection> animCollection, boost::intrusive_ptr<Node> fullbodyTargetNode, boost::intrusive_ptr < Resource<Surface> > kit, int bodyUpdatePhaseOffset) :
+Humanoid::Humanoid(Player *player, blunted::IntrusivePtr<Node> humanoidSourceNode, blunted::IntrusivePtr<Node> fullbodySourceNode, std::map<Vector3, Vector3> &colorCoords, std::shared_ptr<AnimCollection> animCollection, blunted::IntrusivePtr<Node> fullbodyTargetNode, blunted::IntrusivePtr < Resource<Surface> > kit, int bodyUpdatePhaseOffset) :
                   HumanoidBase(player, player->GetTeam()->GetMatch(), humanoidSourceNode, fullbodySourceNode, colorCoords, animCollection, fullbodyTargetNode, kit, bodyUpdatePhaseOffset) {
 
   team = CastPlayer()->GetTeam();
@@ -456,7 +456,7 @@ void Humanoid::Process() {
   if (currentAnim->touchFrame == currentAnim->frameNum) {
 
     Vector3 desiredBallPosition;
-    boost::static_pointer_cast<FootballAnimationExtension>(currentAnim->anim->GetExtension("football"))->GetTouchPos(currentAnim->touchFrame, desiredBallPosition);
+    blunted::static_pointer_cast<FootballAnimationExtension>(currentAnim->anim->GetExtension("football"))->GetTouchPos(currentAnim->touchFrame, desiredBallPosition);
     float desiredBallHeight = desiredBallPosition.coords[2];
 
     float touchableDistance = 0.4f;
@@ -955,7 +955,7 @@ void Humanoid::Process() {
       NodeMap::iterator iter = nodeMap.find(currentAnim->anim->GetVariable("outgoing_retain_state"));
       if (iter == nodeMap.end()) iter = nodeMap.find(currentAnim->anim->GetVariable("incoming_retain_state"));
       assert(iter != nodeMap.end());
-      boost::intrusive_ptr<Node> bodyPart = iter->second;
+      blunted::IntrusivePtr<Node> bodyPart = iter->second;
       match->GetBall()->Touch(Vector3(0));
       match->GetBall()->SetRotation(0, 0, 0, 1.0);
       match->GetBall()->SetPosition(bodyPart->GetDerivedPosition() + bodyPart->GetDerivedRotation() * Vector3(0, 0, -0.36f));
@@ -967,7 +967,7 @@ void Humanoid::Process() {
         const float dt = std::max(0.15f, (float)(currentAnim->touchFrame - dropFrame) * 0.01f);
         const Vector3 curBallPos = match->GetBall()->Predict(0);
         Vector3 animTouchPos;
-        boost::static_pointer_cast<FootballAnimationExtension>(currentAnim->anim->GetExtension("football"))->GetTouchPos(currentAnim->touchFrame, animTouchPos);
+        blunted::static_pointer_cast<FootballAnimationExtension>(currentAnim->anim->GetExtension("football"))->GetTouchPos(currentAnim->touchFrame, animTouchPos);
         const Vector3 kickTarget = startPos + animTouchPos.GetRotated2D(startAngle + currentAnim->rotationSmuggle.end) + currentAnim->positionOffset;
         Vector3 dropVel = (kickTarget - curBallPos).Get2D() / dt;
         const float hSpeed = dropVel.GetLength();
@@ -1435,9 +1435,9 @@ void Humanoid::SelectRetainAnim() {
   assert(dataSet.size() != 0);
 
   #ifdef dataSetSortable
-  dataSet.sort(boost::bind(&Humanoid::CompareMovementSimilarity, this, _1, _2));
+  dataSet.sort([this](auto a, auto b) { return this->CompareMovementSimilarity(a, b); });
   #else
-  std::stable_sort(dataSet.begin(), dataSet.end(), boost::bind(&Humanoid::CompareMovementSimilarity, this, _1, _2));
+  std::stable_sort(dataSet.begin(), dataSet.end(), [this](auto a, auto b) { return this->CompareMovementSimilarity(a, b); });
   #endif
 
   startAngle = FixAngle((Vector3(0) - startPos).GetAngle2D());//0.5 * pi; (facing right)
@@ -1858,14 +1858,14 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
         _KeepBestBodyDirectionAnims(strictDataSet, command);
 
         SetFootSimilarityPredicate(spatialState.foot);
-        std::stable_sort(lenientDataSet.begin(), lenientDataSet.end(), boost::bind(&Humanoid::CompareFootSimilarity, this, _1, _2));
-        std::stable_sort(strictDataSet.begin(), strictDataSet.end(), boost::bind(&Humanoid::CompareFootSimilarity, this, _1, _2));
+        std::stable_sort(lenientDataSet.begin(), lenientDataSet.end(), [this](auto a, auto b) { return this->CompareFootSimilarity(a, b); });
+        std::stable_sort(strictDataSet.begin(), strictDataSet.end(), [this](auto a, auto b) { return this->CompareFootSimilarity(a, b); });
         SetIncomingVelocitySimilarityPredicate(spatialState.enumVelocity);
-        std::stable_sort(lenientDataSet.begin(), lenientDataSet.end(), boost::bind(&Humanoid::CompareIncomingVelocitySimilarity, this, _1, _2));
-        std::stable_sort(strictDataSet.begin(), strictDataSet.end(), boost::bind(&Humanoid::CompareIncomingVelocitySimilarity, this, _1, _2));
+        std::stable_sort(lenientDataSet.begin(), lenientDataSet.end(), [this](auto a, auto b) { return this->CompareIncomingVelocitySimilarity(a, b); });
+        std::stable_sort(strictDataSet.begin(), strictDataSet.end(), [this](auto a, auto b) { return this->CompareIncomingVelocitySimilarity(a, b); });
         SetIncomingBodyDirectionSimilarityPredicate(spatialState.relBodyDirectionVec);
-        std::stable_sort(lenientDataSet.begin(), lenientDataSet.end(), boost::bind(&Humanoid::CompareIncomingBodyDirectionSimilarity, this, _1, _2));
-        std::stable_sort(strictDataSet.begin(), strictDataSet.end(), boost::bind(&Humanoid::CompareIncomingBodyDirectionSimilarity, this, _1, _2));
+        std::stable_sort(lenientDataSet.begin(), lenientDataSet.end(), [this](auto a, auto b) { return this->CompareIncomingBodyDirectionSimilarity(a, b); });
+        std::stable_sort(strictDataSet.begin(), strictDataSet.end(), [this](auto a, auto b) { return this->CompareIncomingBodyDirectionSimilarity(a, b); });
 
         // this would mean there's a missing anim: the movement from the strict set with the body dir of the lenient one. check it out
         if (lenientDataSet.at(0) != strictDataSet.at(0)) {
@@ -2018,9 +2018,9 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
 
   SetNumericVariableSimilarityPredicate("priority", 0);
   #ifdef dataSetSortable
-  dataSet.sort(boost::bind(&Humanoid::CompareNumericVariable, this, _1, _2));
+  dataSet.sort([this](auto a, auto b) { return this->CompareNumericVariable(a, b); });
   #else
-  std::stable_sort(dataSet.begin(), dataSet.end(), boost::bind(&Humanoid::CompareNumericVariable, this, _1, _2));
+  std::stable_sort(dataSet.begin(), dataSet.end(), [this](auto a, auto b) { return this->CompareNumericVariable(a, b); });
   #endif
 
   int desiredIdleLevel = 0;
@@ -2029,9 +2029,9 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
   else if ((match->GetBall()->Predict(200) - spatialState.position).GetLength() > 16.0f) desiredIdleLevel = 1;
   SetNumericVariableSimilarityPredicate("idlelevel", desiredIdleLevel);
   #ifdef dataSetSortable
-  dataSet.sort(boost::bind(&Humanoid::CompareNumericVariable, this, _1, _2));
+  dataSet.sort([this](auto a, auto b) { return this->CompareNumericVariable(a, b); });
   #else
-  std::stable_sort(dataSet.begin(), dataSet.end(), boost::bind(&Humanoid::CompareNumericVariable, this, _1, _2));
+  std::stable_sort(dataSet.begin(), dataSet.end(), [this](auto a, auto b) { return this->CompareNumericVariable(a, b); });
   #endif
 
   if (isKickingAction && !forceStrongFoot) {
@@ -2045,26 +2045,26 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
   }
   SetFootSimilarityPredicate(spatialState.foot);
   #ifdef dataSetSortable
-  dataSet.sort(boost::bind(&Humanoid::CompareFootSimilarity, this, _1, _2));
+  dataSet.sort([this](auto a, auto b) { return this->CompareFootSimilarity(a, b); });
   #else
-  std::stable_sort(dataSet.begin(), dataSet.end(), boost::bind(&Humanoid::CompareFootSimilarity, this, _1, _2));
+  std::stable_sort(dataSet.begin(), dataSet.end(), [this](auto a, auto b) { return this->CompareFootSimilarity(a, b); });
   #endif
 
   if (command.desiredFunctionType != e_FunctionType_BallControl) {
     SetIncomingBodyDirectionSimilarityPredicate(spatialState.relBodyDirectionVec);
     #ifdef dataSetSortable
-    dataSet.sort(boost::bind(&Humanoid::CompareIncomingBodyDirectionSimilarity, this, _1, _2));
+    dataSet.sort([this](auto a, auto b) { return this->CompareIncomingBodyDirectionSimilarity(a, b); });
     #else
-    std::stable_sort(dataSet.begin(), dataSet.end(), boost::bind(&Humanoid::CompareIncomingBodyDirectionSimilarity, this, _1, _2));
+    std::stable_sort(dataSet.begin(), dataSet.end(), [this](auto a, auto b) { return this->CompareIncomingBodyDirectionSimilarity(a, b); });
     #endif
   }
 
   // moved down
   SetIncomingVelocitySimilarityPredicate(spatialState.enumVelocity);
   #ifdef dataSetSortable
-  dataSet.sort(boost::bind(&Humanoid::CompareIncomingVelocitySimilarity, this, _1, _2));
+  dataSet.sort([this](auto a, auto b) { return this->CompareIncomingVelocitySimilarity(a, b); });
   #else
-  std::stable_sort(dataSet.begin(), dataSet.end(), boost::bind(&Humanoid::CompareIncomingVelocitySimilarity, this, _1, _2));
+  std::stable_sort(dataSet.begin(), dataSet.end(), [this](auto a, auto b) { return this->CompareIncomingVelocitySimilarity(a, b); });
   #endif
 
 // disabled, are deleted earlier on anyways (not for all types yet! todo!)
@@ -2072,9 +2072,9 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
   if (command.useDesiredLookAt) {
     SetBodyDirectionSimilarityPredicate(command.desiredLookAt, command.desiredDirection);
     #ifdef dataSetSortable
-    dataSet.sort(boost::bind(&Humanoid::CompareBodyDirectionSimilarity, this, _1, _2));
+    dataSet.sort([this](auto a, auto b) { return this->CompareBodyDirectionSimilarity(a, b); });
     #else
-    std::stable_sort(dataSet.begin(), dataSet.end(), boost::bind(&Humanoid::CompareBodyDirectionSimilarity, this, _1, _2));
+    std::stable_sort(dataSet.begin(), dataSet.end(), [this](auto a, auto b) { return this->CompareBodyDirectionSimilarity(a, b); });
     #endif
   }
 */
@@ -2084,9 +2084,9 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
     Vector3 relDesiredTripDirection = command.desiredTripDirection.GetRotated2D(-spatialState.angle);
     SetTripDirectionSimilarityPredicate(relDesiredTripDirection);
     #ifdef dataSetSortable
-    dataSet.sort(boost::bind(&Humanoid::CompareTripDirectionSimilarity, this, _1, _2));
+    dataSet.sort([this](auto a, auto b) { return this->CompareTripDirectionSimilarity(a, b); });
     #else
-    std::stable_sort(dataSet.begin(), dataSet.end(), boost::bind(&Humanoid::CompareTripDirectionSimilarity, this, _1, _2));
+    std::stable_sort(dataSet.begin(), dataSet.end(), [this](auto a, auto b) { return this->CompareTripDirectionSimilarity(a, b); });
     #endif
     //if (player->GetDebug() && command.desiredFunctionType == e_FunctionType_Trip) SetRedDebugPilon(player->GetPosition() + command.desiredTripDirection * 5);
   }
@@ -2094,9 +2094,9 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
   // OLD METHOD
   if (command.desiredFunctionType != e_FunctionType_Movement) {
     #ifdef dataSetSortable
-    dataSet.sort(boost::bind(&Humanoid::CompareBaseanimSimilarity, this, _1, _2));
+    dataSet.sort([this](auto a, auto b) { return this->CompareBaseanimSimilarity(a, b); });
     #else
-    std::stable_sort(dataSet.begin(), dataSet.end(), boost::bind(&Humanoid::CompareBaseanimSimilarity, this, _1, _2));
+    std::stable_sort(dataSet.begin(), dataSet.end(), [this](auto a, auto b) { return this->CompareBaseanimSimilarity(a, b); });
     #endif
   }
 
@@ -2563,7 +2563,7 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
 
     int frameCount = anim->GetEffectiveFrameCount();
 
-    boost::shared_ptr<FootballAnimationExtension> footballExtension = boost::static_pointer_cast<FootballAnimationExtension>(anim->GetExtension("football"));
+    std::shared_ptr<FootballAnimationExtension> footballExtension = blunted::static_pointer_cast<FootballAnimationExtension>(anim->GetExtension("football"));
 
     int totalTouches = footballExtension->GetTouchCount();
     std::vector<int> touchIDs(totalTouches);

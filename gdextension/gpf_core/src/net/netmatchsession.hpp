@@ -2,7 +2,7 @@
 #define _HPP_NETMATCHSESSION
 
 #include <deque>
-#include <boost/shared_ptr.hpp>
+#include <memory>
 
 #include "nettypes.hpp"
 
@@ -63,7 +63,7 @@ class NetMatchSession {
     void ApplyInterpolatedSnapshot(Match *match);
 
     Match *match; // borrowed from GameTask
-    boost::shared_ptr<DelayedHIDDevice> hostInputDelay;
+    std::shared_ptr<DelayedHIDDevice> hostInputDelay;
     std::deque<NetInputFrame> clientInputQueue;
     std::deque<NetRawSnapshot> snapshotQueue; // client: decoded pending snapshots
     // Fixed-rate playout clock (client): advances with real time and is gently

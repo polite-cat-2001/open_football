@@ -25,25 +25,23 @@
 #include <cmath>
 
 #include <algorithm>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <list>
 #include <vector>
 #include <map>
 #include <deque>
 
-#include <boost/shared_ptr.hpp>
-#include <boost/intrusive_ptr.hpp>
-#include <boost/thread/mutex.hpp>
-#include <boost/thread/condition.hpp>
-#include <boost/signals2.hpp>
-#include <boost/signals2/slot.hpp>
-#include <boost/bind.hpp>
-
+#include "base/intrusive_ptr.hpp"
+#include "base/signal.hpp"
 #include "base/log.hpp"
 
 namespace blunted {
 
-  using namespace boost;
+  using std::static_pointer_cast;
+  using std::dynamic_pointer_cast;
   typedef float real;
 
   void randomize(unsigned int seed);

@@ -30,12 +30,12 @@ class HIDKeyboard : public IHIDevice {
     virtual Vector3 GetDirection();
 
     void SetFunctionMapping(int index, GpfKey key) {
-      boost::mutex::scoped_lock blah(mutex);
+      std::unique_lock<std::mutex> blah(mutex);
       functionMapping[index] = key;
     }
 
     GpfKey GetFunctionMapping(e_ButtonFunction buttonFunction) {
-      boost::mutex::scoped_lock blah(mutex);
+      std::unique_lock<std::mutex> blah(mutex);
       return functionMapping[buttonFunction];
     }
 

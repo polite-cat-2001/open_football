@@ -38,7 +38,7 @@ Ball::Ball(Match *match) : match(match) {
   ballNode = loader.LoadObject(scene3D, "media/objects/balls/generic.object");
   match->GetDynamicNode()->AddNode(ballNode);
 
-  std::list < boost::intrusive_ptr<Geometry> > children;
+  std::list < blunted::IntrusivePtr<Geometry> > children;
   ballNode->GetObjects<Geometry>(e_ObjectType_Geometry, children);
   ball = (*children.begin());
 
@@ -48,8 +48,8 @@ Ball::Ball(Match *match) : match(match) {
 
   // ball sound
 
-  boost::intrusive_ptr < Resource<SoundBuffer> > soundBufferRes = ResourceManagerPool::GetInstance().GetManager<SoundBuffer>(e_ResourceType_SoundBuffer)->Fetch("media/sounds/ballsound.wav", true, true);
-  sound = boost::static_pointer_cast<Sound>(ObjectFactory::GetInstance().CreateObject("ballsound", e_ObjectType_Sound));
+  blunted::IntrusivePtr < Resource<SoundBuffer> > soundBufferRes = ResourceManagerPool::GetInstance().GetManager<SoundBuffer>(e_ResourceType_SoundBuffer)->Fetch("media/sounds/ballsound.wav", true, true);
+  sound = blunted::static_pointer_cast<Sound>(ObjectFactory::GetInstance().CreateObject("ballsound", e_ObjectType_Sound));
   scene3D->CreateSystemObjects(sound);
   sound->SetSoundBuffer(soundBufferRes);
   sound->SetGain(0.7f * GetConfiguration()->GetReal("audio_volume", 0.5f));
@@ -60,7 +60,7 @@ Ball::Ball(Match *match) : match(match) {
   // goal post sound
 
   soundBufferRes = ResourceManagerPool::GetInstance().GetManager<SoundBuffer>(e_ResourceType_SoundBuffer)->Fetch("media/sounds/goalpost.wav", true, true);
-  goalpostsound = boost::static_pointer_cast<Sound>(ObjectFactory::GetInstance().CreateObject("goalpostsound", e_ObjectType_Sound));
+  goalpostsound = blunted::static_pointer_cast<Sound>(ObjectFactory::GetInstance().CreateObject("goalpostsound", e_ObjectType_Sound));
   scene3D->CreateSystemObjects(goalpostsound);
   goalpostsound->SetSoundBuffer(soundBufferRes);
   goalpostsound->SetGain(0.7f * GetConfiguration()->GetReal("audio_volume", 0.5f));

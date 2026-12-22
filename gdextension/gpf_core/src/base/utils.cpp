@@ -252,16 +252,33 @@ namespace blunted {
     return quaternion;
   }
 
-  // http://stackoverflow.com/questions/8593608/how-can-i-copy-a-directory-using-boost-filesystem
-  // by user http://stackoverflow.com/users/1056003/nijansen
+  void trim(std::string &s) {
+    auto is_space = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f'; };
+    std::size_t start = 0;
+    while (start < s.size() && is_space(static_cast<unsigned char>(s[start]))) ++start;
+    std::size_t end = s.size();
+    while (end > start && is_space(static_cast<unsigned char>(s[end - 1]))) --end;
+    if (start > 0 || end < s.size()) {
+      s = s.substr(start, end - start);
+    }
+  }
+
+  std::string to_upper_copy(const std::string &s) {
+    std::string out = s;
+    for (char &c : out) {
+      if (c >= 'a' && c <= 'z') c = static_cast<char>(c - ('a' - 'A'));
+    }
+    return out;
+  }
+
   // 1 == src dir illegal
   // 2 == dest already exists
   // 3 == could not create dest
   // 4 == could not copy file (disk full?)
-  int CopyDirectory(boost::filesystem::path const &source, boost::filesystem::path const &destination) {
-    boost::system::error_code error;
+  int CopyDirectory(std::filesystem::path const &source, std::filesystem::path const &destination) {
+    std::error_code error;
 
-    namespace fs = boost::filesystem;
+    namespace fs = std::filesystem;
 
     if (!fs::exists(source) || !fs::is_directory(source, error)) return 1; // source dir not found
     if (fs::exists(destination)) return 2; // destination exists
@@ -282,14 +299,14 @@ namespace blunted {
     return 0;
   }
 
-  bool CreateDirectory(boost::filesystem::path const &dir) {
-    namespace fs = boost::filesystem;
+  bool CreateDirectory(std::filesystem::path const &dir) {
+    namespace fs = std::filesystem;
     return fs::create_directory(dir);
   }
 
-  bool CopyFile(boost::filesystem::path const &source, boost::filesystem::path const &destinationDir) {
-    boost::system::error_code error;
-    namespace fs = boost::filesystem;
+  bool CopyFile(std::filesystem::path const &source, std::filesystem::path const &destinationDir) {
+    std::error_code error;
+    namespace fs = std::filesystem;
     fs::copy_file(source, destinationDir / source.filename(), error);
     if (error.value() != 0) return false; else return true;
   }
@@ -308,8 +325,4 @@ namespace blunted {
 
   }
 
-}
-
-namespace boost { // filesystem functions need this for some reason
-  void assertion_failed_msg(char const *expr, char const *msg, char const *function, char const *file, long line) {}
 }

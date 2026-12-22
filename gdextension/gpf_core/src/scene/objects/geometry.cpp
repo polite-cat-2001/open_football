@@ -16,7 +16,7 @@ namespace blunted {
   }
 
   Geometry::Geometry(const Geometry &src, const std::string &postfix) : Object(src) {
-    if (src.geometryData != boost::intrusive_ptr < Resource<GeometryData> >()) {
+    if (src.geometryData != blunted::IntrusivePtr < Resource<GeometryData> >()) {
       src.geometryData->resourceMutex.lock();
       std::string srcName = src.geometryData->GetIdentString();
       src.geometryData->resourceMutex.unlock();
@@ -50,7 +50,7 @@ namespace blunted {
     InvalidateBoundingVolume();
   }
 
-  void Geometry::SetGeometryData(boost::intrusive_ptr < Resource<GeometryData> > geometryData) {
+  void Geometry::SetGeometryData(blunted::IntrusivePtr < Resource<GeometryData> > geometryData) {
     subjectMutex.lock();
 
     // todo: check if already pointing to existing data and maybe delete?
@@ -81,7 +81,7 @@ namespace blunted {
     InvalidateBoundingVolume();
   }
 
-  boost::intrusive_ptr < Resource<GeometryData> > Geometry::GetGeometryData() {
+  blunted::IntrusivePtr < Resource<GeometryData> > Geometry::GetGeometryData() {
     return geometryData;
   }
 

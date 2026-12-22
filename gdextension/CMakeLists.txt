@@ -9,9 +9,6 @@ set(GODOTCPP_API_VERSION "4.7")
 set(GODOTCPP_TARGET "template_release" CACHE STRING "godot-cpp build target")
 set(GPF_BUILD_HASH "gpf-core-v1" CACHE STRING "Protocol/core compatibility tag")
 
-# Temporary vcpkg tree until Boost/SDL3/OpenAL/sqlite3 are removed in tickets 04-07.
-set(GPF_VCPKG "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/build-x64/vcpkg_installed/x64-windows" CACHE PATH "vcpkg installed tree (temporary until ticket 07)")
-
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/godot-cpp/CMakeLists.txt")
     message(FATAL_ERROR "godot-cpp submodule not found. Run: git submodule update --init --recursive")
 endif()
@@ -42,24 +39,18 @@ target_compile_definitions(sqlite3_static PRIVATE
 set(GPF_COMMON_INCLUDES
     ${GPF_CORE_SRC}
     ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/asio/include
-    ${GPF_VCPKG}/include
 )
 
 set(GPF_COMMON_DEFS
     WIN32 _WINDOWS _MBCS NOMINMAX
     ASIO_STANDALONE
-    BOOST_FILESYSTEM_NO_LIB BOOST_FILESYSTEM_DYN_LINK=1
-    BOOST_THREAD_NO_LIB BOOST_THREAD_DYN_LINK BOOST_THREAD_USE_DLL
-    BOOST_ATOMIC_NO_LIB BOOST_ATOMIC_DYN_LINK
-    BOOST_CHRONO_NO_LIB BOOST_CHRONO_DYN_LINK
-    BOOST_CONTAINER_NO_LIB BOOST_CONTAINER_DYN_LINK
-    BOOST_DATE_TIME_NO_LIB BOOST_DATE_TIME_DYN_LINK
 )
 
 # Unified static core library (blunted2 + onthepitch + net + hid + data + session + gamecontext + misc).
 add_library(gpf_core STATIC
     # Base / math / geometry
     ${GPF_CORE_SRC}/base/log.cpp
+    ${GPF_CORE_SRC}/base/sha1.cpp
     ${GPF_CORE_SRC}/base/utils.cpp
     ${GPF_CORE_SRC}/base/properties.cpp
     ${GPF_CORE_SRC}/base/exception.cpp
@@ -224,12 +215,6 @@ target_link_libraries(open_football_gdext PRIVATE
     godot-cpp
     gpf_core
     sqlite3_static
-    ${GPF_VCPKG}/lib/boost_filesystem-vc143-mt-x64-1_92.lib
-    ${GPF_VCPKG}/lib/boost_thread-vc143-mt-x64-1_92.lib
-    ${GPF_VCPKG}/lib/boost_atomic-vc143-mt-x64-1_92.lib
-    ${GPF_VCPKG}/lib/boost_chrono-vc143-mt-x64-1_92.lib
-    ${GPF_VCPKG}/lib/boost_date_time-vc143-mt-x64-1_92.lib
-    ${GPF_VCPKG}/lib/boost_container-vc143-mt-x64-1_92.lib
     ws2_32.lib synchronization.lib dbghelp.lib
     kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib
     uuid.lib comdlg32.lib advapi32.lib
@@ -244,13 +229,3 @@ set_target_properties(open_football_gdext PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_DEBUG "${GDEXT_OUTPUT_DIR}"
     LIBRARY_OUTPUT_DIRECTORY_DEBUG "${GDEXT_OUTPUT_DIR}"
 )
-
-# Temporary runtime dependencies from vcpkg (removed in ticket 07).
-file(GLOB GPF_RUNTIME_DLLS "${GPF_VCPKG}/bin/*.dll")
-if(GPF_RUNTIME_DLLS)
-    add_custom_command(TARGET open_football_gdext POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GPF_RUNTIME_DLLS}
-                "$<TARGET_FILE_DIR:open_football_gdext>"
-        COMMENT "Copying temporary vcpkg runtime DLLs next to the GDExtension"
-    )
-endif()

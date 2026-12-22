@@ -13,7 +13,7 @@ namespace blunted {
       ImageLoader();
       virtual ~ImageLoader();
 
-      virtual void Load(std::string filename, boost::intrusive_ptr < Resource <Surface> > resource);
+      virtual void Load(std::string filename, blunted::IntrusivePtr < Resource <Surface> > resource);
 
   };
 
