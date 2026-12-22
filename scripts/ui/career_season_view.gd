@@ -615,16 +615,42 @@ func _layout_screen(node: Control) -> void:
 		node.size = size
 
 
+func _tile_for_view(view: String) -> BentoTile:
+	match _normalize_view(view):
+		"calendar":
+			return _calendar_tile
+		"other_leagues":
+			return _other_leagues_tile
+		"team_stats":
+			return _team_stats_tile
+		"player_stats":
+			return _player_stats_tile
+		"fixtures":
+			return _fixtures_tile
+	return null
+
+
+func _focus_return_tile(from_view: String) -> void:
+	var tile := _tile_for_view(from_view)
+	if tile != null and tile.visible and not tile.disabled \
+			and tile.focus_mode != Control.FOCUS_NONE:
+		tile.grab_focus()
+		return
+	focus_initial()
+
+
 func _show(view: String, payload: Dictionary) -> void:
 	if not _open or _busy:
 		return
 	var target := _normalize_view(view)
 	if _career != null and CareerJobs.is_unemployed(_career) and target == "fixtures":
 		target = "hub"
+	var from_view := _current
 	var next := _screen_for(target)
 	var previous := _screen_for(_current)
 	if previous != null and not previous.visible:
 		previous = null
+	var returning_hub := target == "hub" and previous != null and from_view != "hub"
 	if previous == next and next != null and next.visible:
 		_open_screen(target, next, payload)
 		_layout()
@@ -654,7 +680,10 @@ func _show(view: String, payload: Dictionary) -> void:
 		_busy = false
 		view_changed.emit()
 		if target != "hub" or not _shell_focused:
-			focus_initial()
+			if returning_hub:
+				_focus_return_tile(from_view)
+			else:
+				focus_initial()
 		return
 
 	_busy = true
@@ -679,7 +708,10 @@ func _show(view: String, payload: Dictionary) -> void:
 	next.modulate.a = 0.0
 	next.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
 	if target != "hub" or not _shell_focused:
-		focus_initial()
+		if returning_hub:
+			_focus_return_tile(from_view)
+		else:
+			focus_initial()
 	if next == _landing:
 		_snap_landing()
 	_run_crossfade(tr, previous, next, target)

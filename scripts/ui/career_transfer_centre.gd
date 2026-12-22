@@ -928,7 +928,11 @@ func close() -> void:
 			_actions.suspend()
 		elif _actions.is_open():
 			_actions.close()
-	release_focus()
+	var vp := get_viewport()
+	if vp != null:
+		var owner := vp.gui_get_focus_owner()
+		if owner != null and (owner == self or is_ancestor_of(owner)):
+			vp.gui_release_focus()
 
 
 func hints() -> Array:
@@ -2046,12 +2050,14 @@ func _play_shift(direction: int) -> void:
 
 
 func _on_visibility_changed() -> void:
-	if not visible or not is_inside_tree() or _tabs_panel == null:
+	if not is_visible_in_tree() or _tabs_panel == null:
 		return
 	var owner := get_viewport().gui_get_focus_owner()
 	if owner == null or not is_ancestor_of(owner):
 		_focus_tab(_tab_index(_tab))
-	if _instant() or modulate.a < 0.99:
+	var parent_ctl := get_parent() as Control
+	if _instant() or modulate.a < 0.99 \
+			or (parent_ctl != null and parent_ctl.modulate.a < 0.99):
 		return
 	var nodes: Array = [_tabs_panel, _tab_bar]
 	for box in [_short_box, _offers_box, _listed_box, _empty]:
