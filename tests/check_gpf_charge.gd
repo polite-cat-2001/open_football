@@ -5,7 +5,7 @@ extends SceneTree
 #
 # Run:  godot --headless --path . -s res://tests/check_gpf_charge.gd
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data"
+const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 const GpfHudScript := preload("res://scripts/match/gpf_hud.gd")
 
@@ -85,7 +85,6 @@ func _check_runtime() -> void:
 		return
 	runtime.set("manual_step", true)
 	runtime.set("human_control", true)
-	runtime.set("data_root", DATA_ROOT)
 	if not bool(runtime.set_match_package(package)):
 		_check(false, "match package accepted")
 		return

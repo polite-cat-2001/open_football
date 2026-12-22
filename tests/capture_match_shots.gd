@@ -10,7 +10,7 @@ extends SceneTree
 # save. That is the pre-existing GpfSlice teardown crash, not a failed capture;
 # every shot already written to disk is valid.
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data"
+const DATA_ROOT := ""
 const OUT_ROOT := "C:/Users/Egor/Desktop/projects/open_football/.scratch/match_shots"
 # e_ButtonFunction_ShortPass in the C++ gamepad enum (gpf_runtime_node.cpp set_button).
 const SHORT_PASS_BUTTON := 6

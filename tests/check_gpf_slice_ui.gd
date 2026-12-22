@@ -3,7 +3,7 @@ extends SceneTree
 # the half-time/full-time phase menu. Loads the real slice scene, forces the states
 # through the bridge.
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/open_football_career/data"
+const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 
 var scene: Node
@@ -45,7 +45,6 @@ func _run() -> void:
 	replay = scene.get_node("ReplayView")
 	camera_rig = scene.get_node("CameraRig")
 	runtime.set("manual_step", true)
-	runtime.set("data_root", DATA_ROOT)
 	for i in 4:
 		await process_frame
 	var net0 := scene.get_node_or_null("GoalNets/GoalNet0") as MeshInstance3D

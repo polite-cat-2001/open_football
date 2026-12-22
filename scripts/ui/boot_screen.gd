@@ -77,8 +77,6 @@ func _run_warmup() -> void:
 	# Step 2: start C++ match runtime initialization off the main thread.
 	var rt := GpfSliceScript.acquire_runtime(tree)
 	if rt != null and rt.is_inside_tree() and not bool(rt.is_runtime_ready()):
-		if str(rt.get_data_root()).is_empty():
-			rt.set("data_root", cat.resolve_data_root())
 		rt.set_process(false)
 		_runtime_node = rt
 		_runtime_job = CareerJob.new()

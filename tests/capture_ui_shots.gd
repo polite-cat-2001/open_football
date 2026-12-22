@@ -5,7 +5,7 @@ extends SceneTree
 # Run:  godot --path . -s res://tests/capture_ui_shots.gd
 # Out:  .scratch/ui_shots/<screen>_<WxH>.png
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/open_football_career/data"
+const DATA_ROOT := ""
 const OUT_DIR := "C:/Users/Egor/Desktop/projects/open_football/.scratch/ui_shots"
 const SIZES := [Vector2i(1920, 1080), Vector2i(1280, 720)]
 const SCREENS := [

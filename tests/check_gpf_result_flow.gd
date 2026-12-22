@@ -5,7 +5,7 @@ extends SceneTree
 #
 # Run:  godot --headless --path . -s res://tests/check_gpf_result_flow.gd
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data"
+const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 const GpfSliceScript := preload("res://scripts/match/gpf_slice.gd")
 
@@ -33,7 +33,6 @@ func _run() -> void:
 	await process_frame
 	runtime = get_first_node_in_group("gpf_runtime")
 	runtime.set("manual_step", true)
-	runtime.set("data_root", DATA_ROOT)
 	for i in 4:
 		await process_frame
 

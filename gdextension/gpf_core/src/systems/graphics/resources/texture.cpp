@@ -1,0 +1,107 @@
+// Copyright 2019 Google LLC & Bastiaan Konings
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// written by bastiaan konings schuiling 2008 - 2014
+// this work is public domain. the code is undocumented, scruffy, untested, and should generally not be used for anything important.
+// i do not offer support, so don't ask. to be used for inspiration :)
+
+#include "texture.hpp"
+
+#include "../rendering/r3d_messages.hpp"
+
+namespace blunted {
+
+  Texture::Texture() : textureID(-1) {
+    //printf("CREATING TEXTUREID\n");
+    this->renderer3D = 0;
+    textureID = -1;
+    width = 0;
+    height = 0;
+  }
+
+  Texture::~Texture() {
+    //printf("ERASING TEXTURE ID #%i\n", textureID);
+
+    DeleteTexture();
+    //printf(" [ok]\n");
+  }
+
+  void Texture::SetRenderer3D(Renderer3D *renderer3D) {
+    this->renderer3D = renderer3D;
+  }
+
+  void Texture::DeleteTexture() {
+    if (textureID != -1) {
+      assert(renderer3D);
+      boost::intrusive_ptr<Renderer3DMessage_DeleteTexture> deleteTexture(new Renderer3DMessage_DeleteTexture(textureID));
+      renderer3D->messageQueue.PushMessage(deleteTexture);
+      deleteTexture->Wait();
+
+      textureID = -1;
+    }
+  }
+
+  int Texture::CreateTexture(e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, int width, int height, bool alpha, bool repeat, bool mipmaps, bool filter, bool compareDepth) {
+    assert(renderer3D);
+
+    boost::intrusive_ptr<Renderer3DMessage_CreateTexture> createTexture(new Renderer3DMessage_CreateTexture(internalPixelFormat, pixelFormat, width, height, alpha, repeat, mipmaps, filter, compareDepth)); // false == multisample
+    renderer3D->messageQueue.PushMessage(createTexture);
+    createTexture->Wait();
+
+    textureID = createTexture->textureID;
+
+    this->width = width;
+    this->height = height;
+
+    return textureID;
+  }
+
+  void Texture::CreateTextureAsync(boost::intrusive_ptr<Resource<Texture> > resource, e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, int width, int height, bool alpha, bool repeat, bool mipmaps, bool filter, SDL_Surface *source) {
+    assert(renderer3D);
+
+    boost::intrusive_ptr<Renderer3DMessage_CreateTexture> createTexture(new Renderer3DMessage_CreateTexture(internalPixelFormat, pixelFormat, width, height, alpha, repeat, mipmaps, filter, false, source, resource)); // false == multisample
+    renderer3D->messageQueue.PushMessage(createTexture);
+    // no Wait(): the id is written back to the resource on the renderer thread, and any
+    // follow-up UpdateTexture messages are processed after this one (same queue, FIFO)
+
+    this->width = width;
+    this->height = height;
+  }
+
+void Texture::ResizeTexture(boost::intrusive_ptr<Resource<Texture> > resource, SDL_Surface *image, e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat, bool alpha, bool mipmaps) {
+    assert(renderer3D);
+
+    bool _alpha = SDL_ISPIXELFORMAT_ALPHA(image->format);
+    boost::intrusive_ptr<Renderer3DMessage_ResizeTexture> resizeTexture(new Renderer3DMessage_ResizeTexture(resource, image, internalPixelFormat, pixelFormat, _alpha, mipmaps));
+    renderer3D->messageQueue.PushMessage(resizeTexture);
+    //resizeTexture->Wait();
+  }
+
+  void Texture::UpdateTexture(boost::intrusive_ptr<Resource<Texture> > resource, SDL_Surface *image, bool alpha, bool mipmaps) {
+    assert(renderer3D);
+
+    bool _alpha = SDL_ISPIXELFORMAT_ALPHA(image->format);
+    boost::intrusive_ptr<Renderer3DMessage_UpdateTexture> updateTexture(new Renderer3DMessage_UpdateTexture(resource, image, _alpha, mipmaps));
+    renderer3D->messageQueue.PushMessage(updateTexture);
+    //updateTexture->Wait();
+  }
+
+  void Texture::SetID(int value) {
+    textureID = value;
+  }
+
+  int Texture::GetID() {
+    return textureID;
+  }
+
+}
