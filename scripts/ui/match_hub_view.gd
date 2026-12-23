@@ -299,6 +299,9 @@ func _build_game_plan() -> void:
 	game_plan = GpfGamePlan.new()
 	game_plan.name = "GamePlan"
 	game_plan.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# MatchHubView already renders the full-viewport UiStage scrim behind Design;
+	# a scrim inside the 1920x1080 Design canvas would leave unshaded pillarboxes.
+	game_plan.set_scrim(false)
 	game_plan.close_requested.connect(_close_game_plan)
 	game_plan.lineup_changed.connect(_on_game_plan_changed)
 	game_plan_host.add_child(game_plan)

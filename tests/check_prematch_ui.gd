@@ -154,6 +154,9 @@ func _run() -> void:
 	view.call("_activate_command", 1)
 	await _frames(3)
 	_check(view.is_game_plan_open(), "Team management opens the Game Plan overlay")
+	var plan_bg: ColorRect = view.game_plan.get("_background")
+	_check(plan_bg != null and not plan_bg.visible,
+		"the prematch Game Plan hides its own scrim over the full-window UiStage")
 	_check(view.game_plan.human_teams().has(1) and not view.game_plan.human_teams().has(0),
 		"the side chosen in settings carries into the game plan")
 	var home_lineup: MatchLineup = screen.get("home_lineup")
