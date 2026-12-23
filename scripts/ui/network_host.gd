@@ -42,7 +42,15 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_layout)
 	theme_changed.connect(_layout)
 	resized.connect(_layout)
+	if DisplayServer.get_name() != "headless":
+		ResourceLoader.load_threaded_request(SIDES_SCENE, "PackedScene")
 	call_deferred("_focus_initial")
+
+
+func _exit_tree() -> void:
+	if ResourceLoader.load_threaded_get_status(SIDES_SCENE) \
+			== ResourceLoader.THREAD_LOAD_LOADED:
+		ResourceLoader.load_threaded_get(SIDES_SCENE)
 
 
 func _load_values() -> void:
@@ -263,7 +271,7 @@ func _back() -> void:
 		NetShell.leave(get_tree())
 	if _is_career_host() or not CareerSession.pending_match.is_empty():
 		CareerSession.clear_pending_match()
-		UiTransition.change_scene(CAREER_HUB_SCENE)
+		UiTransition.change_scene_loading(CAREER_HUB_SCENE)
 		return
 	UiTransition.change_scene(NETWORK_MENU_SCENE)
 

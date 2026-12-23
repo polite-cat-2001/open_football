@@ -659,7 +659,7 @@ func _do_exit_to_main_menu() -> void:
 		NET_SHELL.leave(get_tree())
 	if not CareerSession.pending_match.is_empty():
 		CareerSession.clear_pending_match()
-		UiTransition.change_scene(CAREER_HUB_SCENE)
+		UiTransition.change_scene_loading(CAREER_HUB_SCENE)
 		return
 	UiTransition.change_scene(MAIN_MENU_SCENE)
 
@@ -678,7 +678,7 @@ func _do_leave_session() -> void:
 		NET_SHELL.leave(get_tree())
 	if not CareerSession.pending_match.is_empty():
 		CareerSession.clear_pending_match()
-		UiTransition.change_scene(CAREER_HUB_SCENE)
+		UiTransition.change_scene_loading(CAREER_HUB_SCENE)
 		return
 	UiTransition.change_scene(NETWORK_MENU_SCENE)
 

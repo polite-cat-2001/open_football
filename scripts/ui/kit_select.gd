@@ -32,6 +32,7 @@ func _ready() -> void:
 	view.back_requested.connect(_leave)
 	view.retry_requested.connect(_reload)
 	_load_data()
+	_start_preload()
 
 
 func _is_career() -> bool:
@@ -101,9 +102,10 @@ func _exit_tree() -> void:
 	# Adopt a finished preload so its task does not linger in the loader. An
 	# in-progress one is left alone: waiting here would stall the exit (measured
 	# ~800 ms backing out of this screen right after entry).
-	if ResourceLoader.load_threaded_get_status(PREMATCH_SCENE) \
-			== ResourceLoader.THREAD_LOAD_LOADED:
-		ResourceLoader.load_threaded_get(PREMATCH_SCENE)
+	for path in [PREMATCH_SCENE, CONTROLLER_SELECT_SCENE, TEAM_SELECT_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
 
 
 func _side_model(side: int) -> Dictionary:
@@ -224,6 +226,8 @@ func _start_preload() -> void:
 	# loader task running at quit.
 	if DisplayServer.get_name() != "headless":
 		ResourceLoader.load_threaded_request(PREMATCH_SCENE, "PackedScene")
+		ResourceLoader.load_threaded_request(
+			CONTROLLER_SELECT_SCENE if _is_career() else TEAM_SELECT_SCENE, "PackedScene")
 
 
 func _on_side_move(side: int, delta: int, _input: Dictionary) -> void:

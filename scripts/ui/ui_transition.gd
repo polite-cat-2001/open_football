@@ -639,34 +639,17 @@ func _crossfade(scene: PackedScene) -> bool:
 
 	var old_primary: Control = old_targets[0]
 	var next_primary: Control = next_targets[0]
-	old_primary.pivot_offset = old_primary.size * 0.5
-	next_primary.pivot_offset = next_primary.size * 0.5
-	next_primary.modulate.a = 0.0
-	next_primary.scale = Vector2.ONE * CROSS_SCALE_FROM
-	for index in range(1, next_targets.size()):
-		next_targets[index].modulate.a = 0.0
-
-	out_started.emit()
-
-	var tween := create_tween().set_parallel(true)
-	tween.tween_property(old_primary, "modulate:a", 0.0, CROSS_TIME) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tween.tween_property(old_primary, "scale", Vector2.ONE * CROSS_SCALE_FROM, CROSS_TIME) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tween.tween_property(next_primary, "modulate:a", 1.0, CROSS_TIME) \
-		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tween.tween_property(next_primary, "scale", Vector2.ONE, CROSS_TIME) \
-		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	# Extra targets have no shared backdrop of their own, so they only fade:
-	# scaling them independently would tear the layout.
+	var extra_old: Array = []
 	for index in range(1, old_targets.size()):
-		tween.tween_property(old_targets[index], "modulate:a", 0.0, CROSS_TIME) \
-			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		extra_old.append(old_targets[index])
+	var extra_next: Array = []
 	for index in range(1, next_targets.size()):
-		tween.tween_property(next_targets[index], "modulate:a", 1.0, CROSS_TIME) \
-			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tween.tween_callback(_emit_in_started).set_delay(CROSS_TIME * IN_STAGGER)
-	await tween.finished
+		extra_next.append(next_targets[index])
+
+	# Reuse the unified delta-clamped crossfade curve (0.28 s, 0.16 s out + 0.22 s
+	# in @ +0.06 s, scale 0.97 <-> 1.00) so scene swaps feel identical to career
+	# subscreen transitions and never jump after a heavy next._ready() frame.
+	await crossfade_controls(old_primary, next_primary, extra_old, extra_next)
 
 	if is_instance_valid(next_stage):
 		next_stage.visible = true

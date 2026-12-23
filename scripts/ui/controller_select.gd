@@ -298,7 +298,7 @@ func _leave() -> void:
 	_committed = true
 	if _is_career_local():
 		CareerSession.clear_pending_match()
-		UiTransition.change_scene(CAREER_HUB_SCENE)
+		UiTransition.change_scene_loading(CAREER_HUB_SCENE)
 		return
 	UiTransition.change_scene(MAIN_MENU_SCENE)
 
