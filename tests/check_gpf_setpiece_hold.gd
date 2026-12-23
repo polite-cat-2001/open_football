@@ -52,7 +52,6 @@ func _force_live_set_piece(sp_type: int, team: int = 0) -> Dictionary:
 
 
 func _run() -> void:
-	var data_root := TeamCatalog.new().resolve_data_root()
 	var package := MatchPackageFixture.build("", 7633, 8590, {"duration": 0.0})
 	if package.is_empty():
 		print("CHECK FAIL: match package could not be built")
@@ -66,7 +65,6 @@ func _run() -> void:
 	runtime.set("manual_step", true)
 	runtime.set("human_control", true)
 	runtime.set("match_duration", 0.0)
-	runtime.set("data_root", data_root)
 	if not bool(runtime.set_match_package(package)):
 		print("CHECK FAIL: match package rejected: ", runtime.get_last_error())
 		quit(1)

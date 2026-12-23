@@ -8,7 +8,7 @@ extends SceneTree
 # Known: the process exits with the pre-existing GpfSlice teardown access
 # violation after the last save; every PNG already on disk is valid.
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data"
+const DATA_ROOT := ""
 const OUT_DIR := "C:/Users/Egor/Desktop/projects/open_football/.scratch/hud_shots"
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 

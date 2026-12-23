@@ -59,14 +59,12 @@ func _run() -> void:
 
 	var cat := TeamCatalog.shared()
 	_check(cat.load_data_root(), "host loads clean base catalog")
-	var data_root := cat.resolve_data_root()
 
 	runtime = ClassDB.instantiate("GpfRuntimeNode")
 	_check(runtime != null, "host instantiates GpfRuntimeNode")
 	runtime.set("manual_step", true)
 	runtime.set("human_control", false)
 	runtime.set("auto_start_match", false)
-	runtime.set("data_root", data_root)
 	get_root().add_child(runtime)
 	runtime.start_runtime_now()
 	_check(bool(runtime.is_runtime_ready()), "host runtime ready")

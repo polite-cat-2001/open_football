@@ -1,5 +1,7 @@
 #include "gpf_runtime_node.h"
 #include "godot_audio_renderer.h"
+#include "gpf_vfs_godot.h"
+#include "base/vfs.hpp"
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/object.hpp>
@@ -8,6 +10,7 @@
 #include <godot_cpp/classes/audio_stream_wav.hpp>
 #include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/os.hpp>
+#include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
@@ -18,9 +21,9 @@
 #include "hid/ihidevice.hpp"
 #include "hid/gamepad.hpp"
 #include "main.hpp"
-#include "menu/menutask.hpp"
-#include "menu/pagefactory.hpp"
-#include "menu/tacticschemes.hpp"
+#include "session/gpf_session_state.hpp"
+#include "data/tacticschemes.hpp"
+#include "net/netassets.hpp"
 #include "net/netbuffer.hpp"
 #include "net/netclient.hpp"
 #include "net/netmessages.hpp"
@@ -37,8 +40,6 @@
 #include "base/math/bluntmath.hpp"
 #include "managers/usereventmanager.hpp"
 #include "gamedefines.hpp"
-
-#include "SDL3_ttf/SDL_ttf.h"
 
 #include <algorithm>
 #include <cmath>
@@ -83,6 +84,11 @@ blunted::Vector3 goal_net_dir_to_local(int goal, const blunted::Vector3 &world) 
 godot::Vector3 goal_net_local_to_scene(int goal, const blunted::Vector3 &p) {
     return (goal == 0) ? godot::Vector3(pitchHalfW + p.coords[2], p.coords[1], p.coords[0])
                        : godot::Vector3(-pitchHalfW - p.coords[2], p.coords[1], p.coords[0]);
+}
+
+bool is_existing_file(const std::filesystem::path &path) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path, ec);
 }
 
 bool is_nonempty_file(const std::filesystem::path &path) {
@@ -188,8 +194,28 @@ bool read_package_team(const Dictionary &source, TeamDataRaw &team, String &erro
     team.formationFactoryXml = to_std_string(value_or(source, "formation_factory_xml"));
     team.tacticsXml = to_std_string(value_or(source, "tactics_xml"));
     team.tacticsFactoryXml = to_std_string(value_or(source, "tactics_factory_xml"));
-    team.color1 = to_blunted((godot::Vector3)value_or(source, "color1", godot::Vector3(0.0, 0.0, 0.0)));
-    team.color2 = to_blunted((godot::Vector3)value_or(source, "color2", godot::Vector3(1.0, 1.0, 1.0)));
+    auto parse_vec3 = [](const Variant &v, const godot::Vector3 &fallback) -> godot::Vector3 {
+        if (v.get_type() == Variant::VECTOR3) return (godot::Vector3)v;
+        if (v.get_type() == Variant::COLOR) {
+            const Color c = (Color)v;
+            return godot::Vector3(c.r, c.g, c.b);
+        }
+        if (v.get_type() == Variant::ARRAY) {
+            const Array a = v;
+            if (a.size() >= 3) return godot::Vector3((double)a[0], (double)a[1], (double)a[2]);
+        }
+        return fallback;
+    };
+    auto parse_vec2 = [](const Variant &v, const godot::Vector2 &fallback) -> godot::Vector2 {
+        if (v.get_type() == Variant::VECTOR2) return (godot::Vector2)v;
+        if (v.get_type() == Variant::ARRAY) {
+            const Array a = v;
+            if (a.size() >= 2) return godot::Vector2((double)a[0], (double)a[1]);
+        }
+        return fallback;
+    };
+    team.color1 = to_blunted(parse_vec3(value_or(source, "color1"), godot::Vector3(0.0, 0.0, 0.0)));
+    team.color2 = to_blunted(parse_vec3(value_or(source, "color2"), godot::Vector3(1.0, 1.0, 1.0)));
 
     const Variant formation_value = value_or(source, "formation");
     if (formation_value.get_type() != Variant::ARRAY) {
@@ -211,9 +237,9 @@ bool read_package_team(const Dictionary &source, TeamDataRaw &team, String &erro
         FormationEntry entry;
         entry.role = GetRoleFromString(to_std_string(value_or(slot, "role", "CM")));
         entry.databasePosition = to_blunted_plane(
-            (Vector2)value_or(slot, "database_position", Vector2(0.0, 0.0)));
+            parse_vec2(value_or(slot, "database_position"), Vector2(0.0, 0.0)));
         entry.position = to_blunted_plane(
-            (Vector2)value_or(slot, "position", Vector2(0.0, 0.0)));
+            parse_vec2(value_or(slot, "position"), Vector2(0.0, 0.0)));
         team.formation.push_back(entry);
     }
 
@@ -398,6 +424,7 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("debug_force_game_over"), &GpfRuntimeNode::debug_force_game_over);
     ClassDB::bind_method(D_METHOD("debug_skip_to_period_end"), &GpfRuntimeNode::debug_skip_to_period_end);
     ClassDB::bind_method(D_METHOD("debug_get_iterations"), &GpfRuntimeNode::debug_get_iterations);
+    ClassDB::bind_method(D_METHOD("debug_get_animation_hash"), &GpfRuntimeNode::debug_get_animation_hash);
 
     ADD_PROPERTY(PropertyInfo(Variant::STRING, "data_root"), "set_data_root", "get_data_root");
     ADD_PROPERTY(PropertyInfo(Variant::INT, "seed"), "set_seed", "get_seed");
@@ -744,7 +771,7 @@ void GpfRuntimeNode::silence_audio_voices() {
 }
 
 void GpfRuntimeNode::refresh_human_controllers() {
-    if (!runtime_ready || !menuTask || !match) {
+    if (!runtime_ready || !sessionState || !match) {
         return;
     }
     // Network sides are authoritative on the host (NetMatchSession).
@@ -768,7 +795,7 @@ bool GpfRuntimeNode::is_net_client() const {
 }
 
 bool GpfRuntimeNode::net_host(int port, const String &name) {
-    if (!runtime_ready || !menuTask) {
+    if (!runtime_ready || !sessionState) {
         last_error = "net_host called before the runtime started";
         UtilityFunctions::printerr(last_error);
         return false;
@@ -784,7 +811,7 @@ bool GpfRuntimeNode::net_host(int port, const String &name) {
         return false;
     }
 
-    boost::shared_ptr<NetServer> server(new NetServer((uint16_t)port));
+    std::shared_ptr<NetServer> server(new NetServer((uint16_t)port));
     if (!server->Start()) {
         last_error = "could not bind port " + String::num_int64(port);
         UtilityFunctions::printerr(last_error);
@@ -795,14 +822,14 @@ bool GpfRuntimeNode::net_host(int port, const String &name) {
 
     net_server = server;
     net_client.reset();
-    menuTask->SetNetClient(boost::shared_ptr<NetClient>());
-    menuTask->SetNetServer(server);
+    sessionState->SetNetClient(std::shared_ptr<NetClient>());
+    sessionState->SetNetServer(server);
     last_error = "";
     return true;
 }
 
 bool GpfRuntimeNode::net_join(const String &address, int port, const String &name) {
-    if (!runtime_ready || !menuTask) {
+    if (!runtime_ready || !sessionState) {
         last_error = "net_join called before the runtime started";
         UtilityFunctions::printerr(last_error);
         return false;
@@ -823,7 +850,7 @@ bool GpfRuntimeNode::net_join(const String &address, int port, const String &nam
         return false;
     }
 
-    boost::shared_ptr<NetClient> client(new NetClient());
+    std::shared_ptr<NetClient> client(new NetClient());
     client->SetPlayerName(to_std_string(name.is_empty() ? String("Player") : name));
     if (!client->Connect(NetAddress(to_std_string(address), (uint16_t)port))) {
         last_error = "could not start the network client";
@@ -833,8 +860,8 @@ bool GpfRuntimeNode::net_join(const String &address, int port, const String &nam
 
     net_client = client;
     net_server.reset();
-    menuTask->SetNetServer(boost::shared_ptr<NetServer>());
-    menuTask->SetNetClient(client);
+    sessionState->SetNetServer(std::shared_ptr<NetServer>());
+    sessionState->SetNetClient(client);
     last_error = "";
     return true;
 }
@@ -852,9 +879,9 @@ bool GpfRuntimeNode::net_leave() {
         net_client->Disconnect();
         net_client.reset();
     }
-    if (menuTask) {
-        menuTask->SetNetServer(boost::shared_ptr<NetServer>());
-        menuTask->SetNetClient(boost::shared_ptr<NetClient>());
+    if (sessionState) {
+        sessionState->SetNetServer(std::shared_ptr<NetServer>());
+        sessionState->SetNetClient(std::shared_ptr<NetClient>());
     }
     last_error = "";
     return was_active;
@@ -865,7 +892,7 @@ Dictionary GpfRuntimeNode::net_lobby() {
     // queued plan edits here so pre-match swaps/schemes/roles apply and relay.
     // Wait until the pre-match MatchData exists, otherwise an early poll would
     // consume a queued swap with nowhere to apply it.
-    if (menuTask && menuTask->GetMatchData()) menuTask->ProcessNetworkPlanEditsNow();
+    if (sessionState && sessionState->GetMatchData()) sessionState->ProcessNetworkPlanEditsNow();
     Dictionary result;
     const bool host = net_server != nullptr;
     const bool client = net_client != nullptr;
@@ -1078,7 +1105,7 @@ bool GpfRuntimeNode::net_action(const Variant &action_type, int side, int value,
 }
 
 bool GpfRuntimeNode::net_commit_plan(int team_id, const PackedInt32Array &ops) {
-    if (!runtime_ready || !menuTask || team_id < 0 || team_id > 1) {
+    if (!runtime_ready || !sessionState || team_id < 0 || team_id > 1) {
         return false;
     }
     if (ops.size() % 3 != 0) {
@@ -1103,16 +1130,16 @@ bool GpfRuntimeNode::net_commit_plan(int team_id, const PackedInt32Array &ops) {
         return true;
     }
     if (net_server) {
-        menuTask->CommitPlanFromHost(team_id, commit.ops);
+        sessionState->CommitPlanFromHost(team_id, commit.ops);
         return true;
     }
     // Offline match: the same net plan, applied locally (no peers to relay).
-    menuTask->CommitPlanLocal(team_id, commit.ops);
+    sessionState->CommitPlanLocal(team_id, commit.ops);
     return true;
 }
 
 bool GpfRuntimeNode::net_start() {
-    if (!runtime_ready || !menuTask || !gameTask) {
+    if (!runtime_ready || !sessionState || !gameTask) {
         last_error = "net_start called before the runtime started";
         UtilityFunctions::printerr(last_error);
         return false;
@@ -1157,7 +1184,7 @@ bool GpfRuntimeNode::net_start() {
     WriteMatchSetup(buffer, setup);
     net_server->BroadcastMessage(e_NetMessage_MatchSetup, buffer);
 
-    menuTask->SetTeamIDs(std::to_string(setup.teamId[0]), std::to_string(setup.teamId[1]));
+    sessionState->SetTeamIDs(std::to_string(setup.teamId[0]), std::to_string(setup.teamId[1]));
     if (!start_match()) {
         return false;
     }
@@ -1181,7 +1208,7 @@ Dictionary GpfRuntimeNode::net_take_match_setup() {
 }
 
 bool GpfRuntimeNode::net_side_select_open() {
-    if (!runtime_ready || !menuTask || !gameTask || !match) {
+    if (!runtime_ready || !sessionState || !gameTask || !match) {
         last_error = "net_side_select_open called before the match started";
         UtilityFunctions::printerr(last_error);
         return false;
@@ -1201,7 +1228,7 @@ bool GpfRuntimeNode::net_side_select_open() {
 }
 
 bool GpfRuntimeNode::net_side_select_commit() {
-    if (!runtime_ready || !menuTask || !gameTask || !match) {
+    if (!runtime_ready || !sessionState || !gameTask || !match) {
         last_error = "net_side_select_commit called before the match started";
         UtilityFunctions::printerr(last_error);
         return false;
@@ -1219,7 +1246,7 @@ bool GpfRuntimeNode::net_side_select_commit() {
 }
 
 bool GpfRuntimeNode::net_side_select_cancel() {
-    if (!runtime_ready || !menuTask || !gameTask || !match) {
+    if (!runtime_ready || !sessionState || !gameTask || !match) {
         last_error = "net_side_select_cancel called before the match started";
         UtilityFunctions::printerr(last_error);
         return false;
@@ -1306,12 +1333,12 @@ void GpfRuntimeNode::clear_prematch_plan_data() {
     if (!prematch_plan_data) return;
     delete prematch_plan_data;
     prematch_plan_data = nullptr;
-    if (menuTask) menuTask->SetMatchData(0);
+    if (sessionState) sessionState->SetMatchData(0);
 }
 
 
 void GpfRuntimeNode::ensure_prematch_plan_data() {
-    if (!menuTask || match || !match_package_ready) return;
+    if (!sessionState || match || !match_package_ready) return;
     if (prematch_plan_data) {
         // Keep plan edits when the shell re-sets the same fixture (network
         // start sends the package again). Replace only on a different fixture.
@@ -1330,7 +1357,7 @@ void GpfRuntimeNode::ensure_prematch_plan_data() {
         }
     }
     prematch_plan_data = data;
-    menuTask->SetMatchData(data);
+    sessionState->SetMatchData(data);
 }
 
 
@@ -1362,25 +1389,36 @@ bool GpfRuntimeNode::start_runtime() {
     last_error = "";
     String root = data_root;
     if (root.is_empty()) {
-        root = OS::get_singleton()->get_environment("GPF_DATA_ROOT");
+        root = OS::get_singleton()->get_environment("GPF_CORE_DATA_ROOT");
     }
     if (root.is_empty()) {
-        root = "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data";
-    }
-    std::filesystem::path data_path(root.utf8().get_data());
-    if (!is_nonempty_file(data_path / "databases" / "default" / "open_football.sqlite") &&
-        !is_nonempty_file(data_path / "databases" / "default" / "database.sqlite")) {
-        runtime_failed = true;
-        last_error = "GPF data root not found: " + root;
-        UtilityFunctions::printerr(last_error);
-        return false;
+        root = "res://gpf_data";
     }
 
-    std::error_code ec;
-    std::filesystem::current_path(data_path, ec);
-    if (ec) {
+    String vfs_error;
+    bool vfs_ok = open_football::install_godot_vfs(root, vfs_error);
+    if (!vfs_ok) {
+        // Standalone fallback: look for gpf_data next to the executable.
+        if (OS *os = OS::get_singleton()) {
+            const String exe_dir = os->get_executable_path().get_base_dir();
+            if (!exe_dir.is_empty()) {
+                const String exe_candidate = exe_dir.path_join("gpf_data");
+                String fallback_error;
+                if (open_football::install_godot_vfs(exe_candidate, fallback_error)) {
+                    root = exe_candidate;
+                    vfs_ok = true;
+                }
+            }
+        }
+    }
+    if (!vfs_ok ||
+        !blunted::GetVfs().file_exists("football.config") ||
+        !blunted::GetVfs().file_exists("media/animations/base.anim.util")) {
         runtime_failed = true;
-        last_error = "cannot chdir to GPF data root: " + root;
+        last_error = "GPF core data root not found (missing football.config or media/animations/base.anim.util): " + root;
+        if (!vfs_error.is_empty()) {
+            last_error += String(" (") + vfs_error + String(")");
+        }
         UtilityFunctions::printerr(last_error);
         return false;
     }
@@ -1420,25 +1458,14 @@ bool GpfRuntimeNode::start_runtime() {
         return false;
     }
 
-    gameTask = boost::shared_ptr<GameTask>(new GameTask());
+    gameTask = std::shared_ptr<GameTask>(new GameTask());
+    sessionState = std::shared_ptr<GpfSessionState>(new GpfSessionState());
 
-    std::string font_file = config->Get("font_filename", "media/fonts/alegreya/AlegreyaSansSC-ExtraBold.ttf");
-    TTF_Font *font = TTF_OpenFont(font_file.c_str(), 32);
-    if (!font) {
-        runtime_failed = true;
-        last_error = "cannot open GPF font: " + String(font_file.c_str());
-        UtilityFunctions::printerr(last_error);
-        return false;
-    }
-    TTF_Font *outline = TTF_OpenFont(font_file.c_str(), 32);
-    TTF_SetFontOutline(outline, 2);
-    menuTask = boost::shared_ptr<MenuTask>(new MenuTask(5.0f / 4.0f, 0, font, outline));
-
-    boost::shared_ptr<TaskSequence> game_sequence(new TaskSequence("game", 10, false));
-    game_sequence->AddUserTaskEntry(menuTask, e_TaskPhase_Get);
+    std::shared_ptr<TaskSequence> game_sequence(new TaskSequence("game", 10, false));
+    game_sequence->AddUserTaskEntry(gameTask, e_TaskPhase_Get);
     GetScheduler()->RegisterTaskSequence(game_sequence);
 
-    menuTask->SetTeamIDs("3", "8");
+    sessionState->SetTeamIDs("3", "8");
     runtime_ready = true;
     ensure_prematch_plan_data();
 
@@ -1475,7 +1502,7 @@ bool GpfRuntimeNode::start_match() {
 }
 
 bool GpfRuntimeNode::start_match_prepare() {
-    if (!runtime_ready || !gameTask || !menuTask) {
+    if (!runtime_ready || !gameTask || !sessionState) {
         return false;
     }
     // Starting a second match on top of a live one would trip GameTask's
@@ -1515,7 +1542,7 @@ bool GpfRuntimeNode::start_match_prepare() {
 
     // Everything the match needs is in the package: construct the match model
     // straight from it (no database queries).
-    menuTask->SetTeamIDs(std::to_string(match_package[0].databaseID),
+    sessionState->SetTeamIDs(std::to_string(match_package[0].databaseID),
                          std::to_string(match_package[1].databaseID));
     // Reuse the hub's pre-match MatchData so lineup / scheme / role edits (and
     // network plan swaps already applied to it) carry into the match. Build a
@@ -1533,16 +1560,10 @@ bool GpfRuntimeNode::start_match_prepare() {
             }
         }
     }
-    menuTask->SetMatchData(match_data);
+    sessionState->SetMatchData(match_data);
     UtilityFunctions::print("GpfRuntimeNode: match built from package: ",
         String::utf8(match_package[0].name.c_str()), " vs ",
         String::utf8(match_package[1].name.c_str()));
-
-    // Match's constructor assumes the most recently created page is its
-    // LoadingMatchPage and closes it; create a fresh one for every match.
-    Properties loading_props;
-    menuTask->GetWindowManager()->GetPageFactory()->CreatePage(
-        (int)e_PageID_LoadingMatch, loading_props, 0);
 
     // The match reads the queued fixture in its constructor, so set it last.
     // It is re-applied every tick too: the original menu pages clear this
@@ -1551,7 +1572,7 @@ bool GpfRuntimeNode::start_match_prepare() {
     // lobby devices in NetMatchSession::StartMatch, while a thin client keeps
     // none (the host is authoritative).
     if (is_net_active()) {
-        menuTask->ClearControllerSetup();
+        sessionState->ClearControllerSetup();
     }
     apply_controller_setup();
 
@@ -1682,6 +1703,7 @@ bool GpfRuntimeNode::start_match_finalize() {
     goal_nets_ready = true;
 
     match->SetPresentationClock(true, TICK_MS, TICK_MS);
+    blunted::randomize(seed);
     if (using_godot_audio) {
         drain_audio_commands();
     }
@@ -1725,7 +1747,7 @@ bool GpfRuntimeNode::restart_match() {
 }
 
 void GpfRuntimeNode::apply_controller_setup() {
-    if (!runtime_ready || !menuTask) {
+    if (!runtime_ready || !sessionState) {
         return;
     }
     // A thin client has no local gamers, but it still samples its own pad for
@@ -1740,7 +1762,6 @@ void GpfRuntimeNode::apply_controller_setup() {
                 SideSelection keyboard;
                 keyboard.controllerID = 0;
                 keyboard.joystickID = 0;
-                keyboard.controllerImage = 0;
                 keyboard.side = -1;
                 keyboard.confirmed = true;
                 sides.push_back(keyboard);
@@ -1750,15 +1771,14 @@ void GpfRuntimeNode::apply_controller_setup() {
                 const ShellController &entry = shell_controllers[i];
                 SideSelection selection;
                 selection.controllerID = (int)i;
-                selection.joystickID = (SDL_JoystickID)entry.stable_id;
-                selection.controllerImage = 0;
+                selection.joystickID = (blunted::GpfJoystickId)entry.stable_id;
                 selection.side = entry.side;
                 selection.confirmed = true;
                 sides.push_back(selection);
             }
         }
     }
-    menuTask->SetControllerSetup(sides);
+    sessionState->SetControllerSetup(sides);
 }
 
 void GpfRuntimeNode::step_one_tick() {
@@ -1786,7 +1806,7 @@ void GpfRuntimeNode::step_one_tick() {
     gameTask->ProcessPhase();
     // The menu task is not ticking during a match, so drain queued in-match
     // plan commits/broadcasts on the game thread here.
-    if (menuTask) menuTask->ProcessNetworkPlanEditsNow();
+    if (sessionState) sessionState->ProcessNetworkPlanEditsNow();
     // F2 debug, matching Match::Process: keep the non-human outfield team
     // parked off the pitch for every processed tick while the toggle is on.
     if (park_opponents && !match->GetPause()) {
@@ -1889,11 +1909,11 @@ int GpfRuntimeNode::get_tick() const {
 }
 
 int GpfRuntimeNode::debug_get_scene_object_count() const {
-    boost::shared_ptr<blunted::Scene3D> scene = GetScene3D();
+    std::shared_ptr<blunted::Scene3D> scene = GetScene3D();
     if (!scene) {
         return -1;
     }
-    std::list<boost::intrusive_ptr<blunted::Object> > objects;
+    std::list<blunted::IntrusivePtr<blunted::Object> > objects;
     scene->GetObjects(objects);
     return (int)objects.size();
 }
@@ -2212,10 +2232,10 @@ Array GpfRuntimeNode::debug_get_formation(int team_id) const {
 
 Dictionary GpfRuntimeNode::debug_get_plan(int team_id) const {
     Dictionary result;
-    if (!menuTask || team_id < 0 || team_id > 1) {
+    if (!sessionState || team_id < 0 || team_id > 1) {
         return result;
     }
-    MatchData *data = menuTask->GetMatchData();
+    MatchData *data = sessionState->GetMatchData();
     if (!data) {
         return result;
     }
@@ -2515,7 +2535,7 @@ Dictionary GpfRuntimeNode::get_snapshot() const {
     // parsing and no host-only branch. A hidden card sits at (0, 0, -10).
     Dictionary referee_cards;
     Officials *officials = match->GetOfficials();
-    boost::intrusive_ptr<blunted::Geometry> card_geoms[2] = {
+    blunted::IntrusivePtr<blunted::Geometry> card_geoms[2] = {
         officials ? officials->GetYellowCardGeom() : nullptr,
         officials ? officials->GetRedCardGeom() : nullptr,
     };
@@ -2636,7 +2656,7 @@ Dictionary GpfRuntimeNode::get_snapshot() const {
     result["shootout_goal_x"] = match->GetShootoutGoalX();
     result["shootout_order_pending"] = match->IsShootoutOrderPending();
 
-    boost::intrusive_ptr<blunted::Geometry> ball_geom = match->GetBall()->GetBallGeom();
+    blunted::IntrusivePtr<blunted::Geometry> ball_geom = match->GetBall()->GetBallGeom();
     result["ball_pos"] = to_godot(ball_geom->GetDerivedPosition());
     result["ball_rot"] = to_godot(ball_geom->GetDerivedRotation());
     result["ball_vel"] = to_godot(match->GetBall()->GetMovement());
@@ -3088,8 +3108,8 @@ bool GpfRuntimeNode::swap_squad_players(int team_id, int first_player_id, int se
 
 PackedInt32Array GpfRuntimeNode::debug_get_plan_order(int team_id) {
     PackedInt32Array result;
-    if (!menuTask || team_id < 0 || team_id > 1) return result;
-    MatchData *data = menuTask->GetMatchData();
+    if (!sessionState || team_id < 0 || team_id > 1) return result;
+    MatchData *data = sessionState->GetMatchData();
     if (!data) return result;
     TeamData *team = data->GetTeamData(team_id);
     if (!team) return result;
@@ -3176,36 +3196,15 @@ int GpfRuntimeNode::register_gamepad(int godot_device_id) {
         return found->second;
     }
 
-    // Extension-owned virtual joystick: the original runtime already knows how
-    // to enumerate SDL gamepads, so no GameplayFootball source change is needed.
-    SDL_VirtualJoystickDesc desc;
-    SDL_INIT_INTERFACE(&desc);
-    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
-    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
-    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
-    desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1u;
-    desc.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1u;
-    desc.vendor_id = 0x1209;
-    desc.product_id = 0x0001;
-    desc.name = "OpenFootball Shell Gamepad";
-    const SDL_JoystickID virtual_id = SDL_AttachVirtualJoystick(&desc);
+    // Register a virtual gamepad directly in UserEventManager and sync HIDGamepad wrappers.
+    const blunted::GpfJoystickId virtual_id =
+        UserEventManager::GetInstance().RegisterVirtualGamepad("OpenFootball Shell Gamepad");
     if (virtual_id == 0) {
-        last_error = "SDL_AttachVirtualJoystick failed: ";
-        last_error += String(SDL_GetError());
+        last_error = "RegisterVirtualGamepad failed: maximum gamepad slots reached";
         UtilityFunctions::printerr(last_error);
         return -1;
     }
     gamepad_virtual_ids[godot_device_id] = (int)virtual_id;
-
-    // The original input manager rescans on SDL's gamepad-added event; then
-    // RefreshGamepads creates the HIDGamepad wrapper. Do both immediately: the
-    // match reads its controllers on construction, not on the next game tick.
-    SDL_UpdateJoysticks();
-    SDL_Event event;
-    SDL_zero(event);
-    event.type = SDL_EVENT_GAMEPAD_ADDED;
-    event.gdevice.which = virtual_id;
-    UserEventManager::GetInstance().InputSDLEvent(event);
     RefreshGamepads();
     return (int)virtual_id;
 }
@@ -3260,35 +3259,17 @@ Array GpfRuntimeNode::get_controller_setup() const {
 }
 
 void GpfRuntimeNode::set_gamepad_button(int slot, int button, bool pressed) {
-    if (!runtime_ready || slot <= 0 || button < 0 || button >= SDL_GAMEPAD_BUTTON_COUNT) {
+    if (!runtime_ready || slot <= 0 || button < 0 || button >= blunted::GPF_GAMEPAD_BUTTON_COUNT) {
         return;
     }
-    // Feed the original input manager through its public SDL event path, exactly
-    // like a real gamepad event. `slot` here is the virtual joystick id.
-    SDL_Event event;
-    SDL_zero(event);
-    event.type = pressed ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_GAMEPAD_BUTTON_UP;
-    event.gbutton.which = (SDL_JoystickID)slot;
-    event.gbutton.button = (Uint8)button;
-    event.gbutton.down = pressed;
-    UserEventManager::GetInstance().InputSDLEvent(event);
+    UserEventManager::GetInstance().SetJoyButtonStateById((blunted::GpfJoystickId)slot, button, pressed);
 }
 
 void GpfRuntimeNode::set_gamepad_axis(int slot, int axis, double value) {
-    if (!runtime_ready || slot <= 0 || axis < 0 || axis >= SDL_GAMEPAD_AXIS_COUNT) {
+    if (!runtime_ready || slot <= 0 || axis < 0 || axis >= blunted::GPF_GAMEPAD_AXIS_COUNT) {
         return;
     }
-    const bool trigger = axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ||
-                         axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
-    const double clamped = trigger ? std::clamp(value, 0.0, 1.0)
-                                   : std::clamp(value, -1.0, 1.0);
-    SDL_Event event;
-    SDL_zero(event);
-    event.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
-    event.gaxis.which = (SDL_JoystickID)slot;
-    event.gaxis.axis = (Uint8)axis;
-    event.gaxis.value = (Sint16)std::lround(clamped * 32767.0);
-    UserEventManager::GetInstance().InputSDLEvent(event);
+    UserEventManager::GetInstance().SetJoyAxisStateById((blunted::GpfJoystickId)slot, axis, (float)value);
 }
 
 void GpfRuntimeNode::debug_set_ball(const Vector3 &position, const Vector3 &momentum) {
@@ -3536,6 +3517,10 @@ bool GpfRuntimeNode::debug_skip_to_period_end() {
     return true;
 }
 
+String GpfRuntimeNode::debug_get_animation_hash() const {
+    return String(NetGetAnimationHash().c_str());
+}
+
 // Module-shutdown hook (register_types.cpp): stop the original runtime once at
 // process teardown. Never call this from the node: the runtime is one-shot and
 // a rematch reuses it.
@@ -3548,8 +3533,8 @@ void open_football_shutdown_runtime() {
     // globals (a live Match included) while the managers and systems their
     // destructors reach into are still alive. Releasing them later, during CRT
     // teardown after blunted::Exit(), faults when a match was left running.
-    gameTask.reset();  // GameTask::Exit() stops the match and menu scene
-    menuTask.reset();
+    gameTask.reset();  // GameTask::Exit() stops the match
+    sessionState.reset();
     if (greenPilon) { greenPilon->Exit(); greenPilon.reset(); }
     if (bluePilon) { bluePilon->Exit(); bluePilon.reset(); }
     if (yellowPilon) { yellowPilon->Exit(); yellowPilon.reset(); }
@@ -3557,8 +3542,6 @@ void open_football_shutdown_runtime() {
     if (smallDebugCircle1) { smallDebugCircle1->Exit(); smallDebugCircle1.reset(); }
     if (smallDebugCircle2) { smallDebugCircle2->Exit(); smallDebugCircle2.reset(); }
     if (largeDebugCircle) { largeDebugCircle->Exit(); largeDebugCircle.reset(); }
-    debugImage.reset();
-    debugOverlay.reset();
     scene2D.reset();
     scene3D.reset();
     ShutdownGameContext();  // controllers, config, db
@@ -3566,6 +3549,7 @@ void open_football_shutdown_runtime() {
     // renderer and audio threads are joined and TTF/SDL quit. It sleeps 1 s
     // before destroying the environment manager; acceptable once, at exit.
     blunted::Exit();
+    open_football::clear_godot_vfs();
     blunted::AudioSystem::SetCustomRendererFactory(nullptr);
     GodotAudioBridge::clear();
 }

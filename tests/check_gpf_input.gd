@@ -5,7 +5,7 @@ extends SceneTree
 #
 # Run:  godot --headless --path . -s res://tests/check_gpf_input.gd
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/open_football_career/data"
+const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 
 const HOME_ID := 4941
@@ -41,7 +41,6 @@ func _init() -> void:
 		return
 	runtime.set("manual_step", true)
 	runtime.set("human_control", true)
-	runtime.set("data_root", DATA_ROOT)
 	if not bool(runtime.set_match_package(package)):
 		print("CHECK FAIL: set_match_package failed: ", runtime.get_last_error())
 		quit(1)

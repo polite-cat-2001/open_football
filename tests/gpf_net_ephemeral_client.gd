@@ -80,14 +80,12 @@ func _run(address: String, port: int, patch_dir: String) -> bool:
 	SettingsStore.reset_for_tests()
 	SettingsStore.set_net_use_host_assets("auto")
 
-	var data_root := TeamCatalog.new().resolve_data_root()
 	runtime = ClassDB.instantiate("GpfRuntimeNode")
 	if not _check(runtime != null, "GpfRuntimeNode instantiated"):
 		return false
 	runtime.set("manual_step", true)
 	runtime.set("human_control", false)
 	runtime.set("auto_start_match", false)
-	runtime.set("data_root", data_root)
 	get_root().add_child(runtime)
 	runtime.start_runtime_now()
 	if not _check(bool(runtime.is_runtime_ready()), "client runtime ready"):
