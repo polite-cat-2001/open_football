@@ -14,10 +14,6 @@ signal close_requested
 signal lineup_changed
 signal ready_changed(team_id: int, ready: bool)
 
-const MENU_FONT := preload("res://assets/ui/fonts/AlegreyaSansSC-ExtraBold.ttf")
-const FONT_HEAD := preload("res://assets/ui/fonts/BarlowCondensed-Bold.ttf")
-const FONT_HEAD_X := preload("res://assets/ui/fonts/BarlowCondensed-ExtraBold.ttf")
-const FONT_BODY := preload("res://assets/ui/fonts/Inter-Variable.ttf")
 const HINTS_SCENE := preload("res://scenes/ui/ui_hints_bar.tscn")
 
 # Career prototype theme (web/src/styles/theme.css + squad*.css).
@@ -248,11 +244,11 @@ class GamePlanPitch extends Control:
 			var rating_size := maxi(16, int(photo.size.y * 0.46))
 			var role_color := BenchCard._pos_color(role)
 			var rating_color := C_FOCUS_INK
-			draw_string(FONT_BODY, Vector2(role_rect.position.x + 2.0,
+			draw_string(UiTheme.inter(500), Vector2(role_rect.position.x + 2.0,
 				role_rect.position.y + role_rect.size.y * 0.76), role,
 				HORIZONTAL_ALIGNMENT_LEFT, role_rect.size.x * 0.62, role_size, role_color)
 			if rating >= 0:
-				draw_string(FONT_HEAD, Vector2(role_rect.position.x + role_rect.size.x * 0.60,
+				draw_string(UiTheme.barlow(700), Vector2(role_rect.position.x + role_rect.size.x * 0.60,
 					role_rect.position.y + role_rect.size.y * 0.80), str(rating),
 					HORIZONTAL_ALIGNMENT_RIGHT, role_rect.size.x * 0.38, rating_size, rating_color)
 
@@ -260,11 +256,11 @@ class GamePlanPitch extends Control:
 				+ GpfGamePlan._pending_suffix(entry)
 			var name_size := maxi(14, int(photo.size.y * 0.40))
 			var name_color := C_MARK if focused else C_FOCUS_INK
-			draw_string(FONT_HEAD, Vector2(name_rect.position.x + 1.0,
+			draw_string(UiTheme.barlow(700), Vector2(name_rect.position.x + 1.0,
 				name_rect.position.y + name_rect.size.y * 0.82 + 1.0), name,
 				HORIZONTAL_ALIGNMENT_CENTER, name_rect.size.x - 2.0, name_size,
 				Color(0, 0, 0, 0.65))
-			draw_string(FONT_HEAD, Vector2(name_rect.position.x,
+			draw_string(UiTheme.barlow(700), Vector2(name_rect.position.x,
 				name_rect.position.y + name_rect.size.y * 0.82), name,
 				HORIZONTAL_ALIGNMENT_CENTER, name_rect.size.x, name_size, name_color)
 
@@ -432,7 +428,7 @@ class GamePlanPitch extends Control:
 			Color(1.0, 1.0, 1.0, 0.22), 1.0, true)
 
 		var ovr_size := maxi(11, int(round(h * 0.175)))
-		draw_string(FONT_HEAD, Vector2(rect.position.x, rect.position.y + h * 0.245),
+		draw_string(UiTheme.barlow(700), Vector2(rect.position.x, rect.position.y + h * 0.245),
 			"OVR", HORIZONTAL_ALIGNMENT_CENTER, w, ovr_size, C_FOCUS_INK)
 
 		var delta_text := ""
@@ -441,14 +437,14 @@ class GamePlanPitch extends Control:
 		elif strength_delta < 0:
 			delta_text = "%d" % strength_delta
 		if delta_text.is_empty():
-			draw_string(FONT_HEAD_X, Vector2(rect.position.x, rect.position.y + h * 0.72),
+			draw_string(UiTheme.barlow(800), Vector2(rect.position.x, rect.position.y + h * 0.72),
 				str(strength), HORIZONTAL_ALIGNMENT_CENTER, w,
 				maxi(22, int(round(h * 0.43))), C_INK)
 		else:
-			draw_string(FONT_HEAD_X, Vector2(rect.position.x, rect.position.y + h * 0.64),
+			draw_string(UiTheme.barlow(800), Vector2(rect.position.x, rect.position.y + h * 0.64),
 				str(strength), HORIZONTAL_ALIGNMENT_CENTER, w,
 				maxi(20, int(round(h * 0.36))), C_INK)
-			draw_string(FONT_HEAD, Vector2(rect.position.x, rect.position.y + h * 0.85),
+			draw_string(UiTheme.barlow(700), Vector2(rect.position.x, rect.position.y + h * 0.85),
 				delta_text, HORIZONTAL_ALIGNMENT_CENTER, w,
 				maxi(11, int(round(h * 0.19))),
 				C_WIN if strength_delta > 0 else C_LOSS)
@@ -583,11 +579,11 @@ class GamePlanHeader extends Control:
 		var rating_text := "—" if rating < 0 else str(rating)
 		var rating_size := maxi(24, int(rect.size.y * 0.30))
 		var align := HORIZONTAL_ALIGNMENT_RIGHT if mirrored else HORIZONTAL_ALIGNMENT_LEFT
-		draw_string(FONT_HEAD, Vector2(text_x, content_top + photo_h * 0.36),
+		draw_string(UiTheme.barlow(700), Vector2(text_x, content_top + photo_h * 0.36),
 			name, align, text_w, name_size, C_FOCUS_INK)
-		draw_string(FONT_HEAD, Vector2(text_x, content_top + photo_h * 0.74),
+		draw_string(UiTheme.barlow(700), Vector2(text_x, content_top + photo_h * 0.74),
 			rating_text, align, text_w, rating_size, C_FOCUS_INK)
-		draw_string(FONT_BODY, Vector2(text_x, content_top + photo_h * 0.96),
+		draw_string(UiTheme.inter(500), Vector2(text_x, content_top + photo_h * 0.96),
 			str(data.get("role", "")), align, text_w,
 			maxi(12, int(rect.size.y * 0.14)), C_FOCUS_INK2)
 
@@ -637,7 +633,7 @@ class GamePlanHeader extends Control:
 			var angle := -PI * 0.5 + TAU * float(index) / float(RADAR_AXES.size())
 			var direction := Vector2(cos(angle), sin(angle))
 			var label_pos := center + direction * (radius + 9.0)
-			draw_string(FONT_BODY, label_pos + Vector2(-30.0, label_size * 0.34),
+			draw_string(UiTheme.inter(500), label_pos + Vector2(-30.0, label_size * 0.34),
 				str(RADAR_AXES[index]["label"]), HORIZONTAL_ALIGNMENT_CENTER,
 				60.0, label_size, C_FOCUS_INK2)
 
@@ -692,7 +688,7 @@ class GamePlanDetails extends Control:
 		draw_rect(Rect2(Vector2.ZERO, area), Color(C_TILE.r, C_TILE.g, C_TILE.b, 1.0), true)
 		var pad := maxf(12.0, area.y * 0.035)
 		var title_h := maxf(24.0, area.y * 0.040)
-		draw_string(FONT_HEAD, Vector2(pad, pad + title_h * 0.78),
+		draw_string(UiTheme.barlow(700), Vector2(pad, pad + title_h * 0.78),
 			"%s  ·  %d/%d" % [PAGES[page], page + 1, PAGES.size()],
 			HORIZONTAL_ALIGNMENT_LEFT, area.x - pad * 2.0,
 			maxi(16, int(title_h * 0.78)), C_INK)
@@ -707,13 +703,13 @@ class GamePlanDetails extends Control:
 			_draw_silhouette(photo)
 		var x := photo.end.x + pad
 		var rating := int(entry.get("rating", -1))
-		draw_string(FONT_HEAD, Vector2(x, content_top + photo_h * 0.55),
+		draw_string(UiTheme.barlow(700), Vector2(x, content_top + photo_h * 0.55),
 			"—" if rating < 0 else str(rating), HORIZONTAL_ALIGNMENT_LEFT,
 			area.x - x - pad, maxi(20, int(photo_h * 0.45)), C_INK)
-		draw_string(FONT_BODY, Vector2(x, content_top + photo_h * 0.78),
+		draw_string(UiTheme.inter(500), Vector2(x, content_top + photo_h * 0.78),
 			str(entry.get("role", "")), HORIZONTAL_ALIGNMENT_LEFT,
 			area.x - x - pad, maxi(10, int(photo_h * 0.20)), C_INK2)
-		draw_string(FONT_HEAD, Vector2(x + photo_w * 0.55, content_top + photo_h * 0.55),
+		draw_string(UiTheme.barlow(700), Vector2(x + photo_w * 0.55, content_top + photo_h * 0.55),
 			str(entry.get("name", "")).to_upper(), HORIZONTAL_ALIGNMENT_LEFT,
 			area.x - x - photo_w * 0.55 - pad, maxi(18, int(photo_h * 0.30)), C_INK)
 
@@ -758,7 +754,7 @@ class GamePlanDetails extends Control:
 			var y := top
 			for group in columns[column]:
 				var label := str(group["label"])
-				draw_string(FONT_BODY, Vector2(pad + col_w * column, y + row_h * 0.8),
+				draw_string(UiTheme.inter(500), Vector2(pad + col_w * column, y + row_h * 0.8),
 					label, HORIZONTAL_ALIGNMENT_LEFT, col_w - 18.0,
 					maxi(9, int(row_h * 0.55)), C_INK2)
 				draw_line(Vector2(pad + col_w * column, y + row_h * 0.95),
@@ -769,10 +765,10 @@ class GamePlanDetails extends Control:
 					var value := _stat_value(stats.get(str(key), 0.0))
 					draw_rect(Rect2(Vector2(pad + col_w * column, y + 1.0),
 						Vector2(34.0, row_h * 0.86)), C_TILE_ALT, true)
-					draw_string(FONT_HEAD, Vector2(pad + col_w * column, y + row_h * 0.72),
+					draw_string(UiTheme.barlow(700), Vector2(pad + col_w * column, y + row_h * 0.72),
 						str(value) if value >= 0 else "—", HORIZONTAL_ALIGNMENT_CENTER, 34.0,
 						maxi(8, int(row_h * 0.55)), C_INK)
-					draw_string(FONT_BODY, Vector2(pad + col_w * column + 42.0, y + row_h * 0.72),
+					draw_string(UiTheme.inter(500), Vector2(pad + col_w * column + 42.0, y + row_h * 0.72),
 						str(STAT_LABELS.get(str(key), key)), HORIZONTAL_ALIGNMENT_LEFT,
 						col_w - 60.0, maxi(8, int(row_h * 0.50)), C_INK2)
 					y += row_h
@@ -821,10 +817,10 @@ class GamePlanDetails extends Control:
 		var width := area.x - pad * 2.0
 		var y := top
 		for row in rows:
-			draw_string(FONT_BODY, Vector2(pad, y + row_h * 0.72), str(row[0]),
+			draw_string(UiTheme.inter(500), Vector2(pad, y + row_h * 0.72), str(row[0]),
 				HORIZONTAL_ALIGNMENT_LEFT, width * 0.55,
 				maxi(10, int(row_h * 0.50)), C_INK2)
-			draw_string(FONT_HEAD, Vector2(pad + width * 0.55, y + row_h * 0.72),
+			draw_string(UiTheme.barlow(700), Vector2(pad + width * 0.55, y + row_h * 0.72),
 				str(row[1]), HORIZONTAL_ALIGNMENT_RIGHT, width * 0.45,
 				maxi(11, int(row_h * 0.55)), C_INK)
 			y += row_h
@@ -906,12 +902,12 @@ class BenchCard extends Control:
 
 		var role := str(entry.get("role", ""))
 		draw_circle(Vector2(pad_l + 5.0, baseline - 4.0), 5.0, _pos_color(role))
-		draw_string(FONT_BODY, Vector2(pad_l + 15.0, baseline), _short_role(role),
+		draw_string(UiTheme.inter(500), Vector2(pad_l + 15.0, baseline), _short_role(role),
 			HORIZONTAL_ALIGNMENT_LEFT, area.x * 0.38,
 			maxi(11, int(area.y * 0.14)), ink2)
 
 		var rating := int(entry.get("rating", -1))
-		draw_string(FONT_HEAD, Vector2(area.x - pad_r - 48.0, baseline),
+		draw_string(UiTheme.barlow(700), Vector2(area.x - pad_r - 48.0, baseline),
 			"—" if rating < 0 else str(rating), HORIZONTAL_ALIGNMENT_RIGHT,
 			48.0, maxi(17, int(area.y * 0.28)), mark)
 
@@ -935,7 +931,7 @@ class BenchCard extends Control:
 		var fatigue := clampi(int(entry.get("fatigue", 100)), 0, 100)
 		GpfGamePlan._draw_fatigue_bar(self, bar, fatigue)
 
-		draw_string(FONT_HEAD, Vector2(pad_l, name_baseline),
+		draw_string(UiTheme.barlow(700), Vector2(pad_l, name_baseline),
 			_short_name(str(entry.get("name", ""))) + GpfGamePlan._pending_suffix(entry),
 			HORIZONTAL_ALIGNMENT_CENTER, area.x - pad_l - pad_r, name_size, mark)
 		if unavailable:
@@ -1019,7 +1015,7 @@ class SchemeCard extends Control:
 			fill = C_FOCUS_FILL
 			ink = C_FOCUS_INK
 		draw_rect(Rect2(Vector2.ZERO, area), fill, true)
-		draw_string(FONT_HEAD, Vector2(8, area.y * 0.15), scheme_name,
+		draw_string(UiTheme.barlow(700), Vector2(8, area.y * 0.15), scheme_name,
 			HORIZONTAL_ALIGNMENT_LEFT, area.x - 16.0, maxi(14, int(area.y * 0.16)),
 			C_MARK if focused else ink)
 		var pitch := Rect2(Vector2(8, area.y * 0.22), Vector2(area.x - 16.0, area.y * 0.66))
@@ -1133,13 +1129,13 @@ class RoleTile extends Control:
 		draw_rect(Rect2(Vector2.ZERO, area), fill, true)
 		draw_rect(Rect2(Vector2.ZERO, area), Color(C_INK, 0.16), false, 1.0)
 		var pad := maxf(6.0, area.y * 0.06)
-		draw_string(FONT_HEAD_X, Vector2(pad, pad + area.y * 0.16), title.to_upper(),
+		draw_string(UiTheme.barlow(800), Vector2(pad, pad + area.y * 0.16), title.to_upper(),
 			HORIZONTAL_ALIGNMENT_CENTER, area.x - pad * 2.0,
 			maxi(15, int(area.y * 0.17)), ink)
 		var glyph_center := Vector2(area.x * 0.5, area.y * 0.48)
 		var glyph := minf(area.x, area.y) * 0.16
 		_draw_glyph(glyph_center, glyph, ink2)
-		draw_string(FONT_HEAD_X, Vector2(pad, area.y - pad * 0.7), player_name.to_upper(),
+		draw_string(UiTheme.barlow(800), Vector2(pad, area.y - pad * 0.7), player_name.to_upper(),
 			HORIZONTAL_ALIGNMENT_CENTER, area.x - pad * 2.0,
 			maxi(15, int(area.y * 0.18)), ink)
 
@@ -1148,7 +1144,7 @@ class RoleTile extends Control:
 			0:
 				draw_rect(Rect2(center - Vector2(size * 0.5, size * 0.5),
 					Vector2(size, size)), color, false, 2.0)
-				draw_string(FONT_HEAD_X, center + Vector2(-size * 0.5, size * 0.34),
+				draw_string(UiTheme.barlow(800), center + Vector2(-size * 0.5, size * 0.34),
 					"C", HORIZONTAL_ALIGNMENT_CENTER, size,
 					maxi(12, int(size * 1.1)), color)
 			1, 2:
@@ -1195,7 +1191,7 @@ class ReadyOverlay extends Control:
 			return
 		if dim:
 			draw_rect(Rect2(Vector2.ZERO, area), Color(0.02, 0.05, 0.04, 0.45), true)
-		var font := FONT_HEAD_X
+		var font := UiTheme.barlow(800)
 		var crest_size := clampf(minf(area.x, area.y) * 0.30, 120.0, 220.0)
 		var crest_rect := Rect2(
 			Vector2(area.x * 0.5 - crest_size * 0.5, area.y * 0.42 - crest_size * 0.5),
@@ -1816,7 +1812,7 @@ func _make_panel(team_id: int) -> Dictionary:
 	scroll.add_child(box)
 	for header_key in ["bench_header", "reserve_header"]:
 		var header_label: Label = panel[header_key]
-		header_label.add_theme_font_override("font", FONT_BODY)
+		header_label.add_theme_font_override("font", UiTheme.inter(500))
 		header_label.add_theme_color_override("font_color", C_INK2)
 		header_label.add_theme_font_size_override("font_size", 18)
 	for grid_key in ["bench_grid", "reserve_grid"]:
@@ -1841,7 +1837,7 @@ func _make_panel(team_id: int) -> Dictionary:
 	box.add_child(panel["reserve_grid"])
 
 	var scheme_header: Label = panel["scheme_header"]
-	scheme_header.add_theme_font_override("font", FONT_BODY)
+	scheme_header.add_theme_font_override("font", UiTheme.inter(500))
 	scheme_header.add_theme_color_override("font_color", C_INK2)
 	scheme_header.add_theme_font_size_override("font_size", 18)
 	scheme_header.text = "FORMATION · 1/2"
@@ -1866,7 +1862,7 @@ func _make_panel(team_id: int) -> Dictionary:
 	drawer.add_child(scheme_rail)
 
 	var role_header: Label = panel["role_header"]
-	role_header.add_theme_font_override("font", FONT_BODY)
+	role_header.add_theme_font_override("font", UiTheme.inter(500))
 	role_header.add_theme_color_override("font_color", C_INK2)
 	role_header.add_theme_font_size_override("font_size", 18)
 	role_header.text = "SET-PIECE TAKERS"

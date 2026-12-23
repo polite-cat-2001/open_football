@@ -321,6 +321,10 @@ const FONT_BARLOW_600 := "res://assets/ui/fonts/BarlowCondensed-SemiBold.ttf"
 const FONT_BARLOW_700 := "res://assets/ui/fonts/BarlowCondensed-Bold.ttf"
 const FONT_BARLOW_800 := "res://assets/ui/fonts/BarlowCondensed-ExtraBold.ttf"
 const FONT_INTER := "res://assets/ui/fonts/Inter-Variable.ttf"
+const FONT_CYRILLIC_CONDENSED := "res://assets/ui/fonts/SofiaSansCondensed-Variable.ttf"
+const FONT_ARABIC := "res://assets/ui/fonts/NotoSansArabicUI-Variable.ttf"
+const FONT_DEVANAGARI := "res://assets/ui/fonts/NotoSansDevanagari-Variable.ttf"
+const FONT_BENGALI := "res://assets/ui/fonts/NotoSansBengali-Variable.ttf"
 
 const SIZE_HERO_TITLE := 64
 const SIZE_WIDE_TITLE := 52

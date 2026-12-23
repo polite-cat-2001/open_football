@@ -87,3 +87,15 @@
 - В оригинале GameplayFootball звуков меню нет: это новые файлы. Играет `scripts/ui/ui_sfx.gd`
   (autoload `UiSfx`) на сигналы `UiNav` и `UiTransition`; громкость идёт через мастер-шину
   Godot, звук матча — отдельно, через OpenAL рантайма.
+
+## Локализация: флаги и дополнительные шрифты (assets/ui/flags/, assets/ui/fonts/)
+
+- **Флаги языков (`assets/ui/flags/*.svg`, 18 файлов 3:2):** `gb`, `es`, `br`, `fr`, `de`, `it`, `ru`, `tr`, `pl`, `nl`, `id`, `vn`, `cn`, `jp`, `kr`, `sa`, `in`, `bd`.
+  Источник: `country-flag-icons` (`github.com/catamphetamine/country-flag-icons`, директория `3x2`), лицензия MIT.
+  Нормализованы до `width="600" height="400"` с сохранением исходного `viewBox` 3:2; импортируются с мипмапами (`mipmaps/generate = true`).
+- **Шрифты fallback-цепочки (SIL Open Font License 1.1, Google Fonts `github.com/google/fonts`):**
+  - `assets/ui/fonts/SofiaSansCondensed-Variable.ttf` (Sofia Sans Condensed, Lettersoup; кириллический condensed fallback для `BarlowCondensed`) — `OFL-SofiaSansCondensed.txt`.
+  - `assets/ui/fonts/NotoSansArabicUI-Variable.ttf` (Noto Sans Arabic UI, Google — UI-метрики высоты строки) — `OFL-NotoSansArabic.txt`.
+  - `assets/ui/fonts/NotoSansDevanagari-Variable.ttf` (Noto Sans Devanagari, Google) — `OFL-NotoSansDevanagari.txt`.
+  - `assets/ui/fonts/NotoSansBengali-Variable.ttf` (Noto Sans Bengali, Google) — `OFL-NotoSansBengali.txt`.
+- Для CJK (`zh-CN`, `ja`, `ko`) используется runtime `SystemFont`-fallback без добавления файлов шрифтов в репозиторий.

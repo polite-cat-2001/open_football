@@ -5,7 +5,7 @@ extends SceneTree
 
 
 func _init() -> void:
-	var theme := UiTheme.build()
+	var theme := UiTheme.build(false)
 	var error := ResourceSaver.save(theme, UiTheme.THEME_PATH)
 	if error != OK:
 		push_error("build_ui_theme: save failed: " + str(error))
