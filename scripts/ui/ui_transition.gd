@@ -29,6 +29,7 @@ class _CrossfadeJob extends RefCounted:
 	var leaving: Control
 	var arriving: Control
 	var extra_leaving: Array = []
+	var extra_leaving_alpha: Array[float] = []
 	var extra_arriving: Array = []
 	var elapsed := 0.0
 	var steps := 0
@@ -253,6 +254,8 @@ func crossfade_controls(leaving: Control, arriving: Control,
 	job.leaving = leaving
 	job.arriving = arriving
 	job.extra_leaving = extra_leaving
+	for extra in extra_leaving:
+		job.extra_leaving_alpha.append(extra.modulate.a if is_instance_valid(extra) else 1.0)
 	job.extra_arriving = extra_arriving
 	if is_instance_valid(leaving):
 		leaving.pivot_offset = leaving.size * 0.5
@@ -343,9 +346,11 @@ func _apply_crossfade_frame(job: _CrossfadeJob) -> void:
 		job.leaving.pivot_offset = job.leaving.size * 0.5
 		job.leaving.modulate.a = a_out
 		job.leaving.scale = Vector2(s_out, s_out)
-	for extra in job.extra_leaving:
+	for ei in job.extra_leaving.size():
+		var extra = job.extra_leaving[ei]
 		if is_instance_valid(extra):
-			extra.modulate.a = a_out
+			var start_a := job.extra_leaving_alpha[ei] if ei < job.extra_leaving_alpha.size() else 1.0
+			extra.modulate.a = start_a * a_out
 
 	if not job.in_emitted and t >= UiTokens.CROSS_IN_DELAY:
 		job.in_emitted = true
@@ -513,9 +518,14 @@ func _run_change(path: String, packed: PackedScene, loading := false) -> void:
 
 	# A synchronous load cannot overlap anything: fade the old content out first
 	# so the player watches the stage instead of a frozen screen while it loads.
-	var target := _current_target()
-	if target != null:
-		await _animate_out(target, LOAD_OUT_TIME)
+	var old_scene := get_tree().current_scene
+	var targets := _scene_targets(old_scene) if old_scene != null else ([] as Array[Control])
+	if not targets.is_empty():
+		await _animate_out_targets(targets, LOAD_OUT_TIME)
+	else:
+		var target := _current_target()
+		if target != null:
+			await _animate_out(target, LOAD_OUT_TIME)
 
 	var next := await _swap_overlap(path, packed, scene, false)
 	if next != null:
@@ -636,6 +646,16 @@ func _crossfade(scene: PackedScene) -> bool:
 	get_tree().current_scene = next
 	old.process_mode = Node.PROCESS_MODE_DISABLED
 	next_stage.visible = false
+	# Ensure the incoming screen renders above any high-z modal or window scrim
+	# on the outgoing scene (e.g. UiModal z=100 / UiModalWindowScrim z=90).
+	var saved_next_z := 0
+	var raised_next_z := false
+	if next is CanvasItem:
+		var next_ci := next as CanvasItem
+		saved_next_z = next_ci.z_index
+		if next_ci.z_index < 200:
+			next_ci.z_index = 200
+			raised_next_z = true
 
 	var old_primary: Control = old_targets[0]
 	var next_primary: Control = next_targets[0]
@@ -651,6 +671,8 @@ func _crossfade(scene: PackedScene) -> bool:
 	# subscreen transitions and never jump after a heavy next._ready() frame.
 	await crossfade_controls(old_primary, next_primary, extra_old, extra_next)
 
+	if raised_next_z and is_instance_valid(next) and next is CanvasItem:
+		(next as CanvasItem).z_index = saved_next_z
 	if is_instance_valid(next_stage):
 		next_stage.visible = true
 	if is_instance_valid(old):
@@ -710,6 +732,21 @@ func _current_target() -> Control:
 	if not targets.is_empty():
 		return targets[0]
 	return scene as Control
+
+
+func _animate_out_targets(targets: Array[Control], duration := OUT_TIME) -> void:
+	out_started.emit()
+	var primary := targets[0]
+	primary.pivot_offset = primary.size * 0.5
+	var tween := create_tween().set_parallel(true)
+	tween.tween_property(primary, "modulate:a", 0.0, duration) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_property(primary, "scale", Vector2.ONE * SCALE_FROM, duration) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	for index in range(1, targets.size()):
+		tween.tween_property(targets[index], "modulate:a", 0.0, duration) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await tween.finished
 
 
 func _animate_out(target: Control, duration := OUT_TIME) -> void:

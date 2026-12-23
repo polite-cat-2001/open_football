@@ -50,6 +50,8 @@ var _exit_modal: UiModal
 var _exit_modal_open := false
 var _play_modal: UiModal
 var _play_modal_open := false
+var _match_scenes_preloaded := false
+var _prepared_play_ctx: Dictionary = {}
 var _squad_screen: Control
 var _squad_screen_kind := ""
 var _inbox_view: CareerInboxView
@@ -364,6 +366,10 @@ func _apply_snapshot() -> void:
 	next_tile.setup(model)
 	var was_match_day := _match_day
 	_match_day = bool(model.get("match_day", false))
+	if _match_day and not _match_scenes_preloaded and DisplayServer.get_name() != "headless":
+		_match_scenes_preloaded = true
+		ResourceLoader.load_threaded_request(CONTROLLER_SELECT_SCENE, "PackedScene")
+		ResourceLoader.load_threaded_request(NETWORK_HOST_SCENE, "PackedScene")
 	next_tile.visible = not _match_day
 	play_tile.visible = _match_day
 	simulation_tile.visible = _match_day
@@ -2530,9 +2536,11 @@ func _on_play_pressed() -> void:
 	var comp_name := _competition_name(comp_id)
 	var gp := UiNav.using_gamepad()
 	var confirm_key := "A" if gp else "Enter"
-	if DisplayServer.get_name() != "headless":
+	if DisplayServer.get_name() != "headless" and not _match_scenes_preloaded:
+		_match_scenes_preloaded = true
 		ResourceLoader.load_threaded_request(CONTROLLER_SELECT_SCENE, "PackedScene")
 		ResourceLoader.load_threaded_request(NETWORK_HOST_SCENE, "PackedScene")
+	_prepared_play_ctx = {}
 	_play_modal_open = true
 	UiNav.push_modal(_play_modal)
 	_play_modal.open(
@@ -2542,6 +2550,19 @@ func _on_play_pressed() -> void:
 			{"id": "online", "label": "PLAY ONLINE", "key": confirm_key},
 		]
 	)
+	if DisplayServer.get_name() != "headless":
+		call_deferred("_prepare_play_context")
+
+
+func _prepare_play_context() -> void:
+	if not _play_modal_open or not _prepared_play_ctx.is_empty():
+		return
+	# Wait until the modal open animation finishes so SQLite hydration does not
+	# hitch the modal fade-in, while completing before the user clicks an option.
+	await get_tree().create_timer(UiTokens.SCREEN_IN + 0.04).timeout
+	if not is_inside_tree() or not _play_modal_open or not _prepared_play_ctx.is_empty():
+		return
+	_prepared_play_ctx = CareerMatchContext.build(CareerSession.catalog, _career, "local")
 
 
 func _on_play_modal_action(action_id: String) -> void:
@@ -2550,7 +2571,13 @@ func _on_play_modal_action(action_id: String) -> void:
 			_play_modal.close()
 		return
 	var mode := "local" if action_id == "local" else "online_host"
-	var ctx := CareerMatchContext.build(CareerSession.catalog, _career, mode)
+	var ctx: Dictionary = {}
+	if not _prepared_play_ctx.is_empty():
+		ctx = _prepared_play_ctx
+		_prepared_play_ctx = {}
+		ctx["mode"] = mode
+	else:
+		ctx = CareerMatchContext.build(CareerSession.catalog, _career, mode)
 	if ctx.is_empty():
 		if _play_modal != null and _play_modal.is_open():
 			_play_modal.close()
@@ -2560,11 +2587,12 @@ func _on_play_modal_action(action_id: String) -> void:
 		if _play_modal != null and _play_modal.is_open():
 			_play_modal.close()
 	else:
-		# Fold the open modal + window scrim into the scene crossfade so they
-		# fade out in sync with PanelWrap instead of freezing when old.process_mode
-		# is disabled during UiTransition._crossfade().
+		# Fold the open modal + window scrim into the scene crossfade (behind the
+		# raised incoming scene) and stop any in-flight modal open tween so they
+		# fade out smoothly with PanelWrap.
 		_play_modal_open = false
 		if _play_modal != null:
+			_play_modal._kill_tween()
 			UiNav.pop_modal(_play_modal)
 			_play_modal.add_to_group(&"ui_transition_target")
 		var scrim := get_node_or_null(UiModalShell.WINDOW_SCRIM_NAME)
@@ -2576,6 +2604,7 @@ func _on_play_modal_action(action_id: String) -> void:
 
 func _on_play_modal_closed() -> void:
 	_play_modal_open = false
+	_prepared_play_ctx = {}
 	if _play_modal != null:
 		UiNav.pop_modal(_play_modal)
 
