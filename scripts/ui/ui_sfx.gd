@@ -35,6 +35,18 @@ func _ready() -> void:
 	UiTransition.in_started.connect(func() -> void: _play(OPEN))
 
 
+func play_nav() -> void:
+	_play(NAV)
+
+
+func play_confirm() -> void:
+	_play(CONFIRM)
+
+
+func play_back() -> void:
+	_play(BACK)
+
+
 func _play(stream: AudioStream) -> void:
 	if _players.is_empty():
 		return

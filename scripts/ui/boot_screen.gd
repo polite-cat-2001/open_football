@@ -9,6 +9,7 @@ extends Control
 # MainMenu without raising UiBusy.
 
 const MAIN_MENU_SCENE := "res://scenes/main_menu.tscn"
+const LANGUAGE_FIRST_RUN_SCENE := "res://scenes/language_first_run.tscn"
 const GpfSliceScript := preload("res://scripts/match/gpf_slice.gd")
 const MAX_THREADED_IN_FLIGHT := 4
 
@@ -47,6 +48,12 @@ func _exit_tree() -> void:
 static func _should_skip() -> bool:
 	return DisplayServer.get_name() == "headless" \
 		or OS.get_environment("GPF_SKIP_BOOT") == "1"
+
+
+static func target_scene_after_boot(force_non_skip := false) -> String:
+	if (force_non_skip or not _should_skip()) and not SettingsStore.has_saved_language():
+		return LANGUAGE_FIRST_RUN_SCENE
+	return MAIN_MENU_SCENE
 
 
 func _run_warmup() -> void:
@@ -93,6 +100,8 @@ func _run_warmup() -> void:
 	]
 	pending.append_array(CareerWarmup.ALL)
 	pending.append(MAIN_MENU_SCENE)
+	if not SettingsStore.has_saved_language():
+		pending.append(LANGUAGE_FIRST_RUN_SCENE)
 
 	var in_flight: Array[String] = []
 	var loaded_assets: Dictionary = {}
@@ -161,13 +170,14 @@ func _run_warmup() -> void:
 		_runtime_node.set_process(true)
 	_runtime_node = null
 
-	# Final handoff to MainMenu (MainMenu._ready closes &"scene_load").
+	# Final handoff: first-run language picker if unsaved, otherwise MainMenu.
 	await tree.process_frame
 	if not is_inside_tree():
 		return
-	var packed := loaded_assets.get(MAIN_MENU_SCENE) as PackedScene
+	var next_scene := target_scene_after_boot()
+	var packed := loaded_assets.get(next_scene) as PackedScene
 	if packed == null:
-		packed = load(MAIN_MENU_SCENE) as PackedScene
+		packed = load(next_scene) as PackedScene
 	if packed == null or tree.change_scene_to_packed(packed) != OK:
 		var busy := get_node_or_null("/root/UiBusy")
 		if busy != null:
