@@ -117,8 +117,14 @@ func set_teams(teams: Dictionary) -> void:
 		var font := UiTheme.barlow(700)
 		var text_w := font.get_string_size(name_lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
 		var max_name_w := 380.0
-		name_lbl.clip_text = text_w > max_name_w
-		name_lbl.custom_minimum_size = Vector2(max_name_w, 0.0) if text_w > max_name_w else Vector2.ZERO
+		if text_w > max_name_w:
+			name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			name_lbl.clip_text = true
+			name_lbl.custom_minimum_size = Vector2(max_name_w, 0.0)
+		else:
+			name_lbl.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+			name_lbl.clip_text = false
+			name_lbl.custom_minimum_size = Vector2.ZERO
 		(nodes["chip"] as Control).visible = bool(info.get("own", false))
 	_layout_team_boxes()
 
@@ -466,7 +472,6 @@ func _create_team_box(is_home: bool) -> Dictionary:
 	name_lbl.add_theme_font_size_override(&"font_size", 22)
 	name_lbl.add_theme_color_override(&"font_color", Color(1.0, 1.0, 1.0, 0.96))
 	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if is_home else HORIZONTAL_ALIGNMENT_RIGHT
-	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 	var chip_panel := PanelContainer.new()
