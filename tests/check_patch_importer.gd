@@ -49,6 +49,7 @@ func _run() -> void:
 	_test_zip_slip_and_disallowed_extensions()
 	_test_replace_by_patch_id_and_rollback()
 	_test_replace_active_db_windows_lock_release()
+	_test_async_import_and_progress()
 
 	PatchImporter._debug_force_post_swap_error = false
 	TeamCatalog.close_shared()
@@ -274,3 +275,37 @@ func _test_replace_active_db_windows_lock_release() -> void:
 			leftover = true
 	d.list_dir_end()
 	_check(not leftover, "no leftover .tmp_* or .bak_* directories after import")
+
+
+func _test_async_import_and_progress() -> void:
+	print("[5] Background thread inspect + import with progress snapshot")
+	var patches_dir := _tmp_root.path_join("t5/patches")
+	var zips_dir := _tmp_root.path_join("t5/zips")
+	PatchRegistry.set_root_override(patches_dir)
+
+	var entries := {
+		"patch.json": JSON.stringify({
+			"format_version": 1, "id": "pack.async", "name": "Async Pack",
+			"version": "1.2.0", "type": "overlay",
+		}),
+	}
+	for i in range(40):
+		entries["emblems/%d.txt" % i] = "payload_%d_data" % i
+	var async_zip := zips_dir.path_join("async_pack.zip")
+	_make_zip(async_zip, entries)
+
+	var insp_job := PatchImporter.start_inspect_async(async_zip)
+	var insp_snap := insp_job.wait_blocking()
+	var insp_res: Dictionary = insp_snap.get("result", {})
+	_check(bool(insp_snap.get("finished", false)) and bool(insp_res.get("ok", false))
+		and str(insp_res.get("patch_id", "")) == "pack.async"
+		and int(insp_res.get("file_count", 0)) == 41,
+		"start_inspect_async finishes cleanly with full metadata and cached parse")
+
+	var imp_job := PatchImporter.start_import_async(async_zip, false, insp_res.get("_parsed", {}) as Dictionary)
+	var imp_snap := imp_job.wait_blocking()
+	var imp_res: Dictionary = imp_snap.get("result", {})
+	_check(bool(imp_snap.get("finished", false)) and bool(imp_res.get("ok", false))
+		and int(imp_snap.get("done", 0)) == 41 and int(imp_snap.get("total", 0)) == 41
+		and FileAccess.file_exists(str(imp_res.get("installed_path", "")).path_join("emblems/39.txt")),
+		"start_import_async extracts all files on worker thread and reports 41/41 progress")
