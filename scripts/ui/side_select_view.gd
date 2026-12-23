@@ -390,17 +390,24 @@ func apply_rows(new_rows: Array) -> void:
 			"gamepad" if kind == "gamepad" else "keyboard"
 		)
 		var tone_index := int(row.get("tone_index", i))
-		(node["icon"] as TextureRect).modulate = UiTokens.SIDE_TONES[
+		var tone: Color = UiTokens.SIDE_TONES[
 			posmod(tone_index, UiTokens.SIDE_TONES.size())
 		]
+		(node["icon"] as TextureRect).modulate = tone
 		(node["ready"] as ReadyMark).set_checked(bool(row.get("ready", false)))
 		(node["left_cue"] as Polygon2D).visible = side != -1
 		(node["right_cue"] as Polygon2D).visible = side != 1
 		_place_ready_badge(node, side)
-		var name := str(row.get("name", ""))
-		if bool(row.get("local", false)) and not name.is_empty():
-			name = "YOU  " + name
-		(node["name_label"] as Label).text = name
+		var raw_name := str(row.get("name", "")).strip_edges()
+		var is_local := bool(row.get("local", false))
+		var name_lbl := node["name_label"] as Label
+		name_lbl.text = raw_name.to_upper()
+		name_lbl.add_theme_color_override(&"font_color", UiTokens.INK if is_local else UiTokens.INK_2)
+		var you_chip := node["you_chip"] as PanelContainer
+		you_chip.visible = is_local and not raw_name.is_empty()
+		var you_style := node["you_chip_style"] as StyleBoxFlat
+		you_style.bg_color = tone
+		_layout_row_name(node)
 
 	_update_row_geometry()
 	_layout_team_boxes()
@@ -501,7 +508,14 @@ func row_tone(row_id: String) -> Color:
 
 func row_name_text(row_id: String) -> String:
 	var node: Dictionary = _row_nodes.get(row_id, {})
-	return "" if node.is_empty() else (node["name_label"] as Label).text
+	if node.is_empty():
+		return ""
+	var label_text := (node["name_label"] as Label).text
+	if label_text.is_empty():
+		return ""
+	if (node["you_chip"] as Control).visible:
+		return "YOU  " + label_text
+	return label_text
 
 
 func status_text() -> String:
@@ -618,8 +632,10 @@ func _update_row_geometry() -> void:
 		var device := node["device"] as Control
 		device.position.y = row_height * 0.5 - UiTokens.SIDE_DEVICE * 0.5
 		var name_label := node["name_label"] as Label
-		name_label.visible = _show_names and not name_label.text.is_empty() \
+		var name_box := node["name_box"] as Control
+		name_box.visible = _show_names and not name_label.text.is_empty() \
 			and row_height >= UiTokens.SIDE_NAME_MIN_ROW
+		_layout_row_name(node)
 
 
 func _apply_device_x(node: Dictionary, index: int, animate: bool) -> void:
@@ -791,18 +807,46 @@ func _create_row() -> Dictionary:
 	ready.visible = false
 	device.add_child(ready)
 
+	var name_box := HBoxContainer.new()
+	name_box.name = "NameBox"
+	name_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	name_box.add_theme_constant_override(&"separation", 6)
+	name_box.visible = false
+	device.add_child(name_box)
+
+	var you_chip := PanelContainer.new()
+	you_chip.name = "YouChip"
+	you_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	you_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var you_chip_style := StyleBoxFlat.new()
+	you_chip_style.bg_color = UiTokens.SIDE_TONES[0]
+	you_chip_style.set_corner_radius_all(3)
+	you_chip_style.content_margin_left = 6
+	you_chip_style.content_margin_right = 6
+	you_chip_style.content_margin_top = 1
+	you_chip_style.content_margin_bottom = 1
+	you_chip.add_theme_stylebox_override(&"panel", you_chip_style)
+	var you_lbl := Label.new()
+	you_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	you_lbl.text = "YOU"
+	you_lbl.add_theme_font_override(&"font", UiTheme.barlow(700))
+	you_lbl.add_theme_font_size_override(&"font_size", 12)
+	you_lbl.add_theme_color_override(&"font_color", Color.WHITE)
+	you_chip.add_child(you_lbl)
+	you_chip.visible = false
+	name_box.add_child(you_chip)
+
 	var name_label := Label.new()
-	name_label.theme_type_variation = &"SidePlayerName"
+	name_label.name = "NameLabel"
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	name_label.position = Vector2(
-		UiTokens.SIDE_DEVICE * 0.5 - UiTokens.SIDE_NAME_W * 0.5,
-		UiTokens.SIDE_DEVICE + UiTokens.SIDE_NAME_GAP
-	)
-	name_label.size = Vector2(UiTokens.SIDE_NAME_W, UiTokens.SIDE_NAME_H)
-	name_label.visible = false
-	device.add_child(name_label)
+	name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	name_label.add_theme_font_override(&"font", UiTheme.barlow(700))
+	name_label.add_theme_font_size_override(&"font_size", 19)
+	name_label.add_theme_color_override(&"font_color", UiTokens.INK_2)
+	name_box.add_child(name_label)
 
 	return {
 		"root": root,
@@ -811,10 +855,24 @@ func _create_row() -> Dictionary:
 		"left_cue": left_cue,
 		"right_cue": right_cue,
 		"ready": ready,
+		"name_box": name_box,
+		"you_chip": you_chip,
+		"you_chip_style": you_chip_style,
 		"name_label": name_label,
 		"last_side": 0,
 		"tween": null,
 	}
+
+
+func _layout_row_name(node: Dictionary) -> void:
+	var name_box := node.get("name_box") as Control
+	if name_box == null:
+		return
+	var min_sz := name_box.get_combined_minimum_size()
+	var w := maxf(min_sz.x, UiTokens.SIDE_NAME_W)
+	var h := maxf(min_sz.y, 24.0)
+	name_box.size = Vector2(w, h)
+	name_box.position = Vector2(UiTokens.SIDE_DEVICE * 0.5 - w * 0.5, 86.0)
 
 
 func _input_row() -> Dictionary:
