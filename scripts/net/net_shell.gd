@@ -20,8 +20,6 @@ static func runtime(tree: SceneTree) -> Node:
 		tree.root.add_child(node)
 	if not bool(node.is_runtime_ready()):
 		node.set("auto_start_match", false)
-		if str(node.get_data_root()).is_empty():
-			node.set("data_root", TeamCatalog.new().resolve_data_root())
 		node.start_runtime_now()
 	return node
 

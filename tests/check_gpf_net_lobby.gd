@@ -6,7 +6,7 @@ extends SceneTree
 #
 # Run:  godot --headless --path . -s res://tests/check_gpf_net_lobby.gd
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/open_football_career/data"
+const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 const PORT_FIRST := 27851
 const PORT_TRIES := 20
@@ -28,7 +28,6 @@ func _init() -> void:
 		return
 	runtime.set("manual_step", true)
 	runtime.set("human_control", false)
-	runtime.set("data_root", DATA_ROOT)
 	if not runtime.set_match_package(package):
 		print("CHECK FAIL: match package rejected: ", runtime.get_last_error())
 		quit(1)

@@ -186,10 +186,9 @@ func _start_runtime() -> bool:
 		push_error("DribbleLab: runtime failed: " + str(runtime.get_last_error()))
 		return false
 
-	var data_root := String(runtime.get_data_root())
-	var pkg: Dictionary = MATCH_FIXTURE.build(data_root)
+	var pkg: Dictionary = MATCH_FIXTURE.build("")
 	if pkg.is_empty():
-		push_error("DribbleLab: failed to build match package from " + data_root)
+		push_error("DribbleLab: failed to build match package")
 		return false
 
 	runtime.set_match_package(pkg)

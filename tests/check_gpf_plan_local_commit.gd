@@ -6,7 +6,7 @@ extends SceneTree
 #
 # Run:  godot --headless --path . -s res://tests/check_gpf_plan_local_commit.gd
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data"
+const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 
 var failures: Array[String] = []
@@ -58,7 +58,6 @@ func _run() -> void:
 		return
 	runtime.set("manual_step", true)
 	runtime.set("human_control", false)
-	runtime.set("data_root", DATA_ROOT)
 	runtime.set_match_package(package)
 	get_root().add_child(runtime)
 	runtime.start_runtime_now()

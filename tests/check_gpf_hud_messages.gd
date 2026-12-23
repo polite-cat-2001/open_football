@@ -7,7 +7,7 @@ extends SceneTree
 #
 # Run:  godot --headless --path . -s res://tests/check_gpf_hud_messages.gd
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/open_football_career/data"
+const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 const GpfHudScript := preload("res://scripts/match/gpf_hud.gd")
 
@@ -149,7 +149,6 @@ func _check_bridge_messages() -> void:
 		return
 	runtime.set("manual_step", true)
 	runtime.set("human_control", false)
-	runtime.set("data_root", DATA_ROOT)
 	if not runtime.set_match_package(package):
 		_check(false, "runtime rejected the package")
 		return

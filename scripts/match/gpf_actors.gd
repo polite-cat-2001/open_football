@@ -18,6 +18,12 @@ const TEAM_COLORS := {
 const NAMEPLATE_NORMAL_COLOR := Color(0.90, 0.94, 1.0)
 const NAMEPLATE_CONTROLLED_COLOR := Color(1.0, 0.84, 0.18)
 const NAMEPLATE_HEIGHT := 2.25
+const NAMEPLATE_FONT_SIZE := 15
+const NAMEPLATE_FONT_SIZE_SET_PIECE := 18
+const NAMEPLATE_OUTLINE_SIZE := 3
+const NAMEPLATE_OUTLINE_SIZE_SET_PIECE := 4
+const NAMEPLATE_OUTLINE_COLOR := Color(0.0, 0.0, 0.0, 0.88)
+const NAMEPLATE_SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.45)
 
 # Player look. The snapshot only has team + last name, so skin/hair/height are
 # looked up in the package's squad rows under that key.
@@ -76,6 +82,10 @@ var _hair_materials: Dictionary = {}
 var _role_kits: Dictionary = {}
 var _runtime: Node
 var _reticle: MeshInstance3D
+var _nameplates_layer: CanvasLayer
+var _label_anchors: Dictionary = {}
+var _camera: Camera3D
+var _labels_close := false
 var _keeper_ik: _KeeperIk = _KeeperIk.new()
 var _was_holding_ball: bool = false
 var _last_held_ball_pos: Vector3 = Vector3.ZERO
@@ -93,6 +103,7 @@ static var _card_mesh: BoxMesh = null
 static var _card_materials := {}
 static var _reticle_mesh: TorusMesh = null
 static var _reticle_material: StandardMaterial3D = null
+static var _nameplate_font_cache: Font = null
 
 
 func setup(runtime: Node) -> void:
@@ -182,14 +193,21 @@ func reset() -> void:
 	for body in actor_bodies.values():
 		if body != null and is_instance_valid(body):
 			body.queue_free()
+	for label in player_labels.values():
+		if label != null and is_instance_valid(label):
+			label.queue_free()
 	skeletons.clear()
 	bone_indices.clear()
 	actors.clear()
 	actor_bodies.clear()
 	player_labels.clear()
+	_label_anchors.clear()
 	controlled_id = -1
 	controlled_ids.clear()
 	labels_visible = true
+	_labels_close = false
+	if _nameplates_layer != null and is_instance_valid(_nameplates_layer):
+		_nameplates_layer.visible = true
 	_keeper_ik.reset()
 	_was_holding_ball = false
 	_last_held_ball_pos = Vector3.ZERO
@@ -236,9 +254,13 @@ func sync_roster(ids: Array) -> void:
 		var body: Node3D = actor_bodies[int(id)]
 		if body != null and is_instance_valid(body):
 			body.queue_free()
+		var old_label: Label = player_labels.get(int(id))
+		if old_label != null and is_instance_valid(old_label):
+			old_label.queue_free()
 		skeletons.erase(id)
 		actor_bodies.erase(id)
 		player_labels.erase(id)
+		_label_anchors.erase(id)
 		for index in range(actors.size() - 1, -1, -1):
 			if int((actors[index] as Dictionary).get("id", -2)) == int(id):
 				actors.remove_at(index)
@@ -313,10 +335,9 @@ func apply_pose(id: int, player: Dictionary) -> void:
 		skeleton.set_bone_pose_rotation(idx, bone.get("rot", Quaternion.IDENTITY))
 	if String(player.get("role", "")) == "goalkeeper":
 		_keeper_ik.apply(id, player, skeleton, bone_indices, model_scale)
-	var label: Label3D = player_labels.get(id)
-	if label != null:
+	if player_labels.has(id):
 		var pos: Vector3 = player.get("pos", Vector3.ZERO)
-		label.position = Vector3(pos.x / model_scale, pos.y / model_scale, NAMEPLATE_HEIGHT)
+		_label_anchors[id] = Vector3(pos.x, pos.y, NAMEPLATE_HEIGHT * model_scale)
 
 
 func sync_ball(snap: Dictionary) -> void:
@@ -387,7 +408,20 @@ func apply_ball_transform(transform: Transform3D) -> void:
 
 
 func set_labels_visible(value: bool) -> void:
+	var changed := labels_visible != value
 	labels_visible = value
+	if _nameplates_layer != null and is_instance_valid(_nameplates_layer):
+		_nameplates_layer.visible = labels_visible
+	if changed:
+		refresh_labels()
+
+
+func update_labels(camera: Camera3D = null, close_view: bool = false) -> void:
+	if camera != null:
+		_camera = camera
+	if _labels_close != close_view:
+		_labels_close = close_view
+		_apply_label_sizing()
 	refresh_labels()
 
 
@@ -422,14 +456,58 @@ func apply_park_visibility(snap: Dictionary) -> void:
 
 
 func refresh_labels() -> void:
+	if _nameplates_layer != null and is_instance_valid(_nameplates_layer):
+		_nameplates_layer.visible = labels_visible
+	var cam := _resolve_camera()
+	var viewport := get_viewport() if is_inside_tree() else null
+	var view_size := viewport.get_visible_rect().size if viewport != null else Vector2.ZERO
 	for id in player_labels:
-		var label: Label3D = player_labels[id]
-		if label == null:
+		var label: Label = player_labels[id]
+		if label == null or not is_instance_valid(label):
 			continue
-		var body: Node3D = actor_bodies.get(id)
-		label.visible = labels_visible and body != null and body.visible
-		label.modulate = NAMEPLATE_CONTROLLED_COLOR if controlled_ids.has(id) \
+		var controlled := controlled_ids.has(id)
+		label.modulate = NAMEPLATE_CONTROLLED_COLOR if controlled \
 			else NAMEPLATE_NORMAL_COLOR
+		label.z_index = 1 if controlled else 0
+		var body: Node3D = actor_bodies.get(id)
+		if not labels_visible or body == null or not body.visible \
+				or cam == null or not _label_anchors.has(id):
+			label.visible = false
+			continue
+		var world_pos: Vector3 = global_transform * (_label_anchors[id] as Vector3)
+		if cam.is_position_behind(world_pos):
+			label.visible = false
+			continue
+		var screen_pos: Vector2 = cam.unproject_position(world_pos)
+		if not screen_pos.is_finite():
+			label.visible = false
+			continue
+		var label_size := label.size
+		if label_size.x <= 0.0 or label_size.y <= 0.0:
+			label_size = label.get_combined_minimum_size()
+			label.size = label_size
+		var pos := Vector2(
+			roundf(screen_pos.x - label_size.x * 0.5),
+			roundf(screen_pos.y - label_size.y)
+		)
+		if view_size.x > 0.0 and view_size.y > 0.0 and (
+			pos.x + label_size.x < 0.0 or pos.x > view_size.x
+			or pos.y + label_size.y < 0.0 or pos.y > view_size.y
+		):
+			label.visible = false
+			continue
+		label.position = pos
+		label.visible = true
+
+
+func _resolve_camera() -> Camera3D:
+	if _camera != null and is_instance_valid(_camera):
+		return _camera
+	if is_inside_tree():
+		var viewport := get_viewport()
+		if viewport != null:
+			return viewport.get_camera_3d()
+	return null
 
 
 func _build_ball() -> void:
@@ -509,25 +587,72 @@ func _build_reticle() -> void:
 	add_child(_reticle)
 
 
+func _ensure_nameplates_layer() -> CanvasLayer:
+	if _nameplates_layer == null or not is_instance_valid(_nameplates_layer):
+		_nameplates_layer = CanvasLayer.new()
+		_nameplates_layer.name = "NameplatesLayer"
+		# Layer 0 renders natively in 2D above the 3D scene (bypassing FXAA and
+		# ACES tonemapping) while staying beneath HudOverlay (1) and every menu.
+		_nameplates_layer.layer = 0
+		_nameplates_layer.visible = labels_visible
+		add_child(_nameplates_layer)
+	return _nameplates_layer
+
+
+static func _nameplate_font() -> Font:
+	if _nameplate_font_cache == null:
+		_nameplate_font_cache = UiTheme.barlow(700)
+	return _nameplate_font_cache
+
+
+func _label_font_size() -> int:
+	return NAMEPLATE_FONT_SIZE_SET_PIECE if _labels_close else NAMEPLATE_FONT_SIZE
+
+
+func _label_outline_size() -> int:
+	return NAMEPLATE_OUTLINE_SIZE_SET_PIECE if _labels_close else NAMEPLATE_OUTLINE_SIZE
+
+
+func _apply_label_sizing() -> void:
+	var font_size := _label_font_size()
+	var outline_size := _label_outline_size()
+	for label in player_labels.values():
+		var item := label as Label
+		if item == null or not is_instance_valid(item):
+			continue
+		item.add_theme_font_size_override("font_size", font_size)
+		item.add_theme_constant_override("outline_size", outline_size)
+		item.size = item.get_combined_minimum_size()
+
+
 func _build_nameplate(body: Node3D, id: int, entry: Dictionary) -> void:
 	if String(entry.get("role", "")) == "official":
 		return
-	var label := Label3D.new()
+	var layer := _ensure_nameplates_layer()
+	var label := Label.new()
 	label.name = "Nameplate%d" % id
 	label.text = String(entry.get("name", ""))
 	if label.text.is_empty():
 		label.text = "#%d" % id
-	label.position = Vector3(0.0, 0.0, NAMEPLATE_HEIGHT)
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	# World-space billboards, but small: at the close set-piece camera the old
-	# 64 x 0.004 labels covered half the screen.
-	label.font_size = 56
-	label.pixel_size = 0.0035
-	label.outline_size = 6
-	label.outline_modulate = Color(0.0, 0.0, 0.0, 0.9)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var font := _nameplate_font()
+	if font != null:
+		label.add_theme_font_override("font", font)
+	label.add_theme_font_size_override("font_size", _label_font_size())
+	label.add_theme_color_override("font_color", Color.WHITE)
+	label.add_theme_color_override("font_outline_color", NAMEPLATE_OUTLINE_COLOR)
+	label.add_theme_constant_override("outline_size", _label_outline_size())
+	label.add_theme_color_override("font_shadow_color", NAMEPLATE_SHADOW_COLOR)
+	label.add_theme_constant_override("shadow_offset_x", 0)
+	label.add_theme_constant_override("shadow_offset_y", 1)
+	label.add_theme_constant_override("shadow_outline_size", 2)
 	label.modulate = NAMEPLATE_NORMAL_COLOR
-	body.add_child(label)
+	label.visible = false
+	layer.add_child(label)
+	label.size = label.get_combined_minimum_size()
 	player_labels[id] = label
+	_label_anchors[id] = Vector3(0.0, 0.0, NAMEPLATE_HEIGHT * body.scale.x)
 
 
 # The kit is picked by role first: the original gives every keeper and official

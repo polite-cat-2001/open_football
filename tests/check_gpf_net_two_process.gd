@@ -42,7 +42,6 @@ func _init() -> void:
 		return
 	runtime.set("manual_step", true)
 	runtime.set("human_control", false)
-	runtime.set("data_root", data_root)
 	if not runtime.set_match_package(package):
 		print("CHECK FAIL: match package rejected: ", runtime.get_last_error())
 		quit(1)

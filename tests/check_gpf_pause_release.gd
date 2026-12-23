@@ -4,7 +4,7 @@
 #
 # Run:  godot --headless --path . -s res://tests/check_gpf_pause_release.gd
 
-const DATA_ROOT := "C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data"
+const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
 const BUTTON_SHORTPASS := 6
 const BUTTON_RIGHT := 1
@@ -39,7 +39,7 @@ func _pos(player_id: int) -> Vector3:
 
 
 func _run() -> void:
-	var package := MatchPackageFixture.build(DATA_ROOT, 1795, 1794)
+	var package := MatchPackageFixture.build(DATA_ROOT, 7633, 8590)
 	ShellState.set_match_package(package)
 	ShellState.controllers = [{"side": "home", "kind": "keyboard", "device": 0, "name": "Keyboard"}]
 	scene = load("res://scenes/gpf_slice.tscn").instantiate()
@@ -47,7 +47,6 @@ func _run() -> void:
 	await process_frame
 	runtime = get_first_node_in_group("gpf_runtime")
 	runtime.set("manual_step", true)
-	runtime.set("data_root", DATA_ROOT)
 	for i in 8:
 		await process_frame
 	var player := _open_play()

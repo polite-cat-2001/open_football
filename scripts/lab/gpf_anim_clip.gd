@@ -57,8 +57,7 @@ const BONE_PARENTS := {
 }
 
 const DEFAULT_ANIM_DIRS := [
-	"C:/Users/Egor/Desktop/projects/GameplayFootball-of_port/data/media/animations",
-	"../GameplayFootball-of_port/data/media/animations",
+	"res://gpf_data/media/animations",
 ]
 
 var file_path: String = ""
@@ -87,7 +86,9 @@ static func find_default_anim_root() -> String:
 			return env_anim
 	for candidate in DEFAULT_ANIM_DIRS:
 		var abs_path: String = candidate
-		if not candidate.is_absolute_path():
+		if candidate.begins_with("res://") or candidate.begins_with("user://"):
+			abs_path = ProjectSettings.globalize_path(candidate)
+		elif not candidate.is_absolute_path():
 			abs_path = ProjectSettings.globalize_path("res://").path_join(candidate).simplify_path()
 		if DirAccess.dir_exists_absolute(abs_path):
 			return abs_path
