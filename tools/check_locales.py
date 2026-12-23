@@ -212,8 +212,8 @@ def load_font_chains() -> Tuple[Set[int], Set[int]]:
     shared = arabic | devanagari | bengali
 
     barlow = (
-        read_ttf_cmap(FONTS_DIR / "BarlowCondensed-Bold.ttf")
-        | read_ttf_cmap(FONTS_DIR / "SofiaSansCondensed-Variable.ttf")
+        read_ttf_cmap(FONTS_DIR / "SofiaSansCondensed-Variable.ttf")
+        | read_ttf_cmap(FONTS_DIR / "BarlowCondensed-Bold.ttf")
         | shared
     )
     inter = read_ttf_cmap(FONTS_DIR / "Inter-Variable.ttf") | shared

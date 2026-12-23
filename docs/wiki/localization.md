@@ -66,7 +66,7 @@
 
 В `assets/ui/fonts/` вендорированы 4 OFL variable-шрифта (лицензии и источники зафиксированы в `ASSET_CREDITS.md`):
 
-- `SofiaSansCondensed-Variable.ttf` — кириллица + расширенная латиница (вьетнамский, польский, турецкий); вертикальный ratio `1.20` совпадает с `BarlowCondensed`.
+- `SofiaSansCondensed-Variable.ttf` — основной display-шрифт заголовков (`UiTheme.barlow(...)`) для латиницы, кириллицы, польского и турецкого (единый шрифт без визуального шва, вертикальный ratio `1.20` совпадает с `BarlowCondensed`; `BarlowCondensed` оставлен первым фолбэком для вьетнамских диакритик).
 - `NotoSansArabicUI-Variable.ttf` — арабский UI-вариант (ratio `1.36` вместо `2.11` у обычного `NotoSansArabic`, не раздувает высоту английских `Label`).
 - `NotoSansDevanagari-Variable.ttf` — хинди.
 - `NotoSansBengali-Variable.ttf` — бенгальский.
