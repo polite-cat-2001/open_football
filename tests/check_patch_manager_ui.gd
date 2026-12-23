@@ -117,6 +117,34 @@ func _run() -> void:
 	_check(pm.is_open(), "DATAPACKS tile opens PatchManagerView")
 	_check(menu.get_node_or_null("WindowScrim") != null, "PatchManagerView mounts WindowScrim")
 
+	# 2b. Side navigation does NOT enter/exit details; Enter/A does NOT enter already-active built-in DB;
+	#     Enter/A enters packs with actions, and Esc/B exits back to list
+	_check(not pm.is_in_details(), "PatchManagerView starts in pack list")
+	pm.handle_confirm()
+	_check(not pm.is_in_details(), "Confirm on already-active built-in DB does NOT enter details (no actions)")
+	pm.handle_nav(Vector2i.DOWN)
+	pm.handle_nav(Vector2i.RIGHT)
+	_check(not pm.is_in_details(), "Right nav does NOT jump into pack details")
+	pm.handle_confirm()
+	_check(pm.is_in_details(), "Confirm (A/Enter) on overlay enters pack details")
+	pm.handle_nav(Vector2i.LEFT)
+	_check(pm.is_in_details(), "Left nav does NOT exit pack details")
+	pm.handle_cancel()
+	_check(not pm.is_in_details() and pm.is_open(), "Cancel (B/Esc) from details returns to pack list without closing manager")
+
+	# 2c. + IMPORT .ZIP is directly in the left list; DELETE PATCH is hidden on built-in and visible on non-native packs
+	var has_list_import := false
+	for it in pm._nav_items:
+		if str((it as Dictionary).get("id", "")) == "__action:import":
+			has_list_import = true
+			break
+	_check(has_list_import, "+ IMPORT .ZIP is directly accessible from the pack list")
+	pm.handle_nav(Vector2i.UP)
+	_check(not pm._delete_btn.visible, "DELETE PATCH is hidden for built-in Clean Base")
+	pm._enter_details("ov_alpha", ov_a)
+	_check(pm._delete_btn.visible and not pm._delete_btn.disabled, "DELETE PATCH is visible and enabled for non-native local overlay")
+	pm.handle_cancel()
+
 	# 3. Enabling overlapping ov_beta auto-opens PatchConflictView; cancelling rolls back enabling
 	pm.toggle_overlay("ov_beta")
 	await _frames(2)
@@ -163,23 +191,29 @@ func _run() -> void:
 	_check(cv.category_display_winner("teams") == "Beta Pack",
 		"Category winner sets teams to Beta Pack")
 
-	# Confirm conflict resolutions -> persists into manager draft
+	# Confirm conflict resolutions -> applies immediately, saves load_order.json, emits patches_reloaded
+	var reloaded_count := [0]
+	var cb := func(_rev: int) -> void: reloaded_count[0] += 1
+	PatchRegistry.shared().patches_reloaded.connect(cb)
 	cv.confirm_now()
 	await _frames(2)
 	_check(not cv.is_open(), "Confirm closes PatchConflictView")
+	_check(not pm.is_dirty(), "Changes applied immediately on conflict confirm (no dirty state)")
+	_check(reloaded_count[0] == 1, "Confirming conflicts emits patches_reloaded immediately")
 	var draft_after := pm.draft_order()
 	_check((draft_after.get("enabled_overlays", []) as Array).has("ov_beta"),
 		"ov_beta remains enabled after Confirm")
 	_check(str(((draft_after.get("conflict_resolutions", {}) as Dictionary).get("items", {}) as Dictionary).get("emblems:1", "")) == "ov_beta",
-		"Per-item resolution preserved in draft_order")
+		"Per-item resolution preserved in load_order")
 
-	# Reorder overlay WITHOUT erasing manual conflict rules
+	# Reorder overlay WITHOUT erasing manual conflict rules (applies immediately)
 	pm.move_overlay("ov_beta", -1)
 	var draft_reordered := pm.draft_order()
 	_check(Array(draft_reordered["enabled_overlays"])[0] == "ov_beta",
 		"move_overlay moves ov_beta to priority 0")
 	_check(str(((draft_reordered.get("conflict_resolutions", {}) as Dictionary).get("items", {}) as Dictionary).get("emblems:1", "")) == "ov_beta",
 		"Reordering overlays preserves manual item conflict resolutions")
+	_check(reloaded_count[0] == 2, "move_overlay applies immediately and emits patches_reloaded")
 
 	# Level 1: Open conflicts manually -> test USE ALL FROM and RESET TO LOAD ORDER
 	pm.open_conflicts()
@@ -195,33 +229,65 @@ func _run() -> void:
 	cv.confirm_now()
 	await _frames(2)
 
-	# 5. Esc with unsaved changes opens 3-button modal (APPLY & EXIT / DISCARD / CANCEL)
-	_check(pm.is_dirty(), "Manager marks unsaved changes dirty")
-	pm.handle_cancel()
-	await _frames(1)
-	_check(pm._modal.is_open(), "Esc with unsaved changes opens confirmation modal")
-	var modal_ids: Array[String] = []
-	for r in pm._modal._rows:
-		modal_ids.append(str(r.id))
-	_check(modal_ids == ["apply_exit", "discard", "cancel"],
-		"Unsaved modal has 3 actions: APPLY & EXIT, DISCARD, CANCEL")
-	pm._modal.close()
-
-	# 6. APPLY CHANGES saves load_order.json, reloads catalog, and emits patches_reloaded
-	var reloaded_count := [0]
-	var cb := func(_rev: int) -> void: reloaded_count[0] += 1
-	PatchRegistry.shared().patches_reloaded.connect(cb)
-	_check(pm.apply_changes(), "APPLY CHANGES succeeds")
-	_check(not pm.is_dirty(), "Dirty flag cleared after APPLY CHANGES")
-	_check(reloaded_count[0] == 1, "APPLY CHANGES emits patches_reloaded")
+	# 5. Verify load_order.json persisted immediately and TeamCatalog updated without APPLY button
+	var has_apply_row := false
+	for it in pm._nav_items:
+		if str((it as Dictionary).get("id", "")) == "__action:apply":
+			has_apply_row = true
+	_check(not has_apply_row, "APPLY CHANGES button removed from PatchManagerView")
+	_check(not pm.is_dirty(), "No dirty state after live updates")
 	var saved_disk := PatchStore.load_order(tmp_patches.path_join("load_order.json"))
 	_check(Array(saved_disk.get("enabled_overlays", [])) == ["ov_alpha", "ov_beta"],
-		"load_order.json persisted enabled_overlays")
+		"load_order.json persisted enabled_overlays immediately")
 	var cat_shared := TeamCatalog.shared()
 	if cat_shared.is_loaded():
 		_check(str(cat_shared.team_by_id(131).get("name", "")) == "Beta Barca",
-			"Category override (teams -> ov_beta) took effect in live TeamCatalog after APPLY")
+			"Category override (teams -> ov_beta) took effect in live TeamCatalog immediately")
 	PatchRegistry.shared().patches_reloaded.disconnect(cb)
+
+	# 7. Deleting a non-native pack through the confirmation modal removes it from disk and list
+	pm._enter_details("ov_beta", ov_b)
+	pm._on_delete_selected_clicked()
+	await _frames(1)
+	_check(pm._modal.is_open(), "Clicking DELETE PATCH opens confirmation modal")
+	pm.handle_confirm()
+	var wait_del := 0
+	while pm.is_importing() and wait_del < 120:
+		await _frames(1)
+		wait_del += 1
+	await _frames(1)
+	_check(not DirAccess.dir_exists_absolute(ov_b), "Confirming DELETE modal removes patch directory from disk")
+	_check(not (pm.draft_order().get("enabled_overlays", []) as Array).has("ov_beta"),
+		"Deleted patch removed from draft_order enabled_overlays")
+
+	# 8. Importing an archive that replaces an existing patch works through the REPLACE modal
+	var rep_zip := tmp_patches.path_join("replace_alpha.zip")
+	var zp := ZIPPacker.new()
+	zp.open(rep_zip)
+	zp.start_file("patch.json")
+	zp.write_file(JSON.stringify({
+		"id": "ov_alpha", "name": "Alpha Pack Replaced", "version": "2.0.0",
+		"type": "overlay", "format_version": 1, "author": "Tester",
+	}).to_utf8_buffer())
+	zp.close_file()
+	zp.start_file("faces/999.png")
+	zp.write_file(PackedByteArray([137, 80, 78, 71, 13, 10, 26, 10]))
+	zp.close_file()
+	zp.close()
+	pm.start_import_archive(rep_zip)
+	var wait_insp := 0
+	while pm.is_importing() and wait_insp < 120:
+		await _frames(1)
+		wait_insp += 1
+	_check(pm._modal.is_open(), "Importing existing patch_id opens REPLACE confirmation modal")
+	pm.handle_confirm()
+	var wait_ext := 0
+	while pm.is_importing() and wait_ext < 120:
+		await _frames(1)
+		wait_ext += 1
+	_check(FileAccess.file_exists(ov_a.path_join("faces/999.png")),
+		"Confirming REPLACE modal actually extracts new archive contents (faces/999.png)")
+	DirAccess.remove_absolute(rep_zip)
 
 	# Close manager -> returns focus to DatapacksTile and removes WindowScrim
 	pm.handle_cancel()

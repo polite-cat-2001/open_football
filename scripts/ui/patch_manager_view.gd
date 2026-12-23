@@ -2,13 +2,17 @@ class_name PatchManagerView
 extends Control
 # Full-screen Datapacks & Patches manager overlay mounted under MainMenu/Design.
 # Two-column layout:
-#   Left:  DATABASE (1 active radio) + OVERLAY PATCHES (priority TOP -> BOTTOM,
-#          toggle, up/down reorder, conflict/compat/error badges).
-#   Right: Selected patch inspector + actions (APPLY CHANGES, RESOLVE CONFLICTS,
-#          IMPORT .ZIP, OPEN FOLDER).
+#   Left:  DATABASE (1 active) + OVERLAY PATCHES (priority TOP -> BOTTOM) +
+#          ACTIONS (+ IMPORT .ZIP, RESOLVE CONFLICTS, OPEN FOLDER).
+#   Right: Selected pack details + per-pack actions (ENABLE/DISABLE or SELECT
+#          DATABASE, priority move, DELETE PATCH for non-native packs).
+# Changes are applied immediately on enable/disable/select/reorder/delete/resolve.
+# Navigation: A/Enter on a pack enters its details panel; B/Esc returns to the
+# pack list. Left/Right arrows & stick do not switch columns.
 # Includes nested PatchConflictView and UiModal confirmations.
 
 signal closed
+signal import_finished(ok: bool, patch_id: String)
 
 const HINTS_SCENE := preload("res://scenes/ui/ui_hints_bar.tscn")
 const CONFLICT_SCENE := preload("res://scenes/ui/patch_conflict_view.tscn")
@@ -26,14 +30,37 @@ var _detail_title: Label
 var _detail_meta: Label
 var _detail_body: RichTextLabel
 var _action_box: VBoxContainer
-var _apply_btn: Button
-var _conflicts_btn: Button
-var _import_btn: Button
-var _folder_btn: Button
+var _toggle_btn: Button
+var _move_up_btn: Button
+var _move_down_btn: Button
+var _delete_btn: Button
 var _hints: UiHintsBar
 var _conflict_view: PatchConflictView
 var _modal: UiModal
 var _file_dialog: FileDialog = null
+
+var _import_overlay: UiModalShell = null
+var _import_scrim: ColorRect = null
+var _import_card: Panel = null
+var _import_title_lbl: Label = null
+var _import_sub_lbl: Label = null
+var _import_pct_lbl: Label = null
+var _import_bar_bg: ColorRect = null
+var _import_bar_fill: ColorRect = null
+var _import_stats_lbl: Label = null
+var _import_file_lbl: Label = null
+var _import_cancel_hint: Label = null
+var _import_cancelling := false
+var _import_overlay_open := false
+
+var _import_job: PatchImporter.ImportJob = null
+var _import_stage := "" # "" | "inspect" | "extract" | "delete"
+var _import_zip_path := ""
+var _import_display_name := ""
+var _import_pulse_t := 0.0
+var _pending_import_parsed: Dictionary = {}
+var _active_delete_id := ""
+var _active_delete_path := ""
 
 var _all_patches: Array[Dictionary] = []
 var _patches_by_id: Dictionary = {}
@@ -41,8 +68,11 @@ var _saved_order: Dictionary = {}
 var _draft_order: Dictionary = {}
 var _conflict_data: Dictionary = {}
 var _selected_id := PatchRegistry.BUILTIN_DATABASE_ID
+var _selected_path := ""
 var _pending_import_path := ""
-var _modal_mode := "" # "unsaved" | "replace_import"
+var _pending_delete_id := ""
+var _pending_delete_path := ""
+var _modal_mode := "" # "replace_import" | "delete_patch" | "cancel_import"
 
 var _nav_items: Array[Dictionary] = []
 var _focus_idx := 0
@@ -59,13 +89,39 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if _import_job != null:
+		_import_job.request_cancel()
+		_import_job.wait_blocking()
+		_import_job = null
+	if _import_overlay != null:
+		_import_overlay.release_modal_scrim()
 	_release_window_scrim()
+
+
+func _process(delta: float) -> void:
+	if _import_job == null:
+		return
+	_import_pulse_t += delta
+	var snap := _import_job.poll()
+	_update_import_progress_ui(snap)
+	if bool(snap.get("finished", false)):
+		var stage := _import_stage
+		var res: Dictionary = snap.get("result", {})
+		_import_job = null
+		_import_stage = ""
+		if stage == "inspect":
+			_on_inspect_finished(res)
+		elif stage == "extract":
+			_on_extract_finished(res)
+		elif stage == "delete":
+			_on_delete_finished(res)
 
 
 func open() -> void:
 	_build()
 	PatchRegistry.ensure_manifest_ready()
 	_reload_state_from_registry()
+	_right_column_focus = false
 	visible = true
 	modulate.a = 1.0
 	scale = Vector2.ONE
@@ -80,6 +136,10 @@ func dismiss() -> void:
 		_conflict_view.dismiss()
 	if _modal != null and _modal.is_open():
 		_modal.close()
+	if _import_overlay != null:
+		_import_overlay_open = false
+		_import_overlay.release_modal_scrim()
+		_import_overlay.visible = false
 	visible = false
 	modulate.a = 1.0
 	scale = Vector2.ONE
@@ -104,21 +164,21 @@ func conflict_view() -> PatchConflictView:
 
 # Input routing from MainMenu ------------------------------------------------
 
+func is_importing() -> bool:
+	return _import_job != null
+
+
 func handle_nav(direction: Vector2i) -> bool:
 	if not visible:
 		return false
 	if _modal != null and _modal.is_open():
 		_modal.move_focus(direction)
 		return true
+	if is_importing():
+		return true
 	if _conflict_view != null and _conflict_view.is_open():
 		return _conflict_view.handle_nav(direction)
-	if direction == Vector2i.RIGHT and not _right_column_focus:
-		_right_column_focus = true
-		_focus_action_button(0)
-		return true
-	if direction == Vector2i.LEFT and _right_column_focus:
-		_right_column_focus = false
-		_focus_left_current()
+	if direction == Vector2i.LEFT or direction == Vector2i.RIGHT:
 		return true
 	if direction == Vector2i.UP or direction == Vector2i.DOWN:
 		var step := -1 if direction == Vector2i.UP else 1
@@ -136,8 +196,19 @@ func handle_confirm() -> void:
 	if _modal != null and _modal.is_open():
 		_modal.activate_focused()
 		return
+	if is_importing():
+		return
 	if _conflict_view != null and _conflict_view.is_open():
 		_conflict_view.handle_confirm()
+		return
+	if not _right_column_focus:
+		var item := _current_nav_item()
+		if str(item.get("kind", "")) == "action":
+			var ctrl := item.get("control") as BaseButton
+			if ctrl != null and is_instance_valid(ctrl) and not ctrl.disabled:
+				ctrl.pressed.emit()
+		elif not item.is_empty():
+			_enter_details()
 		return
 	var focused := get_viewport().gui_get_focus_owner()
 	if focused is BaseButton and not (focused as BaseButton).disabled:
@@ -150,13 +221,75 @@ func handle_cancel() -> void:
 	if _modal != null and _modal.is_open():
 		_modal.close()
 		return
+	if is_importing():
+		_open_cancel_import_modal()
+		return
 	if _conflict_view != null and _conflict_view.is_open():
 		_conflict_view.handle_cancel()
 		return
-	if is_dirty():
-		_open_unsaved_modal()
+	if _right_column_focus:
+		_exit_details()
 		return
 	closed.emit()
+
+
+func is_in_details() -> bool:
+	return _right_column_focus
+
+
+func _current_nav_item() -> Dictionary:
+	if _nav_items.is_empty():
+		return {}
+	var idx := clampi(_focus_idx, 0, _nav_items.size() - 1)
+	return _nav_items[idx]
+
+
+func _has_enabled_pack_action() -> bool:
+	if _action_box == null or not _action_box.visible:
+		return false
+	for b in _action_buttons():
+		if b != null and b.visible and not b.disabled:
+			return true
+	return false
+
+
+func _enter_details(pid: String = "", patch_path: String = "") -> void:
+	if not pid.is_empty():
+		_selected_id = pid
+		_selected_path = patch_path
+		for i in range(_nav_items.size()):
+			var it: Dictionary = _nav_items[i]
+			if str(it.get("id", "")) == pid and (patch_path.is_empty() or str(it.get("path", "")) == patch_path):
+				_focus_idx = i
+				break
+		_refresh_inspector()
+	if _selected_id.begins_with("__action:") or not _has_enabled_pack_action():
+		return
+	_right_column_focus = true
+	_update_panel_focus_style()
+	_focus_action_button(0)
+	_refresh_hints()
+
+
+func _exit_details() -> void:
+	_right_column_focus = false
+	_update_panel_focus_style()
+	_focus_left_current()
+	_refresh_hints()
+
+
+func _update_panel_focus_style() -> void:
+	if _right_panel == null:
+		return
+	var s := StyleBoxFlat.new()
+	s.bg_color = UiTokens.TILE
+	s.shadow_color = UiTokens.SHADOW
+	s.shadow_size = 22
+	s.shadow_offset = Vector2(0.0, 16.0)
+	if _right_column_focus:
+		s.border_color = UiTokens.FOCUS_FILL
+		s.set_border_width_all(3)
+	_right_panel.add_theme_stylebox_override(&"panel", s)
 
 
 # Public programmatic actions (used by UI and headless tests) ----------------
@@ -166,9 +299,11 @@ func select_database(db_id: String) -> void:
 		var info: Dictionary = _patches_by_id.get(db_id, {})
 		if str(info.get("type", "")) != "database" or str(info.get("status", "")) != "ok":
 			return
+	if str(_draft_order.get("active_database", PatchRegistry.BUILTIN_DATABASE_ID)) == db_id:
+		return
 	_draft_order["active_database"] = db_id
 	_selected_id = db_id
-	_rebuild_ui()
+	apply_changes()
 
 
 func toggle_overlay(patch_id: String) -> void:
@@ -181,18 +316,18 @@ func toggle_overlay(patch_id: String) -> void:
 		enabled.erase(patch_id)
 		_draft_order["enabled_overlays"] = enabled
 		_recompute_conflicts()
-		_rebuild_ui()
+		apply_changes()
 		return
 
-	# Enable at top (or bottom? Keep existing order, append new overlay and check conflicts).
+	# Enable and check conflicts; if overlapping, confirm conflicts before applying.
 	enabled.append(patch_id)
 	_draft_order["enabled_overlays"] = enabled
 	_recompute_conflicts()
-	_rebuild_ui()
-
-	# Auto-open PatchConflictView if the newly enabled overlay overlaps any active overlay.
 	if _overlay_has_conflict(patch_id):
+		_rebuild_ui()
 		open_conflicts(patch_id)
+		return
+	apply_changes()
 
 
 func move_overlay(patch_id: String, delta: int) -> void:
@@ -209,7 +344,7 @@ func move_overlay(patch_id: String, delta: int) -> void:
 	_draft_order["enabled_overlays"] = enabled
 	_selected_id = patch_id
 	_recompute_conflicts()
-	_rebuild_ui()
+	apply_changes()
 
 
 func open_conflicts(newly_enabled_id: String = "") -> void:
@@ -236,12 +371,29 @@ func apply_changes() -> bool:
 
 
 func start_import_archive(zip_path: String) -> void:
-	var info := PatchImporter.inspect_archive(zip_path)
-	if not bool(info.get("ok", false)):
-		_hints.set_status(str(info.get("error", "Import failed.")), true)
+	if is_importing():
 		return
+	_import_zip_path = zip_path
+	_import_display_name = zip_path.get_file()
+	_pending_import_parsed = {}
+	_show_import_overlay("INSPECTING ARCHIVE", _import_display_name)
+	_import_stage = "inspect"
+	_import_job = PatchImporter.start_inspect_async(zip_path)
+
+
+func _on_inspect_finished(info: Dictionary) -> void:
+	if not bool(info.get("ok", false)):
+		_hide_import_overlay()
+		_hints.set_status(str(info.get("error", "Import failed.")), true)
+		import_finished.emit(false, "")
+		return
+	var parsed: Dictionary = info.get("_parsed", {})
+	var display := "%s (%s)" % [str(info.get("name", _import_display_name)), str(info.get("patch_id", ""))]
 	if bool(info.get("needs_confirm", false)):
-		_pending_import_path = zip_path
+		_hide_import_overlay()
+		_pending_import_path = _import_zip_path
+		_pending_import_parsed = parsed
+		_import_display_name = display
 		_modal_mode = "replace_import"
 		var confirm_key := "A" if _using_gamepad() else "ENTER"
 		var cancel_key := "B" if _using_gamepad() else "ESC"
@@ -255,23 +407,70 @@ func start_import_archive(zip_path: String) -> void:
 			]
 		)
 		return
-	_finish_import_archive(zip_path, false)
+	_finish_import_archive(_import_zip_path, false, parsed, display)
 
 
-func _finish_import_archive(zip_path: String, replace: bool) -> void:
-	var res := PatchImporter.import_archive(zip_path, replace)
+func _finish_import_archive(
+	zip_path: String,
+	replace: bool,
+	cached_parsed: Dictionary = {},
+	display_name: String = ""
+) -> void:
+	var title_sub := display_name if not display_name.is_empty() else zip_path.get_file()
+	_import_display_name = title_sub
+	_show_import_overlay("IMPORTING PATCH", title_sub)
+	_import_stage = "extract"
+	_import_job = PatchImporter.start_import_async(zip_path, replace, cached_parsed)
+
+
+func _on_extract_finished(res: Dictionary) -> void:
+	_import_cancelling = false
+	if _modal != null and _modal.is_open() and _modal_mode == "cancel_import":
+		_modal_mode = ""
+		_modal.close()
 	if not bool(res.get("ok", false)):
+		_hide_import_overlay()
 		_hints.set_status(str(res.get("error", "Import failed.")), true)
+		import_finished.emit(false, str(res.get("patch_id", "")))
 		return
+	if _import_stats_lbl != null:
+		_import_stats_lbl.text = "Reloading patch registry..."
 	if bool(res.get("replaced_active", false)):
 		PatchRegistry.apply_and_reload({}, true)
 	else:
 		PatchRegistry.shared()._invalidate_loaded_state()
 		PatchRegistry.ensure_manifest_ready()
+	_hide_import_overlay()
 	_reload_state_from_registry()
-	_selected_id = str(res.get("patch_id", _selected_id))
+	var pid := str(res.get("patch_id", _selected_id))
+	_selected_id = pid
 	_rebuild_ui()
-	_hints.set_status("Imported patch '%s'." % str(res.get("patch_id", "")), false)
+	_hints.set_status("Imported patch '%s'." % pid, false)
+	import_finished.emit(true, pid)
+
+
+func _open_cancel_import_modal() -> void:
+	if _import_job == null or _import_stage != "extract" or _import_cancelling:
+		return
+	_modal_mode = "cancel_import"
+	var confirm_key := "A" if _using_gamepad() else "ENTER"
+	_modal.open(
+		"Cancel patch import?\n\nExtraction will stop and temporary files will be removed.",
+		[
+			{"id": "continue", "label": "CONTINUE IMPORT", "key": confirm_key},
+			{"id": "cancel_import", "label": "CANCEL IMPORT", "key": confirm_key},
+		]
+	)
+
+
+func _request_cancel_import() -> void:
+	if _import_job != null and _import_stage == "extract":
+		_import_cancelling = true
+		_import_job.request_cancel()
+		if _import_cancel_hint != null:
+			_import_cancel_hint.text = "CANCELLING..."
+		if _import_stats_lbl != null:
+			_import_stats_lbl.text = "Cancelling and cleaning up..."
 
 
 # Internal UI build & state --------------------------------------------------
@@ -365,21 +564,25 @@ func _build() -> void:
 	_action_box.add_theme_constant_override(&"separation", 10)
 	_right_panel.add_child(_action_box)
 
-	_apply_btn = _make_action_button("APPLY CHANGES", true)
-	_apply_btn.pressed.connect(apply_changes)
-	_action_box.add_child(_apply_btn)
+	_toggle_btn = _make_action_button("ENABLE PATCH")
+	_toggle_btn.pressed.connect(_on_toggle_selected_clicked)
+	_toggle_btn.focus_entered.connect(_on_action_focused)
+	_action_box.add_child(_toggle_btn)
 
-	_conflicts_btn = _make_action_button("RESOLVE CONFLICTS (0)", false)
-	_conflicts_btn.pressed.connect(open_conflicts.bind(""))
-	_action_box.add_child(_conflicts_btn)
+	_move_up_btn = _make_action_button("MOVE PRIORITY UP ↑")
+	_move_up_btn.pressed.connect(_on_move_selected_up)
+	_move_up_btn.focus_entered.connect(_on_action_focused)
+	_action_box.add_child(_move_up_btn)
 
-	_import_btn = _make_action_button("IMPORT .ZIP", false)
-	_import_btn.pressed.connect(_on_import_clicked)
-	_action_box.add_child(_import_btn)
+	_move_down_btn = _make_action_button("MOVE PRIORITY DOWN ↓")
+	_move_down_btn.pressed.connect(_on_move_selected_down)
+	_move_down_btn.focus_entered.connect(_on_action_focused)
+	_action_box.add_child(_move_down_btn)
 
-	_folder_btn = _make_action_button("OPEN FOLDER", false)
-	_folder_btn.pressed.connect(_on_open_folder_clicked)
-	_action_box.add_child(_folder_btn)
+	_delete_btn = _make_action_button("DELETE PATCH")
+	_delete_btn.pressed.connect(_on_delete_selected_clicked)
+	_delete_btn.focus_entered.connect(_on_action_focused)
+	_action_box.add_child(_delete_btn)
 
 	_hints = HINTS_SCENE.instantiate() as UiHintsBar
 	_hints.name = "Hints"
@@ -392,8 +595,11 @@ func _build() -> void:
 	_conflict_view.cancelled.connect(_on_conflicts_cancelled)
 	add_child(_conflict_view)
 
+	_build_import_overlay()
+
 	_modal = UI_MODAL.new()
 	_modal.name = "Modal"
+	_modal.z_index = 120
 	_modal.action_chosen.connect(_on_modal_action)
 	_modal.closed.connect(_on_modal_closed)
 	add_child(_modal)
@@ -444,6 +650,7 @@ func _layout() -> void:
 	if _modal != null:
 		_modal.position = Vector2.ZERO
 		_modal.size = UiTokens.DESIGN_SIZE
+	_layout_import_overlay()
 
 
 func _rebuild_ui() -> void:
@@ -461,28 +668,28 @@ func _rebuild_ui() -> void:
 		active_db == PatchRegistry.BUILTIN_DATABASE_ID,
 		false
 	)
-	builtin_btn.pressed.connect(select_database.bind(PatchRegistry.BUILTIN_DATABASE_ID))
-	builtin_btn.focus_entered.connect(_on_item_focused.bind(PatchRegistry.BUILTIN_DATABASE_ID))
+	builtin_btn.pressed.connect(_enter_details.bind(PatchRegistry.BUILTIN_DATABASE_ID, ""))
+	builtin_btn.focus_entered.connect(_on_item_focused.bind(PatchRegistry.BUILTIN_DATABASE_ID, ""))
 	_left_box.add_child(builtin_btn)
-	_nav_items.append({"id": PatchRegistry.BUILTIN_DATABASE_ID, "control": builtin_btn})
+	_nav_items.append({"kind": "pack", "id": PatchRegistry.BUILTIN_DATABASE_ID, "path": "", "control": builtin_btn})
 
 	for entry in _all_patches:
 		if str(entry.get("type", "")) != "database":
 			continue
 		var pid := str(entry.get("id", ""))
+		var epath := str(entry.get("path", ""))
 		var ok := str(entry.get("status", "")) == "ok" and str(entry.get("duplicate_warning", "")).is_empty()
-		var selected := (active_db == pid)
+		var selected := (active_db == pid and ok)
 		var badge := "  [ERROR]" if not ok else ""
 		var btn := _make_list_row(
 			"%s  %s%s" % ["(●)" if selected else "( )", str(entry.get("name", pid)), badge],
 			selected,
 			not ok
 		)
-		btn.disabled = not ok
-		btn.pressed.connect(select_database.bind(pid))
-		btn.focus_entered.connect(_on_item_focused.bind(pid))
+		btn.pressed.connect(_enter_details.bind(pid, epath))
+		btn.focus_entered.connect(_on_item_focused.bind(pid, epath))
 		_left_box.add_child(btn)
-		_nav_items.append({"id": pid, "control": btn})
+		_nav_items.append({"kind": "pack", "id": pid, "path": epath, "control": btn})
 
 	# Section 2: OVERLAY PATCHES (PRIORITY TOP -> BOTTOM)
 	_left_box.add_child(_make_section_header("OVERLAY PATCHES (PRIORITY TOP → BOTTOM)"))
@@ -494,7 +701,8 @@ func _rebuild_ui() -> void:
 			overlays_ordered.append(_patches_by_id[pid])
 			seen_ov[pid] = true
 	for entry in _all_patches:
-		if str(entry.get("type", "")) != "overlay":
+		var etype := str(entry.get("type", ""))
+		if etype != "overlay" and not (etype.is_empty() and str(entry.get("status", "")) != "ok"):
 			continue
 		var pid := str(entry.get("id", ""))
 		if seen_ov.has(pid) and str(entry.get("duplicate_warning", "")).is_empty():
@@ -511,6 +719,7 @@ func _rebuild_ui() -> void:
 
 	for entry in overlays_ordered:
 		var pid := str(entry.get("id", ""))
+		var epath := str(entry.get("path", ""))
 		var is_dup := not str(entry.get("duplicate_warning", "")).is_empty()
 		var ok := str(entry.get("status", "")) == "ok" and not is_dup
 		var is_on := ok and enabled.has(pid)
@@ -534,11 +743,10 @@ func _rebuild_ui() -> void:
 			not ok
 		)
 		main_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		main_btn.disabled = not ok
-		main_btn.pressed.connect(toggle_overlay.bind(pid))
-		main_btn.focus_entered.connect(_on_item_focused.bind(pid))
+		main_btn.pressed.connect(_enter_details.bind(pid, epath))
+		main_btn.focus_entered.connect(_on_item_focused.bind(pid, epath))
 		row_hbox.add_child(main_btn)
-		_nav_items.append({"id": pid, "control": main_btn})
+		_nav_items.append({"kind": "pack", "id": pid, "path": epath, "control": main_btn})
 
 		if is_on:
 			var up_btn := _make_small_button("↑")
@@ -551,29 +759,281 @@ func _rebuild_ui() -> void:
 			down_btn.pressed.connect(move_overlay.bind(pid, 1))
 			row_hbox.add_child(down_btn)
 
-	# Action buttons state
-	var total_conf := int(_conflict_data.get("total", 0))
-	_apply_btn.disabled = not is_dirty()
-	_conflicts_btn.text = "RESOLVE CONFLICTS (%d)" % total_conf
-	_conflicts_btn.disabled = total_conf <= 0
+	# Section 3: MANAGER ACTIONS (directly accessible from the list)
+	_left_box.add_child(_make_section_header("ACTIONS"))
+	var import_row := _make_list_row("+  IMPORT .ZIP", false, false)
+	import_row.pressed.connect(_on_import_clicked)
+	import_row.focus_entered.connect(_on_item_focused.bind("__action:import", ""))
+	_left_box.add_child(import_row)
+	_nav_items.append({"kind": "action", "id": "__action:import", "path": "", "control": import_row})
 
+	var total_conf := int(_conflict_data.get("total", 0))
+	var conf_row := _make_list_row("RESOLVE CONFLICTS (%d)" % total_conf, total_conf > 0, false)
+	conf_row.disabled = total_conf <= 0
+	conf_row.pressed.connect(open_conflicts.bind(""))
+	conf_row.focus_entered.connect(_on_item_focused.bind("__action:conflicts", ""))
+	_left_box.add_child(conf_row)
+	_nav_items.append({"kind": "action", "id": "__action:conflicts", "path": "", "control": conf_row})
+
+	var folder_row := _make_list_row("OPEN PATCHES FOLDER", false, false)
+	folder_row.pressed.connect(_on_open_folder_clicked)
+	folder_row.focus_entered.connect(_on_item_focused.bind("__action:folder", ""))
+	_left_box.add_child(folder_row)
+	_nav_items.append({"kind": "action", "id": "__action:folder", "path": "", "control": folder_row})
+
+	# Re-sync _focus_idx with _selected_id after rebuild
+	var found_idx := -1
+	for i in range(_nav_items.size()):
+		var it: Dictionary = _nav_items[i]
+		if str(it.get("id", "")) == _selected_id and (_selected_path.is_empty() or str(it.get("path", "")) == _selected_path):
+			found_idx = i
+			break
+	if found_idx >= 0:
+		_focus_idx = found_idx
+	else:
+		_focus_idx = 0
+		if not _nav_items.is_empty():
+			_selected_id = str(_nav_items[0].get("id", PatchRegistry.BUILTIN_DATABASE_ID))
+			_selected_path = str(_nav_items[0].get("path", ""))
+
+	_update_panel_focus_style()
 	_refresh_inspector()
-	if not _right_column_focus:
+	if _right_column_focus and not _has_enabled_pack_action():
+		_right_column_focus = false
+		_update_panel_focus_style()
+	if _right_column_focus:
+		var focused := get_viewport().gui_get_focus_owner()
+		if not (focused is Button) or not _action_buttons().has(focused) or not (focused as Button).visible or (focused as Button).disabled:
+			_focus_action_button(0)
+	else:
 		_focus_left_current()
+	_refresh_hints()
+
+
+func _selected_patch_entry() -> Dictionary:
+	if _selected_id == PatchRegistry.BUILTIN_DATABASE_ID or _selected_id.begins_with("__action:"):
+		return {}
+	if not _selected_path.is_empty():
+		for e in _all_patches:
+			if str(e.get("path", "")) == _selected_path:
+				return e
+	if _patches_by_id.has(_selected_id):
+		return _patches_by_id[_selected_id]
+	for e in _all_patches:
+		if str(e.get("id", "")) == _selected_id:
+			return e
+	return {}
+
+
+func _on_toggle_selected_clicked() -> void:
+	if _selected_id == PatchRegistry.BUILTIN_DATABASE_ID:
+		select_database(PatchRegistry.BUILTIN_DATABASE_ID)
+		return
+	var info := _selected_patch_entry()
+	var ptype := str(info.get("type", ""))
+	if ptype == "database":
+		select_database(_selected_id)
+	elif ptype == "overlay":
+		toggle_overlay(_selected_id)
+
+
+func _on_move_selected_up() -> void:
+	move_overlay(_selected_id, -1)
+
+
+func _on_move_selected_down() -> void:
+	move_overlay(_selected_id, 1)
+
+
+func _on_delete_selected_clicked() -> void:
+	var info := _selected_patch_entry()
+	if info.is_empty() or bool(info.get("read_only", false)):
+		return
+	_pending_delete_id = str(info.get("id", _selected_id))
+	_pending_delete_path = str(info.get("path", _selected_path))
+	_modal_mode = "delete_patch"
+	var confirm_key := "A" if _using_gamepad() else "ENTER"
+	var cancel_key := "B" if _using_gamepad() else "ESC"
+	_modal.open(
+		"Remove patch \"%s\" from OpenFootball?\n\nThis deletes the installed copy in the game's patches folder. Your original .zip archive will not be affected." % [
+			str(info.get("name", _pending_delete_id)),
+		],
+		[
+			{"id": "delete", "label": "DELETE", "key": confirm_key},
+			{"id": "cancel", "label": "CANCEL", "key": cancel_key},
+		]
+	)
+
+
+func _start_delete_patch_async(patch_id: String, patch_path: String, display_name: String) -> void:
+	if is_importing():
+		return
+	_active_delete_id = patch_id
+	_active_delete_path = patch_path
+	var label := display_name if not display_name.is_empty() else (patch_id if not patch_id.is_empty() else patch_path.get_file())
+	_import_stage = "delete"
+	_show_import_overlay("DELETING PATCH", label)
+	_import_job = PatchImporter.start_delete_async(patch_id, patch_path)
+
+
+func _on_delete_finished(res: Dictionary) -> void:
+	var patch_id := _active_delete_id
+	var patch_path := _active_delete_path
+	_active_delete_id = ""
+	_active_delete_path = ""
+	if not bool(res.get("ok", false)):
+		_hide_import_overlay()
+		_hints.set_status(str(res.get("error", "Could not delete patch.")), true)
+		return
+	if _import_stats_lbl != null:
+		_import_stats_lbl.text = "Reloading patch registry..."
+	_finalize_patch_deletion(patch_id, patch_path, bool(res.get("was_active", false)))
+	_hide_import_overlay()
+
+
+func delete_patch_now(patch_id: String, patch_path: String = "") -> bool:
+	var res := PatchImporter.delete_patch(patch_id, patch_path)
+	if not bool(res.get("ok", false)):
+		_hints.set_status(str(res.get("error", "Could not delete patch.")), true)
+		return false
+	_finalize_patch_deletion(patch_id, patch_path, bool(res.get("was_active", false)))
+	return true
+
+
+func _finalize_patch_deletion(patch_id: String, patch_path: String, was_active: bool) -> void:
+	# Clean deleted patch from both draft and saved orders.
+	_strip_patch_from_order(_draft_order, patch_id)
+	_strip_patch_from_order(_saved_order, patch_id)
+	if was_active:
+		PatchRegistry.apply_and_reload(_saved_order, true)
+	else:
+		PatchRegistry.shared()._invalidate_loaded_state()
+		PatchRegistry.ensure_manifest_ready()
+
+	_right_column_focus = false
+	_reload_state_from_registry()
+	_selected_id = PatchRegistry.BUILTIN_DATABASE_ID
+	_selected_path = ""
+	_focus_idx = 0
+	_rebuild_ui()
+	_hints.set_status("Deleted patch '%s'." % (patch_id if not patch_id.is_empty() else patch_path.get_file()), false)
+
+
+static func _strip_patch_from_order(order: Dictionary, patch_id: String) -> void:
+	if patch_id.is_empty():
+		return
+	if str(order.get("active_database", "")) == patch_id:
+		order["active_database"] = PatchRegistry.BUILTIN_DATABASE_ID
+	var enabled: Array = Array(order.get("enabled_overlays", []))
+	enabled.erase(patch_id)
+	order["enabled_overlays"] = enabled
+	var res: Dictionary = order.get("conflict_resolutions", {})
+	var cat_order: Dictionary = res.get("category_order", {})
+	for cat in cat_order.keys():
+		var arr: Array = Array(cat_order[cat])
+		arr.erase(patch_id)
+		cat_order[cat] = arr
+	var items_map: Dictionary = res.get("items", {})
+	var to_erase: Array = []
+	for k in items_map.keys():
+		if str(items_map[k]) == patch_id:
+			to_erase.append(k)
+	for k in to_erase:
+		items_map.erase(k)
+
+
+func _on_action_focused() -> void:
+	if not _right_column_focus:
+		_right_column_focus = true
+		_update_panel_focus_style()
+		_refresh_hints()
+
+
+func _refresh_pack_actions() -> void:
+	if _action_box == null:
+		return
+	if _selected_id.begins_with("__action:"):
+		_action_box.visible = false
+		return
+	_action_box.visible = true
+	var active_db := str(_draft_order.get("active_database", PatchRegistry.BUILTIN_DATABASE_ID))
+
+	_move_up_btn.visible = false
+	_move_down_btn.visible = false
+
+	if _selected_id == PatchRegistry.BUILTIN_DATABASE_ID:
+		if active_db == PatchRegistry.BUILTIN_DATABASE_ID:
+			_toggle_btn.text = "ACTIVE DATABASE"
+			_toggle_btn.disabled = true
+		else:
+			_toggle_btn.text = "SELECT DATABASE"
+			_toggle_btn.disabled = false
+		_delete_btn.visible = false
+		return
+
+	var info := _selected_patch_entry()
+	var is_read_only := bool(info.get("read_only", false))
+	_delete_btn.visible = true
+	_delete_btn.disabled = is_read_only
+	_delete_btn.text = "READ-ONLY (EXTERNAL)" if is_read_only else "DELETE PATCH"
+
+	if info.is_empty():
+		_toggle_btn.text = "UNAVAILABLE"
+		_toggle_btn.disabled = true
+		return
+	var ok := str(info.get("status", "")) == "ok" and str(info.get("duplicate_warning", "")).is_empty()
+	if not ok:
+		_toggle_btn.text = "UNAVAILABLE"
+		_toggle_btn.disabled = true
+		return
+
+	var ptype := str(info.get("type", ""))
+	if ptype == "database":
+		if active_db == _selected_id:
+			_toggle_btn.text = "ACTIVE DATABASE"
+			_toggle_btn.disabled = true
+		else:
+			_toggle_btn.text = "SELECT DATABASE"
+			_toggle_btn.disabled = false
+	elif ptype == "overlay":
+		var enabled := _draft_enabled()
+		var idx := enabled.find(_selected_id)
+		var is_on := idx >= 0
+		_toggle_btn.text = "DISABLE PATCH" if is_on else "ENABLE PATCH"
+		_toggle_btn.disabled = false
+		if is_on and enabled.size() > 1:
+			_move_up_btn.visible = true
+			_move_up_btn.disabled = idx <= 0
+			_move_down_btn.visible = true
+			_move_down_btn.disabled = idx >= enabled.size() - 1
+	else:
+		_toggle_btn.text = "UNAVAILABLE"
+		_toggle_btn.disabled = true
 
 
 func _refresh_inspector() -> void:
+	_refresh_pack_actions()
+	if _selected_id == "__action:import":
+		_detail_title.text = "IMPORT .ZIP"
+		_detail_meta.text = "ACTION · INSTALL ARCHIVE"
+		_detail_body.text = "Import a .zip or .ofpatch archive containing a database pack or cosmetic overlay.\n\nPress ENTER / A to choose an archive file."
+		return
+	if _selected_id == "__action:conflicts":
+		_detail_title.text = "RESOLVE CONFLICTS"
+		_detail_meta.text = "ACTION · %d OVERLAPS" % int(_conflict_data.get("total", 0))
+		_detail_body.text = "Review and choose which overlay wins when multiple active overlays modify the same team, league, emblem, kit, or player."
+		return
+	if _selected_id == "__action:folder":
+		_detail_title.text = "OPEN PATCHES FOLDER"
+		_detail_meta.text = "ACTION · LOCAL STORAGE"
+		_detail_body.text = "Open the local patches folder in your file manager:\n\n%s" % PatchRegistry.local_patches_root()
+		return
 	if _selected_id == PatchRegistry.BUILTIN_DATABASE_ID:
 		_detail_title.text = "BUILT-IN CLEAN BASE"
 		_detail_meta.text = "DATABASE · BUILT-IN · ID: builtin:clean"
 		_detail_body.text = "Clean, self-contained OpenFootball base database shipped with the game.\n\nNo external patches required."
 		return
-	var info: Dictionary = _patches_by_id.get(_selected_id, {})
-	if info.is_empty():
-		for e in _all_patches:
-			if str(e.get("id", "")) == _selected_id:
-				info = e
-				break
+	var info := _selected_patch_entry()
 	if info.is_empty():
 		_detail_title.text = "NO SELECTION"
 		_detail_meta.text = ""
@@ -591,16 +1051,21 @@ func _refresh_inspector() -> void:
 	if not desc.is_empty():
 		lines.append(desc)
 	lines.append("Path: %s" % str(info.get("path", "")))
-	var counts: Dictionary = info.get("content_counts", {})
+	var counts: Dictionary = info.get("counts", info.get("content_counts", {}))
 	if not counts.is_empty():
 		var parts: Array[String] = []
 		for k in counts.keys():
-			if int(counts[k]) > 0:
-				parts.append("%s: %d" % [str(k), int(counts[k])])
+			var ks := str(k)
+			var val = counts[k]
+			if typeof(val) == TYPE_BOOL:
+				if bool(val) and ks.begins_with("has_"):
+					parts.append(ks.substr(4))
+			elif int(val) > 0:
+				parts.append("%s: %d" % [ks, int(val)])
 		if not parts.is_empty():
 			lines.append("Contents: " + ", ".join(parts))
 	if str(info.get("status", "")) != "ok":
-		lines.append("ERROR: %s" % str(info.get("error", "Invalid patch")))
+		lines.append("ERROR: %s" % str(info.get("error_message", info.get("error", "Invalid patch"))))
 	if not str(info.get("duplicate_warning", "")).is_empty():
 		lines.append("DUPLICATE: %s" % str(info.get("duplicate_warning", "")))
 	if _is_compat_warning(info, str(_draft_order.get("active_database", PatchRegistry.BUILTIN_DATABASE_ID))):
@@ -627,17 +1092,23 @@ func _count_manual_rules_for(pid: String) -> int:
 
 func _is_compat_warning(entry: Dictionary, active_db: String) -> bool:
 	var compat: Array = entry.get("compatible_datapacks", [])
-	return not compat.is_empty() and not compat.has(active_db)
+	return not compat.is_empty() and not compat.has("*") and not compat.has(active_db)
 
 
-func _on_item_focused(pid: String) -> void:
+func _on_item_focused(pid: String, patch_path: String = "") -> void:
+	var was_right := _right_column_focus
 	_right_column_focus = false
 	_selected_id = pid
+	_selected_path = patch_path
 	for i in range(_nav_items.size()):
-		if str(_nav_items[i].get("id", "")) == pid:
+		var it: Dictionary = _nav_items[i]
+		if str(it.get("id", "")) == pid and (patch_path.is_empty() or str(it.get("path", "")) == patch_path):
 			_focus_idx = i
 			break
+	if was_right:
+		_update_panel_focus_style()
 	_refresh_inspector()
+	_refresh_hints()
 
 
 func _move_left_focus(delta: int) -> void:
@@ -666,14 +1137,14 @@ func _focus_left_current() -> void:
 
 
 func _action_buttons() -> Array[Button]:
-	return [_apply_btn, _conflicts_btn, _import_btn, _folder_btn]
+	return [_toggle_btn, _move_up_btn, _move_down_btn, _delete_btn]
 
 
 func _focus_action_button(start_idx: int) -> void:
 	var btns := _action_buttons()
 	for offset in range(btns.size()):
 		var b := btns[posmod(start_idx + offset, btns.size())]
-		if b != null and not b.disabled:
+		if b != null and b.visible and not b.disabled:
 			b.grab_focus()
 			return
 
@@ -688,7 +1159,7 @@ func _move_action_focus(delta: int) -> void:
 			break
 	for step in range(1, btns.size() + 1):
 		var idx := posmod(cur + delta * step, btns.size())
-		if not btns[idx].disabled:
+		if btns[idx].visible and not btns[idx].disabled:
 			btns[idx].grab_focus()
 			return
 
@@ -696,7 +1167,7 @@ func _move_action_focus(delta: int) -> void:
 func _on_conflicts_confirmed(updated_order: Dictionary) -> void:
 	_draft_order = updated_order.duplicate(true)
 	_recompute_conflicts()
-	_rebuild_ui()
+	apply_changes()
 
 
 func _on_conflicts_cancelled(newly_enabled_id: String) -> void:
@@ -708,42 +1179,46 @@ func _on_conflicts_cancelled(newly_enabled_id: String) -> void:
 		_rebuild_ui()
 
 
-func _open_unsaved_modal() -> void:
-	_modal_mode = "unsaved"
-	var confirm_key := "A" if _using_gamepad() else "ENTER"
-	var cancel_key := "B" if _using_gamepad() else "ESC"
-	_modal.open(
-		"You have unsaved datapack or patch changes.\n\nApply changes before leaving?",
-		[
-			{"id": "apply_exit", "label": "APPLY & EXIT", "key": confirm_key},
-			{"id": "discard", "label": "DISCARD", "key": ""},
-			{"id": "cancel", "label": "CANCEL", "key": cancel_key},
-		]
-	)
-
-
 func _on_modal_action(id: String) -> void:
+	# Snapshot pending state BEFORE _modal.close(), because close() synchronously
+	# emits `closed` -> _on_modal_closed() which clears all pending fields.
 	var mode := _modal_mode
+	var pending_import_path := _pending_import_path
+	var pending_import_parsed := _pending_import_parsed
+	var display_name := _import_display_name
+	var pending_delete_id := _pending_delete_id
+	var pending_delete_path := _pending_delete_path
 	_modal_mode = ""
+	_pending_import_path = ""
+	_pending_import_parsed = {}
+	_pending_delete_id = ""
+	_pending_delete_path = ""
 	_modal.close()
-	if mode == "unsaved":
-		if id == "apply_exit":
-			if apply_changes():
-				closed.emit()
-		elif id == "discard":
-			_draft_order = _saved_order.duplicate(true)
-			closed.emit()
-	elif mode == "replace_import":
-		var path := _pending_import_path
-		_pending_import_path = ""
-		if id == "replace" and not path.is_empty():
-			_finish_import_archive(path, true)
+	if mode == "replace_import":
+		if id == "replace" and not pending_import_path.is_empty():
+			_finish_import_archive(pending_import_path, true, pending_import_parsed, display_name)
+	elif mode == "delete_patch":
+		if id == "delete" and (not pending_delete_id.is_empty() or not pending_delete_path.is_empty()):
+			var del_info := _selected_patch_entry()
+			var del_label := str(del_info.get("name", pending_delete_id))
+			_start_delete_patch_async(pending_delete_id, pending_delete_path, del_label)
+	elif mode == "cancel_import":
+		if id == "cancel_import":
+			_request_cancel_import()
 
 
 func _on_modal_closed() -> void:
 	_modal_mode = ""
 	_pending_import_path = ""
-	_focus_left_current()
+	_pending_import_parsed = {}
+	_pending_delete_id = ""
+	_pending_delete_path = ""
+	if is_importing():
+		return
+	if _right_column_focus:
+		_focus_action_button(0)
+	else:
+		_focus_left_current()
 
 
 func _on_import_clicked() -> void:
@@ -791,6 +1266,245 @@ func _release_window_scrim() -> void:
 	_window_scrim = null
 
 
+func _build_import_overlay() -> void:
+	_import_overlay = UiModalShell.new()
+	_import_overlay.name = "ImportProgressOverlay"
+	_import_overlay.visible = false
+	_import_overlay.z_index = 100
+	_import_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_import_overlay)
+
+	_import_scrim = ColorRect.new()
+	_import_scrim.name = "Scrim"
+	_import_scrim.color = UiModalShell.SHELL_SCRIM
+	_import_scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_import_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_import_overlay.add_child(_import_scrim)
+
+	_import_card = _make_card_panel("ImportCard")
+	_import_overlay.add_child(_import_card)
+
+	_import_title_lbl = Label.new()
+	_import_title_lbl.text = "IMPORTING PATCH"
+	_import_title_lbl.add_theme_font_override(&"font", UiTheme.barlow(800))
+	_import_title_lbl.add_theme_font_size_override(&"font_size", 28)
+	_import_title_lbl.add_theme_color_override(&"font_color", UiTokens.INK)
+	_import_card.add_child(_import_title_lbl)
+
+	_import_pct_lbl = Label.new()
+	_import_pct_lbl.text = ""
+	_import_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_import_pct_lbl.add_theme_font_override(&"font", UiTheme.barlow(800))
+	_import_pct_lbl.add_theme_font_size_override(&"font_size", 28)
+	_import_pct_lbl.add_theme_color_override(&"font_color", UiTokens.FOCUS_FILL)
+	_import_card.add_child(_import_pct_lbl)
+
+	_import_sub_lbl = Label.new()
+	_import_sub_lbl.text = ""
+	_import_sub_lbl.clip_text = true
+	_import_sub_lbl.add_theme_font_override(&"font", UiTheme.inter(600))
+	_import_sub_lbl.add_theme_font_size_override(&"font_size", 15)
+	_import_sub_lbl.add_theme_color_override(&"font_color", UiTokens.INK_2)
+	_import_card.add_child(_import_sub_lbl)
+
+	_import_bar_bg = ColorRect.new()
+	_import_bar_bg.name = "ProgressBarTrack"
+	_import_bar_bg.color = Color(UiTokens.INK, 0.12)
+	_import_card.add_child(_import_bar_bg)
+
+	_import_bar_fill = ColorRect.new()
+	_import_bar_fill.name = "ProgressBarFill"
+	_import_bar_fill.color = UiTokens.FOCUS_FILL
+	_import_bar_bg.add_child(_import_bar_fill)
+
+	_import_stats_lbl = Label.new()
+	_import_stats_lbl.text = "Inspecting archive..."
+	_import_stats_lbl.clip_text = true
+	_import_stats_lbl.add_theme_font_override(&"font", UiTheme.inter(600))
+	_import_stats_lbl.add_theme_font_size_override(&"font_size", 15)
+	_import_stats_lbl.add_theme_color_override(&"font_color", UiTokens.INK)
+	_import_card.add_child(_import_stats_lbl)
+
+	_import_file_lbl = Label.new()
+	_import_file_lbl.text = ""
+	_import_file_lbl.clip_text = true
+	_import_file_lbl.add_theme_font_override(&"font", UiTheme.inter(500))
+	_import_file_lbl.add_theme_font_size_override(&"font_size", 13)
+	_import_file_lbl.add_theme_color_override(&"font_color", UiTokens.INK_2)
+	_import_card.add_child(_import_file_lbl)
+
+	_import_cancel_hint = Label.new()
+	_import_cancel_hint.text = "ESC · CANCEL"
+	_import_cancel_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_import_cancel_hint.add_theme_font_override(&"font", UiTheme.barlow(700))
+	_import_cancel_hint.add_theme_font_size_override(&"font_size", 15)
+	_import_cancel_hint.add_theme_color_override(&"font_color", UiTokens.INK_2)
+	_import_card.add_child(_import_cancel_hint)
+
+
+func _layout_import_overlay() -> void:
+	if _import_overlay == null:
+		return
+	_import_overlay.position = Vector2.ZERO
+	_import_overlay.size = UiTokens.DESIGN_SIZE
+	var card_w := 680.0
+	var card_h := 228.0
+	_import_card.position = Vector2(
+		(UiTokens.DESIGN_SIZE.x - card_w) * 0.5,
+		(UiTokens.DESIGN_SIZE.y - card_h) * 0.5
+	)
+	_import_card.size = Vector2(card_w, card_h)
+	var pad := 28.0
+	var inner_w := card_w - pad * 2.0
+	_import_title_lbl.position = Vector2(pad, 24.0)
+	_import_title_lbl.size = Vector2(inner_w - 110.0, 34.0)
+	_import_pct_lbl.position = Vector2(pad + inner_w - 110.0, 24.0)
+	_import_pct_lbl.size = Vector2(110.0, 34.0)
+	_import_sub_lbl.position = Vector2(pad, 62.0)
+	_import_sub_lbl.size = Vector2(inner_w, 22.0)
+	_import_bar_bg.position = Vector2(pad, 100.0)
+	_import_bar_bg.size = Vector2(inner_w, 18.0)
+	_import_stats_lbl.position = Vector2(pad, 130.0)
+	_import_stats_lbl.size = Vector2(inner_w, 24.0)
+	_import_file_lbl.position = Vector2(pad, 160.0)
+	_import_file_lbl.size = Vector2(inner_w - 140.0, 20.0)
+	_import_cancel_hint.position = Vector2(pad + inner_w - 140.0, card_h - 40.0)
+	_import_cancel_hint.size = Vector2(140.0, 22.0)
+
+
+func _refresh_import_cancel_hint() -> void:
+	if _import_cancel_hint == null:
+		return
+	if _import_cancelling:
+		_import_cancel_hint.text = "CANCELLING..."
+	else:
+		_import_cancel_hint.text = "B · CANCEL" if _using_gamepad() else "ESC · CANCEL"
+
+
+func _show_import_overlay(title: String, subtitle: String) -> void:
+	if _import_overlay == null:
+		return
+	var already_open := _import_overlay_open
+	_import_overlay_open = true
+	_import_pulse_t = 0.0
+	_import_cancelling = false
+	_import_title_lbl.text = title
+	_import_sub_lbl.text = subtitle
+	_import_pct_lbl.text = ""
+	_import_stats_lbl.text = "Inspecting archive..." if _import_stage != "extract" else "Starting extraction..."
+	_import_file_lbl.text = ""
+	_import_bar_fill.position = Vector2.ZERO
+	_import_bar_fill.size = Vector2(0.0, _import_bar_bg.size.y)
+	_refresh_import_cancel_hint()
+	_import_cancel_hint.visible = false
+	_import_overlay.visible = true
+	_layout_import_overlay()
+	if not already_open:
+		_import_overlay.present(_import_card, _import_scrim)
+
+
+func _hide_import_overlay() -> void:
+	_import_overlay_open = false
+	if _import_overlay != null and _import_overlay.visible:
+		_import_overlay.dismiss_modal(_import_card, _import_scrim, func() -> void:
+			if _import_overlay != null and not _import_overlay_open:
+				_import_overlay.visible = false
+		)
+
+
+func _update_import_progress_ui(snap: Dictionary) -> void:
+	if _import_overlay == null or not _import_overlay.visible:
+		return
+	var phase := str(snap.get("phase", "inspecting"))
+	var done := int(snap.get("done", 0))
+	var total := int(snap.get("total", 0))
+	var bytes_done := int(snap.get("bytes_done", 0))
+	var bytes_total := int(snap.get("bytes_total", 0))
+	var cur_file := str(snap.get("current_file", ""))
+	var track_w := _import_bar_bg.size.x
+	var track_h := _import_bar_bg.size.y
+
+	if phase == "extracting" and total > 0:
+		var frac := 0.0
+		if bytes_total > 0:
+			frac = clampf(float(bytes_done) / float(bytes_total), 0.0, 1.0)
+		else:
+			frac = clampf(float(done) / float(total), 0.0, 1.0)
+		var pct := int(round(frac * 100.0))
+		_import_title_lbl.text = "IMPORTING PATCH"
+		_import_pct_lbl.text = "%d%%" % pct
+		_import_bar_fill.position = Vector2.ZERO
+		_import_bar_fill.size = Vector2(track_w * frac, track_h)
+		if _import_cancelling:
+			_import_stats_lbl.text = "Cancelling and cleaning up..."
+		elif bytes_total > 0:
+			_import_stats_lbl.text = "Extracting %d / %d files  ·  %s / %s" % [
+				done, total, _format_mb(bytes_done), _format_mb(bytes_total),
+			]
+		else:
+			_import_stats_lbl.text = "Extracting %d / %d files" % [done, total]
+		_import_file_lbl.text = cur_file
+		_refresh_import_cancel_hint()
+		_import_cancel_hint.visible = true
+	elif phase == "validating":
+		_import_title_lbl.text = "VALIDATING PATCH"
+		_import_pct_lbl.text = "100%"
+		_import_bar_fill.position = Vector2.ZERO
+		_import_bar_fill.size = Vector2(track_w, track_h)
+		_import_stats_lbl.text = "Finalizing and verifying patch integrity..."
+		_import_file_lbl.text = ""
+		_import_cancel_hint.visible = false
+	elif phase == "deleting" or phase == "cleaning":
+		var frac := clampf(float(done) / float(maxi(1, total)), 0.0, 1.0)
+		var pct := int(round(frac * 100.0))
+		_import_title_lbl.text = "DELETING PATCH" if phase == "deleting" else "CLEANING UP BACKUP"
+		_import_pct_lbl.text = "%d%%" % pct
+		_import_bar_fill.position = Vector2.ZERO
+		_import_bar_fill.size = Vector2(track_w * frac, track_h)
+		_import_stats_lbl.text = "%s %d / %d files" % [
+			"Deleting" if phase == "deleting" else "Removing backup",
+			done,
+			total,
+		]
+		_import_file_lbl.text = cur_file
+		_import_cancel_hint.visible = false
+	elif phase == "deleting_scan" or phase == "cleaning_scan":
+		_import_title_lbl.text = "DELETING PATCH" if phase == "deleting_scan" else "CLEANING UP BACKUP"
+		_import_pct_lbl.text = ""
+		var seg_w := track_w * 0.28
+		var cycle := fposmod(_import_pulse_t * 1.15, 1.0)
+		var x0 := lerpf(-seg_w, track_w, cycle)
+		var clamped_x0 := clampf(x0, 0.0, track_w)
+		var clamped_x1 := clampf(x0 + seg_w, 0.0, track_w)
+		_import_bar_fill.position = Vector2(clamped_x0, 0.0)
+		_import_bar_fill.size = Vector2(maxf(0.0, clamped_x1 - clamped_x0), track_h)
+		_import_stats_lbl.text = "Scanning files to remove..."
+		_import_file_lbl.text = cur_file
+		_import_cancel_hint.visible = false
+	else:
+		# Indeterminate smooth sweep during archive inspection.
+		_import_title_lbl.text = "INSPECTING ARCHIVE"
+		_import_pct_lbl.text = ""
+		var seg_w := track_w * 0.28
+		var cycle := fposmod(_import_pulse_t * 1.15, 1.0)
+		var x0 := lerpf(-seg_w, track_w, cycle)
+		var clamped_x0 := clampf(x0, 0.0, track_w)
+		var clamped_x1 := clampf(x0 + seg_w, 0.0, track_w)
+		_import_bar_fill.position = Vector2(clamped_x0, 0.0)
+		_import_bar_fill.size = Vector2(maxf(0.0, clamped_x1 - clamped_x0), track_h)
+		_import_stats_lbl.text = "Reading ZIP central directory and validating manifest..."
+		_import_file_lbl.text = cur_file
+		_import_cancel_hint.visible = false
+
+
+static func _format_mb(bytes: int) -> String:
+	if bytes >= 1048576:
+		return "%.1f MB" % (float(bytes) / 1048576.0)
+	if bytes >= 1024:
+		return "%.0f KB" % (float(bytes) / 1024.0)
+	return "%d B" % bytes
+
+
 func _make_card_panel(node_name: String) -> Panel:
 	var p := Panel.new()
 	p.name = node_name
@@ -812,31 +1526,42 @@ func _make_section_header(text: String) -> Label:
 	return lbl
 
 
-func _make_list_row(text: String, active: bool, is_error: bool) -> Button:
+func _make_list_row(text: String, _active: bool, is_error: bool) -> Button:
 	var btn := Button.new()
 	btn.text = text
 	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	btn.custom_minimum_size = Vector2(0.0, 44.0)
 	btn.focus_mode = Control.FOCUS_ALL
+	btn.focus_neighbor_left = NodePath(".")
+	btn.focus_neighbor_right = NodePath(".")
 	btn.add_theme_font_override(&"font", UiTheme.inter(600))
 	btn.add_theme_font_size_override(&"font_size", 16)
 	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.85, 0.2, 0.25, 0.14) if is_error else (
-		Color(UiTokens.FOCUS_FILL, 0.10) if active else Color(UiTokens.INK, 0.045)
-	)
+	normal.bg_color = Color.WHITE
+	normal.border_color = Color(UiTokens.INK, 0.10)
+	normal.set_border_width_all(1)
 	normal.content_margin_left = 14.0
 	normal.content_margin_right = 14.0
+	var disabled_box := StyleBoxFlat.new()
+	disabled_box.bg_color = Color(UiTokens.TILE, 0.72)
+	disabled_box.border_color = Color(UiTokens.INK, 0.06)
+	disabled_box.set_border_width_all(1)
+	disabled_box.content_margin_left = 14.0
+	disabled_box.content_margin_right = 14.0
 	var focused := StyleBoxFlat.new()
 	focused.bg_color = UiTokens.FOCUS_FILL
 	focused.content_margin_left = 14.0
 	focused.content_margin_right = 14.0
 	btn.add_theme_stylebox_override(&"normal", normal)
+	btn.add_theme_stylebox_override(&"disabled", disabled_box)
 	btn.add_theme_stylebox_override(&"hover", focused)
 	btn.add_theme_stylebox_override(&"focus", focused)
 	btn.add_theme_stylebox_override(&"pressed", focused)
-	btn.add_theme_color_override(&"font_color", Color("b23a48") if is_error else UiTokens.INK)
+	btn.add_theme_color_override(&"font_color", UiTokens.MARK_LOSS if is_error else UiTokens.INK)
+	btn.add_theme_color_override(&"font_disabled_color", Color(UiTokens.INK_2, 0.55))
 	btn.add_theme_color_override(&"font_hover_color", UiTokens.FOCUS_MARK)
 	btn.add_theme_color_override(&"font_focus_color", UiTokens.FOCUS_MARK)
+	btn.add_theme_color_override(&"font_pressed_color", UiTokens.FOCUS_MARK)
 	return btn
 
 
@@ -844,33 +1569,60 @@ func _make_small_button(label_text: String) -> Button:
 	var btn := Button.new()
 	btn.text = label_text
 	btn.custom_minimum_size = Vector2(40.0, 44.0)
-	btn.focus_mode = Control.FOCUS_ALL
+	btn.focus_mode = Control.FOCUS_NONE
 	btn.add_theme_font_override(&"font", UiTheme.barlow(700))
 	btn.add_theme_font_size_override(&"font_size", 18)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color.WHITE
+	normal.border_color = Color(UiTokens.INK, 0.10)
+	normal.set_border_width_all(1)
+	var disabled_box := StyleBoxFlat.new()
+	disabled_box.bg_color = Color(UiTokens.TILE, 0.72)
+	disabled_box.border_color = Color(UiTokens.INK, 0.06)
+	disabled_box.set_border_width_all(1)
+	var focused := StyleBoxFlat.new()
+	focused.bg_color = UiTokens.FOCUS_FILL
+	btn.add_theme_stylebox_override(&"normal", normal)
+	btn.add_theme_stylebox_override(&"disabled", disabled_box)
+	btn.add_theme_stylebox_override(&"hover", focused)
+	btn.add_theme_stylebox_override(&"pressed", focused)
+	btn.add_theme_color_override(&"font_color", UiTokens.INK)
+	btn.add_theme_color_override(&"font_disabled_color", Color(UiTokens.INK_2, 0.45))
+	btn.add_theme_color_override(&"font_hover_color", UiTokens.FOCUS_MARK)
+	btn.add_theme_color_override(&"font_pressed_color", UiTokens.FOCUS_MARK)
 	return btn
 
 
-func _make_action_button(label_text: String, primary: bool) -> Button:
+func _make_action_button(label_text: String) -> Button:
 	var btn := Button.new()
 	btn.text = label_text
 	btn.custom_minimum_size = Vector2(0.0, 40.0)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.focus_mode = Control.FOCUS_ALL
+	btn.focus_neighbor_left = NodePath(".")
+	btn.focus_neighbor_right = NodePath(".")
 	btn.add_theme_font_override(&"font", UiTheme.barlow(700))
 	btn.add_theme_font_size_override(&"font_size", 18)
 	var normal := StyleBoxFlat.new()
-	normal.bg_color = UiTokens.FOCUS_FILL if primary else Color(UiTokens.INK, 0.08)
+	normal.bg_color = Color.WHITE
+	normal.border_color = Color(UiTokens.INK, 0.12)
+	normal.set_border_width_all(1)
+	var disabled_box := StyleBoxFlat.new()
+	disabled_box.bg_color = Color(UiTokens.TILE, 0.72)
+	disabled_box.border_color = Color(UiTokens.INK, 0.06)
+	disabled_box.set_border_width_all(1)
 	var focused := StyleBoxFlat.new()
 	focused.bg_color = UiTokens.FOCUS_FILL
-	focused.border_color = UiTokens.FOCUS_MARK
-	focused.set_border_width_all(2)
 	btn.add_theme_stylebox_override(&"normal", normal)
+	btn.add_theme_stylebox_override(&"disabled", disabled_box)
 	btn.add_theme_stylebox_override(&"hover", focused)
 	btn.add_theme_stylebox_override(&"focus", focused)
 	btn.add_theme_stylebox_override(&"pressed", focused)
-	btn.add_theme_color_override(&"font_color", UiTokens.FOCUS_MARK if primary else UiTokens.INK)
+	btn.add_theme_color_override(&"font_color", UiTokens.INK)
+	btn.add_theme_color_override(&"font_disabled_color", Color(UiTokens.INK_2, 0.55))
 	btn.add_theme_color_override(&"font_hover_color", UiTokens.FOCUS_MARK)
 	btn.add_theme_color_override(&"font_focus_color", UiTokens.FOCUS_MARK)
+	btn.add_theme_color_override(&"font_pressed_color", UiTokens.FOCUS_MARK)
 	return btn
 
 
@@ -881,21 +1633,41 @@ func _using_gamepad() -> bool:
 
 func _on_device_changed(_gamepad: bool) -> void:
 	_refresh_hints()
+	_refresh_import_cancel_hint()
 
 
 func _refresh_hints() -> void:
 	if _hints == null:
 		return
+	var on_action := _selected_id.begins_with("__action:")
+	var can_enter_details := (not on_action) and _has_enabled_pack_action()
 	if _using_gamepad():
-		_hints.setup([
-			{"keys": ["D-PAD"], "label": "navigate"},
-			{"keys": ["A"], "label": "toggle / select"},
-			{"keys": ["B"], "label": "back"},
-		])
+		if _right_column_focus:
+			_hints.setup([
+				{"keys": ["D-PAD"], "label": "navigate"},
+				{"keys": ["A"], "label": "select"},
+				{"keys": ["B"], "label": "pack list"},
+			])
+		else:
+			var items: Array = [{"keys": ["D-PAD"], "label": "navigate"}]
+			if on_action:
+				items.append({"keys": ["A"], "label": "select"})
+			elif can_enter_details:
+				items.append({"keys": ["A"], "label": "details"})
+			items.append({"keys": ["B"], "label": "back"})
+			_hints.setup(items)
 	else:
-		_hints.setup([
-			{"keys": ["↑", "↓"], "label": "move"},
-			{"keys": ["←", "→"], "label": "actions"},
-			{"keys": ["ENTER"], "label": "toggle / select"},
-			{"keys": ["ESC"], "label": "back"},
-		])
+		if _right_column_focus:
+			_hints.setup([
+				{"keys": ["↑", "↓"], "label": "move"},
+				{"keys": ["ENTER"], "label": "select"},
+				{"keys": ["ESC"], "label": "pack list"},
+			])
+		else:
+			var items: Array = [{"keys": ["↑", "↓"], "label": "move"}]
+			if on_action:
+				items.append({"keys": ["ENTER"], "label": "select"})
+			elif can_enter_details:
+				items.append({"keys": ["ENTER"], "label": "details"})
+			items.append({"keys": ["ESC"], "label": "back"})
+			_hints.setup(items)
