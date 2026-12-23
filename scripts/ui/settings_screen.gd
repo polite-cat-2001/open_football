@@ -24,6 +24,7 @@ const TILES := [
 	{"id": "camera", "title": "CAMERA", "glyph": "play"},
 	{"id": "options", "title": "MATCH OPTIONS", "glyph": "tactics"},
 	{"id": "sides", "title": "SIDE SELECTION", "glyph": "sides"},
+	{"id": "language", "title": "LANGUAGE", "glyph": "", "is_flag": true},
 ]
 
 const GAMEPLAY_ROWS := [
@@ -96,6 +97,8 @@ var _scroll_track: ColorRect
 var _scroll_thumb: ColorRect
 var _window_scrim: ColorRect
 var _scrim := true
+var _language_open := false
+var _language_picker: LanguagePickerView = null
 
 
 func _ready() -> void:
@@ -103,6 +106,10 @@ func _ready() -> void:
 	var nav := get_node_or_null("/root/UiNav")
 	if nav != null and not nav.device_changed.is_connected(_on_device_changed):
 		nav.device_changed.connect(_on_device_changed)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and not ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	resized.connect(_layout)
 	visible = false
 	set_process(false)
@@ -157,6 +164,7 @@ func open(context: Dictionary = {}, page := "menu") -> void:
 		(node as Control).scale = Vector2.ONE
 	_project_state()
 	_apply_slot_six()
+	_refresh_language_tile()
 	_show_menu(page == "menu")
 	if page != "menu":
 		_enter_page(page)
@@ -179,6 +187,7 @@ func close() -> void:
 
 # Hide without emitting closed (hosts that already own the transition).
 func dismiss() -> void:
+	_close_language_immediate()
 	if not visible:
 		return
 	if _capture.is_empty():
@@ -224,6 +233,10 @@ func scroll_offset() -> float:
 func handle_nav(direction: Vector2i) -> bool:
 	if not visible:
 		return false
+	if _language_open:
+		if _language_picker != null:
+			_language_picker.handle_nav(direction)
+		return true
 	if direction == Vector2i.UP:
 		_move(-1, 0)
 	elif direction == Vector2i.DOWN:
@@ -238,13 +251,24 @@ func handle_nav(direction: Vector2i) -> bool:
 
 
 func handle_confirm() -> void:
-	if visible and not is_capturing():
+	if not visible:
+		return
+	if _language_open:
+		if _language_picker != null:
+			_language_picker.handle_confirm()
+		return
+	if not is_capturing():
 		_confirm()
 
 
 func handle_cancel() -> void:
-	if visible:
-		_cancel()
+	if not visible:
+		return
+	if _language_open:
+		if _language_picker != null:
+			_language_picker.handle_cancel()
+		return
+	_cancel()
 
 
 func mode_name() -> String:
@@ -306,7 +330,7 @@ func _build() -> void:
 		tile.name = "Tile%d" % index
 		tile.title = str(TILES[index]["title"])
 		tile.glyph_name = str(TILES[index]["glyph"])
-		tile.wide = true
+		tile.wide = false
 		_grid.add_child(tile)
 		tile.pressed.connect(_open_tile.bind(index))
 		tile.focus_entered.connect(_on_tile_focused.bind(index))
@@ -318,6 +342,8 @@ func _build() -> void:
 	_grid.add_cell(_tiles[4], 1, 2)
 	_grid.add_cell(_tiles[5], 2, 2)
 	_grid.add_cell(_tiles[6], 3, 2)
+	_grid.add_cell(_tiles[7], 4, 2)
+	_refresh_language_tile()
 
 	_panel = Panel.new()
 	_panel.name = "Page"
@@ -407,7 +433,71 @@ func _open_tile(index: int) -> void:
 	if id == "sides":
 		close_signal_side_select()
 		return
+	if id == "language":
+		_open_language_overlay()
+		return
 	_transition(func(): _enter_page(id))
+
+
+func _refresh_language_tile() -> void:
+	if _tiles.size() > 7:
+		_tiles[7].set_tile_disabled(false)
+		LanguagePickerView.apply_settings_tile(_tiles[7])
+
+
+func _open_language_overlay() -> void:
+	if _language_open:
+		return
+	_language_open = true
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	var current_lang := str(ui_locale.call("current")) if ui_locale != null else UiText.locale()
+	_language_picker = LanguagePickerView.open_overlay(self, current_lang)
+	_language_picker.language_confirmed.connect(_on_language_confirmed)
+	_language_picker.cancelled.connect(_on_language_cancelled)
+
+
+func _on_language_confirmed(lang_id: String) -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null:
+		ui_locale.call("set_language", lang_id, true)
+	else:
+		SettingsStore.set_language(lang_id)
+		SettingsStore.save()
+	_close_language_overlay()
+
+
+func _on_language_cancelled() -> void:
+	_close_language_overlay()
+
+
+func _close_language_overlay() -> void:
+	_language_open = false
+	if _language_picker != null and is_instance_valid(_language_picker):
+		_language_picker.close_overlay()
+	_language_picker = null
+	if _tiles.size() > 7 and visible and _mode == "menu":
+		_tile_index = 7
+		_tiles[7].grab_focus()
+
+
+func _close_language_immediate() -> void:
+	_language_open = false
+	if _language_picker != null and is_instance_valid(_language_picker):
+		_language_picker.close_immediate()
+	_language_picker = null
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_refresh_language_tile()
+	if not visible:
+		return
+	if _mode != "menu":
+		var saved_focus := _focus
+		_build_page()
+		_layout()
+		_focus = clampi(saved_focus, 0, maxi(_rows.size() - 1, 0))
+		_refresh_rows()
+	_refresh_hints()
 
 
 func _enter_page(id: String) -> void:
@@ -1198,6 +1288,8 @@ func _on_tile_focused(index: int) -> void:
 func handle_key(event: InputEventKey) -> bool:
 	if not visible or not event.pressed:
 		return false
+	if _language_open:
+		return _language_picker.handle_key(event) if _language_picker != null else true
 	if not _capture.is_empty():
 		if event.keycode == KEY_ESCAPE:
 			_cancel_capture()
@@ -1235,6 +1327,8 @@ func handle_key(event: InputEventKey) -> bool:
 func handle_joy(event: InputEventJoypadButton) -> bool:
 	if not visible or not event.pressed:
 		return false
+	if _language_open:
+		return _language_picker.handle_joy(event) if _language_picker != null else true
 	if not _capture.is_empty():
 		if int(event.button_index) == JOY_BUTTON_B:
 			_cancel_capture()
@@ -1367,16 +1461,35 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _move_tiles(row_delta: int, col_delta: int) -> void:
+	var cur_row := _tile_index / GRID_COLS
+	var cur_col := _tile_index % GRID_COLS
 	if row_delta != 0:
-		var next := _tile_index + GRID_COLS * row_delta
-		if next >= 0 and next < _tiles.size() and not _tiles[next].disabled:
-			_tile_index = next
-	else:
-		var next := _tile_index + col_delta
-		if next >= 0 and next < _tiles.size() \
-				and next / GRID_COLS == _tile_index / GRID_COLS \
-				and not _tiles[next].disabled:
-			_tile_index = next
+		var target_row := cur_row + row_delta
+		if target_row >= 0 and target_row < GRID_ROWS:
+			var direct := target_row * GRID_COLS + cur_col
+			if direct < _tiles.size() and not _tiles[direct].disabled:
+				_tile_index = direct
+			else:
+				var best_idx := -1
+				var best_dist := 999
+				for col in GRID_COLS:
+					var idx := target_row * GRID_COLS + col
+					if idx < _tiles.size() and not _tiles[idx].disabled:
+						var dist := absi(col - cur_col)
+						if dist < best_dist:
+							best_dist = dist
+							best_idx = idx
+				if best_idx >= 0:
+					_tile_index = best_idx
+	elif col_delta != 0:
+		var step := 1 if col_delta > 0 else -1
+		var col := cur_col + step
+		while col >= 0 and col < GRID_COLS:
+			var idx := cur_row * GRID_COLS + col
+			if idx < _tiles.size() and not _tiles[idx].disabled:
+				_tile_index = idx
+				break
+			col += step
 	_tiles[_tile_index].grab_focus()
 
 
@@ -1455,6 +1568,11 @@ func _draw() -> void:
 
 
 func _exit_tree() -> void:
+	_close_language_immediate()
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	_set_music_shortcut(true)
 	_release_window_scrim()
 	if bool(_context.get("career", false)):

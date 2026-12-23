@@ -99,65 +99,67 @@ script = ExtResource("grid")
 
 [node name="GameplayTile" type="Button" parent="Design/PanelWrap/SettingsGrid"]
 layout_mode = 0
-offset_right = 735.0
+offset_right = 362.0
 offset_bottom = 308.0
 script = ExtResource("tile")
 title = "GAMEPLAY"
 glyph_name = "sliders"
-wide = true
 
 [node name="ControlsTile" type="Button" parent="Design/PanelWrap/SettingsGrid"]
 layout_mode = 0
-offset_left = 745.0
-offset_right = 1480.0
+offset_left = 372.0
+offset_right = 735.0
 offset_bottom = 308.0
 script = ExtResource("tile")
 title = "CONTROLS"
 glyph_name = "gamepad"
-wide = true
 
 [node name="GraphicsTile" type="Button" parent="Design/PanelWrap/SettingsGrid"]
 layout_mode = 0
+offset_left = 745.0
+offset_right = 1107.0
+offset_bottom = 308.0
+script = ExtResource("tile")
+title = "GRAPHICS"
+glyph_name = "monitor"
+
+[node name="AudioTile" type="Button" parent="Design/PanelWrap/SettingsGrid"]
+layout_mode = 0
+offset_left = 1117.0
+offset_right = 1480.0
+offset_bottom = 308.0
+script = ExtResource("tile")
+title = "AUDIO"
+glyph_name = "volume"
+
+[node name="CameraTile" type="Button" parent="Design/PanelWrap/SettingsGrid"]
+layout_mode = 0
+offset_top = 318.0
+offset_right = 362.0
+offset_bottom = 626.0
+script = ExtResource("tile")
+title = "CAMERA"
+glyph_name = "play"
+
+[node name="MatchOptionsTile" type="Button" parent="Design/PanelWrap/SettingsGrid"]
+layout_mode = 0
+offset_left = 372.0
 offset_top = 318.0
 offset_right = 735.0
 offset_bottom = 626.0
 script = ExtResource("tile")
-title = "GRAPHICS"
-glyph_name = "monitor"
-wide = true
+title = "MATCH OPTIONS"
+glyph_name = "tactics"
 
-[node name="AudioTile" type="Button" parent="Design/PanelWrap/SettingsGrid"]
-layout_mode = 0
-offset_left = 745.0
-offset_top = 318.0
-offset_right = 1480.0
-offset_bottom = 626.0
-script = ExtResource("tile")
-title = "AUDIO"
-glyph_name = "volume"
-wide = true
-
-[node name="CameraTile" type="Button" parent="Design/PanelWrap/SettingsGrid"]
+[node name="LanguageTile" type="Button" parent="Design/PanelWrap/SettingsGrid"]
 layout_mode = 0
 offset_left = 745.0
 offset_top = 318.0
 offset_right = 1107.0
 offset_bottom = 626.0
 script = ExtResource("tile")
-title = "CAMERA"
-glyph_name = "play"
-wide = true
-
-[node name="MatchOptionsTile" type="Button" parent="Design/PanelWrap/SettingsGrid"]
-layout_mode = 0
-offset_left = 1117.0
-offset_top = 318.0
-offset_right = 1480.0
-offset_bottom = 626.0
-script = ExtResource("tile")
-title = "MATCH OPTIONS"
-glyph_name = "tactics"
-wide = true
+title = "LANGUAGE"
+subtitle = "English"
 
 [node name="Hints" parent="Design/PanelWrap" instance=ExtResource("legend")]
 layout_mode = 0

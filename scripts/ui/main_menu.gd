@@ -33,11 +33,14 @@ enum Zone { GRID, TABS }
 @onready var audio_tile: BentoTile = $Design/PanelWrap/SettingsGrid/AudioTile
 @onready var camera_tile: BentoTile = $Design/PanelWrap/SettingsGrid/CameraTile
 @onready var options_tile: BentoTile = $Design/PanelWrap/SettingsGrid/MatchOptionsTile
+@onready var language_tile: BentoTile = $Design/PanelWrap/SettingsGrid/LanguageTile
 
 var _zone := Zone.GRID
 var _last_tab := PLAY_TAB
 var _settings_open := false
 var _settings_opener: BentoTile
+var _language_open := false
+var _language_picker: LanguagePickerView = null
 var _latest_career_id := ""
 var _career_store: CareerSaveStore
 var _career_catalog: TeamCatalog
@@ -83,12 +86,18 @@ func _ready() -> void:
 	audio_tile.pressed.connect(_open_settings_page.bind("audio", audio_tile))
 	camera_tile.pressed.connect(_open_settings_page.bind("camera", camera_tile))
 	options_tile.pressed.connect(_open_settings_page.bind("options", options_tile))
+	language_tile.pressed.connect(_open_language_overlay)
 	settings_screen.closed.connect(_on_settings_closed)
 	settings_screen.match_options_changed.connect(_on_match_option_changed)
 	for tile in [quick_tile, continue_tile, career_tile, network_tile,
 			gameplay_tile, controls_tile, graphics_tile, audio_tile,
-			camera_tile, options_tile]:
+			camera_tile, options_tile, language_tile]:
 		tile.focus_entered.connect(_on_tile_focused)
+
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
+	_apply_locale()
 
 	_layout()
 	get_viewport().size_changed.connect(_layout)
@@ -136,14 +145,15 @@ func _setup_grids() -> void:
 	play_grid.add_cell(career_tile, 3, 2, 1, 1)
 	play_grid.add_cell(network_tile, 4, 2, 1, 1)
 
-	# Six logical columns, two per tile: three tiles per row.
-	settings_grid.columns = 6
-	settings_grid.add_cell(gameplay_tile, 1, 1, 2, 1)
-	settings_grid.add_cell(controls_tile, 3, 1, 2, 1)
-	settings_grid.add_cell(graphics_tile, 5, 1, 2, 1)
-	settings_grid.add_cell(audio_tile, 1, 2, 2, 1)
-	settings_grid.add_cell(camera_tile, 3, 2, 2, 1)
-	settings_grid.add_cell(options_tile, 5, 2, 2, 1)
+	# Four columns x two rows (identical 1x1 cells to SettingsScreen).
+	settings_grid.columns = 4
+	settings_grid.add_cell(gameplay_tile, 1, 1, 1, 1)
+	settings_grid.add_cell(controls_tile, 2, 1, 1, 1)
+	settings_grid.add_cell(graphics_tile, 3, 1, 1, 1)
+	settings_grid.add_cell(audio_tile, 4, 1, 1, 1)
+	settings_grid.add_cell(camera_tile, 1, 2, 1, 1)
+	settings_grid.add_cell(options_tile, 2, 2, 1, 1)
+	settings_grid.add_cell(language_tile, 3, 2, 1, 1)
 
 
 func _layout() -> void:
@@ -192,6 +202,10 @@ func _focus_initial() -> void:
 
 
 func _on_nav_moved(direction: Vector2i) -> void:
+	if _language_open:
+		if _language_picker != null:
+			_language_picker.handle_nav(direction)
+		return
 	if _settings_open:
 		settings_screen.handle_nav(direction)
 		return
@@ -247,6 +261,10 @@ func _focus_grid_neighbour(direction: Vector2i) -> Control:
 
 
 func _on_nav_confirmed() -> void:
+	if _language_open:
+		if _language_picker != null:
+			_language_picker.handle_confirm()
+		return
 	if _settings_open:
 		settings_screen.handle_confirm()
 		return
@@ -259,18 +277,22 @@ func _on_nav_confirmed() -> void:
 
 
 func _on_nav_cancelled() -> void:
+	if _language_open:
+		if _language_picker != null:
+			_language_picker.handle_cancel()
+		return
 	if _settings_open:
 		settings_screen.handle_cancel()
 		return
 
 
 func _on_nav_tab_previous() -> void:
-	if not _settings_open:
+	if not _language_open and not _settings_open:
 		_switch_tab(-1)
 
 
 func _on_nav_tab_next() -> void:
-	if not _settings_open:
+	if not _language_open and not _settings_open:
 		_switch_tab(1)
 
 
@@ -478,7 +500,64 @@ func _on_match_option_changed(field: String, value: float) -> void:
 	ShellState.set_match_options(SettingsStore.match_options())
 
 
+func _open_language_overlay() -> void:
+	if _language_open or _settings_open:
+		return
+	_language_open = true
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	var current_lang := str(ui_locale.call("current")) if ui_locale != null else UiText.locale()
+	_language_picker = LanguagePickerView.open_overlay(self, current_lang)
+	_language_picker.language_confirmed.connect(_on_language_confirmed)
+	_language_picker.cancelled.connect(_on_language_cancelled)
+
+
+func _on_language_confirmed(lang_id: String) -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null:
+		ui_locale.call("set_language", lang_id, true)
+	else:
+		SettingsStore.set_language(lang_id)
+		SettingsStore.save()
+	_close_language_overlay()
+
+
+func _on_language_cancelled() -> void:
+	_close_language_overlay()
+
+
+func _close_language_overlay() -> void:
+	_language_open = false
+	if _language_picker != null and is_instance_valid(_language_picker):
+		_language_picker.close_overlay()
+	_language_picker = null
+	if language_tile != null and is_inside_tree():
+		language_tile.grab_focus()
+		_zone = Zone.GRID
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if language_tile != null:
+		LanguagePickerView.apply_settings_tile(language_tile)
+
+
+func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
+	if _language_picker != null and is_instance_valid(_language_picker):
+		_language_picker.close_immediate()
+	_language_picker = null
+	_language_open = false
+
+
 func _input(event: InputEvent) -> void:
+	if _language_open:
+		return
 	if _settings_open:
 		if not settings_screen.is_capturing():
 			return
