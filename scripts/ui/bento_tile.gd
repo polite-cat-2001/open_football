@@ -416,18 +416,31 @@ func _layout_content() -> void:
 	var pad_left := 24.0
 	var pad_top := 22.0
 	var pad_bottom := 22.0
-	var title_size := float(_title_label.get_theme_font_size(&"font_size"))
-	if title_size <= 0.0:
-		title_size = 44.0
+	var max_title_w := maxf(40.0, size.x - pad_left * 2.0)
+	_title_label.remove_theme_font_size_override(&"font_size")
+	var base_title_size := _title_label.get_theme_font_size(&"font_size")
+	if base_title_size <= 0:
+		base_title_size = 44
+	var title_font := _title_label.get_theme_font(&"font")
+	var fitted_size := base_title_size
+	if title_font != null and not _title_label.text.is_empty():
+		var min_size := maxi(16, int(roundf(float(base_title_size) * 0.75)))
+		var measured_w := title_font.get_string_size(
+			_title_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, base_title_size).x
+		if measured_w > max_title_w and measured_w > 0.0:
+			fitted_size = clampi(int(floorf(float(base_title_size) * (max_title_w / measured_w))),
+				min_size, base_title_size)
+	if fitted_size != base_title_size:
+		_title_label.add_theme_font_size_override(&"font_size", fitted_size)
+	var title_size := float(fitted_size)
 	var title_height := title_size * 0.92
 	# Godot clamps a Label's height to the full font line box, so centre that
 	# box inside the CSS line box instead of letting the glyphs sit lower.
-	var title_font := _title_label.get_theme_font(&"font")
-	var font_height := title_font.get_height(int(title_size))
+	var font_height := title_font.get_height(fitted_size)
 	var line_offset := (font_height - title_height) * 0.5
 
 	_title_label.position = Vector2(pad_left, pad_top - line_offset)
-	_title_label.size = Vector2(size.x - pad_left * 2.0, title_height)
+	_title_label.size = Vector2(max_title_w, title_height)
 
 	_sub_label.position = Vector2(pad_left, pad_top + title_height + UiTokens.GAP)
 	_sub_label.size = Vector2(minf(size.x - pad_left * 2.0, 340.0), 44.0)

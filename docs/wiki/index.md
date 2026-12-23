@@ -72,6 +72,7 @@ append-only `log.md` в корне репозитория.
 | [[input-controllers]] | выбор стороны/устройства, `InputSetup`, геймпад и клавиатура в C++ |
 | [[ui-design-system]] | `UiTokens`/`UiTheme`/`UiNav`/`UiTransition`, общий Stage/`UiScreen`, бенто-меню, `SideSelectView`/`TeamSelectView`/`KitSelectView`/`MatchHubView`, сетевые меню/OSK/Back-голосование |
 | [[settings]] | общий экран SettingsScreen в главном меню/паузе/хабе, `SettingsStore` (`user://settings.cfg`), мост настроек в C++ |
+| [[localization]] | 18 языков, `UiLocale`/`UiText` (CLDR-плюрали, `resolve_record`), шрифтовой fallback, `LanguagePickerView` с развевающимся флагом, `tools/check_locales.py` |
 | [[music]] | `UiMusic`: треки из `assets/music`, шафл, фейды, тишина в матче, now-playing пилюля, music volume |
 
 ## Порт ядра

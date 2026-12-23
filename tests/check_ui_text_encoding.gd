@@ -4,7 +4,7 @@ extends SceneTree
 #
 # Run:  godot --headless --path . -s res://tests/check_ui_text_encoding.gd
 
-const ROOTS := ["res://scripts", "res://scenes"]
+const ROOTS := ["res://scripts", "res://scenes", "res://assets/data/locales"]
 # The cp1251 round-trip turned each of these into a paragraph of junk.
 const BROKEN := [
 	"\u0432\u2020\u0452", # left arrow
@@ -39,7 +39,7 @@ func _scan(path: String) -> void:
 		var full := path.path_join(name)
 		if dir.current_is_dir():
 			_scan(full)
-		elif name.ends_with(".gd") or name.ends_with(".tscn"):
+		elif name.ends_with(".gd") or name.ends_with(".tscn") or name.ends_with(".json"):
 			_check_file(full)
 		name = dir.get_next()
 	dir.list_dir_end()
