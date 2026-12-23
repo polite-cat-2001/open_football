@@ -27,6 +27,7 @@ var _package: Dictionary = {}
 # screens cross-fade, so visibility alone cannot tell a swap from a repeat.
 var _want_choice := false
 var _choice_device := -1
+var _series_scores := Vector2i(-1, -1)
 
 
 func setup() -> void:
@@ -58,10 +59,11 @@ func set_match(runtime_node: Node, package: Dictionary) -> void:
 	choice.set_online(_is_client())
 
 
-func open_result(series_caption := "") -> void:
+func open_result(series_caption := "", series_scores := Vector2i(-1, -1)) -> void:
 	if not _want_choice and result.is_open():
 		return
 	_want_choice = false
+	_series_scores = series_scores
 	if choice.is_open():
 		choice.close()
 	result.set_match_data(_data(series_caption))
@@ -72,10 +74,24 @@ func open_choice() -> void:
 	if _want_choice and choice.is_open():
 		return
 	_want_choice = true
+	_series_scores = Vector2i(-1, -1)
 	if result.is_open():
 		result.close()
 	choice.set_match_data(_data(""))
 	choice.open()
+
+
+func _apply_locale() -> void:
+	if result != null:
+		if _series_scores.x >= 0 and result.is_open():
+			var caption := UiText.t("result.penalties_score", {
+				"home": _series_scores.x,
+				"away": _series_scores.y,
+			})
+			result.set_match_data(_data(caption))
+		result._apply_locale()
+	if choice != null:
+		choice._apply_locale()
 
 
 func is_open() -> bool:

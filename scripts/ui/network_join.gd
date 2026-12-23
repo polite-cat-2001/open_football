@@ -9,6 +9,8 @@ const SIDES_SCENE := "res://scenes/network_sides.tscn"
 @onready var panel_wrap: Control = $Design/PanelWrap
 @onready var breadcrumb: UiBreadcrumb = $Design/PanelWrap/Breadcrumb
 @onready var form_panel: PanelContainer = $Design/PanelWrap/FormPanel
+@onready var eyebrow_label: Label = $Design/PanelWrap/FormPanel/Content/Eyebrow
+@onready var title_label: Label = $Design/PanelWrap/FormPanel/Content/Title
 @onready var address_row: UiFormRow = $Design/PanelWrap/FormPanel/Content/AddressRow
 @onready var port_row: UiFormRow = $Design/PanelWrap/FormPanel/Content/PortRow
 @onready var name_row: UiFormRow = $Design/PanelWrap/FormPanel/Content/NameRow
@@ -32,20 +34,79 @@ func _ready() -> void:
 	_rows = [address_row, port_row, name_row, connect_row]
 	status_label = hints.status_label
 	legend = hints.legend
-	breadcrumb.set_items(["PLAY", "NETWORK", "JOIN"])
 
 	_load_values()
 	_connect_rows()
 	osk.applied.connect(_on_osk_applied)
 	osk.closed.connect(_on_osk_closed)
 	_connect_nav()
-	hints.setup(_keyboard_hints())
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
+	_apply_locale()
 
 	_layout()
 	get_viewport().size_changed.connect(_layout)
 	theme_changed.connect(_layout)
 	resized.connect(_layout)
 	call_deferred("_focus_initial")
+
+
+func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if breadcrumb != null:
+		breadcrumb.set_items([
+			UiText.t("menu.tab.play"),
+			UiText.t("net.crumb.network"),
+			UiText.t("net.crumb.join"),
+		])
+	if eyebrow_label != null:
+		eyebrow_label.text = UiText.t("net.join.title")
+	if title_label != null:
+		title_label.text = UiText.t("net.join.heading")
+	if address_row != null:
+		_set_form_row_locale(address_row, UiText.t("net.field.address"), UiText.t("net.hint.address"))
+	if port_row != null:
+		_set_form_row_locale(port_row, UiText.t("net.field.port"), UiText.t("net.hint.port"))
+	if name_row != null:
+		_set_form_row_locale(name_row, UiText.t("net.field.name"), UiText.t("net.hint.name"))
+	if connect_row != null:
+		_set_menu_row_locale(connect_row, UiText.t("net.join.connect"), UiText.t("net.join.connect_sub"))
+	if hints != null:
+		hints.setup(_gamepad_hints() if UiNav.using_gamepad() else _keyboard_hints())
+
+
+func _set_form_row_locale(row: UiFormRow, title_str: String, hint_str: String) -> void:
+	row.field_title = title_str
+	var lbl := row.get_node_or_null("Title") as Label
+	if lbl != null:
+		lbl.text = title_str
+	row.set_hint(hint_str)
+
+
+func _set_menu_row_locale(row: UiMenuRow, title_str: String, sub_str: String) -> void:
+	row.title_text = title_str
+	row.sub_text = sub_str
+	for child in row.get_children():
+		if child is Label:
+			var lbl := child as Label
+			if lbl.theme_type_variation == &"RowTitle":
+				lbl.text = title_str
+			elif lbl.theme_type_variation == &"RowSub":
+				lbl.text = sub_str
+				lbl.visible = not sub_str.is_empty()
+	if row.is_node_ready():
+		row.call("_layout_content")
 
 
 func _load_values() -> void:
@@ -160,7 +221,7 @@ func _open_address() -> void:
 	if _connecting:
 		return
 	_osk_row = address_row
-	osk.open("ADDRESS", address_row.value_text(), NetworkValidation.ADDRESS_MAX,
+	osk.open(UiText.t("net.field.address"), address_row.value_text(), NetworkValidation.ADDRESS_MAX,
 		NetworkValidation.ADDRESS_CHARS)
 
 
@@ -168,14 +229,14 @@ func _open_port() -> void:
 	if _connecting:
 		return
 	_osk_row = port_row
-	osk.open("PORT", port_row.value_text(), 5, NetworkValidation.PORT_CHARS)
+	osk.open(UiText.t("net.field.port"), port_row.value_text(), 5, NetworkValidation.PORT_CHARS)
 
 
 func _open_name() -> void:
 	if _connecting:
 		return
 	_osk_row = name_row
-	osk.open("NAME", name_row.value_text(), NetworkValidation.NAME_MAX,
+	osk.open(UiText.t("net.field.name"), name_row.value_text(), NetworkValidation.NAME_MAX,
 		NetworkValidation.NAME_CHARS)
 
 
@@ -201,23 +262,26 @@ func _connect() -> void:
 	var port_text := port_row.value_text().strip_edges()
 	var name := name_row.value_text().strip_edges()
 	var valid := true
-	if not NetworkValidation.is_valid_address(address):
-		address_row.set_error("Enter an IPv4 address or hostname")
+	var addr_err := NetworkValidation.address_error_key(address)
+	if not addr_err.is_empty():
+		address_row.set_error(UiText.t(addr_err))
 		valid = false
-	if not NetworkValidation.is_valid_port(port_text):
-		port_row.set_error("Enter a port from 1 to 65535")
+	var port_err := NetworkValidation.port_error_key(port_text)
+	if not port_err.is_empty():
+		port_row.set_error(UiText.t(port_err))
 		valid = false
-	if not NetworkValidation.is_valid_name(name):
-		name_row.set_error("Enter a name (1-16 characters)")
+	var name_err := NetworkValidation.name_error_key(name)
+	if not name_err.is_empty():
+		name_row.set_error(UiText.t(name_err))
 		valid = false
 	if not valid:
-		_set_status("Check the highlighted fields.", true)
+		_set_status(UiText.t("net.err.check_fields"), true)
 		return
 
 	var port := int(port_text)
 	var runtime := NetShell.runtime(get_tree())
 	if runtime == null:
-		_set_status("Runtime is not available.", true)
+		_set_status(UiText.t("net.err.runtime_unavailable"), true)
 		return
 	if bool(runtime.is_net_active()):
 		runtime.net_leave()
@@ -226,7 +290,10 @@ func _connect() -> void:
 		return
 	NetworkSettings.save_join(address, port, name)
 	_connecting = true
-	_set_status("CONNECTING TO %s:%d..." % [address, port], false)
+	_set_status(UiText.t("net.join.connecting", {
+		"address": UiText.ltr_isolate(address),
+		"port": port,
+	}), false)
 
 
 func _process(_delta: float) -> void:
@@ -234,7 +301,7 @@ func _process(_delta: float) -> void:
 		return
 	var runtime := NetShell.active_runtime(get_tree())
 	if runtime == null:
-		_finish_connection_error("Connection closed")
+		_finish_connection_error(UiText.t("net.err.connection_closed"))
 		return
 	var info: Dictionary = runtime.net_lobby()
 	var connection := int(info.get("connection", 0))
@@ -243,8 +310,9 @@ func _process(_delta: float) -> void:
 		UiTransition.change_scene(SIDES_SCENE)
 		return
 	if connection == 0:
+		var reason_code := int(info.get("reject_reason", 0))
 		var reason := str(info.get("reject_text", ""))
-		_finish_connection_error(reason if not reason.is_empty() else "Connection failed")
+		_finish_connection_error(NetworkValidation.format_reject_reason(reason_code, reason))
 
 
 func _finish_connection_error(reason: String) -> void:
@@ -283,17 +351,17 @@ func _set_status(text: String, error: bool) -> void:
 
 func _keyboard_hints() -> Array:
 	return [
-		{"keys": ["↑", "↓"], "label": "field"},
-		{"keys": ["ENTER"], "label": "edit / connect"},
-		{"keys": ["ESC"], "label": "back"},
+		{"keys": ["↑", "↓"], "label": UiText.t("hints.field")},
+		{"keys": ["ENTER"], "label": UiText.t("hints.edit_connect")},
+		{"keys": ["ESC"], "label": UiText.t("hints.back")},
 	]
 
 
 func _gamepad_hints() -> Array:
 	return [
-		{"keys": ["D-PAD"], "label": "field"},
-		{"keys": ["A"], "label": "edit / connect"},
-		{"keys": ["B"], "label": "back"},
+		{"keys": ["D-PAD"], "label": UiText.t("hints.field")},
+		{"keys": ["A"], "label": UiText.t("hints.edit_connect")},
+		{"keys": ["B"], "label": UiText.t("hints.back")},
 	]
 
 

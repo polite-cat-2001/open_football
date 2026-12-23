@@ -33,6 +33,7 @@ static func tick(career: Career, catalog: TeamCatalog, today := "") -> Dictionar
 		events.append_array(CareerJobs.process_due(career, catalog, reference))
 		CareerInbox.process_due(career, catalog, reference)
 		var inbox_stop_u := _first_stop_since(career, before_inbox_id)
+		_annotate_event_messages(events)
 		career.data["last_tick_date"] = reference
 		return {
 			"events": events,
@@ -74,9 +75,7 @@ static func tick(career: Career, catalog: TeamCatalog, today := "") -> Dictionar
 
 	var inbox_stop_id := _first_stop_since(career, before_inbox_id)
 
-	for event in events:
-		if event is Dictionary and str(event.get("message", "")).is_empty():
-			event["message"] = _fallback_message(event)
+	_annotate_event_messages(events)
 	career.data["last_tick_date"] = reference
 	return {
 		"events": events,
@@ -162,6 +161,43 @@ static func _signature(career: Career) -> String:
 		bd_sig,
 		jobs_sig,
 	]
+
+
+static func _annotate_event_messages(events: Array) -> void:
+	for event in events:
+		if not (event is Dictionary):
+			continue
+		if str(event.get("message", "")).is_empty():
+			event["message"] = _fallback_message(event)
+		if str(event.get("message_key", "")).is_empty():
+			_assign_event_message_key(event)
+
+
+static func _assign_event_message_key(event: Dictionary) -> void:
+	var kind := str(event.get("type", ""))
+	var player_name := str(event.get("player_name", ""))
+	if kind.begins_with("contract.negotiation."):
+		var status := str(event.get("status", kind.trim_prefix("contract.negotiation.")))
+		var mapped := CareerInbox._map_contract_message_key(
+			str(event.get("message", "")), status)
+		if not str(mapped.get("key", "")).is_empty():
+			event["message_key"] = str(mapped["key"])
+			event["message_params"] = (mapped.get("params", {}) as Dictionary).duplicate(true)
+			return
+	if kind == "scouting.report.ready" and not player_name.is_empty():
+		event["message_key"] = "career.advance.scouting_report_ready"
+		event["message_params"] = {"player": player_name}
+		return
+	if kind == "scouting.found" and not player_name.is_empty():
+		event["message_key"] = "career.advance.scouting_found"
+		event["message_params"] = {"player": player_name}
+		return
+	if not player_name.is_empty():
+		event["message_key"] = "career.advance.event_with_player"
+		event["message_params"] = {"type": kind, "player": player_name}
+	else:
+		event["message_key"] = "career.advance.event_generic"
+		event["message_params"] = {"type": kind}
 
 
 static func _fallback_message(event: Dictionary) -> String:

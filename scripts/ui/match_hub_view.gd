@@ -93,12 +93,22 @@ func _ready() -> void:
 	settings_screen.match_options_changed.connect(_on_option_changed)
 	settings_screen.closed.connect(_close_overlay)
 	settings_screen.side_select_requested.connect(_open_side_select)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	theme_changed.connect(_layout)
 	resized.connect(_layout)
 	get_viewport().size_changed.connect(_layout)
-	refresh_legend()
+	_apply_locale()
 	_layout()
 	_perf("hub ready")
+
+
+func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 
 
 func setup(state: Dictionary, options: Dictionary = {}) -> void:
@@ -284,10 +294,10 @@ func _build_commands() -> void:
 		var cell := HubCommandCell.new()
 		command.add_child(cell)
 		var data: Dictionary = [
-			{"id": "start", "label": "START MATCH", "glyph": "play"},
-			{"id": "manage", "label": "TEAM MANAGEMENT", "glyph": "tactics"},
-			{"id": "options", "label": "SYSTEM SETTINGS", "glyph": "gear"},
-			{"id": "exit", "label": "EXIT", "glyph": "exit"},
+			{"id": "start", "label": UiText.t("hub.start_match"), "glyph": "play"},
+			{"id": "manage", "label": UiText.t("hub.team_management"), "glyph": "tactics"},
+			{"id": "options", "label": UiText.t("hub.system_settings"), "glyph": "gear"},
+			{"id": "exit", "label": UiText.t("hub.exit"), "glyph": "exit"},
 		][index]
 		cell.setup(str(data["id"]), str(data["label"]), str(data["glyph"]))
 		cell.pressed.connect(_activate_command.bind(index))
@@ -317,11 +327,14 @@ func _ensure_game_plan() -> void:
 
 
 func _apply_command_states() -> void:
-	var start_label := str(_flags.get("start_label", "START MATCH"))
+	var start_label := str(_flags.get("start_label", UiText.t("hub.start_match")))
 	var can_start := bool(_flags.get("can_start", true))
 	var can_manage := bool(_flags.get("can_manage", true))
 	var can_options := bool(_flags.get("can_options", true))
 	_commands[COMMAND_START].set_label(start_label)
+	_commands[COMMAND_MANAGE].set_label(UiText.t("hub.team_management"))
+	_commands[COMMAND_OPTIONS].set_label(UiText.t("hub.system_settings"))
+	_commands[COMMAND_EXIT].set_label(UiText.t("hub.exit"))
 	_commands[COMMAND_START].set_enabled(can_start)
 	_commands[COMMAND_MANAGE].set_enabled(can_manage)
 	_commands[COMMAND_OPTIONS].set_enabled(can_options)
@@ -687,6 +700,27 @@ func _on_device_changed(_gamepad: bool) -> void:
 	refresh_legend()
 
 
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if _commands.size() == COMMAND_COUNT:
+		_commands[COMMAND_START].set_label(str(_flags.get("start_label", UiText.t("hub.start_match"))))
+		_commands[COMMAND_MANAGE].set_label(UiText.t("hub.team_management"))
+		_commands[COMMAND_OPTIONS].set_label(UiText.t("hub.system_settings"))
+		_commands[COMMAND_EXIT].set_label(UiText.t("hub.exit"))
+	if scoreboard != null:
+		scoreboard.apply_locale()
+	if home_lineup != null:
+		home_lineup.queue_redraw()
+	if away_lineup != null:
+		away_lineup.queue_redraw()
+	if game_plan != null and game_plan.has_method("_apply_locale"):
+		game_plan.call("_apply_locale")
+	refresh_legend()
+
+
 func refresh_legend() -> void:
 	if hints == null:
 		return
@@ -694,26 +728,36 @@ func refresh_legend() -> void:
 		else _keyboard_hints())
 
 
+func _localized_back_label() -> String:
+	match _back_label:
+		"leave":
+			return UiText.t("hints.leave")
+		"back":
+			return UiText.t("hints.back")
+		_:
+			return _back_label
+
+
 func _keyboard_hints() -> Array:
 	match _mode:
 		"game_plan":
 			return [
-				{"keys": ["Q", "E"], "label": "tabs"},
-				{"keys": ["ENTER"], "label": "select"},
-				{"keys": ["Y"], "label": "details"},
-				{"keys": ["ESC"], "label": "ready"},
+				{"keys": ["Q", "E"], "label": UiText.t("hints.tabs")},
+				{"keys": ["ENTER"], "label": UiText.t("hints.select")},
+				{"keys": ["Y"], "label": UiText.t("hints.details")},
+				{"keys": ["ESC"], "label": UiText.t("hints.ready")},
 			]
 		"options":
 			return [
-				{"keys": ["↑", "↓"], "label": "option"},
-				{"keys": ["←", "→"], "label": "change"},
-				{"keys": ["ESC"], "label": "close"},
+				{"keys": ["↑", "↓"], "label": UiText.t("hints.option")},
+				{"keys": ["←", "→"], "label": UiText.t("hints.change")},
+				{"keys": ["ESC"], "label": UiText.t("hints.close")},
 			]
 		_:
 			return [
-				{"keys": ["←", "→"], "label": "choose"},
-				{"keys": ["ENTER"], "label": "select"},
-				{"keys": ["ESC"], "label": _back_label},
+				{"keys": ["←", "→"], "label": UiText.t("hints.choose")},
+				{"keys": ["ENTER"], "label": UiText.t("hints.select")},
+				{"keys": ["ESC"], "label": _localized_back_label()},
 			]
 
 
@@ -721,21 +765,21 @@ func _gamepad_hints() -> Array:
 	match _mode:
 		"game_plan":
 			return [
-				{"keys": ["LB/RB"], "label": "tabs"},
-				{"keys": ["A"], "label": "select"},
-				{"keys": ["Y"], "label": "details"},
-				{"keys": ["B"], "label": "ready"},
+				{"keys": ["LB/RB"], "label": UiText.t("hints.tabs")},
+				{"keys": ["A"], "label": UiText.t("hints.select")},
+				{"keys": ["Y"], "label": UiText.t("hints.details")},
+				{"keys": ["B"], "label": UiText.t("hints.ready")},
 			]
 		"options":
 			return [
-				{"keys": ["D-PAD"], "label": "option / change"},
-				{"keys": ["B"], "label": "close"},
+				{"keys": ["D-PAD"], "label": UiText.t("hints.option_change")},
+				{"keys": ["B"], "label": UiText.t("hints.close")},
 			]
 		_:
 			return [
-				{"keys": ["←", "→"], "label": "choose"},
-				{"keys": ["A"], "label": "select"},
-				{"keys": ["B"], "label": _back_label},
+				{"keys": ["←", "→"], "label": UiText.t("hints.choose")},
+				{"keys": ["A"], "label": UiText.t("hints.select")},
+				{"keys": ["B"], "label": _localized_back_label()},
 			]
 
 

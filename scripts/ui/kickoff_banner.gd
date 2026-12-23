@@ -90,6 +90,10 @@ func _visible_events(events: Array[Dictionary]) -> Array[Dictionary]:
 	return out
 
 
+func _apply_locale() -> void:
+	queue_redraw()
+
+
 func _draw() -> void:
 	draw_style_box(_plate, Rect2(Vector2.ZERO, size))
 	var center := size.x * 0.5
@@ -105,7 +109,7 @@ func _draw() -> void:
 		HORIZONTAL_ALIGNMENT_RIGHT)
 
 	draw_string(_score_font, Vector2(center - 110.0, row_top + 46.0),
-		"%d : %d" % [score0, score1], HORIZONTAL_ALIGNMENT_CENTER, 220.0,
+		UiText.ltr_isolate("%d : %d" % [score0, score1]), HORIZONTAL_ALIGNMENT_CENTER, 220.0,
 		SCORE_SIZE, UiTokens.FOCUS_INK)
 
 
@@ -133,7 +137,7 @@ func _draw_events(lines: Array[Dictionary], edge: float, width: float, home_side
 		var text_x := edge + (16.0 if card else 0.0)
 		if not home_side:
 			text_x = edge - (16.0 if card else 0.0) - text_width
-		draw_string(_event_font, Vector2(text_x, baseline), text,
+		draw_string(_event_font, Vector2(text_x, baseline), UiText.ltr_isolate(text),
 			HORIZONTAL_ALIGNMENT_LEFT if home_side else HORIZONTAL_ALIGNMENT_RIGHT,
 			text_width, _font_size, UiTokens.FOCUS_INK_2)
 
@@ -158,4 +162,4 @@ func _draw_side(team: Dictionary, crest_rect: Rect2, name_x: float, name_right: 
 			name, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE).x > available:
 		name = short
 	draw_string(_name_font, Vector2(name_x, crest_rect.position.y + 40.0),
-		name, alignment, available, NAME_SIZE, UiTokens.FOCUS_INK)
+		UiText.ltr_isolate(name), alignment, available, NAME_SIZE, UiTokens.FOCUS_INK)

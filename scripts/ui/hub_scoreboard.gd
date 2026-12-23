@@ -8,6 +8,7 @@ const CLUB_COUNT := 2
 var _meta: Label
 var _meta_strong: Label
 var _clubs: Array = []
+var _last_state: Dictionary = {}
 
 
 func _ready() -> void:
@@ -18,18 +19,31 @@ func _ready() -> void:
 
 
 func setup(state: Dictionary) -> void:
+	_last_state = state
 	var meta: Dictionary = state.get("meta", {})
-	var competition := str(meta.get("competition", "FRIENDLY")).to_upper()
+	var raw_comp := str(meta.get("competition", "FRIENDLY"))
+	var upper_comp := raw_comp.to_upper()
+	if upper_comp == "FRIENDLY":
+		_meta.text = UiText.upper(UiText.t("hub.friendly"))
+	elif upper_comp == "INTERNATIONAL":
+		_meta.text = UiText.upper(UiText.t("hub.international"))
+	else:
+		_meta.text = upper_comp
 	var difficulty := float(meta.get("difficulty", 0.8))
 	var duration := float(meta.get("duration", 1.0))
-	_meta.text = competition
-	_meta_strong.text = "DIFFICULTY %.2f  ·  ~%d MIN" % [
-		difficulty, int(round(MatchPackage.minutes_from_duration(duration)))
-	]
+	_meta_strong.text = UiText.t("hub.meta_line", {
+		"difficulty": "%.2f" % difficulty,
+		"minutes": int(round(MatchPackage.minutes_from_duration(duration))),
+	})
 	var sides: Array = state.get("sides", [])
 	for index in CLUB_COUNT:
 		_apply_club(index, sides[index] if index < sides.size() else {})
 	_layout()
+
+
+func apply_locale() -> void:
+	if _meta != null and not _last_state.is_empty():
+		setup(_last_state)
 
 
 func _build() -> void:
@@ -55,7 +69,7 @@ func _build() -> void:
 		for stat_index in 3:
 			var caption := _label(&"HubStatLabel", HORIZONTAL_ALIGNMENT_CENTER)
 			var value := _label(&"HubStatValue", HORIZONTAL_ALIGNMENT_CENTER)
-			caption.text = ["ATT", "MID", "DEF"][stat_index]
+			caption.text = UiText.t(["stats.short.att", "stats.short.mid", "stats.short.def"][stat_index])
 			value.text = "—"
 			(club["stats"] as Array).append({"caption": caption, "value": value})
 		_clubs.append(club)
@@ -66,6 +80,8 @@ func _label(variation: StringName, alignment: int) -> Label:
 	label.theme_type_variation = variation
 	label.horizontal_alignment = alignment
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(label)
 	return label
@@ -75,7 +91,7 @@ func _apply_club(index: int, side: Dictionary) -> void:
 	var club: Dictionary = _clubs[index]
 	var team: Dictionary = side.get("team", {})
 	var rating: Dictionary = team.get("rating", {})
-	(club["venue"] as Label).text = "HOME" if index == 0 else "AWAY"
+	(club["venue"] as Label).text = UiText.t("common.home") if index == 0 else UiText.t("common.away")
 	(club["name"] as Label).text = str(team.get("name", "—")).to_upper()
 	var crest: TextureRect = club["crest"]
 	var texture: Texture2D = team.get("texture")
@@ -89,8 +105,10 @@ func _apply_club(index: int, side: Dictionary) -> void:
 	stars.set_stars(float(rating.get("stars", 0.0)))
 	var values := [rating.get("attack", "—"), rating.get("midfield", "—"),
 		rating.get("defence", "—")]
+	var stat_keys := ["stats.short.att", "stats.short.mid", "stats.short.def"]
 	var stats: Array = club["stats"]
 	for stat_index in stats.size():
+		(stats[stat_index]["caption"] as Label).text = UiText.t(stat_keys[stat_index])
 		var value_label: Label = stats[stat_index]["value"]
 		var value = values[stat_index]
 		value_label.text = "—" if value == null or str(value).is_empty() else str(value)

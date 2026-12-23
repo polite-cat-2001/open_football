@@ -132,6 +132,8 @@ static func create_offer(career: Career, day: String, players: Array, clubs: Arr
 			"counter": null,
 			"acknowledged": false,
 			"message": PENDING_MESSAGE,
+			"message_key": "career.transfers.incoming.pending",
+			"message_params": {},
 			"demand": (terms["demand"] as Dictionary).duplicate(),
 			"execute_on": null,
 		}
@@ -212,6 +214,9 @@ static func row(career: Career, catalog: TeamCatalog, offer: Dictionary) -> Dict
 		"counter": null if counter.is_empty() else counter,
 		"unread": not bool(offer.get("acknowledged", false)),
 		"message": str(offer.get("message", "")),
+		"message_key": str(offer.get("message_key", "")),
+		"message_params": (offer.get("message_params", {}) as Dictionary).duplicate(true) \
+			if offer.get("message_params") is Dictionary else {},
 		"can_accept": can_accept,
 		"can_refuse": status == "pending",
 		"can_counter": status == "pending" and int(offer.get("counter_offers", 0)) < 1,
@@ -230,8 +235,9 @@ static func row(career: Career, catalog: TeamCatalog, offer: Dictionary) -> Dict
 static func detail(career: Career, catalog: TeamCatalog, offer_id) -> Dictionary:
 	var offer := find_offer(career, offer_id)
 	if offer.is_empty():
-		return {"ok": false, "error": "offer not found", "row": {}}
-	return {"ok": true, "error": "", "row": row(career, catalog, offer)}
+		return _fail("offer not found", "career.transfers.err.offer_not_found")
+	return {"ok": true, "error": "", "error_key": "", "error_params": {},
+		"row": row(career, catalog, offer)}
 
 
 static func unread_count(career: Career) -> int:
@@ -252,16 +258,18 @@ static func unread_count(career: Career) -> int:
 static func accept(career: Career, catalog: TeamCatalog, offer_id) -> Dictionary:
 	var offer := find_offer(career, offer_id)
 	if offer.is_empty():
-		return _fail("offer not found")
+		return _fail("offer not found", "career.transfers.err.offer_not_found")
 	if str(offer.get("status", "")) != "pending":
-		return _fail("this offer cannot be accepted")
+		return _fail("this offer cannot be accepted", "career.transfers.incoming.err.cannot_accept")
 	var player_id := str(offer.get("player_id", ""))
 	if not career.player_ids.has(player_id):
-		return _fail("player is not in this squad")
+		return _fail("player is not in this squad", "career.transfers.err.not_in_squad")
 	if career.player_ids.size() <= MIN_SQUAD_SIZE:
-		return _fail("the squad cannot drop below 11 players")
+		return _fail("the squad cannot drop below 11 players",
+			"career.transfers.incoming.err.min_squad", {"min": MIN_SQUAD_SIZE})
 	if _departing(career, player_id):
-		return _fail("a transfer for this player is already agreed")
+		return _fail("a transfer for this player is already agreed",
+			"career.transfers.incoming.err.already_agreed")
 	offer["acknowledged"] = true
 	_complete_accept(career, offer)
 	_journal(career, "transfer.incoming.accepted", {
@@ -271,39 +279,45 @@ static func accept(career: Career, catalog: TeamCatalog, offer_id) -> Dictionary
 		"fee": int(offer.get("amount", 0)),
 		"execute_on": offer.get("execute_on"),
 	})
-	return {"ok": true, "error": "", "row": row(career, catalog, offer)}
+	return {"ok": true, "error": "", "error_key": "", "error_params": {},
+		"row": row(career, catalog, offer)}
 
 
 static func refuse(career: Career, catalog: TeamCatalog, offer_id) -> Dictionary:
 	var offer := find_offer(career, offer_id)
 	if offer.is_empty():
-		return _fail("offer not found")
+		return _fail("offer not found", "career.transfers.err.offer_not_found")
 	if str(offer.get("status", "")) != "pending":
-		return _fail("this offer cannot be refused")
+		return _fail("this offer cannot be refused", "career.transfers.incoming.err.cannot_refuse")
 	offer["status"] = "refused"
 	offer["acknowledged"] = true
 	offer["responded_at"] = career.date
 	offer["message"] = REFUSED_MESSAGE
+	offer["message_key"] = "career.transfers.incoming.refused"
+	offer["message_params"] = {}
 	_journal(career, "transfer.incoming.refused", {
 		"offer_id": str(offer.get("id", "")),
 		"player_id": str(offer.get("player_id", "")),
 	})
-	return {"ok": true, "error": "", "row": row(career, catalog, offer)}
+	return {"ok": true, "error": "", "error_key": "", "error_params": {},
+		"row": row(career, catalog, offer)}
 
 
 static func counter(career: Career, offer_id, amount, catalog: TeamCatalog = null) -> Dictionary:
 	var offer := find_offer(career, offer_id)
 	if offer.is_empty():
-		return _fail("offer not found")
+		return _fail("offer not found", "career.transfers.err.offer_not_found")
 	if str(offer.get("status", "")) != "pending":
-		return _fail("this offer cannot be countered")
+		return _fail("this offer cannot be countered", "career.transfers.incoming.err.cannot_counter")
 	if int(offer.get("counter_offers", 0)) >= 1:
-		return _fail("only one counter-offer is allowed")
+		return _fail("only one counter-offer is allowed", "career.transfers.incoming.err.one_counter")
 	var value := 0 if amount == null else int(amount)
 	if value <= 0:
-		return _fail("counter-offer amount must be positive")
+		return _fail("counter-offer amount must be positive",
+			"career.transfers.incoming.err.counter_positive")
 	if value <= int(offer.get("amount", 0)):
-		return _fail("counter-offer must be higher than the current offer")
+		return _fail("counter-offer must be higher than the current offer",
+			"career.transfers.incoming.err.counter_higher")
 	offer["status"] = "counter"
 	offer["counter_offers"] = 1
 	offer["counter"] = {
@@ -314,20 +328,24 @@ static func counter(career: Career, offer_id, amount, catalog: TeamCatalog = nul
 	offer["due"] = _counter_due(career, offer)
 	offer["acknowledged"] = true
 	offer["message"] = COUNTER_PENDING_MESSAGE
+	offer["message_key"] = "career.transfers.incoming.counter_pending"
+	offer["message_params"] = {}
 	_journal(career, "transfer.incoming.countered", {
 		"offer_id": str(offer.get("id", "")),
 		"player_id": str(offer.get("player_id", "")),
 		"amount": value,
 	})
-	return {"ok": true, "error": "", "row": row(career, catalog, offer)}
+	return {"ok": true, "error": "", "error_key": "", "error_params": {},
+		"row": row(career, catalog, offer)}
 
 
 static func ack(career: Career, offer_id, catalog: TeamCatalog = null) -> Dictionary:
 	var offer := find_offer(career, offer_id)
 	if offer.is_empty():
-		return _fail("offer not found")
+		return _fail("offer not found", "career.transfers.err.offer_not_found")
 	offer["acknowledged"] = true
-	return {"ok": true, "error": "", "row": row(career, catalog, offer)}
+	return {"ok": true, "error": "", "error_key": "", "error_params": {},
+		"row": row(career, catalog, offer)}
 
 
 static func resolve(career: Career) -> Array:
@@ -345,6 +363,8 @@ static func resolve(career: Career) -> Array:
 			offer["acknowledged"] = false
 			offer["responded_at"] = career.date
 			offer["message"] = EXPIRED_MESSAGE
+			offer["message_key"] = "career.transfers.incoming.expired"
+			offer["message_params"] = {}
 			events.append(_resolved_event(offer))
 			continue
 		if str(offer.get("status", "")) != "counter":
@@ -363,11 +383,15 @@ static func resolve(career: Career) -> Array:
 				and career.player_ids.size() > MIN_SQUAD_SIZE \
 				and not _departing(career, str(offer.get("player_id", ""))):
 			offer["message"] = ACCEPTED_COUNTER_MESSAGE
+			offer["message_key"] = "career.transfers.incoming.counter_accepted"
+			offer["message_params"] = {}
 			_complete_accept(career, offer)
 		else:
 			offer["status"] = "refused"
 			offer["counter"] = null
 			offer["message"] = REFUSED_COUNTER_MESSAGE
+			offer["message_key"] = "career.transfers.incoming.counter_refused"
+			offer["message_params"] = {}
 		_journal(career, "transfer.incoming.response", {
 			"offer_id": str(offer.get("id", "")),
 			"player_id": str(offer.get("player_id", "")),
@@ -394,14 +418,17 @@ static func execute_pending_departures(career: Career, catalog: TeamCatalog,
 			continue
 		var player_id := str(item.get("player_id", ""))
 		_execute_departure(career, item)
+		var pname := _player_name(catalog, player_id, career)
 		events.append({
 			"type": "transfer.departure",
 			"player_id": player_id,
-			"player_name": _player_name(catalog, player_id, career),
+			"player_name": pname,
 			"club_id": str(item.get("club_id", "")),
 			"fee": int(item.get("fee", 0)),
 			"date": reference,
-			"message": "%s completed his move." % _player_name(catalog, player_id, career),
+			"message": "%s completed his move." % pname,
+			"message_key": "career.advance.transfer_departure",
+			"message_params": {"player": pname},
 		})
 	career.pending_departures = remaining
 	return events
@@ -429,6 +456,8 @@ static func _complete_accept(career: Career, offer: Dictionary) -> void:
 	})
 	if execute_on == when.substr(0, 10):
 		offer["message"] = ACCEPTED_MESSAGE
+		offer["message_key"] = "career.transfers.incoming.accepted"
+		offer["message_params"] = {}
 		_execute_departure(career, {
 			"player_id": str(offer.get("player_id", "")),
 			"club_id": str(offer.get("club_id", "")),
@@ -438,6 +467,8 @@ static func _complete_accept(career: Career, offer: Dictionary) -> void:
 		offer["executed_at"] = when
 		return
 	offer["message"] = "The transfer is agreed and will go through on %s." % execute_on
+	offer["message_key"] = "career.transfers.incoming.agreed_deferred"
+	offer["message_params"] = {"date": CareerInbox._date_token(execute_on)}
 	career.pending_departures.append({
 		"player_id": str(offer.get("player_id", "")),
 		"club_id": str(offer.get("club_id", "")),
@@ -733,15 +764,18 @@ static func _money(value: float) -> int:
 
 
 static func _received_event(career: Career, offer: Dictionary) -> Dictionary:
+	var cname := str(offer.get("club_name", ""))
 	return {
 		"type": "transfer.received",
 		"offer_id": str(offer.get("id", "")),
 		"player_id": str(offer.get("player_id", "")),
 		"club_id": str(offer.get("club_id", "")),
-		"club_name": str(offer.get("club_name", "")),
+		"club_name": cname,
 		"kind": str(offer.get("kind", "transfer")),
 		"amount": int(offer.get("amount", 0)),
-		"message": "%s wants your player." % str(offer.get("club_name", "")),
+		"message": "%s wants your player." % cname,
+		"message_key": "career.advance.transfer_received",
+		"message_params": {"club": cname},
 	}
 
 
@@ -755,6 +789,9 @@ static func _resolved_event(offer: Dictionary) -> Dictionary:
 		"club_name": str(offer.get("club_name", "")),
 		"status": status,
 		"message": str(offer.get("message", "")),
+		"message_key": str(offer.get("message_key", "")),
+		"message_params": (offer.get("message_params", {}) as Dictionary).duplicate(true) \
+			if offer.get("message_params") is Dictionary else {},
 	}
 
 
@@ -789,5 +826,11 @@ static func _journal(career: Career, kind: String, payload: Dictionary) -> void:
 	})
 
 
-static func _fail(message: String) -> Dictionary:
-	return {"ok": false, "error": message, "row": {}}
+static func _fail(message: String, error_key := "", error_params: Dictionary = {}) -> Dictionary:
+	return {
+		"ok": false,
+		"error": message,
+		"error_key": error_key,
+		"error_params": error_params.duplicate(true),
+		"row": {},
+	}

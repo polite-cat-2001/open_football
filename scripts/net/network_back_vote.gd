@@ -34,6 +34,7 @@ var _last_signature := ""
 
 var _dialog: Control
 var _dialog_panel: PanelContainer
+var _dialog_eyebrow: Label
 var _dialog_title: Label
 var _dialog_text: Label
 var _dialog_rows: Array[UiMenuRow] = []
@@ -47,6 +48,9 @@ func _ready() -> void:
 	z_index = 55
 	_build_dialog()
 	_connect_nav()
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	set_process(true)
 	call_deferred("_layout_dialog")
 
@@ -84,7 +88,7 @@ func request() -> void:
 		_local_vote_until_ms = Time.get_ticks_msec() + 1500
 		_pending = true
 		_dismissed_id = -1
-		_status = "WAITING FOR THE OTHER PLAYER..."
+		_status = UiText.t("net.back.waiting")
 
 	_emit_state()
 
@@ -180,7 +184,7 @@ func _poll() -> void:
 	elif _dialog != null and _dialog.visible:
 		_close_dialog()
 
-	_status = "WAITING FOR THE OTHER PLAYER..." if _pending else ""
+	_status = UiText.t("net.back.waiting") if _pending else ""
 	_emit_state()
 
 
@@ -198,8 +202,7 @@ func _open_dialog(player: Dictionary) -> void:
 	_incoming_id = int(player.get("id", -1))
 	_incoming_name = str(player.get("name", ""))
 	_incoming_action = int(player.get("hub_vote", VOTE_NONE))
-	_dialog_title.text = "%s WANTS TO GO BACK" % _incoming_name.to_upper()
-	_dialog_text.text = "Go to %s with them?" % _destination_label(_incoming_action)
+	_refresh_dialog_copy()
 	visible = true
 	_dialog.visible = true
 	_dialog_index = 0
@@ -242,7 +245,7 @@ func _accept_incoming() -> void:
 	_agreed_emitted = false
 	_dismissed_id = -1
 	_close_dialog()
-	_status = "WAITING FOR THE OTHER PLAYER..."
+	_status = UiText.t("net.back.waiting")
 	_emit_state()
 
 
@@ -293,12 +296,12 @@ func _reset_state() -> void:
 func _destination_label(action: int) -> String:
 	match action:
 		VOTE_BACK_TO_TEAMS:
-			return "TEAM SELECT"
+			return UiText.t("net.back.dest.teams")
 		VOTE_BACK_TO_SIDES:
-			return "SIDE SELECT"
+			return UiText.t("net.back.dest.sides")
 		VOTE_LEAVE_SESSION:
-			return "NETWORK MENU"
-	return "BACK"
+			return UiText.t("net.back.dest.menu")
+	return UiText.upper(UiText.t("common.back"))
 
 
 func _build_dialog() -> void:
@@ -328,11 +331,11 @@ func _build_dialog() -> void:
 	content.add_theme_constant_override(&"separation", 10)
 	_dialog_panel.add_child(content)
 
-	var eyebrow := Label.new()
-	eyebrow.name = "Eyebrow"
-	eyebrow.theme_type_variation = &"FormEyebrow"
-	eyebrow.text = "BACK REQUEST"
-	content.add_child(eyebrow)
+	_dialog_eyebrow = Label.new()
+	_dialog_eyebrow.name = "Eyebrow"
+	_dialog_eyebrow.theme_type_variation = &"FormEyebrow"
+	_dialog_eyebrow.text = UiText.t("net.back.eyebrow")
+	content.add_child(_dialog_eyebrow)
 
 	_dialog_title = Label.new()
 	_dialog_title.name = "Title"
@@ -348,22 +351,68 @@ func _build_dialog() -> void:
 
 	var accept := UiMenuRow.new()
 	accept.name = "Accept"
-	accept.title_text = "LEAVE TOO"
-	accept.sub_text = "Follow the other player"
+	accept.title_text = UiText.t("net.back.leave_too")
+	accept.sub_text = UiText.t("net.back.leave_too_sub")
 	accept.pressed.connect(_accept_incoming)
 	content.add_child(accept)
 	_dialog_rows.append(accept)
 
 	var stay := UiMenuRow.new()
 	stay.name = "Stay"
-	stay.title_text = "STAY"
-	stay.sub_text = "Keep this screen"
+	stay.title_text = UiText.t("net.back.stay")
+	stay.sub_text = UiText.t("net.back.stay_sub")
 	stay.pressed.connect(_stay)
 	content.add_child(stay)
 	_dialog_rows.append(stay)
 
 	_dialog_panel.custom_minimum_size.x = DIALOG_W
 	_dialog_panel.size = Vector2(DIALOG_W, _dialog_panel.get_combined_minimum_size().y)
+
+
+func _refresh_dialog_copy() -> void:
+	if _dialog_eyebrow != null:
+		_dialog_eyebrow.text = UiText.t("net.back.eyebrow")
+	if _dialog_title != null and _incoming_action != VOTE_NONE:
+		_dialog_title.text = UiText.t("net.back.wants", {
+			"name": UiText.ltr_isolate(_incoming_name.to_upper()),
+		})
+	if _dialog_text != null and _incoming_action != VOTE_NONE:
+		_dialog_text.text = UiText.t("net.back.confirm_dest", {
+			"destination": _destination_label(_incoming_action),
+		})
+	if _dialog_rows.size() >= 2:
+		_set_menu_row_locale(_dialog_rows[0], UiText.t("net.back.leave_too"),
+			UiText.t("net.back.leave_too_sub"))
+		_set_menu_row_locale(_dialog_rows[1], UiText.t("net.back.stay"),
+			UiText.t("net.back.stay_sub"))
+
+
+func _set_menu_row_locale(row: UiMenuRow, title_str: String, sub_str: String) -> void:
+	row.title_text = title_str
+	row.sub_text = sub_str
+	for child in row.get_children():
+		if child is Label:
+			var lbl := child as Label
+			if lbl.theme_type_variation == &"RowTitle":
+				lbl.text = title_str
+			elif lbl.theme_type_variation == &"RowSub":
+				lbl.text = sub_str
+				lbl.visible = not sub_str.is_empty()
+	if row.is_node_ready():
+		row.call("_layout_content")
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	_refresh_dialog_copy()
+	if _pending:
+		_status = UiText.t("net.back.waiting")
+		_emit_state()
+	if _dialog != null and _dialog.visible:
+		_layout_dialog()
 
 
 func _layout_dialog() -> void:
@@ -463,6 +512,10 @@ func _ui_nav() -> Node:
 
 
 func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	if _dialog != null and _dialog.visible:
 		_close_dialog()
 

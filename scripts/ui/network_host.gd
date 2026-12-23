@@ -9,6 +9,8 @@ const SIDES_SCENE := "res://scenes/network_sides.tscn"
 @onready var panel_wrap: Control = $Design/PanelWrap
 @onready var breadcrumb: UiBreadcrumb = $Design/PanelWrap/Breadcrumb
 @onready var form_panel: PanelContainer = $Design/PanelWrap/FormPanel
+@onready var eyebrow_label: Label = $Design/PanelWrap/FormPanel/Content/Eyebrow
+@onready var title_label: Label = $Design/PanelWrap/FormPanel/Content/Title
 @onready var port_row: UiFormRow = $Design/PanelWrap/FormPanel/Content/PortRow
 @onready var name_row: UiFormRow = $Design/PanelWrap/FormPanel/Content/NameRow
 @onready var open_row: UiMenuRow = $Design/PanelWrap/FormPanel/Content/OpenRow
@@ -30,18 +32,75 @@ func _ready() -> void:
 	_rows = [port_row, name_row, open_row]
 	status_label = hints.status_label
 	legend = hints.legend
-	breadcrumb.set_items(["PLAY", "NETWORK", "HOST"])
 	_load_values()
 	_connect_rows()
 	osk.applied.connect(_on_osk_applied)
 	osk.closed.connect(_on_osk_closed)
 	_connect_nav()
-	hints.setup(_keyboard_hints())
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
+	_apply_locale()
 	_layout()
 	get_viewport().size_changed.connect(_layout)
 	theme_changed.connect(_layout)
 	resized.connect(_layout)
 	call_deferred("_focus_initial")
+
+
+func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if breadcrumb != null:
+		breadcrumb.set_items([
+			UiText.t("menu.tab.play"),
+			UiText.t("net.crumb.network"),
+			UiText.t("net.crumb.host"),
+		])
+	if eyebrow_label != null:
+		eyebrow_label.text = UiText.t("net.host.title")
+	if title_label != null:
+		title_label.text = UiText.t("net.host.heading")
+	if port_row != null:
+		_set_form_row_locale(port_row, UiText.t("net.field.port"), UiText.t("net.hint.port"))
+	if name_row != null:
+		_set_form_row_locale(name_row, UiText.t("net.field.name"), UiText.t("net.hint.name"))
+	if open_row != null:
+		_set_menu_row_locale(open_row, UiText.t("net.host.open_lobby"), UiText.t("net.host.open_lobby_sub"))
+	if hints != null:
+		hints.setup(_gamepad_hints() if UiNav.using_gamepad() else _keyboard_hints())
+
+
+func _set_form_row_locale(row: UiFormRow, title_str: String, hint_str: String) -> void:
+	row.field_title = title_str
+	var lbl := row.get_node_or_null("Title") as Label
+	if lbl != null:
+		lbl.text = title_str
+	row.set_hint(hint_str)
+
+
+func _set_menu_row_locale(row: UiMenuRow, title_str: String, sub_str: String) -> void:
+	row.title_text = title_str
+	row.sub_text = sub_str
+	for child in row.get_children():
+		if child is Label:
+			var lbl := child as Label
+			if lbl.theme_type_variation == &"RowTitle":
+				lbl.text = title_str
+			elif lbl.theme_type_variation == &"RowSub":
+				lbl.text = sub_str
+				lbl.visible = not sub_str.is_empty()
+	if row.is_node_ready():
+		row.call("_layout_content")
 
 
 func _load_values() -> void:
@@ -150,14 +209,14 @@ func _open_port() -> void:
 	if _busy:
 		return
 	_osk_row = port_row
-	osk.open("PORT", port_row.value_text(), 5, NetworkValidation.PORT_CHARS)
+	osk.open(UiText.t("net.field.port"), port_row.value_text(), 5, NetworkValidation.PORT_CHARS)
 
 
 func _open_name() -> void:
 	if _busy:
 		return
 	_osk_row = name_row
-	osk.open("NAME", name_row.value_text(), NetworkValidation.NAME_MAX,
+	osk.open(UiText.t("net.field.name"), name_row.value_text(), NetworkValidation.NAME_MAX,
 		NetworkValidation.NAME_CHARS)
 
 
@@ -182,29 +241,34 @@ func _open_lobby() -> void:
 	var port_text := port_row.value_text().strip_edges()
 	var name := name_row.value_text().strip_edges()
 	var valid := true
-	if not NetworkValidation.is_valid_port(port_text):
-		port_row.set_error("Enter a port from 1 to 65535")
+	var port_err := NetworkValidation.port_error_key(port_text)
+	if not port_err.is_empty():
+		port_row.set_error(UiText.t(port_err))
 		valid = false
-	if not NetworkValidation.is_valid_name(name):
-		name_row.set_error("Enter a name (1-16 characters)")
+	var name_err := NetworkValidation.name_error_key(name)
+	if not name_err.is_empty():
+		name_row.set_error(UiText.t(name_err))
 		valid = false
 	if not valid:
-		_set_status("Check the highlighted fields.", true)
+		_set_status(UiText.t("net.err.check_fields"), true)
 		return
 
 	var port := int(port_text)
 	var runtime := NetShell.runtime(get_tree())
 	if runtime == null:
-		_set_status("Runtime is not available.", true)
+		_set_status(UiText.t("net.err.runtime_unavailable"), true)
 		return
 	if bool(runtime.is_net_active()):
 		runtime.net_leave()
 	_busy = true
-	_set_status("OPENING LOBBY...", false)
+	_set_status(UiText.t("net.host.opening_lobby"), false)
 	if not bool(runtime.net_host(port, name)):
 		_busy = false
-		port_row.set_error("Port is unavailable")
-		_set_status("Could not bind port %d: %s" % [port, runtime.get_last_error()], true)
+		port_row.set_error(UiText.t("net.err.port_unavailable"))
+		_set_status(UiText.t("net.err.bind_failed", {
+			"port": port,
+			"error": str(runtime.get_last_error()),
+		}), true)
 		port_row.grab_focus()
 		_focus_index = 0
 		return
@@ -233,17 +297,17 @@ func _set_status(text: String, error: bool) -> void:
 
 func _keyboard_hints() -> Array:
 	return [
-		{"keys": ["↑", "↓"], "label": "field"},
-		{"keys": ["ENTER"], "label": "edit / open"},
-		{"keys": ["ESC"], "label": "back"},
+		{"keys": ["↑", "↓"], "label": UiText.t("hints.field")},
+		{"keys": ["ENTER"], "label": UiText.t("hints.edit_open")},
+		{"keys": ["ESC"], "label": UiText.t("hints.back")},
 	]
 
 
 func _gamepad_hints() -> Array:
 	return [
-		{"keys": ["D-PAD"], "label": "field"},
-		{"keys": ["A"], "label": "edit / open"},
-		{"keys": ["B"], "label": "back"},
+		{"keys": ["D-PAD"], "label": UiText.t("hints.field")},
+		{"keys": ["A"], "label": UiText.t("hints.edit_open")},
+		{"keys": ["B"], "label": UiText.t("hints.back")},
 	]
 
 

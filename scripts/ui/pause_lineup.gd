@@ -38,6 +38,10 @@ func setup(entries: Array, kit: Dictionary) -> void:
 	_layout()
 
 
+func _apply_locale() -> void:
+	queue_redraw()
+
+
 func card_count() -> int:
 	return _cards.size()
 

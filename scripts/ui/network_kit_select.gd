@@ -25,10 +25,12 @@ var back_vote: NetworkBackVote
 var _input_device := {"kind": "keyboard", "device": 0}
 var _last_revision := -1
 var _status := ""
+var _status_key := ""
 var _status_error := false
 var _leaving := false
 var _last_signature := ""
 var _back_status := ""
+var _back_status_key := ""
 
 
 func _ready() -> void:
@@ -39,10 +41,20 @@ func _ready() -> void:
 	view.side_cancel_requested.connect(_on_side_cancel)
 	view.back_requested.connect(_back)
 	view.retry_requested.connect(_reload)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	_setup_back_vote()
 	_load_data()
 	_poll_lobby()
 	set_process(true)
+
+
+func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 
 
 func _setup_back_vote() -> void:
@@ -64,6 +76,7 @@ func _back_vote_parent() -> Control:
 func _load_data() -> void:
 
 	_status = ""
+	_status_key = ""
 	_status_error = false
 	if not catalog.load_data_root(data_root):
 		_status = catalog.error
@@ -71,7 +84,8 @@ func _load_data() -> void:
 	if not ShellState.has_selection():
 		_populate_teams_from_lobby()
 	if not ShellState.has_selection():
-		_status = "Choose both teams first."
+		_status_key = "kits.err.choose_both"
+		_status = UiText.t(_status_key)
 		_status_error = true
 		sides = [_side_model(0), _side_model(1)]
 		sides_ready = true
@@ -214,7 +228,7 @@ func _build_state() -> Dictionary:
 			if not kits.is_empty() else {}
 		side_states.append({
 			"side": index,
-			"label": "HOME" if index == 0 else "AWAY",
+			"label": UiText.t("common.home") if index == 0 else UiText.t("common.away"),
 			"team": {
 				"name": str((side["team"] as Dictionary).get("name", "")),
 				"texture": side["team_texture"],
@@ -260,6 +274,7 @@ func _on_side_move(side: int, delta: int, input: Dictionary) -> void:
 		return
 	model["kit_index"] = posmod(int(model["kit_index"]) + delta, kits.size())
 	_status = ""
+	_status_key = ""
 	_status_error = false
 	_refresh()
 
@@ -273,13 +288,15 @@ func _on_side_confirm(side: int, input: Dictionary) -> void:
 	if bool(model["ready"]) or not bool(model["editable"]):
 		return
 	if (model["kits"] as Array).is_empty():
-		_status = "No kits available for this team."
+		_status_key = "kits.err.no_kits"
+		_status = UiText.t(_status_key)
 		_status_error = false
 		_refresh()
 		return
 	model["ready"] = true
 	_store_kit(side)
 	_status = ""
+	_status_key = ""
 	_status_error = false
 	if side == active_side:
 		active_side = 1 - active_side
@@ -295,6 +312,7 @@ func _on_side_cancel(side: int, input: Dictionary) -> void:
 		model["ready"] = false
 		active_side = side
 		_status = ""
+		_status_key = ""
 		_status_error = false
 		_refresh()
 		return
@@ -344,7 +362,8 @@ func _back() -> void:
 	if back_vote != null:
 		back_vote.request()
 		return
-	_status = "Back to teams..."
+	_status_key = "net.back.to_teams_short"
+	_status = UiText.t(_status_key)
 	_status_error = false
 	NET_SHELL.action(get_tree(), "backtoteams", 0, 0, 0)
 	_refresh()
@@ -354,12 +373,27 @@ func _on_back_agreed(action: int) -> void:
 	if action == NetworkBackVote.VOTE_LEAVE_SESSION:
 		_leave_session()
 	else:
-		_back_status = "GOING BACK TO TEAM SELECT..."
+		_back_status_key = "net.back.to_teams"
+		_back_status = UiText.t(_back_status_key)
 		_refresh()
 
 
 func _on_back_status(status: String) -> void:
+	_back_status_key = ""
 	_back_status = status
+	_refresh()
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if not _status_key.is_empty():
+		_status = UiText.t(_status_key)
+	if not _back_status_key.is_empty():
+		_back_status = UiText.t(_back_status_key)
+	_last_signature = ""
 	_refresh()
 
 

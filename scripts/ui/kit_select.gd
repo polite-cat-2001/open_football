@@ -17,6 +17,7 @@ var active_side := 0
 var human_side := 0
 
 var _status := ""
+var _status_key := ""
 var _error := false
 var _leaving := false
 var _preload_started := false
@@ -30,6 +31,9 @@ func _ready() -> void:
 	view.side_cancel_requested.connect(_on_side_cancel)
 	view.back_requested.connect(_leave)
 	view.retry_requested.connect(_reload)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	_load_data()
 
 
@@ -38,6 +42,7 @@ func _load_data() -> void:
 	var perf_t := Time.get_ticks_usec()
 	_error = false
 	_status = ""
+	_status_key = ""
 	if not ShellState.has_selection():
 		_leave.call_deferred()
 		return
@@ -81,6 +86,10 @@ func _reload() -> void:
 
 
 func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	# Adopt a finished preload so its task does not linger in the loader. An
 	# in-progress one is left alone: waiting here would stall the exit (measured
 	# ~800 ms backing out of this screen right after entry).
@@ -169,7 +178,7 @@ func _build_state() -> Dictionary:
 			if not kits.is_empty() else {}
 		side_states.append({
 			"side": index,
-			"label": "HOME" if index == 0 else "AWAY",
+			"label": UiText.t("common.home") if index == 0 else UiText.t("common.away"),
 			"team": {
 				"name": str((side["team"] as Dictionary).get("name", "")),
 				"texture": side["team_texture"],
@@ -219,6 +228,7 @@ func _on_side_move(side: int, delta: int, _input: Dictionary) -> void:
 	model["kit_index"] = posmod(int(model["kit_index"]) + delta, kits.size())
 	_start_preload()
 	_status = ""
+	_status_key = ""
 	_refresh()
 
 
@@ -230,11 +240,13 @@ func _on_side_confirm(side: int, _input: Dictionary) -> void:
 	if bool(model["ready"]) or not bool(model["live"]):
 		return
 	if (model["kits"] as Array).is_empty():
-		_status = "No kits available for this team."
+		_status_key = "kits.err.no_kits"
+		_status = UiText.t(_status_key)
 		_refresh()
 		return
 	model["ready"] = true
 	_status = ""
+	_status_key = ""
 	_start_preload()
 	if parallel:
 		_refresh()
@@ -282,3 +294,13 @@ func _leave() -> void:
 		return
 	_leaving = true
 	UiTransition.change_scene(TEAM_SELECT_SCENE)
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if not _status_key.is_empty():
+		_status = UiText.t(_status_key)
+	_refresh()

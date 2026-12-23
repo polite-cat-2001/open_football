@@ -77,16 +77,18 @@ static func application_chance(career: Career, catalog: TeamCatalog,
 		prob = 0.15 + float(diff + 12) / 8.0 * 0.45
 	else:
 		prob = clampf(0.05 + float(diff + 12) * 0.004, 0.0, 0.05)
-	var label := "UNLIKELY"
+	var chance_id := "unlikely"
 	if prob >= 0.70:
-		label = "HIGH"
+		chance_id = "high"
 	elif prob >= 0.40:
-		label = "MODERATE"
+		chance_id = "moderate"
 	elif prob >= 0.15:
-		label = "LOW"
+		chance_id = "low"
+	var label_key := "career.jobs.chance.%s" % chance_id
 	return {
 		"probability": prob,
-		"label": label,
+		"label": UiText.t(label_key),
+		"label_key": label_key,
 		"prestige": prestige,
 		"effective_auth": effective_auth,
 	}
@@ -129,25 +131,34 @@ static func find_offer(career: Career, offer_id: String) -> Dictionary:
 static func submit_application(career: Career, catalog: TeamCatalog,
 		club_id: String) -> Dictionary:
 	if career == null or catalog == null:
-		return {"ok": false, "error": "career is missing"}
+		return {"ok": false, "error": "career is missing",
+			"error_key": "career.err.career_missing", "error_params": {}}
 	var cid := str(club_id)
 	if not cid.is_valid_int():
-		return {"ok": false, "error": "invalid club"}
+		return {"ok": false, "error": "invalid club",
+			"error_key": "career.jobs.err.invalid_club", "error_params": {}}
 	if not is_unemployed(career) and cid == career.club_id:
-		return {"ok": false, "error": "you already manage this club"}
+		return {"ok": false, "error": "you already manage this club",
+			"error_key": "career.jobs.err.already_manage", "error_params": {}}
 	var store := ensure_initialized(career)
 	var apps: Array = store["applications"]
 	if apps.size() >= MAX_APPLICATIONS:
-		return {"ok": false, "error": "maximum of %d active applications reached" % MAX_APPLICATIONS}
+		return {"ok": false,
+			"error": "maximum of %d active applications reached" % MAX_APPLICATIONS,
+			"error_key": "career.jobs.err.max_applications",
+			"error_params": {"max": MAX_APPLICATIONS}}
 	for a in apps:
 		if a is Dictionary and str(a.get("club_id", "")) == cid:
-			return {"ok": false, "error": "application already pending for this club"}
+			return {"ok": false, "error": "application already pending for this club",
+				"error_key": "career.jobs.err.app_pending", "error_params": {}}
 	for o in store["offers"]:
 		if o is Dictionary and str(o.get("club_id", "")) == cid:
-			return {"ok": false, "error": "you already have an active offer from this club"}
+			return {"ok": false, "error": "you already have an active offer from this club",
+				"error_key": "career.jobs.err.offer_active", "error_params": {}}
 	var club := catalog.career_club(int(cid))
 	if club.is_empty():
-		return {"ok": false, "error": "club not found"}
+		return {"ok": false, "error": "club not found",
+			"error_key": "career.jobs.err.club_not_found", "error_params": {}}
 
 	var rejected: Dictionary = store["rejected_clubs"]
 	var prev_rej := str(rejected.get(cid, ""))
@@ -174,24 +185,27 @@ static func submit_application(career: Career, catalog: TeamCatalog,
 		"previous_rejection_date": prev_rej if quick_reject else "",
 	}
 	apps.append(app)
-	return {"ok": true, "error": "", "application": app}
+	return {"ok": true, "error": "", "error_key": "", "error_params": {}, "application": app}
 
 
 static func withdraw_application(career: Career, app_id: String) -> Dictionary:
 	if career == null:
-		return {"ok": false, "error": "career is missing"}
+		return {"ok": false, "error": "career is missing",
+			"error_key": "career.err.career_missing", "error_params": {}}
 	var store := ensure_initialized(career)
 	var apps: Array = store["applications"]
 	for i in range(apps.size()):
 		if apps[i] is Dictionary and str(apps[i].get("id", "")) == app_id:
 			apps.remove_at(i)
-			return {"ok": true, "error": ""}
-	return {"ok": false, "error": "application not found"}
+			return {"ok": true, "error": "", "error_key": "", "error_params": {}}
+	return {"ok": false, "error": "application not found",
+		"error_key": "career.jobs.err.app_not_found", "error_params": {}}
 
 
 static func decline_offer(career: Career, offer_id: String) -> Dictionary:
 	if career == null:
-		return {"ok": false, "error": "career is missing"}
+		return {"ok": false, "error": "career is missing",
+			"error_key": "career.err.career_missing", "error_params": {}}
 	var store := ensure_initialized(career)
 	var offers: Array = store["offers"]
 	for i in range(offers.size()):
@@ -200,9 +214,20 @@ static func decline_offer(career: Career, offer_id: String) -> Dictionary:
 			offers.remove_at(i)
 			if not msg_id.is_empty():
 				CareerInbox.resolve_external(career, msg_id, "decline",
-					"DECLINE", "Job offer declined.")
-			return {"ok": true, "error": "", "note": "OFFER DECLINED"}
-	return {"ok": false, "error": "offer not found"}
+					"DECLINE", "Job offer declined.",
+					"career.jobs.choice.decline", {},
+					"career.jobs.note.offer_declined", {})
+			return {
+				"ok": true,
+				"error": "",
+				"error_key": "",
+				"error_params": {},
+				"note": "OFFER DECLINED",
+				"note_key": "career.jobs.note.offer_declined_short",
+				"note_params": {},
+			}
+	return {"ok": false, "error": "offer not found",
+		"error_key": "career.jobs.err.offer_not_found", "error_params": {}}
 
 
 static func needs_retention_offer(career: Career) -> bool:
@@ -239,13 +264,15 @@ static func build_retention_offer(career: Career) -> Dictionary:
 static func accept_retention(career: Career, retention: Dictionary,
 		offer_id := "") -> Dictionary:
 	if career == null or is_unemployed(career):
-		return {"ok": false, "error": "cannot accept retention while unemployed"}
+		return {"ok": false, "error": "cannot accept retention while unemployed",
+			"error_key": "career.jobs.err.retention_unemployed", "error_params": {}}
 	var sal_bonus := maxi(0, int(retention.get("salary_bonus", 0)))
 	var bud_bonus := maxi(0, int(retention.get("budget_bonus", 0)))
 	career.data["manager_salary"] = int(career.data.get("manager_salary", 0)) + sal_bonus
 	if bud_bonus > 0:
 		CareerFinances.grant_board_bonus(career, bud_bonus, {
 			"label": "Board Counter-Offer Budget Bonus",
+			"label_key": "career.finances.ledger.board_counter_offer_bonus",
 		})
 	if not offer_id.is_empty():
 		var offer := find_offer(career, offer_id)
@@ -253,14 +280,25 @@ static func accept_retention(career: Career, retention: Dictionary,
 		_remove_offer(career, offer_id)
 		if not msg_id.is_empty():
 			CareerInbox.resolve_external(career, msg_id, "decline",
-				"STAYED AT CLUB", "Accepted board counter-offer to remain at the club.")
-	return {"ok": true, "error": "", "note": "STAYED AT CLUB"}
+				"STAYED AT CLUB", "Accepted board counter-offer to remain at the club.",
+				"career.jobs.choice.stayed_at_club", {},
+				"career.jobs.note.stayed_retention", {})
+	return {
+		"ok": true,
+		"error": "",
+		"error_key": "",
+		"error_params": {},
+		"note": "STAYED AT CLUB",
+		"note_key": "career.jobs.choice.stayed_at_club",
+		"note_params": {},
+	}
 
 
 static func enter_unemployed(career: Career, catalog: TeamCatalog,
 		reason := "resigned") -> Dictionary:
 	if career == null:
-		return {"ok": false, "error": "career is missing"}
+		return {"ok": false, "error": "career is missing",
+			"error_key": "career.err.career_missing", "error_params": {}}
 	var old_club_id := career.club_id
 	var old_league_id := career.league_id
 	var old_trust := CareerBoard.trust(career, catalog)
@@ -309,15 +347,21 @@ static func enter_unemployed(career: Career, catalog: TeamCatalog,
 			"tab": CareerInbox.TAB_EMAIL,
 			"date": career.date,
 			"sender": "Board of Directors",
+			"sender_key": "career.inbox.sender.board",
 			"sender_kind": "board",
 			"subject": "Termination of manager contract at %s" % old_name,
+			"subject_key": "career.jobs.email.sacked.subject",
+			"subject_params": {"club": old_name},
 			"body": "The Board of %s has decided to relieve you of your duties with immediate effect. You are now a free agent — review incoming job offers or apply to clubs in Browse Jobs." % old_name,
+			"body_key": "career.jobs.email.sacked.body",
+			"body_params": {"club": old_name},
 			"category": "board.sacked",
 			"source_key": "board.sacked:%s:%s" % [old_club_id, career.date],
 			"stops_sim": true,
 			"action": {
 				"kind": "navigate",
 				"label": "VIEW JOB OFFERS",
+				"label_key": "career.inbox.action.view_job_offers",
 				"route": {"tab": "office", "view": "jobs", "subtab": "offers"},
 			},
 		})
@@ -334,13 +378,19 @@ static func enter_unemployed(career: Career, catalog: TeamCatalog,
 static func switch_club(career: Career, catalog: TeamCatalog, new_club_id: String,
 		offer: Dictionary = {}) -> Dictionary:
 	if career == null or catalog == null:
-		return {"ok": false, "error": "career or catalog is missing"}
+		return {"ok": false, "error": "career or catalog is missing",
+			"error_key": "career.jobs.err.missing_context", "error_params": {},
+			"note": "", "note_key": "", "note_params": {}}
 	var cid := str(new_club_id)
 	if not cid.is_valid_int():
-		return {"ok": false, "error": "invalid target club"}
+		return {"ok": false, "error": "invalid target club",
+			"error_key": "career.jobs.err.invalid_target", "error_params": {},
+			"note": "", "note_key": "", "note_params": {}}
 	var club := catalog.career_club(int(cid))
 	if club.is_empty():
-		return {"ok": false, "error": "target club not found"}
+		return {"ok": false, "error": "target club not found",
+			"error_key": "career.jobs.err.target_not_found", "error_params": {},
+			"note": "", "note_key": "", "note_params": {}}
 
 	var was_unemployed := is_unemployed(career)
 	var base_league_id := str(club.get("league_id", ""))
@@ -501,6 +551,7 @@ static func switch_club(career: Career, catalog: TeamCatalog, new_club_id: Strin
 	var offer_salary := int(offer.get("salary", -1))
 	CareerSummary.on_club_join(career, catalog, cid, offer_salary)
 
+	var club_name := str(club.get("name", cid))
 	var store := ensure_initialized(career)
 	var accepted_id := str(offer.get("id", ""))
 	for o in store["offers"]:
@@ -511,10 +562,14 @@ static func switch_club(career: Career, catalog: TeamCatalog, new_club_id: Strin
 		if not msg_id.is_empty():
 			if oid == accepted_id:
 				CareerInbox.resolve_external(career, msg_id, "accept",
-					"ACCEPT OFFER", "Joined %s." % str(club.get("name", cid)))
+					"ACCEPT OFFER", "Joined %s." % club_name,
+					"career.jobs.choice.accept", {},
+					"career.jobs.note.joined_club", {"club": club_name})
 			else:
 				CareerInbox.resolve_external(career, msg_id, "decline",
-					"SUPERSEDED", "Accepted another managerial post.")
+					"SUPERSEDED", "Accepted another managerial post.",
+					"career.jobs.choice.superseded", {},
+					"career.jobs.note.superseded", {})
 	store["offers"] = []
 	store["applications"] = []
 	store["unsolicited_this_season"] = 0
@@ -523,31 +578,41 @@ static func switch_club(career: Career, catalog: TeamCatalog, new_club_id: Strin
 	career.incoming_market_date = career.date
 	career.data["last_tick_date"] = career.date
 
-	var club_name := str(club.get("name", cid))
 	CareerInbox.post(career, {
 		"tab": CareerInbox.TAB_EMAIL,
 		"date": career.date,
 		"sender": "%s Board" % club_name,
+		"sender_key": "career.inbox.sender.club_board",
+		"sender_params": {"club": club_name},
 		"sender_kind": "board",
 		"sender_club_id": cid,
 		"subject": "Welcome to %s" % club_name,
+		"subject_key": "career.jobs.email.welcome.subject",
+		"subject_params": {"club": club_name},
 		"body": "Welcome to %s! The Board has set your objectives and transfer budgets for the remainder of the season. Best of luck on the touchline." % club_name,
+		"body_key": "career.jobs.email.welcome.body",
+		"body_params": {"club": club_name},
 		"category": "board.welcome",
 		"source_key": "board.welcome:%s:%s" % [cid, career.date],
 		"stops_sim": false,
 		"action": {
 			"kind": "navigate",
 			"label": "VIEW EXPECTATIONS",
+			"label_key": "career.inbox.action.view_expectations",
 			"route": {"tab": "office", "view": "board", "subtab": ""},
 		},
 	})
 	return {
 		"ok": true,
 		"error": "",
+		"error_key": "",
+		"error_params": {},
 		"switched_club": true,
 		"club_id": cid,
 		"club_name": club_name,
 		"note": "JOINED %s" % club_name.to_upper(),
+		"note_key": "career.jobs.note.joined_club_upper",
+		"note_params": {"club": club_name},
 	}
 
 
@@ -558,13 +623,19 @@ static func switch_club_async(tree: SceneTree, career: Career, catalog: TeamCata
 			or (not force_slice and DisplayServer.get_name() == "headless"):
 		return switch_club(career, catalog, new_club_id, offer)
 	if career == null or catalog == null:
-		return {"ok": false, "error": "career or catalog is missing"}
+		return {"ok": false, "error": "career or catalog is missing",
+			"error_key": "career.jobs.err.missing_context", "error_params": {},
+			"note": "", "note_key": "", "note_params": {}}
 	var cid := str(new_club_id)
 	if not cid.is_valid_int():
-		return {"ok": false, "error": "invalid target club"}
+		return {"ok": false, "error": "invalid target club",
+			"error_key": "career.jobs.err.invalid_target", "error_params": {},
+			"note": "", "note_key": "", "note_params": {}}
 	var club := catalog.career_club(int(cid))
 	if club.is_empty():
-		return {"ok": false, "error": "target club not found"}
+		return {"ok": false, "error": "target club not found",
+			"error_key": "career.jobs.err.target_not_found", "error_params": {},
+			"note": "", "note_key": "", "note_params": {}}
 
 	var budget_usec := int(budget_ms * 1000.0)
 	var slice_start := Time.get_ticks_usec()
@@ -726,6 +797,7 @@ static func switch_club_async(tree: SceneTree, career: Career, catalog: TeamCata
 	var offer_salary := int(offer.get("salary", -1))
 	CareerSummary.on_club_join(career, catalog, cid, offer_salary)
 
+	var club_name := str(club.get("name", cid))
 	var store := ensure_initialized(career)
 	var accepted_id := str(offer.get("id", ""))
 	for o in store["offers"]:
@@ -736,10 +808,14 @@ static func switch_club_async(tree: SceneTree, career: Career, catalog: TeamCata
 		if not msg_id.is_empty():
 			if oid == accepted_id:
 				CareerInbox.resolve_external(career, msg_id, "accept",
-					"ACCEPT OFFER", "Joined %s." % str(club.get("name", cid)))
+					"ACCEPT OFFER", "Joined %s." % club_name,
+					"career.jobs.choice.accept", {},
+					"career.jobs.note.joined_club", {"club": club_name})
 			else:
 				CareerInbox.resolve_external(career, msg_id, "decline",
-					"SUPERSEDED", "Accepted another managerial post.")
+					"SUPERSEDED", "Accepted another managerial post.",
+					"career.jobs.choice.superseded", {},
+					"career.jobs.note.superseded", {})
 	store["offers"] = []
 	store["applications"] = []
 	store["unsolicited_this_season"] = 0
@@ -748,31 +824,41 @@ static func switch_club_async(tree: SceneTree, career: Career, catalog: TeamCata
 	career.incoming_market_date = career.date
 	career.data["last_tick_date"] = career.date
 
-	var club_name := str(club.get("name", cid))
 	CareerInbox.post(career, {
 		"tab": CareerInbox.TAB_EMAIL,
 		"date": career.date,
 		"sender": "%s Board" % club_name,
+		"sender_key": "career.inbox.sender.club_board",
+		"sender_params": {"club": club_name},
 		"sender_kind": "board",
 		"sender_club_id": cid,
 		"subject": "Welcome to %s" % club_name,
+		"subject_key": "career.jobs.email.welcome.subject",
+		"subject_params": {"club": club_name},
 		"body": "Welcome to %s! The Board has set your objectives and transfer budgets for the remainder of the season. Best of luck on the touchline." % club_name,
+		"body_key": "career.jobs.email.welcome.body",
+		"body_params": {"club": club_name},
 		"category": "board.welcome",
 		"source_key": "board.welcome:%s:%s" % [cid, career.date],
 		"stops_sim": false,
 		"action": {
 			"kind": "navigate",
 			"label": "VIEW EXPECTATIONS",
+			"label_key": "career.inbox.action.view_expectations",
 			"route": {"tab": "office", "view": "board", "subtab": ""},
 		},
 	})
 	return {
 		"ok": true,
 		"error": "",
+		"error_key": "",
+		"error_params": {},
 		"switched_club": true,
 		"club_id": cid,
 		"club_name": club_name,
 		"note": "JOINED %s" % club_name.to_upper(),
+		"note_key": "career.jobs.note.joined_club_upper",
+		"note_params": {"club": club_name},
 	}
 
 
@@ -897,6 +983,8 @@ static func validate_offer_choice(career: Career, _catalog: TeamCatalog,
 		if str(copy.get("id", "")) == "accept" and not active:
 			copy["enabled"] = false
 			copy["reason"] = "OFFER EXPIRED"
+			copy["reason_key"] = "career.jobs.reason.offer_expired"
+			copy["reason_params"] = {}
 		out.append(copy)
 	return out
 
@@ -904,27 +992,66 @@ static func validate_offer_choice(career: Career, _catalog: TeamCatalog,
 static func handle_offer_choice(career: Career, catalog: TeamCatalog,
 		payload: Dictionary, option_id: String) -> Dictionary:
 	var oid := str(payload.get("offer_id", ""))
-	if option_id == "decline" or option_id == "__expired__":
+	if option_id == "decline":
 		_remove_offer(career, oid)
-		return {"ok": true, "error": "", "note": "OFFER DECLINED"}
+		return {
+			"ok": true,
+			"error": "",
+			"error_key": "",
+			"error_params": {},
+			"note": "OFFER DECLINED",
+			"note_key": "career.jobs.note.offer_declined_short",
+			"note_params": {},
+		}
+	if option_id == "__expired__":
+		_remove_offer(career, oid)
+		return {
+			"ok": true,
+			"error": "",
+			"error_key": "",
+			"error_params": {},
+			"note": "OFFER EXPIRED",
+			"note_key": "career.jobs.reason.offer_expired",
+			"note_params": {},
+		}
 	if option_id == "accept":
 		var offer := find_offer(career, oid)
 		if offer.is_empty():
-			return {"ok": false, "error": "offer expired", "note": ""}
+			return {
+				"ok": false,
+				"error": "offer expired",
+				"error_key": "career.jobs.err.offer_expired",
+				"error_params": {},
+				"note": "",
+				"note_key": "",
+				"note_params": {},
+			}
 		if needs_retention_offer(career):
 			var ret := build_retention_offer(career)
 			return {
 				"ok": true,
 				"error": "",
+				"error_key": "",
+				"error_params": {},
 				"needs_retention_confirm": true,
 				"retention": ret,
 				"offer_id": oid,
 				"club_id": str(offer.get("club_id", "")),
 				"club_name": str(offer.get("club_name", "")),
 				"note": "",
+				"note_key": "",
+				"note_params": {},
 			}
 		return switch_club(career, catalog, str(offer.get("club_id", "")), offer)
-	return {"ok": false, "error": "unknown option", "note": ""}
+	return {
+		"ok": false,
+		"error": "unknown option",
+		"error_key": "career.inbox.err.unknown_option",
+		"error_params": {},
+		"note": "",
+		"note_key": "",
+		"note_params": {},
+	}
 
 
 # --- internal helpers ------------------------------------------------------
@@ -939,15 +1066,28 @@ static func _resolve_application(career: Career, catalog: TeamCatalog,
 			"tab": CareerInbox.TAB_EMAIL,
 			"date": ref,
 			"sender": "%s Board" % club_name,
+			"sender_key": "career.inbox.sender.club_board",
+			"sender_params": {"club": club_name},
 			"sender_kind": "board",
 			"sender_club_id": cid,
 			"subject": "Application update: %s" % club_name,
+			"subject_key": "career.jobs.email.app_update.subject",
+			"subject_params": {"club": club_name},
 			"body": "We reviewed your candidacy recently on %s and our board's position has not changed. Please consider applying again later." % prev_date,
+			"body_key": "career.jobs.email.app_quick_reject.body",
+			"body_params": {"date": CareerInbox._date_token(prev_date)},
 			"category": "jobs.application_rejected",
 			"source_key": "jobs.app_qrej:%s:%s" % [str(app.get("id", "")), ref],
 			"stops_sim": false,
 		})
-		events.append({"type": "jobs.application_rejected", "club_id": cid})
+		events.append({
+			"type": "jobs.application_rejected",
+			"club_id": cid,
+			"club_name": club_name,
+			"message": "Application declined by %s." % club_name,
+			"message_key": "career.advance.jobs_app_rejected",
+			"message_params": {"club": club_name},
+		})
 		return
 
 	var chance := application_chance(career, catalog, cid)
@@ -960,12 +1100,26 @@ static func _resolve_application(career: Career, catalog: TeamCatalog,
 			int(chance["prestige"]), auth, "application", "")
 		var msg := _post_offer_email(career, offer, "jobs.application_approved",
 			"Job offer from %s" % club_name,
-			"Following your application, the Board of %s is pleased to offer you the position of First Team Manager on %s/week with a transfer budget of %s." % [
-				club_name, CareerInbox._format_money(int(offer["salary"])),
-				CareerInbox._format_money(int(offer["transfer_budget"])),
-			], ref)
+			"Following your application, the Board of %s is pleased to offer you the position of First Team Manager on %s with a transfer budget of %s." % [
+				club_name, UiText.format_money(int(offer["salary"]), true),
+				UiText.format_money(int(offer["transfer_budget"])),
+			], ref,
+			"career.jobs.email.app_approved.subject", {"club": club_name},
+			"career.jobs.email.app_approved.body", {
+				"club": club_name,
+				"salary": {"_money": int(offer["salary"]), "_pw": true},
+				"budget": {"_money": int(offer["transfer_budget"])},
+			})
 		offer["inbox_msg_id"] = str(msg.get("id", ""))
-		events.append({"type": "jobs.application_approved", "club_id": cid, "offer_id": offer["id"]})
+		events.append({
+			"type": "jobs.application_approved",
+			"club_id": cid,
+			"club_name": club_name,
+			"offer_id": offer["id"],
+			"message": "Job offer received from %s." % club_name,
+			"message_key": "career.advance.jobs_offer",
+			"message_params": {"club": club_name},
+		})
 	else:
 		var rejected: Dictionary = store["rejected_clubs"]
 		rejected[cid] = ref
@@ -973,15 +1127,28 @@ static func _resolve_application(career: Career, catalog: TeamCatalog,
 			"tab": CareerInbox.TAB_EMAIL,
 			"date": ref,
 			"sender": "%s Board" % club_name,
+			"sender_key": "career.inbox.sender.club_board",
+			"sender_params": {"club": club_name},
 			"sender_kind": "board",
 			"sender_club_id": cid,
 			"subject": "Application declined: %s" % club_name,
+			"subject_key": "career.jobs.email.app_declined.subject",
+			"subject_params": {"club": club_name},
 			"body": "Thank you for your interest in managing %s. After reviewing your profile and current standing, the Board has decided to pursue other candidates at this time." % club_name,
+			"body_key": "career.jobs.email.app_declined.body",
+			"body_params": {"club": club_name},
 			"category": "jobs.application_rejected",
 			"source_key": "jobs.app_rej:%s:%s" % [str(app.get("id", "")), ref],
 			"stops_sim": true,
 		})
-		events.append({"type": "jobs.application_rejected", "club_id": cid})
+		events.append({
+			"type": "jobs.application_rejected",
+			"club_id": cid,
+			"club_name": club_name,
+			"message": "Application declined by %s." % club_name,
+			"message_key": "career.advance.jobs_app_rejected",
+			"message_params": {"club": club_name},
+		})
 
 
 static func _process_unemployed_windows(career: Career, catalog: TeamCatalog,
@@ -1008,19 +1175,37 @@ static func _process_unemployed_windows(career: Career, catalog: TeamCatalog,
 		"tab": CareerInbox.TAB_EMAIL,
 		"date": ref,
 		"sender": "Football Agents Network",
+		"sender_key": "career.inbox.sender.agents_network",
 		"sender_kind": "agent",
 		"subject": "New managerial vacancies ahead of the transfer window",
+		"subject_key": "career.jobs.email.window_offers.subject",
 		"body": "%d clubs have approached your representative with formal managerial offers ahead of the upcoming transfer window. Open Browse Jobs to compare offers and return to management." % created.size(),
+		"body_key": "career.jobs.email.window_offers.body",
+		"body_params": {
+			"clubs": {
+				"_plural": "career.jobs.email.window_offers.clubs",
+				"_count": created.size(),
+			},
+		},
 		"category": "jobs.window_offers",
 		"source_key": "jobs.window_offers:%s" % batch_key,
 		"stops_sim": true,
 		"action": {
 			"kind": "navigate",
 			"label": "BROWSE OFFERS",
+			"label_key": "career.inbox.action.browse_offers",
 			"route": {"tab": "office", "view": "jobs", "subtab": "offers"},
 		},
 	})
-	events.append({"type": "jobs.window_offers", "count": created.size()})
+	events.append({
+		"type": "jobs.window_offers",
+		"count": created.size(),
+		"message": "%d new managerial offers available." % created.size(),
+		"message_key": "career.advance.jobs_window_offers",
+		"message_params": {
+			"offers": {"_plural": "career.advance.jobs_window_offers.offers", "_count": created.size()},
+		},
+	})
 
 
 static func _process_unsolicited_offers(career: Career, catalog: TeamCatalog,
@@ -1052,24 +1237,47 @@ static func _process_unsolicited_offers(career: Career, catalog: TeamCatalog,
 	var cname := str(offer["club_name"])
 	var msg := _post_offer_email(career, offer, "jobs.offer",
 		"Managerial approach from %s" % cname,
-		"Impressed by your recent work, %s would like to appoint you as First Team Manager immediately on %s/week with a transfer budget of %s." % [
-			cname, CareerInbox._format_money(int(offer["salary"])),
-			CareerInbox._format_money(int(offer["transfer_budget"])),
-		], ref)
+		"Impressed by your recent work, %s would like to appoint you as First Team Manager immediately on %s with a transfer budget of %s." % [
+			cname, UiText.format_money(int(offer["salary"]), true),
+			UiText.format_money(int(offer["transfer_budget"])),
+		], ref,
+		"career.jobs.email.unsolicited.subject", {"club": cname},
+		"career.jobs.email.unsolicited.body", {
+			"club": cname,
+			"salary": {"_money": int(offer["salary"]), "_pw": true},
+			"budget": {"_money": int(offer["transfer_budget"])},
+		})
 	offer["inbox_msg_id"] = str(msg.get("id", ""))
-	events.append({"type": "jobs.offer", "offer_id": offer["id"], "club_id": offer["club_id"]})
+	events.append({
+		"type": "jobs.offer",
+		"offer_id": offer["id"],
+		"club_id": offer["club_id"],
+		"club_name": cname,
+		"message": "Job offer received from %s." % cname,
+		"message_key": "career.advance.jobs_offer",
+		"message_params": {"club": cname},
+	})
 
 
 static func _post_offer_email(career: Career, offer: Dictionary,
-		category: String, subject: String, body: String, ref: String) -> Dictionary:
+		category: String, subject: String, body: String, ref: String,
+		subject_key := "", subject_params: Dictionary = {},
+		body_key := "", body_params: Dictionary = {}) -> Dictionary:
+	var cname := str(offer["club_name"])
 	return CareerInbox.post(career, {
 		"tab": CareerInbox.TAB_EMAIL,
 		"date": ref,
-		"sender": "%s Board" % str(offer["club_name"]),
+		"sender": "%s Board" % cname,
+		"sender_key": "career.inbox.sender.club_board",
+		"sender_params": {"club": cname},
 		"sender_kind": "board",
 		"sender_club_id": str(offer["club_id"]),
 		"subject": subject,
+		"subject_key": subject_key,
+		"subject_params": subject_params,
 		"body": body,
+		"body_key": body_key,
+		"body_params": body_params,
 		"category": category,
 		"source_key": "%s:%s" % [category, str(offer["id"])],
 		"stops_sim": true,
@@ -1082,8 +1290,20 @@ static func _post_offer_email(career: Career, offer: Dictionary,
 			},
 			"expires_at": str(offer["expires_at"]),
 			"options": [
-				{"id": "accept", "label": "ACCEPT OFFER", "enabled": true, "reason": ""},
-				{"id": "decline", "label": "DECLINE", "enabled": true, "reason": ""},
+				{
+					"id": "accept",
+					"label": "ACCEPT OFFER",
+					"label_key": "career.jobs.choice.accept",
+					"enabled": true,
+					"reason": "",
+				},
+				{
+					"id": "decline",
+					"label": "DECLINE",
+					"label_key": "career.jobs.choice.decline",
+					"enabled": true,
+					"reason": "",
+				},
 			],
 		},
 	})

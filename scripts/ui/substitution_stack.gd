@@ -87,6 +87,11 @@ func tick(now_ms := -1) -> void:
 		visible = false
 
 
+func _apply_locale() -> void:
+	_resize()
+	queue_redraw()
+
+
 func reset() -> void:
 	entries.clear()
 	visible = false
@@ -172,14 +177,14 @@ func _draw() -> void:
 		var baseline := y + block_top + _name_font.get_ascent(TEXT_SIZE)
 		if not out_name.is_empty():
 			_draw_arrow(Vector2(PAD + ARROW * 0.5, baseline - 5.5), false, alpha)
-			draw_string(_name_font, Vector2(PAD + ARROW + 8.0, baseline), out_name,
-				HORIZONTAL_ALIGNMENT_LEFT, text_width,
+			draw_string(_name_font, Vector2(PAD + ARROW + 8.0, baseline),
+				UiText.ltr_isolate(out_name), HORIZONTAL_ALIGNMENT_LEFT, text_width,
 				TEXT_SIZE, Color(UiTokens.INK, alpha))
 		baseline += line_h
 		if not in_name.is_empty():
 			_draw_arrow(Vector2(PAD + ARROW * 0.5, baseline - 5.5), true, alpha)
-			draw_string(_name_font, Vector2(PAD + ARROW + 8.0, baseline), in_name,
-				HORIZONTAL_ALIGNMENT_LEFT, text_width,
+			draw_string(_name_font, Vector2(PAD + ARROW + 8.0, baseline),
+				UiText.ltr_isolate(in_name), HORIZONTAL_ALIGNMENT_LEFT, text_width,
 				TEXT_SIZE, Color(UiTokens.INK, alpha))
 
 

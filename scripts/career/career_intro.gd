@@ -6,8 +6,6 @@ extends RefCounted
 # (LeagueRegulations, competitions.json, CareerConfederation.FORMATS), so neither
 # the wording nor the figures are written twice.
 
-const MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
-	"Oct", "Nov", "Dec"]
 const UEFA_LABELS := {
 	"CL": "UEFA Champions League", "EL": "UEFA Europa League",
 	"UCOL": "UEFA Conference League",
@@ -161,9 +159,9 @@ static func _league_lines(career: Career, league_id: String,
 		rounds = _format_matchdays(league, clubs)
 	var summary: Array = []
 	if clubs > 0:
-		summary.append("%d clubs" % clubs)
+		summary.append(UiText.plural("career.intro.clubs", clubs))
 	if rounds > 0:
-		summary.append("%d matchdays" % rounds)
+		summary.append(UiText.plural("career.intro.matchdays", rounds))
 	if not summary.is_empty():
 		lines.append(" · ".join(summary))
 	# Movement across the nearest boundaries: the pyramid numbers when the league
@@ -279,7 +277,7 @@ static func _europe_text(counts: Dictionary) -> String:
 				_competition_name(competition)])
 	if parts.is_empty():
 		return ""
-	return "Europe: " + " · ".join(parts)
+	return UiText.t("career.intro.europe", {"places": " · ".join(parts)})
 
 
 static func _competition_name(competition: String) -> String:
@@ -311,7 +309,7 @@ static func _cup_lines(record: Dictionary, entrants: int = 0) -> Array:
 		lines.append(UiText.t("tournament.clause.two_legged_final"))
 	var field := entrants if entrants > 0 else _int(record.get("field_size"), 0)
 	if field > 0:
-		lines.append("%d clubs" % field)
+		lines.append(UiText.plural("career.intro.clubs", field))
 	var window := _window(record.get("start_md", ""), record.get("end_md", ""))
 	if not window.is_empty():
 		lines.append(window)
@@ -323,8 +321,10 @@ static func _join_names(names: Array) -> String:
 		return ""
 	if names.size() == 1:
 		return str(names[0])
-	return "%s and %s" % [", ".join(names.slice(0, names.size() - 1)),
-		str(names[names.size() - 1])]
+	return UiText.t("career.intro.list_and", {
+		"head": ", ".join(names.slice(0, names.size() - 1)),
+		"last": str(names[names.size() - 1]),
+	})
 
 
 static func _round_name(name: String) -> String:
@@ -332,15 +332,15 @@ static func _round_name(name: String) -> String:
 	var text := name.replace("_", " ").strip_edges().to_lower()
 	match text:
 		"semi", "semi-final", "semi-finals", "sf":
-			return "semi-finals"
+			return UiText.t("career.intro.round.semi_finals")
 		"qf", "quarter-final", "quarter-finals":
-			return "quarter-finals"
+			return UiText.t("career.intro.round.quarter_finals")
 		"r16", "round of 16":
-			return "round of 16"
+			return UiText.t("career.intro.round.round_of_16")
 		"r32", "round of 32":
-			return "round of 32"
+			return UiText.t("career.intro.round.round_of_32")
 		"final":
-			return "final"
+			return UiText.t("career.intro.round.final")
 	return text
 
 
@@ -462,6 +462,6 @@ static func _day(md: String) -> String:
 		return md
 	var month := int(parts[0])
 	var day := int(parts[1])
-	if month < 1 or month > MONTHS.size():
+	if month < 1 or month > 12:
 		return md
-	return "%d %s" % [day, MONTHS[month - 1]]
+	return UiText.format_date(2000, month, day, false)
