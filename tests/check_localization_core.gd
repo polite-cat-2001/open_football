@@ -58,8 +58,8 @@ func _test_registry() -> void:
 		seen_full[full] = true
 		seen_flags[iso] = true
 		var tex := LocaleRegistry.flag_texture(lid)
-		_check(tex != null and tex.get_width() == 600 and tex.get_height() == 400,
-			"valid 600x400 flag texture for " + lid)
+		_check(tex != null and tex.get_width() >= 600 and tex.get_width() * 2 == tex.get_height() * 3,
+			"valid 3:2 flag texture (>=600x400) for " + lid)
 	_check(LocaleRegistry.is_rtl_text("ar"), "ar is rtl_text")
 	_check(not LocaleRegistry.is_rtl_text("en"), "en is not rtl_text")
 	_check(not LocaleRegistry.is_rtl_text("ru"), "ru is not rtl_text")

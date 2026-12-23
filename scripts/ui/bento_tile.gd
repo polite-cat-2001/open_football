@@ -240,6 +240,7 @@ func _build_nodes() -> void:
 	_flag_rect.name = "Flag"
 	_flag_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_flag_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	_flag_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_flag_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_flag_frame.add_child(_flag_rect)
 	add_child(_flag_frame)

@@ -64,9 +64,9 @@
 
 ## Типографика и шрифтовой fallback
 
-В `assets/ui/fonts/` вендорированы 4 OFL variable-шрифта (лицензии и источники зафиксированы в `ASSET_CREDITS.md`):
+В `assets/ui/fonts/` вендорированы OFL variable-шрифты (лицензии и источники зафиксированы в `ASSET_CREDITS.md`; для всех `FontVariation.variation_opentype` используется целочисленный FourCC-тег `WGHT_TAG = 2003265652`, т.к. строковый ключ `"wght"` в Godot 4 игнорируется):
 
-- `SofiaSansCondensed-Variable.ttf` — основной display-шрифт заголовков (`UiTheme.barlow(...)`) для латиницы, кириллицы, польского и турецкого (единый шрифт без визуального шва, вертикальный ratio `1.20` совпадает с `BarlowCondensed`; `BarlowCondensed` оставлен первым фолбэком для вьетнамских диакритик).
+- `RobotoCondensed-Variable.ttf` — основной display-шрифт заголовков (`UiTheme.barlow(...)`) единым файлом для всех 12 европейских, кириллических и вьетнамских языков (`ratio = 1.172`, мягкие округлые формы, фолбэк `Inter` только для 5 стрелок `←↑→↓↔`).
 - `NotoSansArabicUI-Variable.ttf` — арабский UI-вариант (ratio `1.36` вместо `2.11` у обычного `NotoSansArabic`, не раздувает высоту английских `Label`).
 - `NotoSansDevanagari-Variable.ttf` — хинди.
 - `NotoSansBengali-Variable.ttf` — бенгальский.

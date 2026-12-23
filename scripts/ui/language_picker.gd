@@ -22,9 +22,9 @@ const SCRIM_COLOR := Color(0.015686, 0.035294, 0.078431, 0.72)
 
 const FLAG_CANVAS_W := 270.0
 const FLAG_CANVAS_H := 180.0
-const FLAG_PAD := 24.0
-const FLAG_BOX_W := FLAG_CANVAS_W + FLAG_PAD * 2.0 # 318
-const FLAG_BOX_H := FLAG_CANVAS_H + FLAG_PAD * 2.0 # 228
+const FLAG_PAD := 40.0
+const FLAG_BOX_W := FLAG_CANVAS_W + FLAG_PAD * 2.0 # 350
+const FLAG_BOX_H := FLAG_CANVAS_H + FLAG_PAD * 2.0 # 260
 const ARROW_GAP := 36.0
 const ARROW_W := 64.0
 const ARROW_H := 96.0
@@ -322,6 +322,7 @@ func _ensure_built() -> void:
 	_flag_rect.size = Vector2(FLAG_BOX_W, FLAG_BOX_H)
 	_flag_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_flag_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	_flag_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_flag_rect.material = _flag_material
 	_flag_rect.mouse_filter = Control.MOUSE_FILTER_STOP
 	_flag_rect.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND

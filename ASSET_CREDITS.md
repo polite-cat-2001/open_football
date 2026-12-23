@@ -94,7 +94,8 @@
   Источник: `country-flag-icons` (`github.com/catamphetamine/country-flag-icons`, директория `3x2`), лицензия MIT.
   Нормализованы до `width="600" height="400"` с сохранением исходного `viewBox` 3:2; импортируются с мипмапами (`mipmaps/generate = true`).
 - **Шрифты fallback-цепочки (SIL Open Font License 1.1, Google Fonts `github.com/google/fonts`):**
-  - `assets/ui/fonts/SofiaSansCondensed-Variable.ttf` (Sofia Sans Condensed, Lettersoup; кириллический condensed fallback для `BarlowCondensed`) — `OFL-SofiaSansCondensed.txt`.
+  - `assets/ui/fonts/RobotoCondensed-Variable.ttf` (Roboto Condensed, Christian Robertson / Google; основной display-шрифт заголовков для латиницы, кириллицы, польского, турецкого и вьетнамского) — `OFL-RobotoCondensed.txt`.
+  - `assets/ui/fonts/SofiaSansCondensed-Variable.ttf` (Sofia Sans Condensed, Lettersoup) — `OFL-SofiaSansCondensed.txt`.
   - `assets/ui/fonts/NotoSansArabicUI-Variable.ttf` (Noto Sans Arabic UI, Google — UI-метрики высоты строки) — `OFL-NotoSansArabic.txt`.
   - `assets/ui/fonts/NotoSansDevanagari-Variable.ttf` (Noto Sans Devanagari, Google) — `OFL-NotoSansDevanagari.txt`.
   - `assets/ui/fonts/NotoSansBengali-Variable.ttf` (Noto Sans Bengali, Google) — `OFL-NotoSansBengali.txt`.

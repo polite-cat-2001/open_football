@@ -2,7 +2,7 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bsowqb27012ra"
+uid="uid://wpytsrao6m55"
 path="res://.godot/imported/de.svg-80a517fddde72740ba1d01819012a1f6.ctex"
 metadata={
 "vram_texture": false
@@ -38,6 +38,6 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
+svg/scale=2.0
 editor/scale_with_editor_scale=false
 editor/convert_colors_with_editor_theme=false
