@@ -135,11 +135,11 @@ static func refresh_pool_if_needed(career: Career, today := "") -> bool:
 
 static func hire(career: Career, candidate_id: String) -> Dictionary:
 	if career == null:
-		return _fail("career is missing")
+		return _fail("career is missing", "career.err.career_missing")
 	var store := _ensure_store(career)
 	var scouts: Array = store["scouts"]
 	if scouts.size() >= MAX_YOUTH_SCOUTS:
-		return _fail("all youth scout slots are occupied")
+		return _fail("all youth scout slots are occupied", "career.youth.err.slots_full")
 	var pool: Array = store["pool"]
 	var found_idx := -1
 	for i in range(pool.size()):
@@ -147,11 +147,11 @@ static func hire(career: Career, candidate_id: String) -> Dictionary:
 			found_idx = i
 			break
 	if found_idx < 0:
-		return _fail("youth scout candidate is not available")
+		return _fail("youth scout candidate is not available", "career.youth.err.candidate_unavailable")
 	var candidate: Dictionary = pool[found_idx]
 	var price := int(candidate.get("price", 0))
 	if not CareerFinances.can_afford_transfer(career, price):
-		return _fail("not enough transfer budget to hire this scout")
+		return _fail("not enough transfer budget to hire this scout", "career.youth.err.hire_budget")
 	CareerFinances.spend_transfer(career, price, "scout_hire", {
 		"scout_name": str(candidate.get("name", "Youth Scout")),
 	})
@@ -174,7 +174,7 @@ static func hire(career: Career, candidate_id: String) -> Dictionary:
 
 static func dismiss(career: Career, scout_id: String) -> Dictionary:
 	if career == null:
-		return _fail("career is missing")
+		return _fail("career is missing", "career.err.career_missing")
 	var store := _ensure_store(career)
 	var scouts: Array = store["scouts"]
 	var idx := -1
@@ -183,7 +183,7 @@ static func dismiss(career: Career, scout_id: String) -> Dictionary:
 			idx = i
 			break
 	if idx < 0:
-		return _fail("youth scout not found")
+		return _fail("youth scout not found", "career.youth.err.scout_not_found")
 	scouts.remove_at(idx)
 	(store["missions"] as Dictionary).erase(scout_id)
 	# Existing reports remain available until their expires_at (stop narrowing).
@@ -228,22 +228,22 @@ static func assign_mission(career: Career, catalog: TeamCatalog, scout_id: Strin
 		region_id: String, country_id: String, archetype: String,
 		duration_months: int) -> Dictionary:
 	if career == null:
-		return _fail("career is missing")
+		return _fail("career is missing", "career.err.career_missing")
 	var store := _ensure_store(career)
 	var scout := _find_scout(store, scout_id)
 	if scout.is_empty():
-		return _fail("youth scout not found")
+		return _fail("youth scout not found", "career.youth.err.scout_not_found")
 	var missions: Dictionary = store["missions"]
 	if missions.has(scout_id):
-		return _fail("this scout is already on assignment")
+		return _fail("this scout is already on assignment", "career.youth.err.already_assigned")
 	if not DURATIONS.has(duration_months):
-		return _fail("duration must be 3, 6 or 9 months")
+		return _fail("duration must be 3, 6 or 9 months", "career.youth.err.invalid_duration")
 	if not CareerYouthGenerator.ARCHETYPE_ORDER.has(archetype):
-		return _fail("unknown scouting archetype")
+		return _fail("unknown scouting archetype", "career.youth.err.unknown_archetype")
 
 	var country_name := _resolve_country_name(catalog, country_id)
 	if country_name.is_empty():
-		return _fail("country not found")
+		return _fail("country not found", "career.youth.err.country_not_found")
 	var resolved_region := region_id if not region_id.is_empty() \
 		else str((_world_countries().get(country_name, {}) as Dictionary).get(
 			"region", CareerYouthGenerator._region_for_country(country_name)))
@@ -273,19 +273,19 @@ static func assign_mission(career: Career, catalog: TeamCatalog, scout_id: Strin
 
 static func recall(career: Career, scout_id: String) -> Dictionary:
 	if career == null:
-		return _fail("career is missing")
+		return _fail("career is missing", "career.err.career_missing")
 	var store := _ensure_store(career)
 	var missions: Dictionary = store["missions"]
 	if not missions.has(scout_id):
-		return _fail("scout has no active assignment")
+		return _fail("scout has no active assignment", "career.youth.err.no_assignment")
 	missions.erase(scout_id)
 	_journal(career, "youth.mission.recalled", {"scout_id": scout_id})
-	return {"ok": true, "error": ""}
+	return {"ok": true, "error": "", "error_key": "", "error_params": {}}
 
 
 static func reject_report(career: Career, player_id: String) -> Dictionary:
 	if career == null:
-		return _fail("career is missing")
+		return _fail("career is missing", "career.err.career_missing")
 	var store := _ensure_store(career)
 	var reports: Array = store["reports"]
 	for i in range(reports.size()):
@@ -295,8 +295,8 @@ static func reject_report(career: Career, player_id: String) -> Dictionary:
 			reports.remove_at(i)
 			if status == "available":
 				CareerPlayers.erase_generated(career, player_id)
-			return {"ok": true, "error": ""}
-	return _fail("report entry not found")
+			return {"ok": true, "error": "", "error_key": "", "error_params": {}}
+	return _fail("report entry not found", "career.youth.err.report_not_found")
 
 
 static func remove_report_only(career: Career, player_id: String) -> Dictionary:
@@ -423,22 +423,30 @@ static func process_due(career: Career, catalog: TeamCatalog,
 				rep["poached_by_club_id"] = ai_id
 				rep["poached_by_club_name"] = ai_name
 				rep["poached_at"] = report_date
+				var pname := str(player.get("name", ""))
 				CareerInbox.post(career, {
 					"tab": CareerInbox.TAB_EMAIL,
 					"date": report_date,
 					"sender": "Scout %s" % scout_name,
+					"sender_key": "career.inbox.sender.scout_named",
+					"sender_params": {"name": scout_name},
 					"sender_kind": "other_club",
 					"sender_club_id": ai_id,
-					"subject": "Prospect signed by %s: %s" % [ai_name, str(player.get("name", ""))],
+					"subject": "Prospect signed by %s: %s" % [ai_name, pname],
+					"subject_key": "career.youth.email.poached.subject",
+					"subject_params": {"club": ai_name, "player": pname},
 					"body": "%s have moved ahead and signed %s before we offered him an academy contract.\n\nHe has joined their club and can now be approached on the transfer market." % [
-						ai_name, str(player.get("name", "")),
+						ai_name, pname,
 					],
+					"body_key": "career.youth.email.poached.body",
+					"body_params": {"club": ai_name, "player": pname},
 					"category": "youth.poached",
 					"source_key": "youth.poached:%s" % pid,
 					"stops_sim": false,
 					"action": {
 						"kind": "navigate",
 						"label": "VIEW SCOUT REPORTS",
+						"label_key": "career.inbox.action.view_scout_reports",
 						"route": {
 							"tab": "academy",
 							"view": "scouts",
@@ -448,7 +456,16 @@ static func process_due(career: Career, catalog: TeamCatalog,
 						},
 					},
 				})
-				events.append({"type": "youth.poached", "player_id": pid, "club_id": ai_id})
+				events.append({
+					"type": "youth.poached",
+					"player_id": pid,
+					"player_name": pname,
+					"club_id": ai_id,
+					"club_name": ai_name,
+					"message": "%s signed prospect %s." % [ai_name, pname],
+					"message_key": "career.advance.youth_poached",
+					"message_params": {"club": ai_name, "player": pname},
+				})
 
 			# 3. Generate new prospects for this monthly report.
 			var find_bounds: Array = FINDS_BY_EXP.get(exp, [2, 3])
@@ -495,17 +512,29 @@ static func process_due(career: Career, catalog: TeamCatalog,
 				"tab": CareerInbox.TAB_EMAIL,
 				"date": report_date,
 				"sender": "Scout %s" % scout_name,
+				"sender_key": "career.inbox.sender.scout_named",
+				"sender_params": {"name": scout_name},
 				"sender_kind": "scout",
 				"subject": "Monthly youth report: %s (%d new)" % [country_name, count],
+				"subject_key": "career.youth.email.report.subject",
+				"subject_params": {"country": {"_country": country_name}, "count": count},
 				"body": "%s has delivered monthly report #%d from %s with %d new prospect%s.\n\nReview the report in Youth Scouts before rival clubs move in." % [
 					scout_name, report_num, country_name, count, "" if count == 1 else "s",
 				],
+				"body_key": "career.youth.email.report.body",
+				"body_params": {
+					"scout": scout_name,
+					"number": report_num,
+					"country": {"_country": country_name},
+					"prospects": {"_plural": "career.youth.email.report.prospects", "_count": count},
+				},
 				"category": "youth.report",
 				"source_key": "youth.report:%s:%s:%d" % [scout_id, started_at, report_num],
 				"stops_sim": true,
 				"action": {
 					"kind": "navigate",
 					"label": "OPEN YOUTH REPORTS",
+					"label_key": "career.inbox.action.open_youth_reports",
 					"route": {
 						"tab": "academy",
 						"view": "scouts",
@@ -515,7 +544,14 @@ static func process_due(career: Career, catalog: TeamCatalog,
 					},
 				},
 			})
-			events.append({"type": "youth.report", "scout_id": scout_id, "count": count})
+			events.append({
+				"type": "youth.report",
+				"scout_id": scout_id,
+				"count": count,
+				"message": "Monthly youth report from %s (%d new)." % [country_name, count],
+				"message_key": "career.advance.youth_report",
+				"message_params": {"country": {"_country": country_name}, "count": count},
+			})
 
 			var duration := int(mission.get("duration_months", 3))
 			if report_num >= duration:
@@ -524,17 +560,29 @@ static func process_due(career: Career, catalog: TeamCatalog,
 					"tab": CareerInbox.TAB_EMAIL,
 					"date": report_date,
 					"sender": "Scout %s" % scout_name,
+					"sender_key": "career.inbox.sender.scout_named",
+					"sender_params": {"name": scout_name},
 					"sender_kind": "scout",
 					"subject": "Youth assignment completed: %s" % country_name,
+					"subject_key": "career.youth.email.mission_done.subject",
+					"subject_params": {"country": {"_country": country_name}},
 					"body": "%s has finished his %d-month scouting assignment in %s and is ready for a new mission.\n\nExisting reports remain available for 30 more days." % [
 						scout_name, duration, country_name,
 					],
+					"body_key": "career.youth.email.mission_done.body",
+					"body_params": {
+						"scout": scout_name,
+						"months": duration,
+						"country": {"_country": country_name},
+						"days": POST_MISSION_EXPIRY_DAYS,
+					},
 					"category": "youth.mission_done",
 					"source_key": "youth.mission_done:%s:%s" % [scout_id, started_at],
 					"stops_sim": false,
 					"action": {
 						"kind": "navigate",
 						"label": "ASSIGN YOUTH SCOUT",
+						"label_key": "career.inbox.action.assign_youth_scout",
 						"route": {
 							"tab": "academy",
 							"view": "scouts",
@@ -544,7 +592,13 @@ static func process_due(career: Career, catalog: TeamCatalog,
 						},
 					},
 				})
-				events.append({"type": "youth.mission_done", "scout_id": scout_id})
+				events.append({
+					"type": "youth.mission_done",
+					"scout_id": scout_id,
+					"message": "%s completed youth scouting in %s." % [scout_name, country_name],
+					"message_key": "career.advance.youth_mission_done",
+					"message_params": {"scout": scout_name, "country": {"_country": country_name}},
+				})
 			else:
 				mission["next_report_at"] = CareerSearch.add_days(report_date, REPORT_INTERVAL_DAYS)
 
@@ -1021,5 +1075,10 @@ static func _journal(career: Career, kind: String, payload: Dictionary) -> void:
 	})
 
 
-static func _fail(msg: String) -> Dictionary:
-	return {"ok": false, "error": msg}
+static func _fail(msg: String, error_key := "", error_params: Dictionary = {}) -> Dictionary:
+	return {
+		"ok": false,
+		"error": msg,
+		"error_key": error_key,
+		"error_params": error_params.duplicate(true),
+	}

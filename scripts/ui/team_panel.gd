@@ -45,7 +45,9 @@ func _ready() -> void:
 func setup(data: Dictionary) -> void:
 	if _country_name == null:
 		_build()
-	var label := str(data.get("label", "HOME"))
+	var raw_label := str(data.get("label", "HOME"))
+	var label := UiText.t("common.home") if raw_label == "HOME" else (
+		UiText.t("common.away") if raw_label == "AWAY" else raw_label)
 	var owner := str(data.get("owner", ""))
 	_is_ready = bool(data.get("ready", false))
 	_live = bool(data.get("live", false))
@@ -57,13 +59,16 @@ func setup(data: Dictionary) -> void:
 	var competition: Dictionary = data.get("competition", {})
 	var rating: Dictionary = data.get("rating", {})
 
-	_country_name.text = _entry_name(country)
+	_country_name.text = _country_entry_name(country)
 	_team_name.text = _entry_name(team)
-	_competition_name.text = _entry_name(competition)
+	_competition_name.text = _competition_entry_name(competition)
 	_owner_label.text = owner
 	_owner_label.visible = not owner.is_empty()
 	_country_mark.text = label
-	_ready_mark.text = "READY!"
+	_ready_mark.text = UiText.t("common.ready")
+	var stat_keys := ["stats.short.att", "stats.short.mid", "stats.short.def"]
+	for i in mini(_stat_labels.size(), stat_keys.size()):
+		_stat_labels[i].text = UiText.t(stat_keys[i])
 
 	_country_has_texture = _set_entry(_country_art, _country_fallback, country, "globe")
 	_fit_flag(_country_art)
@@ -215,7 +220,7 @@ func _build() -> void:
 		UiTokens.TEAM_READY_MARK_TOP, UiTokens.TEAM_CONTENT_W,
 		UiTokens.TEAM_READY_MARK_H, &"TeamMarkReady")
 	_ready_mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_ready_mark.text = "READY!"
+	_ready_mark.text = UiText.t("common.ready")
 
 
 func _make_block(node_name: String, top: float, height: float) -> TeamBlock:
@@ -308,7 +313,7 @@ func _build_stats(x: float, y: float) -> void:
 		stats.add_child(column)
 		var label := Label.new()
 		label.theme_type_variation = &"TeamStatLabel"
-		label.text = ["ATT", "MID", "DEF"][index]
+		label.text = UiText.t(["stats.short.att", "stats.short.mid", "stats.short.def"][index])
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		column.add_child(label)
@@ -325,6 +330,20 @@ func _build_stats(x: float, y: float) -> void:
 func _entry_name(entry: Dictionary) -> String:
 	var name := str(entry.get("name", "")).strip_edges()
 	return name.to_upper() if not name.is_empty() else "—"
+
+
+func _country_entry_name(entry: Dictionary) -> String:
+	var name := str(entry.get("name", "")).strip_edges()
+	return UiText.upper(UiText.country(name)) if not name.is_empty() else "—"
+
+
+func _competition_entry_name(entry: Dictionary) -> String:
+	var name := str(entry.get("name", "")).strip_edges()
+	if name.is_empty():
+		return "—"
+	if name == TeamCatalog.NATIONAL_LEAGUE_NAME:
+		return UiText.upper(UiText.country(name))
+	return name.to_upper()
 
 
 func _set_entry(art: TextureRect, fallback: TextureRect, entry: Dictionary,

@@ -78,6 +78,71 @@ static func filter(text: String, mode: String) -> String:
 	return result
 
 
+static func port_error_key(text: String) -> String:
+	return "" if is_valid_port(text) else "net.err.invalid_port"
+
+
+static func name_error_key(text: String) -> String:
+	return "" if is_valid_name(text) else "net.err.invalid_name"
+
+
+static func address_error_key(text: String) -> String:
+	return "" if is_valid_address(text) else "net.err.invalid_address"
+
+
+# Maps C++ e_NetRejectReason enum codes and NetClient::Fail texts onto net.err.*
+# localization keys. Returns "" if unknown and raw_text should be shown as-is.
+static func reject_reason_key(reason_code: int, raw_text := "") -> String:
+	match reason_code:
+		1:
+			return "net.err.protocol_mismatch"
+		2:
+			return "net.err.build_mismatch"
+		3:
+			return "net.err.data_version_mismatch"
+		4:
+			return "net.err.data_hash_mismatch"
+		5:
+			return "net.err.animation_mismatch"
+		6:
+			return "net.err.lobby_full"
+	var norm := raw_text.strip_edges().to_lower()
+	match norm:
+		"protocol version mismatch":
+			return "net.err.protocol_mismatch"
+		"build mismatch":
+			return "net.err.build_mismatch"
+		"data version mismatch":
+			return "net.err.data_version_mismatch"
+		"data hash mismatch":
+			return "net.err.data_hash_mismatch"
+		"animation set mismatch":
+			return "net.err.animation_mismatch"
+		"lobby is full":
+			return "net.err.lobby_full"
+		"could not resolve host":
+			return "net.err.resolve_host"
+		"connection failed":
+			return "net.err.connection_failed"
+		"host timed out":
+			return "net.err.host_timed_out"
+		"connection lost":
+			return "net.err.connection_lost"
+		"invalid message":
+			return "net.err.invalid_message"
+		"":
+			return "net.err.connection_failed"
+	return ""
+
+
+static func format_reject_reason(reason_code: int, raw_text := "") -> String:
+	var key := reject_reason_key(reason_code, raw_text)
+	if not key.is_empty():
+		return UiText.t(key)
+	var clean := raw_text.strip_edges()
+	return clean if not clean.is_empty() else UiText.t("net.err.connection_failed")
+
+
 static func _is_valid_ipv4(text: String) -> bool:
 	var parts := text.split(".")
 	if parts.size() != 4:

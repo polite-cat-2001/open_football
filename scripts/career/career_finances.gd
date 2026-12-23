@@ -221,6 +221,8 @@ static func grant_board_bonus(career: Career, amount: int, meta: Dictionary = {}
 	var entry_meta := meta.duplicate()
 	if str(entry_meta.get("label", "")).is_empty():
 		entry_meta["label"] = "Board Budget Injection"
+		if str(entry_meta.get("label_key", "")).is_empty():
+			entry_meta["label_key"] = "career.finances.ledger.board_bonus"
 	_append_ledger(career, fin, "board_bonus", bonus, entry_meta)
 
 
@@ -262,17 +264,27 @@ static func on_match_played(career: Career, catalog: TeamCatalog, fixture: Dicti
 		if outcome == "W":
 			prize = _cup_prize(career, catalog, comp_info, fixture)
 			if prize > 0:
+				var comp_lbl := str(comp_info.get("label", ""))
+				var comp_param = comp_lbl if not comp_lbl.is_empty() \
+					else {"_k": "career.finances.fallback.cup"}
 				credit_transfer(career, prize, "cup_prize", {
 					"date": match_date,
-					"label": "Cup Prize: %s" % str(comp_info.get("label", "Cup")),
+					"label": "Cup Prize: %s" % (comp_lbl if not comp_lbl.is_empty() else "Cup"),
+					"label_key": "career.finances.ledger.cup_prize",
+					"label_params": {"competition": comp_param},
 				})
 	elif comp_kind == "continental":
 		if outcome in ["W", "D"]:
 			prize = _continental_prize(comp_info, outcome)
 			if prize > 0:
+				var comp_lbl := str(comp_info.get("label", ""))
+				var comp_param = comp_lbl if not comp_lbl.is_empty() \
+					else {"_k": "career.finances.fallback.continental"}
 				credit_transfer(career, prize, "continental_prize", {
 					"date": match_date,
-					"label": "Continental Prize: %s" % str(comp_info.get("label", "Continental")),
+					"label": "Continental Prize: %s" % (comp_lbl if not comp_lbl.is_empty() else "Continental"),
+					"label_key": "career.finances.ledger.continental_prize",
+					"label_params": {"competition": comp_param},
 				})
 	return {"gate": gate, "prize": prize}
 
@@ -442,14 +454,27 @@ static func build_transactions(fin: Dictionary, filter := "all") -> Array:
 				if amount == 0 and count == 0:
 					continue
 				var label := ""
+				var label_key := ""
+				var label_params := {}
 				if kind == "gate":
-					label = "Matchday Gate Receipts (%d %s)" % [count, "match" if count == 1 else "matches"]
+					label_key = "career.finances.rollup.gate"
+					label_params = {"matches": {"_plural": "career.finances.rollup.matches", "_count": count}}
+					label = UiText.t(label_key, {
+						"matches": UiText.plural("career.finances.rollup.matches", count),
+					})
 				elif kind == "wages":
-					label = "Squad Wages (%d %s)" % [count, "week" if count == 1 else "weeks"]
+					label_key = "career.finances.rollup.wages"
+					label_params = {"weeks": {"_plural": "career.finances.rollup.weeks", "_count": count}}
+					label = UiText.t(label_key, {
+						"weeks": UiText.plural("career.finances.rollup.weeks", count),
+					})
 				elif kind == "tv":
-					label = "Broadcast & TV Revenue"
+					label_key = "career.finances.rollup.tv"
+					label = UiText.t(label_key)
 				else:
-					label = "Club Operations (%s)" % kind
+					label_key = "career.finances.rollup.other"
+					label_params = {"kind": kind}
+					label = UiText.t(label_key, label_params)
 				rows.append({
 					"id": "rollup:%s" % str(key),
 					"date": "%s-28" % month,
@@ -459,6 +484,8 @@ static func build_transactions(fin: Dictionary, filter := "all") -> Array:
 					"amount": amount,
 					"count": count,
 					"label": label,
+					"label_key": label_key,
+					"label_params": label_params,
 					"rollup": true,
 				})
 
@@ -573,6 +600,8 @@ static func _import_season_transfer_history(career: Career, fin: Dictionary) -> 
 				"player_name": player_name,
 				"club_id": from_id,
 				"label": "%s: %s" % ["Loan In" if kind == "loan" else "Transfer In", player_name],
+				"label_key": "career.finances.ledger.%s_player" % tx_kind,
+				"label_params": {"player": player_name},
 			})
 		elif from_id == club_id and to_id != club_id:
 			var tx_kind := "loan_out" if kind == "loan" else "transfer_out"
@@ -583,6 +612,8 @@ static func _import_season_transfer_history(career: Career, fin: Dictionary) -> 
 				"player_name": player_name,
 				"club_id": to_id,
 				"label": "%s: %s" % ["Loan Out" if kind == "loan" else "Transfer Out", player_name],
+				"label_key": "career.finances.ledger.%s_player" % tx_kind,
+				"label_params": {"player": player_name},
 			})
 
 
@@ -592,21 +623,43 @@ static func _append_ledger(career: Career, fin: Dictionary, kind: String,
 	fin["next_ledger_id"] = next_id + 1
 	var category := "transfers" if kind in TRANSFER_KINDS else "club_ops"
 	var label := str(meta.get("label", ""))
+	var label_key := str(meta.get("label_key", ""))
+	var label_params: Dictionary = (meta.get("label_params", {}) as Dictionary).duplicate(true) \
+		if meta.get("label_params") is Dictionary else {}
 	if label.is_empty():
 		var pname := str(meta.get("player_name", ""))
 		match kind:
 			"transfer_in":
 				label = "Transfer In: %s" % pname if not pname.is_empty() else "Transfer In"
+				label_key = "career.finances.ledger.transfer_in_player" if not pname.is_empty() \
+					else "career.finances.ledger.transfer_in"
+				label_params = {"player": pname} if not pname.is_empty() else {}
 			"transfer_out":
 				label = "Transfer Out: %s" % pname if not pname.is_empty() else "Transfer Out"
+				label_key = "career.finances.ledger.transfer_out_player" if not pname.is_empty() \
+					else "career.finances.ledger.transfer_out"
+				label_params = {"player": pname} if not pname.is_empty() else {}
 			"loan_in":
 				label = "Loan In: %s" % pname if not pname.is_empty() else "Loan In"
+				label_key = "career.finances.ledger.loan_in_player" if not pname.is_empty() \
+					else "career.finances.ledger.loan_in"
+				label_params = {"player": pname} if not pname.is_empty() else {}
 			"loan_out":
 				label = "Loan Out: %s" % pname if not pname.is_empty() else "Loan Out"
+				label_key = "career.finances.ledger.loan_out_player" if not pname.is_empty() \
+					else "career.finances.ledger.loan_out"
+				label_params = {"player": pname} if not pname.is_empty() else {}
 			"scout_hire":
-				label = "Scout Hired: %s" % str(meta.get("scout_name", "Scout"))
+				var sname := str(meta.get("scout_name", ""))
+				label = "Scout Hired: %s" % (sname if not sname.is_empty() else "Scout")
+				label_key = "career.finances.ledger.scout_hire"
+				label_params = {
+					"scout": sname if not sname.is_empty() else {"_k": "career.inbox.sender.scout"},
+				}
 			"board_bonus":
 				label = "Board Budget Injection"
+				label_key = "career.finances.ledger.board_bonus"
+				label_params = {}
 			_:
 				label = kind.capitalize()
 	var entry := {
@@ -616,6 +669,8 @@ static func _append_ledger(career: Career, fin: Dictionary, kind: String,
 		"kind": kind,
 		"amount": amount,
 		"label": label,
+		"label_key": label_key,
+		"label_params": label_params,
 	}
 	if meta.has("player_id") and not str(meta["player_id"]).is_empty():
 		entry["player_id"] = str(meta["player_id"])

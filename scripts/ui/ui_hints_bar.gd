@@ -26,6 +26,8 @@ func _bind() -> void:
 	status_label.custom_minimum_size.y = UiTokens.HINTS_STATUS_H
 	status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_label.clip_text = true
+	status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	legend.custom_minimum_size.y = UiTokens.HINTS_LEGEND_H
 
 

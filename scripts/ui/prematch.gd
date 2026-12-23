@@ -41,6 +41,9 @@ func _ready() -> void:
 	view.lineup_changed.connect(_on_lineups_changed)
 	view.option_changed.connect(_on_option_changed)
 	view.exit_requested.connect(_on_exit_requested)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	if not catalog.load_data_root(data_root):
 		_leave_to(TEAM_SELECT_SCENE)
 		return
@@ -72,6 +75,10 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	# The pitch texture warm may still be running and the match needs its
 	# result; never leave the worker dangling either.
 	GpfEnvironment.join_pitch_texture_warm()
@@ -99,7 +106,7 @@ func _refresh_state() -> void:
 	var validation_ok := _lineups_valid()
 	var message := _lineup_message()
 	_status = "" if validation_ok else message
-	var start_label := "STARTING..." if _match_started else "START MATCH"
+	var start_label := UiText.t("hub.starting") if _match_started else UiText.t("hub.start_match")
 	view.setup(_build_state(start_label), {"back_label": "back"})
 
 
@@ -111,7 +118,7 @@ func _build_state(start_label: String) -> Dictionary:
 		var controller := _controller_for_side(index)
 		sides.append({
 			"side": index,
-			"label": "HOME" if index == 0 else "AWAY",
+			"label": UiText.t("common.home") if index == 0 else UiText.t("common.away"),
 			"team": {
 				"name": str(team.get("name", "")),
 				"texture": UiAssets.usable_texture(UiAssets.team_logo(team)),
@@ -218,13 +225,13 @@ func _lineups_valid() -> bool:
 
 func _lineup_message() -> String:
 	if home_lineup == null or away_lineup == null:
-		return "Lineups are not loaded."
+		return UiText.t("hub.err.lineups_not_loaded")
 	var validation := home_lineup.validate()
 	if not bool(validation.get("ok", false)):
-		return "Home lineup: " + str(validation.get("error", ""))
+		return UiText.t("hub.err.home_lineup", {"error": str(validation.get("error", ""))})
 	validation = away_lineup.validate()
 	if not bool(validation.get("ok", false)):
-		return "Away lineup: " + str(validation.get("error", ""))
+		return UiText.t("hub.err.away_lineup", {"error": str(validation.get("error", ""))})
 	return ""
 
 
@@ -271,10 +278,10 @@ func _on_exit_requested() -> void:
 func build_package() -> Dictionary:
 	package_builder.error = ""
 	if not ShellState.has_selection():
-		package_builder.error = "Choose two teams first."
+		package_builder.error = UiText.t("hub.err.choose_two_teams")
 		return {}
 	if home_lineup == null or away_lineup == null:
-		package_builder.error = "Lineups are not loaded."
+		package_builder.error = UiText.t("hub.err.lineups_not_loaded")
 		return {}
 	if not _lineups_valid():
 		package_builder.error = _lineup_message()
@@ -292,7 +299,7 @@ func build_package() -> Dictionary:
 		options, lineups, kits)
 	if package.is_empty():
 		package_builder.error = package_builder.error if not package_builder.error.is_empty() \
-			else "Match package could not be built."
+			else UiText.t("hub.err.package_failed")
 		return {}
 	ShellState.set_match_package(package)
 	return package
@@ -309,7 +316,7 @@ func _start_match() -> void:
 	_match_started = true
 	# No state refresh here: disabling START would make the hub jump its
 	# selection to TEAM MANAGEMENT while the scene fades out.
-	UiTransition.change_scene_loading(MATCH_SCENE, "LOADING MATCH")
+	UiTransition.change_scene_loading(MATCH_SCENE, UiText.t("hub.loading_match"))
 
 
 func _leave_to(path: String) -> void:
@@ -319,3 +326,11 @@ func _leave_to(path: String) -> void:
 
 func _do_leave(path: String) -> void:
 	UiTransition.change_scene(path)
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	_refresh_state()

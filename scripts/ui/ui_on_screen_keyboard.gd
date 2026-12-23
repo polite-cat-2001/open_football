@@ -14,6 +14,7 @@ const ACTION_SPACE := 0
 const ACTION_BACKSPACE := 1
 const ACTION_CLEAR := 2
 const ACTION_APPLY := 3
+const ACTION_KEYS := ["osk.space", "osk.del", "osk.clear", "osk.apply"]
 
 var _open := false
 var _title := ""
@@ -44,6 +45,10 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	z_index = 60
 	_build()
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
+	_apply_locale()
 	resized.connect(_layout)
 	_connect_nav()
 	call_deferred("_layout")
@@ -62,7 +67,8 @@ func open(title: String, text: String, max_length: int, allowed := "",
 	var next_rows := rows if not rows.is_empty() else UiTokens.OSK_ROWS
 	if next_rows != _rows:
 		_rebuild_keys(next_rows)
-	_eyebrow.text = title.to_upper()
+	_eyebrow.text = UiText.upper(title)
+	_apply_locale()
 	_refresh_display()
 	_update_key_hints()
 	visible = true
@@ -231,8 +237,8 @@ func _build() -> void:
 
 	_rebuild_keys(UiTokens.OSK_ROWS)
 
-	for action_index in UiTokens.OSK_ACTION_LABELS.size():
-		var button := _make_action_button(String(UiTokens.OSK_ACTION_LABELS[action_index]),
+	for action_index in ACTION_KEYS.size():
+		var button := _make_action_button(UiText.t(ACTION_KEYS[action_index]),
 			action_index)
 		_actions_box.add_child(button)
 		_action_buttons.append(button)
@@ -282,6 +288,8 @@ func _make_action_button(label: String, index: int) -> Button:
 	button.name = "Action_%d" % index
 	button.text = label
 	button.theme_type_variation = &"OskAction"
+	button.clip_text = true
+	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	button.custom_minimum_size = Vector2(UiTokens.OSK_ACTION_W, UiTokens.OSK_ACTION_H)
 	button.focus_mode = Control.FOCUS_ALL
 	_apply_key_style(button, index == ACTION_APPLY)
@@ -545,7 +553,22 @@ func _is_modal_owner() -> bool:
 	return _open and ui_nav != null and ui_nav.modal_owner() == self
 
 
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	for index in mini(_action_buttons.size(), ACTION_KEYS.size()):
+		_action_buttons[index].text = UiText.t(ACTION_KEYS[index])
+	if _eyebrow != null and not _title.is_empty():
+		_eyebrow.text = UiText.upper(_title)
+
+
 func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	if _open:
 		var ui_nav := _ui_nav()
 		if ui_nav != null:

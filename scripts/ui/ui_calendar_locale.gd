@@ -46,7 +46,7 @@ static func weekday_order(locale := "") -> Array[int]:
 static func weekday_labels(locale := "") -> Array[String]:
 	var out: Array[String] = []
 	for day_idx in weekday_order(locale):
-		out.append(WEEKDAY_NAMES[day_idx])
+		out.append(UiText.upper(UiText.format_weekday(day_idx, true)))
 	return out
 
 

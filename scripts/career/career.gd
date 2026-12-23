@@ -480,6 +480,8 @@ static func from_save(raw: Dictionary, own_raw := false) -> Career:
 					continue
 				var copy: Dictionary = (item as Dictionary).duplicate(true)
 				_int_fields(copy, ["amount", "weekly_wage"])
+				if copy.get("label_params") is Dictionary:
+					copy["label_params"] = _normalize_loc_params(copy["label_params"])
 				ledger_out.append(copy)
 			fin["ledger"] = ledger_out
 		if fin.get("monthly_rollups") is Dictionary:
@@ -509,6 +511,8 @@ static func from_save(raw: Dictionary, own_raw := false) -> Career:
 					continue
 				var copy: Dictionary = (o as Dictionary).duplicate(true)
 				_int_fields(copy, ["target", "progress"])
+				if copy.get("title_params") is Dictionary:
+					copy["title_params"] = _normalize_loc_params(copy["title_params"])
 				objs_out.append(copy)
 		bd["objectives"] = objs_out
 		payload["board"] = bd
@@ -572,7 +576,11 @@ static func from_save(raw: Dictionary, own_raw := false) -> Career:
 		if inbox_raw.has("emitted_keys"):
 			inbox_raw["emitted_keys"] = _string_array(inbox_raw.get("emitted_keys"))
 		if inbox_raw.has("messages"):
-			inbox_raw["messages"] = _dict_list(inbox_raw.get("messages"))
+			var msgs := _dict_list(inbox_raw.get("messages"))
+			for m in msgs:
+				if m is Dictionary:
+					_normalize_inbox_msg_params(m as Dictionary)
+			inbox_raw["messages"] = msgs
 		payload["inbox"] = inbox_raw
 	if payload.has("next_generated_player_id"):
 		payload["next_generated_player_id"] = _as_int(payload.get("next_generated_player_id"),
@@ -1239,3 +1247,41 @@ static func _normalize_archive_entry(raw_entry: Dictionary) -> Dictionary:
 			lead_out[str(cat)] = arr_out
 		copy["leaders"] = lead_out
 	return copy
+
+
+static func _normalize_inbox_msg_params(msg: Dictionary) -> void:
+	for pk in ["sender_params", "subject_params", "body_params"]:
+		if msg.get(pk) is Dictionary:
+			msg[pk] = _normalize_loc_params(msg[pk])
+	var action = msg.get("action")
+	if action is Dictionary:
+		var act: Dictionary = action
+		for pk in ["label_params", "chosen_label_params", "resolution_note_params"]:
+			if act.get(pk) is Dictionary:
+				act[pk] = _normalize_loc_params(act[pk])
+		var opts = act.get("options")
+		if opts is Array:
+			for opt in opts:
+				if opt is Dictionary:
+					var o: Dictionary = opt
+					for pk in ["label_params", "reason_params"]:
+						if o.get(pk) is Dictionary:
+							o[pk] = _normalize_loc_params(o[pk])
+
+
+static func _normalize_loc_params(value):
+	if value is Dictionary:
+		var out := {}
+		for k in value:
+			out[str(k)] = _normalize_loc_params(value[k])
+		return out
+	if value is Array:
+		var out: Array = []
+		for item in value:
+			out.append(_normalize_loc_params(item))
+		return out
+	if value is float:
+		var f: float = value
+		if is_finite(f) and f == floor(f) and absf(f) < 9007199254740992.0:
+			return int(f)
+	return value

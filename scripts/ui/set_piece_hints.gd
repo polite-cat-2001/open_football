@@ -39,6 +39,11 @@ func set_hints(new_rows: Array) -> void:
 	queue_redraw()
 
 
+func _apply_locale() -> void:
+	_resize()
+	queue_redraw()
+
+
 func reset() -> void:
 	rows.clear()
 	visible = false

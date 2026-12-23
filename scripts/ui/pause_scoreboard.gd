@@ -37,6 +37,10 @@ func setup(home: Dictionary, away: Dictionary, score0: int, score1: int,
 	queue_redraw()
 
 
+func _apply_locale() -> void:
+	queue_redraw()
+
+
 func _draw() -> void:
 	if size.x <= 0.0 or size.y <= 0.0:
 		return
@@ -66,10 +70,10 @@ func _draw() -> void:
 	var side_right := size.x - PAD - CREST - 28.0
 	var gap_w := 120.0
 	draw_string(_name_font, Vector2(side_left, score_y),
-		_team_name(_home), HORIZONTAL_ALIGNMENT_RIGHT,
+		UiText.ltr_isolate(_team_name(_home)), HORIZONTAL_ALIGNMENT_RIGHT,
 		maxf(0.0, center - gap_w - side_left), 40, UiTokens.FOCUS_INK)
 	draw_string(_name_font, Vector2(center + gap_w, score_y),
-		_team_name(_away), HORIZONTAL_ALIGNMENT_LEFT,
+		UiText.ltr_isolate(_team_name(_away)), HORIZONTAL_ALIGNMENT_LEFT,
 		maxf(0.0, side_right - center - gap_w), 40, UiTokens.FOCUS_INK)
 
 

@@ -5,6 +5,17 @@ extends RefCounted
 # relegation) and the next-season rollover.
 
 static var last_error := ""
+static var last_error_key := ""
+
+
+static func _set_error(msg: String, key: String) -> void:
+	last_error = msg
+	last_error_key = key
+
+
+static func _clear_error() -> void:
+	last_error = ""
+	last_error_key = ""
 
 
 static func squad_strength(players: Array) -> float:
@@ -80,7 +91,7 @@ static func next_fixture(career: Career) -> Dictionary:
 
 static func advance_to(career: Career, target: String, league_clubs: Array,
 		strengths: Dictionary, catalog: TeamCatalog = null) -> bool:
-	last_error = ""
+	_clear_error()
 	var club_ids: Array = []
 	for club in league_clubs:
 		club_ids.append(str(club.get("id", "")))
@@ -90,16 +101,16 @@ static func advance_to(career: Career, target: String, league_clubs: Array,
 
 	var fixture := next_fixture(career)
 	if fixture.is_empty():
-		last_error = "season is complete"
+		_set_error("season is complete", "career.season.err.complete")
 		return false
 	if not _is_iso_date(target):
-		last_error = "date must be ISO YYYY-MM-DD"
+		_set_error("date must be ISO YYYY-MM-DD", "career.season.err.invalid_date")
 		return false
 	if target < career.date:
-		last_error = "cannot move time backwards"
+		_set_error("cannot move time backwards", "career.season.err.backwards")
 		return false
 	if target > str(fixture.get("date", "")):
-		last_error = "cannot pass the next match day"
+		_set_error("cannot pass the next match day", "career.season.err.past_matchday")
 		return false
 
 	career.data["date"] = target
@@ -140,7 +151,7 @@ static func advance_to_async(tree: SceneTree, career: Career, target: String,
 	if tree == null or budget_ms <= 0.0 \
 			or (not force_slice and DisplayServer.get_name() == "headless"):
 		return advance_to(career, target, league_clubs, strengths, catalog)
-	last_error = ""
+	_clear_error()
 	var club_ids: Array = []
 	for club in league_clubs:
 		club_ids.append(str(club.get("id", "")))
@@ -150,16 +161,16 @@ static func advance_to_async(tree: SceneTree, career: Career, target: String,
 
 	var fixture := next_fixture(career)
 	if fixture.is_empty():
-		last_error = "season is complete"
+		_set_error("season is complete", "career.season.err.complete")
 		return false
 	if not _is_iso_date(target):
-		last_error = "date must be ISO YYYY-MM-DD"
+		_set_error("date must be ISO YYYY-MM-DD", "career.season.err.invalid_date")
 		return false
 	if target < career.date:
-		last_error = "cannot move time backwards"
+		_set_error("cannot move time backwards", "career.season.err.backwards")
 		return false
 	if target > str(fixture.get("date", "")):
-		last_error = "cannot pass the next match day"
+		_set_error("cannot pass the next match day", "career.season.err.past_matchday")
 		return false
 
 	career.data["date"] = target
@@ -231,15 +242,15 @@ static func season_end(career: Career) -> String:
 
 static func advance_unemployed(career: Career, target: String) -> bool:
 	# Unemployed calendar step: advances across year boundaries without season_end cap.
-	last_error = ""
+	_clear_error()
 	if career == null:
-		last_error = "career is missing"
+		_set_error("career is missing", "career.err.career_missing")
 		return false
 	if not _is_iso_date(target):
-		last_error = "date must be ISO YYYY-MM-DD"
+		_set_error("date must be ISO YYYY-MM-DD", "career.season.err.invalid_date")
 		return false
 	if target < career.date:
-		last_error = "cannot move time backwards"
+		_set_error("cannot move time backwards", "career.season.err.backwards")
 		return false
 	career.data["date"] = target
 	return true
@@ -248,15 +259,15 @@ static func advance_unemployed(career: Career, target: String) -> bool:
 static func advance_days(career: Career, target: String) -> bool:
 	# Off-season calendar step: no fixtures left, so only the date moves. The
 	# hub then runs the normal daily tick for the span.
-	last_error = ""
+	_clear_error()
 	if not _is_iso_date(target):
-		last_error = "date must be ISO YYYY-MM-DD"
+		_set_error("date must be ISO YYYY-MM-DD", "career.season.err.invalid_date")
 		return false
 	if target < career.date:
-		last_error = "cannot move time backwards"
+		_set_error("cannot move time backwards", "career.season.err.backwards")
 		return false
 	if target > season_end(career):
-		last_error = "cannot pass the season end"
+		_set_error("cannot pass the season end", "career.season.err.past_season_end")
 		return false
 	career.data["date"] = target
 	return true
@@ -265,15 +276,15 @@ static func advance_days(career: Career, target: String) -> bool:
 static func transition(catalog: TeamCatalog, career: Career) -> Dictionary:
 	# Port of season.py season_transition: rank the finished season and swap
 	# the career league with the adjacent tiers (same country, tier_rank ±1/±2).
-	last_error = ""
+	_clear_error()
 	if catalog == null or career == null:
-		last_error = "career is missing"
+		_set_error("career is missing", "career.err.career_missing")
 		return {}
 	if not next_fixture(career).is_empty():
 		return {}
 	var league := catalog.league_by_id(career.league_id)
 	if league.is_empty():
-		last_error = "career league is missing from the database"
+		_set_error("career league is missing from the database", "career.season.err.league_missing")
 		return {}
 	var current_ids: Array = []
 	for club_id in career.league_club_ids:
@@ -304,7 +315,7 @@ static func transition(catalog: TeamCatalog, career: Career) -> Dictionary:
 	CareerFactory.ensure_stages(career)
 	var table := CareerFactory.season_table(career, clubs)
 	if table.is_empty():
-		last_error = "the season table is empty"
+		_set_error("the season table is empty", "career.season.err.table_empty")
 		return {}
 	var format = LeagueRegulations.record(career.league_id).get("format")
 	if format is Dictionary and _no_format_movement(format):
@@ -526,15 +537,15 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 	# build the new schedule and roll the squad over. The off-season transfer
 	# window is skipped deliberately: the hub reels the calendar to the new
 	# season start without generating market activity for the gap.
-	last_error = ""
+	_clear_error()
 	if catalog == null or career == null:
-		last_error = "career is missing"
+		_set_error("career is missing", "career.err.career_missing")
 		return false
 	if not next_fixture(career).is_empty():
-		last_error = "season is not complete"
+		_set_error("season is not complete", "career.season.err.not_complete")
 		return false
 	if transition_data.is_empty() or not (transition_data.get("review") is Dictionary):
-		last_error = "season transition is missing"
+		_set_error("season transition is missing", "career.season.err.transition_missing")
 		return false
 	var review: Dictionary = transition_data["review"]
 	var table: Array = review.get("standings", [])
@@ -854,15 +865,15 @@ static func next_season_async(tree: SceneTree, career: Career, catalog: TeamCata
 	if tree == null or budget_ms <= 0.0 \
 			or (not force_slice and DisplayServer.get_name() == "headless"):
 		return next_season(career, catalog, transition_data)
-	last_error = ""
+	_clear_error()
 	if catalog == null or career == null:
-		last_error = "career is missing"
+		_set_error("career is missing", "career.err.career_missing")
 		return false
 	if not next_fixture(career).is_empty():
-		last_error = "season is not complete"
+		_set_error("season is not complete", "career.season.err.not_complete")
 		return false
 	if transition_data.is_empty() or not (transition_data.get("review") is Dictionary):
-		last_error = "season transition is missing"
+		_set_error("season transition is missing", "career.season.err.transition_missing")
 		return false
 
 	var review: Dictionary = transition_data["review"]
@@ -1752,7 +1763,7 @@ static func _unique_ids(club_ids: Array) -> Array:
 
 static func play_next_match(career: Career, league_clubs: Array,
 		strengths: Dictionary, catalog: TeamCatalog = null) -> Dictionary:
-	last_error = ""
+	_clear_error()
 	var club_ids: Array = []
 	for club in league_clubs:
 		club_ids.append(str(club.get("id", "")))
@@ -1762,10 +1773,10 @@ static func play_next_match(career: Career, league_clubs: Array,
 
 	var fixture := next_fixture(career)
 	if fixture.is_empty():
-		last_error = "season is complete"
+		_set_error("season is complete", "career.season.err.complete")
 		return {}
 	if career.date < str(fixture.get("date", "")):
-		last_error = "advance to the match day first"
+		_set_error("advance to the match day first", "career.season.err.advance_first")
 		return {}
 
 	if not (career.data.get("results") is Dictionary):
@@ -1819,7 +1830,7 @@ static func play_next_match_async(tree: SceneTree, career: Career, league_clubs:
 	if tree == null or budget_ms <= 0.0 \
 			or (not force_slice and DisplayServer.get_name() == "headless"):
 		return play_next_match(career, league_clubs, strengths, catalog)
-	last_error = ""
+	_clear_error()
 	var club_ids: Array = []
 	for club in league_clubs:
 		club_ids.append(str(club.get("id", "")))
@@ -1829,10 +1840,10 @@ static func play_next_match_async(tree: SceneTree, career: Career, league_clubs:
 
 	var fixture := next_fixture(career)
 	if fixture.is_empty():
-		last_error = "season is complete"
+		_set_error("season is complete", "career.season.err.complete")
 		return {}
 	if career.date < str(fixture.get("date", "")):
-		last_error = "advance to the match day first"
+		_set_error("advance to the match day first", "career.season.err.advance_first")
 		return {}
 
 	if not (career.data.get("results") is Dictionary):
@@ -2058,8 +2069,12 @@ static func _competition_matchday_state(career: Career, clubs: Dictionary,
 
 	var display_round := target_stage_round if target_stage_round > 0 else target_round
 	var round_label := ""
+	var round_label_key := ""
+	var round_label_params := {}
 	if is_league_or_group and display_round > 0:
-		round_label = "MATCHDAY %d" % display_round
+		round_label_key = "career.season.matchday"
+		round_label_params = {"round": display_round}
+		round_label = UiText.t(round_label_key, round_label_params)
 	elif not str(fixture_context.get("knockout_round", "")).is_empty():
 		round_label = str(fixture_context.get("knockout_round", "")).replace("_", " ").to_upper()
 	elif not str(fixture_context.get("qualifying_round", "")).is_empty():
@@ -2070,6 +2085,8 @@ static func _competition_matchday_state(career: Career, clubs: Dictionary,
 	return {
 		"round": display_round,
 		"round_label": round_label,
+		"round_label_key": round_label_key,
+		"round_label_params": round_label_params,
 		"date": str(fixture_context.get("date", "")),
 		"competition": competition_name if not competition_name.is_empty() else comp_id,
 		"competition_id": comp_id,

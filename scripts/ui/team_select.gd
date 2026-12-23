@@ -25,6 +25,7 @@ var active_side := 0
 var human_side := 0
 
 var _status := ""
+var _status_key := ""
 var _error := false
 var _leaving := false
 # Team id whose squad was warmed for the hub; a re-ready after a team change
@@ -42,6 +43,9 @@ func _ready() -> void:
 	view.back_requested.connect(_leave)
 	view.retry_requested.connect(_reload)
 	catalog.rating_ready.connect(_on_rating_ready)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	_load_catalog()
 	# Parses kits.json (~70 ms) on a worker while the player picks teams.
 	KitCatalog.warm_async(data_root)
@@ -76,6 +80,7 @@ func _side_model(side: int) -> Dictionary:
 func _load_catalog() -> void:
 	_error = false
 	_status = ""
+	_status_key = ""
 	_warmed_squads = [0, 0]
 	if not catalog.load_data_root(data_root):
 		_error = true
@@ -87,7 +92,8 @@ func _load_catalog() -> void:
 	_build_country_entries()
 	if country_entries.is_empty():
 		_error = true
-		_status = "No teams in the database."
+		_status_key = "teams.err.no_teams"
+		_status = UiText.t(_status_key)
 		_clear_entries()
 		_refresh()
 		return
@@ -126,6 +132,10 @@ func _reload() -> void:
 
 
 func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	# Workers must not outlive the shell: joining here stops them before the
 	# engine tears the script classes down at exit.
 	catalog.prefetch_wait()
@@ -343,7 +353,7 @@ func _build_state() -> Dictionary:
 			rating = catalog.cached_team_rating(int(str(team.get("id", "0"))))
 		side_states.append({
 			"side": int(side["side"]),
-			"label": "HOME" if int(side["side"]) == 0 else "AWAY",
+			"label": UiText.t("common.home") if int(side["side"]) == 0 else UiText.t("common.away"),
 			"owner": "",
 			"ready": bool(side["ready"]),
 			"live": bool(side["live"]),
@@ -390,6 +400,7 @@ func _on_side_move(side: int, field: String, delta: int, _input: Dictionary) -> 
 				return
 			model["team_index"] = posmod(int(model["team_index"]) + delta, teams.size())
 	_status = ""
+	_status_key = ""
 	if field != FIELD_TEAM:
 		# A league/country move swaps the visible team too; its rating is not in
 		# the cache yet, so pay this one query now instead of flashing an empty
@@ -431,14 +442,17 @@ func _on_side_confirm(side: int, _input: Dictionary) -> void:
 		return
 	var team := _team_entry(model)
 	if team.is_empty():
-		_status = "Choose a team."
+		_status_key = "teams.err.choose_team"
+		_status = UiText.t(_status_key)
 		_refresh()
 		return
 	if not catalog.can_field_eleven(int(str(team.get("id", "0")))):
-		_status = "This team cannot field 11 players."
+		_status_key = "teams.err.cannot_field_11"
+		_status = UiText.t(_status_key)
 		_refresh()
 		return
 	_status = ""
+	_status_key = ""
 	model["ready"] = true
 	# The hub loads this squad on its first frame (~15 ms); warm it while the
 	# ready state renders. load_squad caches, so the hub's call only duplicates.
@@ -482,19 +496,22 @@ func _go_prematch() -> void:
 	var home_id := _team_id(sides[0])
 	var away_id := _team_id(sides[1])
 	if home_id <= 0 or away_id <= 0:
-		_status = "Choose both teams."
+		_status_key = "teams.err.choose_both"
+		_status = UiText.t(_status_key)
 		_error = false
 		_refresh()
 		return
 	var home := catalog.team_by_id(home_id)
 	var away := catalog.team_by_id(away_id)
 	if home.is_empty() or away.is_empty():
-		_status = "One of the chosen teams is missing from the database."
+		_status_key = "teams.err.missing_team"
+		_status = UiText.t(_status_key)
 		_error = false
 		_refresh()
 		return
 	if not catalog.can_field_eleven(home_id) or not catalog.can_field_eleven(away_id):
-		_status = "One of the chosen teams cannot field 11 players."
+		_status_key = "teams.err.one_cannot_field_11"
+		_status = UiText.t(_status_key)
 		_error = false
 		_refresh()
 		return
@@ -546,3 +563,13 @@ func _restore_team(side_index: int, team_id: int) -> void:
 		if str(teams[index].get("id", "")) == str(team_id):
 			side["team_index"] = index
 			break
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if not _status_key.is_empty():
+		_status = UiText.t(_status_key)
+	_refresh()

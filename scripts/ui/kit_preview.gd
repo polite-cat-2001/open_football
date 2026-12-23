@@ -133,10 +133,10 @@ func _ensure_built() -> void:
 	_gradient.texture = _gradient_texture()
 	add_child(_gradient)
 
-	_title = _label("Title", &"KitPreviewTitle", "MATCH PREVIEW")
+	_title = _label("Title", &"KitPreviewTitle", UiText.t("kits.match_preview"))
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	add_child(_title)
-	_sub = _label("Sub", &"KitPreviewSub", "TOP CAMERA")
+	_sub = _label("Sub", &"KitPreviewSub", UiText.t("kits.top_camera"))
 	_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(_sub)
 
@@ -168,7 +168,7 @@ func _ensure_built() -> void:
 	_home_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_home_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_footer.add_child(_home_name)
-	_vs = _label("Vs", &"KitPreviewVs", "VS")
+	_vs = _label("Vs", &"KitPreviewVs", UiText.t("common.vs"))
 	_vs.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_vs.custom_minimum_size = Vector2(24.0, 0.0)
 	_footer.add_child(_vs)
@@ -260,6 +260,17 @@ func _layout() -> void:
 	_pitch.size = Vector2(size.x - pad * 2.0, maxf(0.0, pitch_bottom - pitch_y))
 	_pitch_bg.position = _pitch.position
 	_pitch_bg.size = _pitch.size
+
+
+func apply_locale() -> void:
+	if not _built:
+		return
+	if _title != null:
+		_title.text = UiText.t("kits.match_preview")
+	if _sub != null:
+		_sub.text = UiText.t("kits.top_camera")
+	if _vs != null:
+		_vs.text = UiText.t("common.vs")
 
 
 func _entry_name(entry: Dictionary) -> String:

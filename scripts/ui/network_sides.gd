@@ -41,6 +41,7 @@ var _cancel_requested := false
 var _missing_peer := false
 var _closing := false
 var _status_text := ""
+var _status_key := ""
 var _status_until_ms := 0
 
 
@@ -61,6 +62,9 @@ func _ready() -> void:
 	view.row_confirm_requested.connect(_on_row_confirm)
 	view.row_cancel_requested.connect(_on_row_cancel)
 	view.back_requested.connect(_on_back)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	# A client landing here waits for MatchSetup: put the curtain up at once so the
 	# pre-match side select cannot flash before the match takes over (a peer that
 	# joins a running match gets its setup within a frame or two).
@@ -85,6 +89,10 @@ func _hide_connecting() -> void:
 
 
 func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	_hide_connecting()
 
 
@@ -188,7 +196,7 @@ func _poll_resume() -> void:
 	if not _committed and not _cancel_requested and bool(info.get("is_host", false)) \
 			and _all_ready():
 		_committed = true
-		_set_status("starting...", 0.0)
+		_set_status_key("net.sides.starting", 0.0)
 		var runtime := NET_SHELL.active_runtime(get_tree())
 		if runtime != null:
 			runtime.net_side_select_commit()
@@ -224,12 +232,12 @@ func _note_roster_change(previous_ids: Array, ids: Array) -> void:
 	for id in previous_ids:
 		if not ids.has(id):
 			_missing_peer = true
-			_set_status("Player disconnected", RESUME_STATUS_SECONDS)
+			_set_status_key("net.sides.player_disconnected", RESUME_STATUS_SECONDS)
 			return
 	for id in ids:
 		if not previous_ids.has(id):
 			_missing_peer = false
-			_set_status("Player joined", RESUME_STATUS_SECONDS)
+			_set_status_key("net.sides.player_joined", RESUME_STATUS_SECONDS)
 			return
 
 
@@ -248,7 +256,13 @@ func _all_ready() -> bool:
 
 
 func set_status(text: String, seconds: float = RESUME_STATUS_SECONDS) -> void:
+	_status_key = ""
 	_set_status(text, seconds)
+
+
+func _set_status_key(key: String, seconds: float) -> void:
+	_status_key = key
+	_set_status(UiText.t(key), seconds)
 
 
 func _set_status(text: String, seconds: float) -> void:
@@ -264,6 +278,7 @@ func _refresh_status() -> void:
 	if _status_until_ms != 0 and Time.get_ticks_msec() < _status_until_ms:
 		return
 	_status_text = ""
+	_status_key = ""
 	if view != null:
 		view.set_status("")
 
@@ -278,10 +293,10 @@ func _cancel_resume() -> void:
 		# The freed side is AI-only until the peer returns; leaving here closed
 		# the page onto a paused match that did not respond. Wait for the rejoin
 		# or READY up to confirm the current roster and continue.
-		_set_status("rival disconnected  -  wait or READY to continue", RESUME_STATUS_SECONDS)
+		_set_status_key("net.sides.rival_disconnected", RESUME_STATUS_SECONDS)
 		return
 	_cancel_requested = true
-	_set_status("leaving side selection...", 0.0)
+	_set_status_key("net.sides.leaving", 0.0)
 	var runtime := NET_SHELL.active_runtime(get_tree())
 	if runtime != null:
 		runtime.net_side_select_cancel()
@@ -323,7 +338,7 @@ func _enter_match(setup: Dictionary, lobby: Dictionary) -> void:
 	var busy := get_node_or_null("/root/UiBusy")
 	if busy != null:
 		busy.call("end_named", &"scene_load")
-	view.set_status("could not enter the match", true)
+	view.set_status(UiText.t("net.sides.enter_failed"), true)
 
 
 func _process(_delta: float) -> void:
@@ -464,4 +479,14 @@ func _side_to_net(side: int) -> int:
 	if side > 0:
 		return 1
 	return 2
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if not _status_key.is_empty() and view != null:
+		_status_text = UiText.t(_status_key)
+		view.set_status(_status_text)
 

@@ -44,6 +44,7 @@ var _language_picker: LanguagePickerView = null
 var _latest_career_id := ""
 var _career_store: CareerSaveStore
 var _career_catalog: TeamCatalog
+var _continue_state: Dictionary = {"kind": "empty"}
 
 
 func _ready() -> void:
@@ -64,10 +65,10 @@ func _ready() -> void:
 	# skipped automatically when BootScreen already warmed CareerWarmup.ALL.
 	CareerWarmup.start(self, CareerWarmup.ALL)
 	_setup_grids()
-	tab_bar.setup(["PLAY", "SETTINGS"])
+	tab_bar.setup([UiText.t("menu.tab.play"), UiText.t("menu.tab.settings")])
 	tab_bar.tab_selected.connect(_on_tab_selected)
 	tab_bar.bar_focused.connect(_on_bar_focused)
-	hints.setup(_keyboard_hints())
+	hints.setup(_gamepad_hints() if UiNav.using_gamepad() else _keyboard_hints())
 
 	UiNav.moved.connect(_on_nav_moved)
 	UiNav.confirmed.connect(_on_nav_confirmed)
@@ -339,18 +340,21 @@ func _refresh_career() -> void:
 	_latest_career_id = ""
 	var entries := _career_store.scan_meta()
 	if entries.is_empty() and _career_store.last_error.is_empty():
-		continue_tile.set_copy("CONTINUE CAREER", "Create a new career first", "NO SAVES")
+		_continue_state = {"kind": "empty"}
+		_apply_continue_tile()
 		continue_tile.set_art(null)
 		continue_tile.set_enabled(false)
 		return
 	if entries.is_empty():
-		continue_tile.set_copy("CONTINUE CAREER", "Save folder is unavailable", "ERROR")
+		_continue_state = {"kind": "folder_err"}
+		_apply_continue_tile()
 		continue_tile.set_art(null)
 		continue_tile.set_enabled(false)
 		return
 	_career_catalog = TeamCatalog.shared()
 	if not _career_catalog.load_data_root():
-		continue_tile.set_copy("CONTINUE CAREER", "Career database is unavailable", "ERROR")
+		_continue_state = {"kind": "db_err"}
+		_apply_continue_tile()
 		continue_tile.set_art(null)
 		continue_tile.set_enabled(false)
 		return
@@ -381,7 +385,8 @@ func _refresh_career() -> void:
 				club = candidate
 				break
 	if latest_meta.is_empty():
-		continue_tile.set_copy("CONTINUE CAREER", "No compatible saves", "CHECK LOAD")
+		_continue_state = {"kind": "no_compat"}
+		_apply_continue_tile()
 		continue_tile.set_art(null)
 		continue_tile.set_enabled(false)
 		return
@@ -394,21 +399,62 @@ func _refresh_career() -> void:
 	var manager_name := str(manager_dict.get("name", ""))
 	var updated := str(latest_meta.get("updated_at", ""))
 	if is_unemployed:
-		continue_tile.set_copy(
-			"CONTINUE CAREER",
-			"UNEMPLOYED · %s" % manager_name,
-			"LATEST SAVE · %s" % _timestamp(updated)
-		)
+		_continue_state = {
+			"kind": "unemployed",
+			"manager": manager_name,
+			"updated": updated,
+		}
+		_apply_continue_tile()
 		continue_tile.set_art(null)
 	else:
 		var team := _career_catalog.team_by_id(int(str(latest_meta.get("club_id", ""))))
-		continue_tile.set_copy(
-			"CONTINUE CAREER",
-			"%s · %s" % [str(club.get("name", "")), manager_name],
-			"LATEST SAVE · %s" % _timestamp(updated)
-		)
+		_continue_state = {
+			"kind": "club",
+			"club": str(club.get("name", "")),
+			"manager": manager_name,
+			"updated": updated,
+		}
+		_apply_continue_tile()
 		continue_tile.set_art(UiAssets.usable_texture(UiAssets.team_logo(team)))
 	continue_tile.set_enabled(true)
+
+
+func _apply_continue_tile() -> void:
+	if continue_tile == null:
+		return
+	var title := UiText.t("menu.continue_career")
+	var kind := str(_continue_state.get("kind", "empty"))
+	match kind:
+		"folder_err":
+			continue_tile.set_copy(title, UiText.t("menu.continue_career.folder_err"),
+				UiText.upper(UiText.t("common.error")))
+		"db_err":
+			continue_tile.set_copy(title, UiText.t("menu.continue_career.db_err"),
+				UiText.upper(UiText.t("common.error")))
+		"no_compat":
+			continue_tile.set_copy(title, UiText.t("menu.continue_career.no_compat"),
+				UiText.t("menu.continue_career.check_load"))
+		"unemployed":
+			var manager := UiText.ltr_isolate(str(_continue_state.get("manager", "")))
+			var stamp := UiText.ltr_isolate(_timestamp(str(_continue_state.get("updated", ""))))
+			continue_tile.set_copy(
+				title,
+				UiText.t("menu.continue_career.unemployed", {"manager": manager}),
+				UiText.t("menu.continue_career.latest_save", {"time": stamp})
+			)
+		"club":
+			var club_name := UiText.ltr_isolate(str(_continue_state.get("club", "")))
+			var manager := UiText.ltr_isolate(str(_continue_state.get("manager", "")))
+			var stamp := UiText.ltr_isolate(_timestamp(str(_continue_state.get("updated", ""))))
+			continue_tile.set_copy(
+				title,
+				UiText.t("menu.continue_career.club_manager",
+					{"club": club_name, "manager": manager}),
+				UiText.t("menu.continue_career.latest_save", {"time": stamp})
+			)
+		_:
+			continue_tile.set_copy(title, UiText.t("menu.continue_career.empty_sub"),
+				UiText.t("menu.continue_career.no_saves"))
 
 
 func _continue_career() -> void:
@@ -540,8 +586,35 @@ func _on_locale_changed(_lang_id: String) -> void:
 
 
 func _apply_locale() -> void:
+	if tab_bar != null:
+		tab_bar.set_labels([UiText.t("menu.tab.play"), UiText.t("menu.tab.settings")])
+	if quick_tile != null:
+		quick_tile.set_copy(
+			UiText.t("menu.quick_match"),
+			UiText.t("menu.quick_match.sub"),
+			UiText.t("menu.quick_match.meta")
+		)
+	_apply_continue_tile()
+	if career_tile != null:
+		career_tile.set_copy(UiText.t("menu.career"), UiText.t("menu.career.sub"), "")
+	if network_tile != null:
+		network_tile.set_copy(UiText.t("menu.network"), UiText.t("menu.network.sub"), "")
+	if gameplay_tile != null:
+		gameplay_tile.set_copy(UiText.t("settings.gameplay"), "", "")
+	if controls_tile != null:
+		controls_tile.set_copy(UiText.t("settings.controls"), "", "")
+	if graphics_tile != null:
+		graphics_tile.set_copy(UiText.t("settings.graphics"), "", "")
+	if audio_tile != null:
+		audio_tile.set_copy(UiText.t("settings.audio"), "", "")
+	if camera_tile != null:
+		camera_tile.set_copy(UiText.t("settings.camera"), "", "")
+	if options_tile != null:
+		options_tile.set_copy(UiText.t("settings.options"), "", "")
 	if language_tile != null:
 		LanguagePickerView.apply_settings_tile(language_tile)
+	if hints != null:
+		hints.setup(_gamepad_hints() if UiNav.using_gamepad() else _keyboard_hints())
 
 
 func _exit_tree() -> void:
@@ -594,18 +667,18 @@ func _is_key(event: InputEvent, code: Key) -> bool:
 
 func _keyboard_hints() -> Array:
 	return [
-		{"keys": ["←", "↑", "↓", "→"], "label": "move"},
-		{"keys": ["ENTER"], "label": "select"},
-		{"keys": ["ESC"], "label": "back"},
+		{"keys": ["←", "↑", "↓", "→"], "label": UiText.t("hints.move")},
+		{"keys": ["ENTER"], "label": UiText.t("hints.select")},
+		{"keys": ["ESC"], "label": UiText.t("hints.back")},
 	]
 
 
 func _gamepad_hints() -> Array:
 	return [
-		{"keys": ["D-PAD"], "label": "move"},
-		{"keys": ["A"], "label": "select"},
-		{"keys": ["B"], "label": "back"},
-		{"keys": ["LB/RB"], "label": "tabs"},
+		{"keys": ["D-PAD"], "label": UiText.t("hints.move")},
+		{"keys": ["A"], "label": UiText.t("hints.select")},
+		{"keys": ["B"], "label": UiText.t("hints.back")},
+		{"keys": ["LB/RB"], "label": UiText.t("hints.tabs")},
 	]
 
 

@@ -35,17 +35,19 @@ static func toggle_shortlist(career: Career, catalog: TeamCatalog, player_id) ->
 	var key := str(player_id)
 	if catalog != null and (not key.is_valid_int() \
 			or CareerPlayers.by_id(career, catalog, key, false).is_empty()):
-		return {"ok": false, "error": "player not found", "shortlisted": false}
+		return {"ok": false, "error": "player not found",
+			"error_key": "career.err.player_not_found", "error_params": {},
+			"shortlisted": false}
 	var entries: Array = career.shortlist
 	if entries.has(key):
 		entries.erase(key)
 		career.shortlist = entries
 		_journal(career, "shortlist.removed", {"player_id": key})
-		return {"ok": true, "error": "", "shortlisted": false}
+		return {"ok": true, "error": "", "error_key": "", "error_params": {}, "shortlisted": false}
 	entries.append(key)
 	career.shortlist = entries
 	_journal(career, "shortlist.added", {"player_id": key})
-	return {"ok": true, "error": "", "shortlisted": true}
+	return {"ok": true, "error": "", "error_key": "", "error_params": {}, "shortlisted": true}
 
 
 static func set_status(career: Career, catalog: TeamCatalog, player_id, status) -> Dictionary:
@@ -53,7 +55,9 @@ static func set_status(career: Career, catalog: TeamCatalog, player_id, status) 
 	# clears it (see state/squad.svelte.js applyTransferStatus).
 	var key := str(player_id)
 	if not career.player_ids.has(key):
-		return {"ok": false, "error": "player is not in this squad", "status": ""}
+		return {"ok": false, "error": "player is not in this squad",
+			"error_key": "career.transfers.err.not_in_squad", "error_params": {},
+			"status": ""}
 	var normalized := str(status if status != null else "").strip_edges().to_lower()
 	var transfers: Dictionary = career.player_transfers
 	var current := str(transfers.get(key, ""))
@@ -61,9 +65,11 @@ static func set_status(career: Career, catalog: TeamCatalog, player_id, status) 
 		transfers.erase(key)
 		career.player_transfers = transfers
 		_journal(career, "player.transfer_status", {"player_id": key, "status": "none"})
-		return {"ok": true, "error": "", "status": ""}
+		return {"ok": true, "error": "", "error_key": "", "error_params": {}, "status": ""}
 	if not LISTED_STATUSES.has(normalized):
-		return {"ok": false, "error": "unknown transfer status", "status": current}
+		return {"ok": false, "error": "unknown transfer status",
+			"error_key": "career.transfers.err.unknown_status", "error_params": {},
+			"status": current}
 	var next := "" if normalized == current else normalized
 	if next.is_empty():
 		transfers.erase(key)
@@ -74,7 +80,7 @@ static func set_status(career: Career, catalog: TeamCatalog, player_id, status) 
 		"player_id": key,
 		"status": next if not next.is_empty() else "none",
 	})
-	return {"ok": true, "error": "", "status": next}
+	return {"ok": true, "error": "", "error_key": "", "error_params": {}, "status": next}
 
 
 static func shortlist_rows(career: Career, catalog: TeamCatalog) -> Array:
@@ -227,17 +233,26 @@ static func _history_row(career: Career, facts: Dictionary, catalog: TeamCatalog
 
 
 static func offer_status_label(status) -> String:
-	return str(OFFER_STATUS_LABELS.get(str(status), str(status)))
+	var key := str(status)
+	if OFFER_STATUS_LABELS.has(key):
+		return UiText.t("career.transfers.status.%s" % key)
+	return key
 
 
 static func kind_label(kind) -> String:
-	return str(KIND_LABELS.get(str(kind), str(kind)))
+	var key := str(kind)
+	if KIND_LABELS.has(key):
+		return UiText.t("career.transfers.kind.%s" % key)
+	return key
 
 
 static func contract_status_label(status) -> String:
 	if status == null:
 		return ""
-	return str(CONTRACT_STATUS_LABELS.get(str(status), ""))
+	var key := str(status)
+	if CONTRACT_STATUS_LABELS.has(key):
+		return UiText.t("career.transfers.contract_status.%s" % key)
+	return ""
 
 
 static func _club(catalog: TeamCatalog, club_id) -> Dictionary:

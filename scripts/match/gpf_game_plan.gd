@@ -39,6 +39,11 @@ const TAB_SQUAD := 0
 const TAB_FORMATIONS := 1
 const TAB_ROLES := 2
 const TAB_NAMES: Array[String] = ["SQUAD", "FORMATIONS", "ROLES"]
+const TAB_KEYS: Array[String] = [
+	"plan.tab.squad",
+	"plan.tab.formations",
+	"plan.tab.roles",
+]
 # FORMATIONS and ROLES share one drawer height so the pitch above them keeps
 # the same size when the tab changes.
 const TAB_DRAWER_H := 224.0
@@ -46,21 +51,21 @@ const TAB_DRAWER_MIN_H := 168.0
 
 # User-facing role order from GamePlanPage::planRoleOrder.
 const TEAM_ROLE_ROWS := [
-	{"role": 0, "name": "Captain"},
-	{"role": 3, "name": "Free kick far"},
-	{"role": 2, "name": "Free kick near"},
-	{"role": 1, "name": "Penalty taker"},
-	{"role": 4, "name": "Left corner"},
-	{"role": 5, "name": "Right corner"},
+	{"role": 0, "name": "Captain", "key": "plan.role.captain"},
+	{"role": 3, "name": "Free kick far", "key": "plan.role.fk_far"},
+	{"role": 2, "name": "Free kick near", "key": "plan.role.fk_near"},
+	{"role": 1, "name": "Penalty taker", "key": "plan.role.penalty"},
+	{"role": 4, "name": "Left corner", "key": "plan.role.corner_left"},
+	{"role": 5, "name": "Right corner", "key": "plan.role.corner_right"},
 ]
 
 const RADAR_AXES := [
-	{"label": "Tempo", "keys": ["physical_velocity", "physical_acceleration"]},
-	{"label": "Shots", "keys": ["technical_shot", "physical_shotpower", "technical_volley"]},
-	{"label": "Pass", "keys": ["technical_shortpass", "technical_highpass", "mental_vision"]},
-	{"label": "Dribble", "keys": ["technical_ballcontrol", "technical_dribble", "physical_agility"]},
-	{"label": "Defence", "keys": ["technical_standingtackle", "technical_slidingtackle", "mental_defensivepositioning"]},
-	{"label": "Phys", "keys": ["physical_stamina", "mental_resilience", "physical_reaction"]},
+	{"label": "Tempo", "key": "plan.radar.tempo", "keys": ["physical_velocity", "physical_acceleration"]},
+	{"label": "Shots", "key": "plan.radar.shots", "keys": ["technical_shot", "physical_shotpower", "technical_volley"]},
+	{"label": "Pass", "key": "plan.radar.pass", "keys": ["technical_shortpass", "technical_highpass", "mental_vision"]},
+	{"label": "Dribble", "key": "plan.radar.dribble", "keys": ["technical_ballcontrol", "technical_dribble", "physical_agility"]},
+	{"label": "Defence", "key": "plan.radar.defence", "keys": ["technical_standingtackle", "technical_slidingtackle", "mental_defensivepositioning"]},
+	{"label": "Phys", "key": "plan.radar.phys", "keys": ["physical_stamina", "mental_resilience", "physical_reaction"]},
 ]
 
 const STAT_LABELS := {
@@ -87,6 +92,25 @@ const STAT_LABELS := {
 	"mental_offensivepositioning": "Off. positioning",
 	"mental_vision": "Vision",
 }
+
+
+static func _tab_labels() -> Array[String]:
+	var out: Array[String] = []
+	for key in TAB_KEYS:
+		out.append(UiText.t(key))
+	return out
+
+
+static func _role_title(row_index: int) -> String:
+	if row_index < 0 or row_index >= TEAM_ROLE_ROWS.size():
+		return ""
+	return UiText.t(str(TEAM_ROLE_ROWS[row_index]["key"]))
+
+
+static func _stat_label(stat_key: String) -> String:
+	if STAT_LABELS.has(stat_key):
+		return UiText.t("plan.stat.%s" % stat_key)
+	return stat_key
 
 const DEFAULT_COLORS := {
 	0: Color(0.16, 0.32, 0.95),
@@ -245,15 +269,15 @@ class GamePlanPitch extends Control:
 			var role_color := BenchCard._pos_color(role)
 			var rating_color := C_FOCUS_INK
 			draw_string(UiTheme.inter(500), Vector2(role_rect.position.x + 2.0,
-				role_rect.position.y + role_rect.size.y * 0.76), role,
+				role_rect.position.y + role_rect.size.y * 0.76), UiText.pos(role),
 				HORIZONTAL_ALIGNMENT_LEFT, role_rect.size.x * 0.62, role_size, role_color)
 			if rating >= 0:
 				draw_string(UiTheme.barlow(700), Vector2(role_rect.position.x + role_rect.size.x * 0.60,
 					role_rect.position.y + role_rect.size.y * 0.80), str(rating),
 					HORIZONTAL_ALIGNMENT_RIGHT, role_rect.size.x * 0.38, rating_size, rating_color)
 
-			var name := _short_name(str(entry.get("name", ""))) \
-				+ GpfGamePlan._pending_suffix(entry)
+			var name := UiText.ltr_isolate(_short_name(str(entry.get("name", "")))
+				+ GpfGamePlan._pending_suffix(entry))
 			var name_size := maxi(14, int(photo.size.y * 0.40))
 			var name_color := C_MARK if focused else C_FOCUS_INK
 			draw_string(UiTheme.barlow(700), Vector2(name_rect.position.x + 1.0,
@@ -429,7 +453,7 @@ class GamePlanPitch extends Control:
 
 		var ovr_size := maxi(11, int(round(h * 0.175)))
 		draw_string(UiTheme.barlow(700), Vector2(rect.position.x, rect.position.y + h * 0.245),
-			"OVR", HORIZONTAL_ALIGNMENT_CENTER, w, ovr_size, C_FOCUS_INK)
+			UiText.t("plan.ovr"), HORIZONTAL_ALIGNMENT_CENTER, w, ovr_size, C_FOCUS_INK)
 
 		var delta_text := ""
 		if strength_delta > 0:
@@ -580,11 +604,11 @@ class GamePlanHeader extends Control:
 		var rating_size := maxi(24, int(rect.size.y * 0.30))
 		var align := HORIZONTAL_ALIGNMENT_RIGHT if mirrored else HORIZONTAL_ALIGNMENT_LEFT
 		draw_string(UiTheme.barlow(700), Vector2(text_x, content_top + photo_h * 0.36),
-			name, align, text_w, name_size, C_FOCUS_INK)
+			UiText.ltr_isolate(name), align, text_w, name_size, C_FOCUS_INK)
 		draw_string(UiTheme.barlow(700), Vector2(text_x, content_top + photo_h * 0.74),
 			rating_text, align, text_w, rating_size, C_FOCUS_INK)
 		draw_string(UiTheme.inter(500), Vector2(text_x, content_top + photo_h * 0.96),
-			str(data.get("role", "")), align, text_w,
+			UiText.pos(str(data.get("role", ""))), align, text_w,
 			maxi(12, int(rect.size.y * 0.14)), C_FOCUS_INK2)
 
 	static func radar_values(data: Dictionary) -> Array:
@@ -634,7 +658,7 @@ class GamePlanHeader extends Control:
 			var direction := Vector2(cos(angle), sin(angle))
 			var label_pos := center + direction * (radius + 9.0)
 			draw_string(UiTheme.inter(500), label_pos + Vector2(-30.0, label_size * 0.34),
-				str(RADAR_AXES[index]["label"]), HORIZONTAL_ALIGNMENT_CENTER,
+				UiText.t(str(RADAR_AXES[index]["key"])), HORIZONTAL_ALIGNMENT_CENTER,
 				60.0, label_size, C_FOCUS_INK2)
 
 	func _draw_radar_polygon(center: Vector2, radius: float, values: Array,
@@ -667,6 +691,12 @@ class GamePlanHeader extends Control:
 
 class GamePlanDetails extends Control:
 	const PAGES := ["ATTRIBUTES", "STATUS", "STATISTICS", "FINANCE"]
+	const PAGE_KEYS := [
+		"plan.details.attributes",
+		"plan.details.status",
+		"plan.details.statistics",
+		"plan.details.finance",
+	]
 	var entry: Dictionary = {}
 	var team_color := Color(0.2, 0.4, 0.9)
 	var page := 0
@@ -689,7 +719,7 @@ class GamePlanDetails extends Control:
 		var pad := maxf(12.0, area.y * 0.035)
 		var title_h := maxf(24.0, area.y * 0.040)
 		draw_string(UiTheme.barlow(700), Vector2(pad, pad + title_h * 0.78),
-			"%s  ·  %d/%d" % [PAGES[page], page + 1, PAGES.size()],
+			"%s  ·  %d/%d" % [UiText.t(PAGE_KEYS[page]), page + 1, PAGES.size()],
 			HORIZONTAL_ALIGNMENT_LEFT, area.x - pad * 2.0,
 			maxi(16, int(title_h * 0.78)), C_INK)
 		var content_top := pad + title_h + 4.0
@@ -707,10 +737,10 @@ class GamePlanDetails extends Control:
 			"—" if rating < 0 else str(rating), HORIZONTAL_ALIGNMENT_LEFT,
 			area.x - x - pad, maxi(20, int(photo_h * 0.45)), C_INK)
 		draw_string(UiTheme.inter(500), Vector2(x, content_top + photo_h * 0.78),
-			str(entry.get("role", "")), HORIZONTAL_ALIGNMENT_LEFT,
+			UiText.pos(str(entry.get("role", ""))), HORIZONTAL_ALIGNMENT_LEFT,
 			area.x - x - pad, maxi(10, int(photo_h * 0.20)), C_INK2)
 		draw_string(UiTheme.barlow(700), Vector2(x + photo_w * 0.55, content_top + photo_h * 0.55),
-			str(entry.get("name", "")).to_upper(), HORIZONTAL_ALIGNMENT_LEFT,
+			UiText.ltr_isolate(str(entry.get("name", "")).to_upper()), HORIZONTAL_ALIGNMENT_LEFT,
 			area.x - x - photo_w * 0.55 - pad, maxi(18, int(photo_h * 0.30)), C_INK)
 
 		var content_y := photo.end.y + pad
@@ -734,15 +764,15 @@ class GamePlanDetails extends Control:
 		var stats: Dictionary = entry.get("stats", {})
 		var columns := [
 			[
-				{"label": "PHYSICAL", "keys": ["physical_balance", "physical_reaction",
+				{"label_key": "plan.attr_group.physical", "keys": ["physical_balance", "physical_reaction",
 					"physical_acceleration", "physical_velocity", "physical_stamina",
 					"physical_agility", "physical_shotpower"]},
-				{"label": "MENTAL", "keys": ["mental_calmness", "mental_workrate",
+				{"label_key": "plan.attr_group.mental", "keys": ["mental_calmness", "mental_workrate",
 					"mental_resilience", "mental_defensivepositioning",
 					"mental_offensivepositioning", "mental_vision"]},
 			],
 			[
-				{"label": "TECHNICAL", "keys": ["technical_standingtackle",
+				{"label_key": "plan.attr_group.technical", "keys": ["technical_standingtackle",
 					"technical_slidingtackle", "technical_ballcontrol", "technical_dribble",
 					"technical_shortpass", "technical_highpass", "technical_header",
 					"technical_shot", "technical_volley"]},
@@ -753,7 +783,7 @@ class GamePlanDetails extends Control:
 		for column in columns.size():
 			var y := top
 			for group in columns[column]:
-				var label := str(group["label"])
+				var label := UiText.t(str(group["label_key"]))
 				draw_string(UiTheme.inter(500), Vector2(pad + col_w * column, y + row_h * 0.8),
 					label, HORIZONTAL_ALIGNMENT_LEFT, col_w - 18.0,
 					maxi(9, int(row_h * 0.55)), C_INK2)
@@ -769,7 +799,7 @@ class GamePlanDetails extends Control:
 						str(value) if value >= 0 else "—", HORIZONTAL_ALIGNMENT_CENTER, 34.0,
 						maxi(8, int(row_h * 0.55)), C_INK)
 					draw_string(UiTheme.inter(500), Vector2(pad + col_w * column + 42.0, y + row_h * 0.72),
-						str(STAT_LABELS.get(str(key), key)), HORIZONTAL_ALIGNMENT_LEFT,
+						GpfGamePlan._stat_label(str(key)), HORIZONTAL_ALIGNMENT_LEFT,
 						col_w - 60.0, maxi(8, int(row_h * 0.50)), C_INK2)
 					y += row_h
 				y += row_h * 0.4
@@ -778,38 +808,39 @@ class GamePlanDetails extends Control:
 		var rows: Array = []
 		if entry.get("injury") != null:
 			var injury: Dictionary = entry.get("injury", {})
-			rows.append(["INJURY", str(injury.get("type", "—"))])
-			rows.append(["RETURN", str(injury.get("until", "—"))])
+			rows.append([UiText.t("plan.status.injury"), str(injury.get("type", "—"))])
+			rows.append([UiText.t("plan.status.return"), str(injury.get("until", "—"))])
 		elif entry.get("suspension") != null:
 			var suspension: Dictionary = entry.get("suspension", {})
-			rows.append(["SUSPENSION", "%d MATCHES" % int(suspension.get("matches", 0))])
+			rows.append([UiText.t("plan.status.suspension"),
+				UiText.plural("plan.status.matches", int(suspension.get("matches", 0)))])
 		else:
-			rows.append(["STATUS", "READY TO PLAY"])
-		rows.append(["CONDITION", "%d%%" % int(entry.get("fatigue", 100))])
-		rows.append(["MORALE", "%d%%" % int(entry.get("morale", 100))])
-		rows.append(["SQUAD ROLE", str(entry.get("squad_role", ""))])
+			rows.append([UiText.t("plan.status.label"), UiText.t("plan.status.ready_to_play")])
+		rows.append([UiText.t("plan.status.condition"), "%d%%" % int(entry.get("fatigue", 100))])
+		rows.append([UiText.t("plan.status.morale"), "%d%%" % int(entry.get("morale", 100))])
+		rows.append([UiText.t("plan.status.squad_role"), str(entry.get("squad_role", ""))])
 		_draw_rows(area, pad, top, rows)
 
 	func _draw_statistics(area: Vector2, pad: float, top: float) -> void:
 		var season: Dictionary = entry.get("season_stats", {})
 		_draw_rows(area, pad, top, [
-			["APPS", str(int(season.get("apps", 0)))],
-			["STARTS", str(int(season.get("starts", 0)))],
-			["MINUTES", str(int(season.get("minutes", 0)))],
-			["GOALS", str(int(season.get("goals", 0)))],
-			["ASSISTS", str(int(season.get("assists", 0)))],
-			["YELLOW", str(int(season.get("yellow", 0)))],
-			["RED", str(int(season.get("red", 0)))],
+			[UiText.t("plan.stats.apps"), str(int(season.get("apps", 0)))],
+			[UiText.t("plan.stats.starts"), str(int(season.get("starts", 0)))],
+			[UiText.t("plan.stats.minutes"), str(int(season.get("minutes", 0)))],
+			[UiText.t("plan.stats.goals"), str(int(season.get("goals", 0)))],
+			[UiText.t("plan.stats.assists"), str(int(season.get("assists", 0)))],
+			[UiText.t("plan.stats.yellow"), str(int(season.get("yellow", 0)))],
+			[UiText.t("plan.stats.red"), str(int(season.get("red", 0)))],
 		])
 
 	func _draw_finance(area: Vector2, pad: float, top: float) -> void:
 		var contract: Dictionary = entry.get("contract", {})
 		var value := int(entry.get("market_value", 0))
 		_draw_rows(area, pad, top, [
-			["MARKET VALUE", _money(value) if value > 0 else "—"],
-			["WAGE", _money(int(contract.get("weekly_wage", 0))) + " / WEEK"],
-			["RELEASE CLAUSE", _money(int(contract.get("release_clause", 0)))],
-			["CONTRACT", "%d Y" % int(contract.get("years", 1))],
+			[UiText.t("plan.finance.market_value"), UiText.format_money(value) if value > 0 else "—"],
+			[UiText.t("plan.finance.wage"), UiText.format_money(int(contract.get("weekly_wage", 0)), true)],
+			[UiText.t("plan.finance.release_clause"), UiText.format_money(int(contract.get("release_clause", 0)))],
+			[UiText.t("plan.finance.contract"), UiText.format_years(int(contract.get("years", 1)))],
 		])
 
 	func _draw_rows(area: Vector2, pad: float, top: float, rows: Array) -> void:
@@ -902,7 +933,7 @@ class BenchCard extends Control:
 
 		var role := str(entry.get("role", ""))
 		draw_circle(Vector2(pad_l + 5.0, baseline - 4.0), 5.0, _pos_color(role))
-		draw_string(UiTheme.inter(500), Vector2(pad_l + 15.0, baseline), _short_role(role),
+		draw_string(UiTheme.inter(500), Vector2(pad_l + 15.0, baseline), UiText.pos(role),
 			HORIZONTAL_ALIGNMENT_LEFT, area.x * 0.38,
 			maxi(11, int(area.y * 0.14)), ink2)
 
@@ -932,7 +963,8 @@ class BenchCard extends Control:
 		GpfGamePlan._draw_fatigue_bar(self, bar, fatigue)
 
 		draw_string(UiTheme.barlow(700), Vector2(pad_l, name_baseline),
-			_short_name(str(entry.get("name", ""))) + GpfGamePlan._pending_suffix(entry),
+			UiText.ltr_isolate(_short_name(str(entry.get("name", "")))
+				+ GpfGamePlan._pending_suffix(entry)),
 			HORIZONTAL_ALIGNMENT_CENTER, area.x - pad_l - pad_r, name_size, mark)
 		if unavailable:
 			# Already off in the match: keep the row for reference, dim it, and
@@ -1129,13 +1161,14 @@ class RoleTile extends Control:
 		draw_rect(Rect2(Vector2.ZERO, area), fill, true)
 		draw_rect(Rect2(Vector2.ZERO, area), Color(C_INK, 0.16), false, 1.0)
 		var pad := maxf(6.0, area.y * 0.06)
-		draw_string(UiTheme.barlow(800), Vector2(pad, pad + area.y * 0.16), title.to_upper(),
+		draw_string(UiTheme.barlow(800), Vector2(pad, pad + area.y * 0.16), UiText.upper(title),
 			HORIZONTAL_ALIGNMENT_CENTER, area.x - pad * 2.0,
 			maxi(15, int(area.y * 0.17)), ink)
 		var glyph_center := Vector2(area.x * 0.5, area.y * 0.48)
 		var glyph := minf(area.x, area.y) * 0.16
 		_draw_glyph(glyph_center, glyph, ink2)
-		draw_string(UiTheme.barlow(800), Vector2(pad, area.y - pad * 0.7), player_name.to_upper(),
+		draw_string(UiTheme.barlow(800), Vector2(pad, area.y - pad * 0.7),
+			UiText.ltr_isolate(player_name.to_upper()),
 			HORIZONTAL_ALIGNMENT_CENTER, area.x - pad * 2.0,
 			maxi(15, int(area.y * 0.18)), ink)
 
@@ -1261,6 +1294,10 @@ var _match_players_by_db: Dictionary = {}
 func _ready() -> void:
 	theme = UiTheme.load_or_build()
 	_build_chrome()
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and not ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	set_process(true)
 
 
@@ -1351,7 +1388,7 @@ func open_plan() -> void:
 		_plan_sync_key = ""
 		_plan_sync_stable = 0
 		_plan_dirty = false
-		set_status("Syncing plan...", 2000)
+		set_status(UiText.t("plan.status.syncing"), 2000)
 	for panel in _panels:
 		panel["ready"] = false
 		panel["held"] = -1
@@ -1399,7 +1436,49 @@ func _set_music_shortcut(enabled: bool) -> void:
 
 
 func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	_set_music_shortcut(true)
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if not _built or _panels.is_empty():
+		return
+	var tab_labels := _tab_labels()
+	var ready_text := UiText.t("common.ready")
+	var role_header_text := UiText.t("plan.set_piece_takers")
+	for panel in _panels:
+		var tabs: UiTabBar = panel["tabs"]
+		if tabs != null:
+			tabs.set_labels(tab_labels)
+		_update_bench_headers(panel)
+		_update_scheme_header(panel)
+		var role_header: Label = panel["role_header"]
+		if role_header != null:
+			role_header.text = role_header_text
+		for row_index in (panel["role_tiles"] as Array).size():
+			var tile: RoleTile = (panel["role_tiles"] as Array)[row_index]
+			tile.title = _role_title(row_index)
+			tile.queue_redraw()
+		(panel["pitch"] as Control).queue_redraw()
+		(panel["header"] as Control).queue_redraw()
+		(panel["details"] as Control).queue_redraw()
+		var ready_overlay: ReadyOverlay = panel["ready_overlay"]
+		ready_overlay.ready_text = ready_text
+		ready_overlay.queue_redraw()
+		var crest_overlay: ReadyOverlay = panel["crest_overlay"]
+		crest_overlay.ready_text = ready_text
+		crest_overlay.queue_redraw()
+		for card in (panel["bench_cards"] as Dictionary).values():
+			if is_instance_valid(card):
+				(card as Control).queue_redraw()
+		_refresh_hints(panel)
 
 
 func _animate_open() -> void:
@@ -1565,7 +1644,7 @@ func _process(_delta: float) -> void:
 						for panel in _panels:
 							_refresh_panel(panel, false)
 						_layout()
-						set_status("Plan ready", 1200)
+						set_status(UiText.t("plan.status.ready"), 1200)
 				else:
 					_plan_sync_key = view_key
 					_plan_sync_stable = 0
@@ -1633,7 +1712,8 @@ func _resolve_teams() -> void:
 		_team_colors[team_id] = _shell_color(team_id)
 	if mode == "demo":
 		for team_id in [0, 1]:
-			_team_names[team_id] = str(_demo_teams.get(team_id, {}).get("name", "TEAM %d" % (team_id + 1)))
+			_team_names[team_id] = str(_demo_teams.get(team_id, {}).get("name",
+				UiText.t("match.team_fallback", {"num": team_id + 1})))
 			var color = _demo_teams.get(team_id, {}).get("color", null)
 			if color is Color:
 				_team_colors[team_id] = color
@@ -1641,7 +1721,8 @@ func _resolve_teams() -> void:
 		for team_id in [0, 1]:
 			var lineup: MatchLineup = _lineups.get(team_id)
 			var team: Dictionary = ShellState.home_team if team_id == 0 else ShellState.away_team
-			var name := str(team.get("name", "HOME" if team_id == 0 else "AWAY"))
+			var name := str(team.get("name",
+				UiText.t("common.home") if team_id == 0 else UiText.t("common.away")))
 			if lineup != null and not lineup.team_name.is_empty():
 				name = lineup.team_name
 			_team_names[team_id] = name
@@ -1778,7 +1859,7 @@ func _make_panel(team_id: int) -> Dictionary:
 
 	var tabs: UiTabBar = panel["tabs"]
 	tabs.solid_style = true
-	tabs.setup(TAB_NAMES)
+	tabs.setup(_tab_labels())
 	tabs.tab_selected.connect(_on_tab_bar_selected.bind(team_id))
 	control.add_child(tabs)
 
@@ -1840,7 +1921,11 @@ func _make_panel(team_id: int) -> Dictionary:
 	scheme_header.add_theme_font_override("font", UiTheme.inter(500))
 	scheme_header.add_theme_color_override("font_color", C_INK2)
 	scheme_header.add_theme_font_size_override("font_size", 18)
-	scheme_header.text = "FORMATION · 1/2"
+	scheme_header.text = UiText.t("plan.formation_header", {
+		"scheme": UiText.t("plan.formation_custom"),
+		"page": 1,
+		"total": 2,
+	})
 	drawer.add_child(scheme_header)
 	var scheme_grid: GridContainer = panel["scheme_grid"]
 	scheme_grid.columns = 3
@@ -1865,7 +1950,7 @@ func _make_panel(team_id: int) -> Dictionary:
 	role_header.add_theme_font_override("font", UiTheme.inter(500))
 	role_header.add_theme_color_override("font_color", C_INK2)
 	role_header.add_theme_font_size_override("font_size", 18)
-	role_header.text = "SET-PIECE TAKERS"
+	role_header.text = UiText.t("plan.set_piece_takers")
 	drawer.add_child(role_header)
 	var role_grid: Control = panel["role_grid"]
 	drawer.add_child(role_grid)
@@ -1873,7 +1958,7 @@ func _make_panel(team_id: int) -> Dictionary:
 	for row_index in TEAM_ROLE_ROWS.size():
 		var tile := RoleTile.new()
 		tile.index = row_index
-		tile.title = str(TEAM_ROLE_ROWS[row_index]["name"])
+		tile.title = _role_title(row_index)
 		tile.gui_input.connect(_on_role_clicked.bind(team_id, row_index))
 		tile.mouse_entered.connect(_on_role_hovered.bind(team_id, row_index))
 		role_grid.add_child(tile)
@@ -2071,7 +2156,7 @@ func _layout_panel(panel: Dictionary, panel_size: Vector2, u: float) -> void:
 	ready_overlay.size = panel_size
 	ready_overlay.crest = _crest_texture(team_id)
 	ready_overlay.team_name = str(_team_names.get(team_id, ""))
-	ready_overlay.ready_text = "READY!"
+	ready_overlay.ready_text = UiText.t("common.ready")
 	ready_overlay.queue_redraw()
 
 	var crest_overlay: ReadyOverlay = panel["crest_overlay"]
@@ -2080,7 +2165,7 @@ func _layout_panel(panel: Dictionary, panel_size: Vector2, u: float) -> void:
 	crest_overlay.size = panel_size
 	crest_overlay.crest = _crest_texture(team_id)
 	crest_overlay.team_name = str(_team_names.get(team_id, ""))
-	crest_overlay.ready_text = "READY!"
+	crest_overlay.ready_text = UiText.t("common.ready")
 	crest_overlay.dim = true
 	crest_overlay.watermark = not formation_source.is_empty()
 	crest_overlay.queue_redraw()
@@ -2781,16 +2866,8 @@ func _rebuild_bench(panel: Dictionary) -> void:
 			child.queue_free()
 	panel["bench_cards"] = {}
 
-	bench_header.text = "BENCH · %d" % bench_entries.size()
-	if mode == "match":
-		var team_data: Dictionary = panel.get("team_data", {})
-		var pending_count := (panel.get("pending", []) as Array).size()
-		bench_header.text += "    SUBS %d/%d" % [
-			int(team_data.get("substitutions", 0)) + pending_count,
-			int(team_data.get("max_substitutions", 5)),
-		]
+	_update_bench_headers(panel)
 	bench_header.visible = true
-	reserve_header.text = "RESERVE · %d" % reserve_entries.size()
 	reserve_header.visible = open and mode != "match" and not reserve_entries.is_empty()
 	var reserve_rule: Control = panel["reserve_rule"]
 	reserve_rule.visible = reserve_header.visible
@@ -2838,6 +2915,38 @@ func _rebuild_bench(panel: Dictionary) -> void:
 	panel["entry_points"] = points
 
 
+func _update_bench_headers(panel: Dictionary) -> void:
+	var bench_entries: Array = panel["bench_entries"]
+	var reserve_entries: Array = panel["reserve_entries"]
+	var bench_header: Label = panel["bench_header"]
+	var reserve_header: Label = panel["reserve_header"]
+	if mode == "match":
+		var team_data: Dictionary = panel.get("team_data", {})
+		var pending_count := (panel.get("pending", []) as Array).size()
+		bench_header.text = UiText.t("plan.bench_header_subs", {
+			"count": bench_entries.size(),
+			"used": int(team_data.get("substitutions", 0)) + pending_count,
+			"max": int(team_data.get("max_substitutions", 5)),
+		})
+	else:
+		bench_header.text = UiText.t("plan.bench_header", {"count": bench_entries.size()})
+	reserve_header.text = UiText.t("plan.reserve_header", {"count": reserve_entries.size()})
+
+
+func _update_scheme_header(panel: Dictionary) -> void:
+	var committed := int(panel["committed_scheme"])
+	var page := int(panel["scheme_page"])
+	var page_count := maxi(1, int(ceil(float(_formation_count()) / 3.0)))
+	var scheme_label := UiText.t("plan.formation_custom")
+	if committed >= 0:
+		scheme_label = _formation_label(committed)
+	(panel["scheme_header"] as Label).text = UiText.t("plan.formation_header", {
+		"scheme": scheme_label,
+		"page": page + 1,
+		"total": page_count,
+	})
+
+
 func _refresh_scheme_cards(panel: Dictionary) -> void:
 	var committed := _detect_committed_scheme(panel)
 	panel["committed_scheme"] = committed
@@ -2850,11 +2959,7 @@ func _refresh_scheme_cards(panel: Dictionary) -> void:
 	rail.page = page
 	rail.page_count = page_count
 	rail.queue_redraw()
-	var scheme_label := "CUSTOM"
-	if committed >= 0:
-		scheme_label = _formation_label(committed)
-	(panel["scheme_header"] as Label).text = "FORMATION · %s · %d/%d" \
-		% [scheme_label, page + 1, page_count]
+	_update_scheme_header(panel)
 	for index in (panel["scheme_cards"] as Array).size():
 		var card: SchemeCard = (panel["scheme_cards"] as Array)[index]
 		card.visible = index / 3 == page
@@ -2887,7 +2992,7 @@ func _refresh_role_tiles(panel: Dictionary) -> void:
 	for row_index in (panel["role_tiles"] as Array).size():
 		var tile: RoleTile = (panel["role_tiles"] as Array)[row_index]
 		var role := int(TEAM_ROLE_ROWS[row_index]["role"])
-		tile.title = str(TEAM_ROLE_ROWS[row_index]["name"])
+		tile.title = _role_title(row_index)
 		tile.player_name = _role_player_name(panel, role)
 		tile.assigned = _role_player_name(panel, role) != "-"
 		tile.focused = int(panel["tab"]) == TAB_ROLES and not bool(panel["role_picking"]) \
@@ -2965,32 +3070,33 @@ func _refresh_hints(panel: Dictionary) -> void:
 func _hints_for(panel: Dictionary) -> Array:
 	var tab := int(panel["tab"])
 	var gamepad := _gamepad_hints_active()
-	var back_label := "close" if not formation_source.is_empty() else "ready"
+	var back_label := UiText.t("plan.hint.close") if not formation_source.is_empty() \
+		else UiText.t("plan.hint.ready")
 	var tabs: Array = ["LB", "RB"] if gamepad else ["Q", "E"]
 	var accept: Array = ["A"] if gamepad else ["ENTER"]
 	var details: Array = ["Y"] if gamepad else ["R"]
 	var back: Array = ["B"] if gamepad else ["ESC"]
 	if bool(panel["details_open"]):
 		return [
-			{"keys": tabs, "label": "page"},
-			{"keys": back, "label": "back"},
+			{"keys": tabs, "label": UiText.t("plan.hint.page")},
+			{"keys": back, "label": UiText.t("hints.back")},
 		]
 	if tab == TAB_FORMATIONS:
 		return [
-			{"keys": tabs, "label": "tabs"},
-			{"keys": accept, "label": "apply"},
+			{"keys": tabs, "label": UiText.t("hints.tabs")},
+			{"keys": accept, "label": UiText.t("plan.hint.apply")},
 			{"keys": back, "label": back_label},
 		]
 	if tab == TAB_ROLES:
 		return [
-			{"keys": tabs, "label": "tabs"},
-			{"keys": accept, "label": "pick"},
+			{"keys": tabs, "label": UiText.t("hints.tabs")},
+			{"keys": accept, "label": UiText.t("plan.hint.pick")},
 			{"keys": back, "label": back_label},
 		]
 	return [
-		{"keys": tabs, "label": "tabs"},
-		{"keys": accept, "label": "select"},
-		{"keys": details, "label": "details"},
+		{"keys": tabs, "label": UiText.t("hints.tabs")},
+		{"keys": accept, "label": UiText.t("hints.select")},
+		{"keys": details, "label": UiText.t("plan.hint.details")},
 		{"keys": back, "label": back_label},
 	]
 
@@ -3098,7 +3204,7 @@ func _handle_panel(panel_index: int, direction: Vector2i, accept: bool, back: bo
 			if int(panel["held"]) != -1:
 				panel["held"] = -1
 				_refresh_panel(panel)
-				set_status("Selection cleared", 1500)
+				set_status(UiText.t("plan.status.selection_cleared"), 1500)
 				return true
 			if career:
 				close_requested.emit()
@@ -3455,23 +3561,25 @@ func _press_entry(panel_index: int, entry_index: int) -> void:
 	var entry: Dictionary = entries[entry_index]
 	if not _entry_selectable(entry):
 		if bool(entry.get("left_pitch", false)):
-			set_status("%s has already left the pitch" % str(entry.get("name", "")))
+			set_status(UiText.t("plan.status.left_pitch",
+				{"player": UiText.ltr_isolate(str(entry.get("name", "")))}))
 		else:
-			set_status("This player is unavailable")
+			set_status(UiText.t("plan.status.player_unavailable"))
 		return
 	if not bool(entry.get("available", true)):
-		set_status("%s is unavailable" % str(entry.get("name", "")), 3000)
+		set_status(UiText.t("plan.status.named_unavailable",
+			{"player": UiText.ltr_isolate(str(entry.get("name", "")))}), 3000)
 		return
 	if int(panel["held"]) == -1:
 		panel["held"] = entry_index
 		_refresh_panel(panel)
-		set_status("Selected %s - choose another player - B: cancel" \
-			% str(entry.get("name", "")), 60000)
+		set_status(UiText.t("plan.status.selected_player",
+			{"player": UiText.ltr_isolate(str(entry.get("name", "")))}), 60000)
 		return
 	if int(panel["held"]) == entry_index:
 		panel["held"] = -1
 		_refresh_panel(panel)
-		set_status("Selection cleared", 1500)
+		set_status(UiText.t("plan.status.selection_cleared"), 1500)
 		return
 	var first_index := int(panel["held"])
 	var first: Dictionary = entries[first_index]
@@ -3536,8 +3644,10 @@ func _plan_swap_entries(panel: Dictionary, first: Dictionary, second: Dictionary
 	places[second_id] = first_place
 	_plan_place[team_id] = places
 	_plan_mark_edited()
-	set_status("Swapped positions: %s <-> %s" % [
-		str(first.get("name", "")), str(second.get("name", ""))], 4000)
+	set_status(UiText.t("plan.status.swapped_positions", {
+		"a": UiText.ltr_isolate(str(first.get("name", ""))),
+		"b": UiText.ltr_isolate(str(second.get("name", ""))),
+	}), 4000)
 	_refresh_panel(panel)
 
 
@@ -3589,15 +3699,17 @@ func _plan_sub_would_exceed(panel: Dictionary, out: Dictionary,
 
 func _plan_substitute_entry(panel: Dictionary, out: Dictionary, incoming: Dictionary) -> void:
 	if bool(incoming.get("left_pitch", false)):
-		set_status("%s has already left the pitch" % str(incoming.get("name", "")))
+		set_status(UiText.t("plan.status.left_pitch",
+			{"player": UiText.ltr_isolate(str(incoming.get("name", "")))}))
 		_refresh_panel(panel)
 		return
 	if _plan_sub_would_exceed(panel, out, incoming):
 		var team_data: Dictionary = panel.get("team_data", {})
-		set_status("Substitution limit reached: %d/%d" % [
-			int(team_data.get("substitutions", 0))
+		set_status(UiText.t("plan.status.sub_limit", {
+			"used": int(team_data.get("substitutions", 0))
 				+ (panel.get("pending", []) as Array).size(),
-			int(team_data.get("max_substitutions", 5))])
+			"max": int(team_data.get("max_substitutions", 5)),
+		}))
 		_refresh_panel(panel)
 		return
 	var team_id := int(panel["team_id"])
@@ -3621,8 +3733,10 @@ func _plan_substitute_entry(panel: Dictionary, out: Dictionary, incoming: Dictio
 	# The player going off takes the bench row the incoming player just left,
 	# not the top of the drawer (its TeamData index would put it first).
 	_plan_bench_place(panel, incoming, out)
-	set_status("PLAN: %s off, %s on" % [
-		str(out.get("name", "")), str(incoming.get("name", ""))], 4000)
+	set_status(UiText.t("plan.status.planned_sub", {
+		"out": UiText.ltr_isolate(str(out.get("name", ""))),
+		"in": UiText.ltr_isolate(str(incoming.get("name", ""))),
+	}), 4000)
 	_refresh_panel(panel)
 
 
@@ -3694,7 +3808,7 @@ func _plan_apply_scheme(panel: Dictionary, scheme_index: int) -> void:
 	_plan_positions[team_id] = overrides
 	_plan_scheme[team_id] = scheme_index
 	_plan_mark_edited()
-	set_status("Scheme applied")
+	set_status(UiText.t("plan.status.scheme_applied"))
 	_refresh_panel(panel)
 
 
@@ -3704,7 +3818,7 @@ func _plan_assign_role(panel: Dictionary, role: int, player_id: int) -> void:
 	roles[role] = player_id
 	_plan_roles[team_id] = roles
 	_plan_mark_edited()
-	set_status("Role assigned")
+	set_status(UiText.t("plan.status.role_assigned"))
 	_refresh_panel(panel)
 
 
@@ -3723,7 +3837,7 @@ func _plan_player_at(pos: Dictionary, position: Vector2) -> int:
 
 func _flush_plan_commit(team_id: int) -> bool:
 	if runtime == null or not runtime.has_method("net_commit_plan"):
-		set_status("Could not commit the plan")
+		set_status(UiText.t("plan.status.commit_failed"))
 		return false
 	var panel: Dictionary = {}
 	for candidate in _panels:
@@ -3740,13 +3854,14 @@ func _flush_plan_commit(team_id: int) -> bool:
 	var leaving: Array = _plan_departures(panel)
 	var arriving: Array = _plan_arrivals(panel)
 	if leaving.size() != arriving.size():
-		set_status("Could not commit the plan")
+		set_status(UiText.t("plan.status.commit_failed"))
 		return false
 	var team_data: Dictionary = panel.get("team_data", {})
 	var applied := int(team_data.get("substitutions", 0))
 	var limit := int(team_data.get("max_substitutions", 5))
 	if applied + leaving.size() > limit:
-		set_status("Too many substitutions: %d/%d" % [applied + leaving.size(), limit])
+		set_status(UiText.t("plan.status.too_many_subs",
+			{"used": applied + leaving.size(), "max": limit}))
 		return false
 	var ops: PackedInt32Array = PackedInt32Array()
 	# Cancel the host's queued subs; the net result is queued again below.
@@ -3836,10 +3951,10 @@ func _flush_plan_commit(team_id: int) -> bool:
 	if ops.is_empty():
 		return true
 	if ops.size() / 3 > 256:
-		set_status("Plan is too large; simplify the changes")
+		set_status(UiText.t("plan.status.plan_too_large"))
 		return false
 	if not bool(runtime.net_commit_plan(team_id, ops)):
-		set_status("Could not commit the plan")
+		set_status(UiText.t("plan.status.commit_failed"))
 		return false
 	return true
 
@@ -3859,8 +3974,10 @@ func _swap_bench_order(panel: Dictionary, first: Dictionary, second: Dictionary)
 	order[second_position] = swap
 	panel["bench_order"] = order
 	_plan_mark_edited()
-	set_status("Bench order: %s <-> %s" % [
-		str(first.get("name", "")), str(second.get("name", ""))], 4000)
+	set_status(UiText.t("plan.status.bench_order", {
+		"a": UiText.ltr_isolate(str(first.get("name", ""))),
+		"b": UiText.ltr_isolate(str(second.get("name", ""))),
+	}), 4000)
 	_refresh_panel(panel)
 
 
@@ -3878,9 +3995,9 @@ func _lineup_swap(panel: Dictionary, first: Dictionary, second: Dictionary) -> v
 				net.net_action("planswap", team_id, first_id, second_id)
 		lineup_changed.emit()
 		_refresh_panel(panel)
-		set_status("Lineup updated")
+		set_status(UiText.t("plan.status.lineup_updated"))
 	else:
-		set_status(lineup.error if not lineup.error.is_empty() else "Swap failed")
+		set_status(lineup.error if not lineup.error.is_empty() else UiText.t("plan.status.swap_failed"))
 		_refresh_panel(panel)
 
 
@@ -3905,13 +4022,13 @@ func _commit_scheme(panel: Dictionary) -> void:
 		formation_id = str(item.get("id", ""))
 		panel["committed_scheme"] = scheme_index
 		lineup_changed.emit()
-		set_status("%s applied" % _formation_label(scheme_index), 3000)
+		set_status(UiText.t("plan.status.formation_applied", {"name": _formation_label(scheme_index)}), 3000)
 		_refresh_panel(panel)
 		return
 	if mode == "prematch":
 		var lineup: MatchLineup = _lineups.get(team_id)
 		if lineup == null or not lineup.apply_scheme(scheme_index):
-			set_status("Could not apply the scheme")
+			set_status(UiText.t("plan.status.scheme_failed"))
 			return
 		if network_mode:
 			var net = _network_runtime()
@@ -3925,7 +4042,8 @@ func _commit_scheme(panel: Dictionary) -> void:
 	else:
 		_apply_demo_scheme(team_id, scheme_index)
 	panel["committed_scheme"] = scheme_index
-	set_status("%s applied" % TacticalSchemes.scheme_name(scheme_index), 3000)
+	set_status(UiText.t("plan.status.formation_applied",
+		{"name": TacticalSchemes.scheme_name(scheme_index)}), 3000)
 	_refresh_panel(panel)
 
 
@@ -3997,7 +4115,7 @@ func _start_role_picking(panel: Dictionary) -> void:
 		target = int(pitch_entries[0]) if not pitch_entries.is_empty() else -1
 	panel["cursor"] = target
 	_refresh_panel(panel)
-	set_status("Pick a player for %s - A: assign, B: cancel" % TEAM_ROLE_ROWS[int(panel["role_cursor"])]["name"])
+	set_status(UiText.t("plan.status.pick_role", {"role": _role_title(int(panel["role_cursor"]))}))
 
 
 func _confirm_role_pick(panel: Dictionary) -> void:
@@ -4008,7 +4126,7 @@ func _confirm_role_pick(panel: Dictionary) -> void:
 	var entries: Array = panel["entries"]
 	var cursor := int(panel["cursor"])
 	if cursor < 0 or cursor >= entries.size() or not bool(entries[cursor].get("active", false)):
-		set_status("Pick a player on the pitch")
+		set_status(UiText.t("plan.status.pick_on_pitch"))
 		return
 	var role := int(TEAM_ROLE_ROWS[int(panel["role_picking_index"])]["role"])
 	var entry: Dictionary = entries[cursor]
@@ -4019,7 +4137,7 @@ func _confirm_role_pick(panel: Dictionary) -> void:
 			return
 		var slot := lineup.slot_for_player(int(entry.get("id", -1)))
 		if slot < 0 or not lineup.set_role(role, slot):
-			set_status("Could not assign the role")
+			set_status(UiText.t("plan.status.role_failed"))
 			return
 		if network_mode:
 			var net = _network_runtime()
@@ -4036,8 +4154,10 @@ func _confirm_role_pick(panel: Dictionary) -> void:
 		if role >= 0 and role < roles.size():
 			roles[role] = int(entry.get("slot", 0))
 	panel["role_picking"] = false
-	set_status("%s: %s" % [TEAM_ROLE_ROWS[int(panel["role_picking_index"])]["name"],
-		str(entry.get("name", ""))], 3500)
+	set_status(UiText.t("plan.status.role_set", {
+		"role": _role_title(int(panel["role_picking_index"])),
+		"player": UiText.ltr_isolate(str(entry.get("name", ""))),
+	}), 3500)
 	_refresh_panel(panel)
 
 
@@ -4073,7 +4193,7 @@ func _role_player_id(panel: Dictionary, role: int) -> int:
 
 func _ready_panel(panel: Dictionary) -> void:
 	if not _plan_synced:
-		set_status("Syncing plan...")
+		set_status(UiText.t("plan.status.syncing"))
 		return
 	if not bool(panel["editable"]) or bool(panel["ready"]):
 		return

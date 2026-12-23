@@ -4,14 +4,14 @@ extends Node
 # overlay. The phase break is not drawn here: it reuses the design-system pause
 # screen (GpfPauseMenu.open_break). The end-of-match screens live in GpfMatchOver.
 
-const SET_PIECE_NAMES := [
+const SET_PIECE_KEYS := [
 	"",
-	"KICKOFF",
-	"GOAL KICK",
-	"FREE KICK",
-	"CORNER",
-	"THROW-IN",
-	"PENALTY",
+	"match.set_piece.kickoff",
+	"match.set_piece.goal_kick",
+	"match.set_piece.free_kick",
+	"match.set_piece.corner",
+	"match.set_piece.throw_in",
+	"match.set_piece.penalty",
 ]
 
 const TV_LOGO := "res://assets/gpf/media/menu/tvlogo.png"
@@ -55,6 +55,8 @@ var _runtime: Node
 var _replay_mode := false
 var _chrome_visible := true
 var net_client := false
+var _last_snap: Dictionary = {}
+var _last_display_id := -1
 
 
 func setup(runtime: Node) -> void:
@@ -112,6 +114,8 @@ func apply_snapshot(snap: Dictionary, display_player_id: int = -1,
 
 func update(snap: Dictionary, display_player_id: int, actor_count: int,
 		stadium_camera: bool, lighting_name: String) -> void:
+	_last_snap = snap
+	_last_display_id = display_player_id
 	_sync_taker_ui(snap, display_player_id)
 	_sync_substitution_notice(snap)
 	_sync_spam_message(snap)
@@ -244,6 +248,26 @@ func _apply_package_to_overlays() -> void:
 		substitution_stack.set_crests(
 			UiAssets.package_crest(_package.get("home", {})),
 			UiAssets.package_crest(_package.get("away", {})))
+
+
+func _apply_locale() -> void:
+	if scoreboard != null:
+		scoreboard._apply_locale()
+	if event_banner != null:
+		event_banner._apply_locale()
+	if kickoff_banner != null:
+		if kickoff_banner.is_presented():
+			kickoff_banner.set_match(_last_score0, _last_score1,
+				_team_events(0), _team_events(1))
+		kickoff_banner._apply_locale()
+	if set_piece_hints != null:
+		if not _last_snap.is_empty():
+			_sync_taker_ui(_last_snap, _last_display_id)
+		set_piece_hints._apply_locale()
+	if substitution_stack != null:
+		substitution_stack._apply_locale()
+	if taker_menu != null:
+		taker_menu._apply_locale()
 
 
 func reset() -> void:
@@ -535,21 +559,21 @@ func _sync_taker_ui(snap: Dictionary, display_player_id: int) -> void:
 		if bool(snap.get("set_piece_local_taker", false)) \
 				and (taker_menu == null or not taker_menu.is_open()):
 			rows.append({"key": "Select" if _taker_owner_kind(snap) == "gamepad" else "Tab",
-				"label": "change taker"})
+				"label": UiText.t("match.hint.change_taker")})
 		if role == 2:
-			rows.append({"key": "Arrows", "label": "dive"})
+			rows.append({"key": UiText.t("match.key.arrows"), "label": UiText.t("match.hint.dive")})
 		elif role == 1:
 			var keys := _action_keys(snap)
 			if piece == 6:
-				rows.append({"key": keys["shot"], "label": "shot"})
+				rows.append({"key": keys["shot"], "label": UiText.t("match.hint.shot")})
 			else:
-				rows.append({"key": keys["pass"], "label": "pass"})
-				rows.append({"key": keys["shot"], "label": "shot"})
-				rows.append({"key": keys["cross"], "label": "cross"})
+				rows.append({"key": keys["pass"], "label": UiText.t("match.hint.pass")})
+				rows.append({"key": keys["shot"], "label": UiText.t("match.hint.shot")})
+				rows.append({"key": keys["cross"], "label": UiText.t("match.hint.cross")})
 		elif piece == 6:
 			var human_team := _human_team_of(snap, display_player_id)
 			if human_team >= 0 and int(snap.get("referee_team", -1)) != human_team:
-				rows.append({"key": "Arrows", "label": "dive"})
+				rows.append({"key": UiText.t("match.key.arrows"), "label": UiText.t("match.hint.dive")})
 	set_piece_hints.set_hints(rows)
 	set_piece_hints.visible = not rows.is_empty()
 
@@ -798,7 +822,9 @@ func _team_events(team: int) -> Array[Dictionary]:
 		if int(entry.get("team", -1)) == team:
 			var name := String(entry.get("name", ""))
 			if bool(entry.get("own_goal", false)):
-				name = (name + " (OG)") if not name.is_empty() else "OWN GOAL"
+				name = UiText.t("match.banner.own_goal_scorer",
+					{"player": UiText.ltr_isolate(name)}) if not name.is_empty() \
+					else UiText.t("match.banner.own_goal")
 			events.append({"minute": int(entry["minute"]),
 				"name": name, "card": false})
 	for entry in _card_log:
@@ -816,43 +842,43 @@ func _player_name(player_id: int) -> String:
 
 func _status_text(snap: Dictionary, display_player_id: int) -> String:
 	if bool(snap.get("shootout_active", false)):
-		return "SHOOTOUT"
+		return UiText.t("match.status.shootout")
 	if bool(snap.get("game_over", false)):
-		return "MATCH OVER"
+		return UiText.t("match.status.match_over")
 	if bool(snap.get("paused", false)):
-		return "PAUSED"
+		return UiText.t("match.status.paused")
 	if bool(snap.get("goal_scored", false)):
-		return "GOAL — restart"
+		return UiText.t("match.status.goal_restart")
 	var piece := int(snap.get("referee_set_piece", 0))
 	var role := int(snap.get("set_piece_role", 0))
 	if bool(snap.get("in_set_piece", false)):
 		var human_team := _human_team_of(snap, display_player_id)
 		if piece == 6 and human_team >= 0 \
 				and int(snap.get("referee_team", -1)) != human_team:
-			return "PENALTY - keeper: arrows to dive"
+			return UiText.t("match.status.penalty_keeper")
 		if role == 2:
-			return "PENALTY - keeper: arrows to dive"
+			return UiText.t("match.status.penalty_keeper")
 		var piece_name := _set_piece_name(piece)
 		if piece_name == "":
 			piece_name = _set_piece_name(int(snap.get("set_piece_type", 0)))
 		if piece_name == "":
-			piece_name = "SET PIECE"
+			piece_name = UiText.t("match.set_piece.generic")
 		var taker := int(snap.get("referee_taker", -1))
 		if taker < 0:
 			taker = int(snap.get("set_piece_taker", -1))
 		if role == 1:
 			if piece == 6:
-				return "PENALTY - arrows aim, D shot"
+				return UiText.t("match.status.penalty_taker")
 			if piece == 2 or piece == 3 or piece == 4:
-				return "%s - arrows aim, S/D kick" % piece_name
+				return UiText.t("match.status.set_piece_aim", {"piece": piece_name})
 		if taker == display_player_id or bool(snap.get("set_piece_human_taker", false)):
-			return "%s - S pass / D shot" % piece_name
-		return "%s - waiting" % piece_name
+			return UiText.t("match.status.set_piece_kick", {"piece": piece_name})
+		return UiText.t("match.status.set_piece_waiting", {"piece": piece_name})
 	if bool(snap.get("referee_active", false)) and piece != 0:
-		return "%s — setup" % _set_piece_name(piece)
+		return UiText.t("match.status.set_piece_setup", {"piece": _set_piece_name(piece)})
 	if bool(snap.get("in_play", false)):
-		return "LIVE"
-	return "PRE-MATCH"
+		return UiText.t("match.status.live")
+	return UiText.t("match.status.pre_match")
 
 
 func _format_clock(milliseconds: int) -> String:
@@ -861,8 +887,8 @@ func _format_clock(milliseconds: int) -> String:
 
 
 func _set_piece_name(piece: int) -> String:
-	if piece > 0 and piece < SET_PIECE_NAMES.size():
-		return SET_PIECE_NAMES[piece]
+	if piece > 0 and piece < SET_PIECE_KEYS.size():
+		return UiText.t(SET_PIECE_KEYS[piece])
 	return ""
 
 

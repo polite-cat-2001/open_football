@@ -44,6 +44,40 @@ var _data: Dictionary = {}
 func _ready() -> void:
 	_build_once()
 	_connect_viewport()
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and not ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.connect(_on_locale_changed)
+
+
+func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if not _built:
+		return
+	var specs := _tile_specs()
+	for index in mini(_tiles.size(), specs.size()):
+		var spec: Dictionary = specs[index]
+		_tiles[index].set_page(_spec_title(spec), String(spec.get("glyph", "")),
+			_spec_chip(spec))
+	var info := _info_spec()
+	info_tile.set_page(_spec_title(info), String(info.get("glyph", "")),
+		_spec_chip(info))
+	_apply_online()
+	if not _data.is_empty():
+		set_match_data(_data)
+	elif scoreboard != null:
+		scoreboard._apply_locale()
+	_apply_hints()
 
 
 # Bind lazily: the match carrier (and headless checks) may add and open this
@@ -123,24 +157,34 @@ func _build_once() -> void:
 	visible = false
 
 
+func _spec_title(spec: Dictionary) -> String:
+	var key := String(spec.get("title_key", ""))
+	return UiText.t(key) if not key.is_empty() else String(spec.get("title", ""))
+
+
+func _spec_chip(spec: Dictionary) -> String:
+	var key := String(spec.get("chip_key", ""))
+	return UiText.t(key) if not key.is_empty() else String(spec.get("chip", ""))
+
+
 func _make_tile(spec: Dictionary) -> BentoTile:
 	var tile := BentoTile.new()
-	tile.title = String(spec.get("title", ""))
+	tile.title = _spec_title(spec)
 	tile.glyph_name = String(spec.get("glyph", ""))
-	tile.chip = String(spec.get("chip", ""))
+	tile.chip = _spec_chip(spec)
 	tile.disabled = bool(spec.get("disabled", false))
 	return tile
 
 
 # Subclass contract: four tiles, row-major, each
-# {name, id, title, glyph, chip, disabled}.
+# {name, id, title_key, glyph, chip_key, disabled}.
 func _tile_specs() -> Array:
 	return []
 
 
 # Right-hand informational tile (SOON placeholder).
 func _info_spec() -> Dictionary:
-	return {"title": "MATCH INFO", "glyph": "tactics", "chip": "SOON"}
+	return {"title_key": "result.match_info", "glyph": "tactics", "chip_key": "common.soon"}
 
 
 func _on_tile_pressed(id: String) -> void:
@@ -155,7 +199,8 @@ func set_match_data(data: Dictionary) -> void:
 	var away: Dictionary = data.get("away", {})
 	meta.text = String(data.get("meta", "")).to_upper()
 	scoreboard.setup(home, away, int(data.get("score0", 0)),
-		int(data.get("score1", 0)), "FULL TIME", String(data.get("caption", "")))
+		int(data.get("score1", 0)), UiText.t("result.full_time"),
+		String(data.get("caption", "")))
 
 
 func set_online(value: bool) -> void:
@@ -295,8 +340,8 @@ func _layout() -> void:
 func _apply_hints() -> void:
 	var gamepad := _nav != null and bool(_nav.using_gamepad())
 	hints.setup([
-		{"keys": ["D-PAD"] if gamepad else ["←", "↑", "↓", "→"], "label": "move"},
-		{"keys": ["A"] if gamepad else ["ENTER"], "label": "select"},
+		{"keys": ["D-PAD"] if gamepad else ["←", "↑", "↓", "→"], "label": UiText.t("hints.move")},
+		{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.select")},
 	])
 
 

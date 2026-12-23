@@ -58,7 +58,8 @@ func setup(data: Dictionary) -> void:
 
 	_count.text = "%d / %d" % [_kit_index + 1, _kits.size()] if not _kits.is_empty() else "—"
 	var kit := _current_kit()
-	_name.text = str(kit.get("label", "—")).to_upper() if not kit.is_empty() else "—"
+	_name.text = _kit_label(kit)
+	_ready_label.text = UiText.t("common.ready")
 	_carousel_3d.set_kits(_kits, _kit_index, int(data.get("move_delta", 0)))
 	_build_dots()
 	_apply_mode()
@@ -181,7 +182,7 @@ func _ensure_built() -> void:
 	_foot.add_child(_dots)
 	_ready_label = _label("Ready", &"KitReady", HORIZONTAL_ALIGNMENT_CENTER)
 	_ready_label.name = "Ready"
-	_ready_label.text = "READY!"
+	_ready_label.text = UiText.t("common.ready")
 	_ready_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_foot.add_child(_ready_label)
 
@@ -363,3 +364,12 @@ func _layout() -> void:
 func _entry_name(entry: Dictionary) -> String:
 	var name := str(entry.get("name", "")).strip_edges()
 	return name.to_upper() if not name.is_empty() else "—"
+
+
+func _kit_label(kit: Dictionary) -> String:
+	if kit.is_empty():
+		return "—"
+	var id := str(kit.get("id", "")).strip_edges()
+	if id in ["main", "white", "black", "reserve"]:
+		return UiText.upper(UiText.t("kits.slot." + id))
+	return UiText.upper(str(kit.get("label", "—")))

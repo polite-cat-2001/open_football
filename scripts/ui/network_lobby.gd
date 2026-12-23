@@ -31,10 +31,12 @@ var _last_revision := -1
 var _input_device := {"kind": "keyboard", "device": 0}
 var _catalog_error := false
 var _status := ""
+var _status_key := ""
 var _status_error := false
 var _leaving := false
 var _last_signature := ""
 var _back_status := ""
+var _back_status_key := ""
 
 
 func _ready() -> void:
@@ -46,10 +48,20 @@ func _ready() -> void:
 	view.side_cancel_requested.connect(_on_side_cancel)
 	view.back_requested.connect(_request_back)
 	view.retry_requested.connect(_reload)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	_setup_back_vote()
 	_load_catalog()
 	_poll_lobby()
 	set_process(true)
+
+
+func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 
 
 func _setup_back_vote() -> void:
@@ -104,7 +116,8 @@ func _load_catalog() -> void:
 	_build_country_entries()
 	if country_entries.is_empty():
 		_catalog_error = true
-		_status = "No teams in the database."
+		_status_key = "teams.err.no_teams"
+		_status = UiText.t(_status_key)
 		_clear_entries()
 		_refresh()
 
@@ -415,7 +428,7 @@ func _update_owners(lobby: Dictionary) -> void:
 			continue
 		var owner := str(player.get("name", ""))
 		if int(player.get("id", -1)) == _local_id:
-			owner = "YOU  " + owner
+			owner = UiText.t("sides.you_name", {"name": UiText.ltr_isolate(owner)})
 		owners[side] = {"name": owner}
 	for side in sides:
 		var index := int(side["side"])
@@ -473,7 +486,7 @@ func _build_state() -> Dictionary:
 			rating = catalog.load_team_rating(int(str(team.get("id", "0"))))
 		side_states.append({
 			"side": int(side["side"]),
-			"label": "HOME" if int(side["side"]) == 0 else "AWAY",
+			"label": UiText.t("common.home") if int(side["side"]) == 0 else UiText.t("common.away"),
 			"owner": str(side.get("owner", "")),
 			"ready": bool(side["ready"]),
 			"live": bool(side["live"]),
@@ -530,6 +543,7 @@ func _on_side_move(side: int, field: String, delta: int, input: Dictionary) -> v
 				return
 			model["team_index"] = posmod(int(model["team_index"]) + delta, teams.size())
 	_status = ""
+	_status_key = ""
 	_status_error = false
 	_send_selection(side, field)
 	_refresh()
@@ -575,13 +589,16 @@ func _on_side_confirm(side: int, input: Dictionary) -> void:
 		return
 	var team := _team_entry(model)
 	if team.is_empty():
-		_set_status("Choose a team.", true)
+		_status_key = "teams.err.choose_team"
+		_set_status(UiText.t(_status_key), true)
 		return
 	if not catalog.can_field_eleven(int(str(team.get("id", "0")))):
-		_set_status("This team cannot field 11 players.", true)
+		_status_key = "teams.err.cannot_field_11"
+		_set_status(UiText.t(_status_key), true)
 		return
 	model["ready"] = true
 	_status = ""
+	_status_key = ""
 	_status_error = false
 	NET_SHELL.action(get_tree(), "set_team_ready", side, 1, 0)
 	_refresh()
@@ -596,6 +613,7 @@ func _on_side_cancel(side: int, input: Dictionary) -> void:
 	if bool(model["ready"]):
 		model["ready"] = false
 		_status = ""
+		_status_key = ""
 		_status_error = false
 		NET_SHELL.action(get_tree(), "set_team_ready", side, 0, 0)
 		_refresh()
@@ -606,17 +624,21 @@ func _on_side_cancel(side: int, input: Dictionary) -> void:
 func _enter_kits(lobby: Dictionary) -> void:
 	var ids: Array = lobby.get("team_ids", [])
 	if ids.size() != 2 or int(ids[0]) <= 0 or int(ids[1]) <= 0:
-		_set_status("Choose both teams.", true)
+		_status_key = "teams.err.choose_both"
+		_set_status(UiText.t(_status_key), true)
 		return
 	var home := catalog.team_by_id(int(ids[0]))
 	var away := catalog.team_by_id(int(ids[1]))
 	if home.is_empty() or away.is_empty():
-		_set_status("One of the chosen teams is missing from the database.", true)
+		_status_key = "teams.err.missing_team"
+		_set_status(UiText.t(_status_key), true)
 		return
 	if not catalog.can_field_eleven(int(ids[0])) or not catalog.can_field_eleven(int(ids[1])):
-		_set_status("One of the chosen teams cannot field 11 players.", true)
+		_status_key = "teams.err.one_cannot_field_11"
+		_set_status(UiText.t(_status_key), true)
 		return
 	_status = ""
+	_status_key = ""
 	_status_error = false
 	ShellState.set_teams(home, away)
 	if _leaving:
@@ -645,12 +667,30 @@ func _on_back_agreed(action: int) -> void:
 	if action == NetworkBackVote.VOTE_LEAVE_SESSION:
 		_leave_session()
 	else:
-		_back_status = "GOING BACK TO SIDE SELECT..."
+		_back_status_key = "net.back.to_sides"
+		_back_status = UiText.t(_back_status_key)
 		_refresh()
 
 
 func _on_back_status(status: String) -> void:
+	_back_status_key = ""
 	_back_status = status
+	_refresh()
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if not _status_key.is_empty():
+		_status = UiText.t(_status_key)
+	if not _back_status_key.is_empty():
+		_back_status = UiText.t(_back_status_key)
+	var info := NET_SHELL.lobby(get_tree())
+	if not info.is_empty():
+		_update_owners(info.get("lobby", {}))
+	_last_signature = ""
 	_refresh()
 
 

@@ -90,6 +90,10 @@ func set_cards(new_red0: int, new_red1: int) -> void:
 	queue_redraw()
 
 
+func _apply_locale() -> void:
+	queue_redraw()
+
+
 func _draw() -> void:
 	draw_style_box(_plate, Rect2(0.0, 0.0, size.x, PLATE_H))
 	_draw_cards(red_cards0, true)
@@ -100,7 +104,7 @@ func _draw() -> void:
 	_draw_code(home_code, x)
 	x += CODE_W + GAP
 	draw_string(_score_font, Vector2(x, _baseline(_score_font, SCORE_SIZE)),
-		"%d - %d" % [score0, score1], HORIZONTAL_ALIGNMENT_CENTER, SCORE_W,
+		UiText.ltr_isolate("%d - %d" % [score0, score1]), HORIZONTAL_ALIGNMENT_CENTER, SCORE_W,
 		SCORE_SIZE, UiTokens.FOCUS_INK)
 	x += SCORE_W + GAP
 	_draw_code(away_code, x)

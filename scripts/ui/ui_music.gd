@@ -42,6 +42,7 @@ var _pill: PanelContainer
 var _pill_label: Label
 var _pill_hint: HBoxContainer
 var _pill_hint_label: Label
+var _pill_caption: Label
 var _pill_token := 0
 var _pill_tween: Tween
 
@@ -57,6 +58,10 @@ func _ready() -> void:
 	var nav := get_node_or_null("/root/UiNav")
 	if nav != null and not nav.device_changed.is_connected(_on_device_changed):
 		nav.device_changed.connect(_on_device_changed)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and not ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	_player = AudioStreamPlayer.new()
 	_player.name = "Player"
 	add_child(_player)
@@ -426,15 +431,15 @@ func _build_pill() -> void:
 	_pill_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cap.add_child(_pill_hint_label)
 
-	var caption := Label.new()
-	caption.name = "Caption"
-	caption.text = "NEXT"
-	caption.add_theme_font_override("font", UiTheme.barlow(600))
-	caption.add_theme_font_size_override("font_size", 11)
-	caption.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.55))
-	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pill_hint.add_child(caption)
+	_pill_caption = Label.new()
+	_pill_caption.name = "Caption"
+	_pill_caption.text = UiText.t("hints.next")
+	_pill_caption.add_theme_font_override("font", UiTheme.barlow(600))
+	_pill_caption.add_theme_font_size_override("font_size", 11)
+	_pill_caption.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.55))
+	_pill_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_pill_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pill_hint.add_child(_pill_caption)
 
 	get_viewport().size_changed.connect(_layout_pill)
 	_layout_pill()
@@ -478,6 +483,20 @@ func _on_device_changed(gamepad: bool) -> void:
 	_pill_hint_label.text = "Y" if gamepad else "N"
 	if _pill != null and _pill.visible:
 		_layout_pill()
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	if _pill_caption != null:
+		_pill_caption.text = UiText.t("hints.next")
+	if _pill != null and _pill.visible:
+		_layout_pill()
+
+
+func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 
 
 func _hint_key() -> String:

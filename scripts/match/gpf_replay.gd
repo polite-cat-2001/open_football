@@ -170,6 +170,13 @@ func _apply_frame(frame: Dictionary) -> void:
 	_goal_nets.apply_positions(frame.get("net_positions", []))
 
 
+func _apply_locale() -> void:
+	if replay_banner != null:
+		replay_banner.text = UiText.t("match.replay.banner")
+	if replay_hint != null:
+		replay_hint.text = UiText.t("match.replay.skip_hint")
+
+
 func _build_ui() -> void:
 	replay_layer = CanvasLayer.new()
 	replay_layer.name = "ReplayOverlay"
@@ -177,7 +184,7 @@ func _build_ui() -> void:
 	add_child(replay_layer)
 	replay_banner = Label.new()
 	replay_banner.name = "ReplayBanner"
-	replay_banner.text = "REPLAY"
+	replay_banner.text = UiText.t("match.replay.banner")
 	replay_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	replay_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	replay_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -190,7 +197,7 @@ func _build_ui() -> void:
 	replay_layer.add_child(replay_banner)
 	replay_hint = Label.new()
 	replay_hint.name = "ReplayHint"
-	replay_hint.text = "SPACE / ESC — skip"
+	replay_hint.text = UiText.t("match.replay.skip_hint")
 	replay_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	replay_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	replay_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH

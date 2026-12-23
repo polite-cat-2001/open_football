@@ -13,7 +13,11 @@ const PHASE_OUTCOME_HOLD := 4
 const PHASE_DECISIVE_CELEBRATION := 5
 const PHASE_FINISHED := 6
 const PHASE_TRANSITION := 7
-const OUTCOME_TEXT := {1: "GOAL", 2: "SAVE", 3: "MISS"}
+const OUTCOME_KEYS := {
+	1: "shootout.outcome.goal",
+	2: "shootout.outcome.save",
+	3: "shootout.outcome.miss",
+}
 const DOTS_POS := Vector2(24.0, 14.0 + MatchScoreboard.PLATE_H + 8.0)
 const BANNER_TIME := 1.2
 const FADE_TIME := 0.3
@@ -27,6 +31,7 @@ var shootout_fade_tween: Tween
 var shootout_outcome_counter := 0
 var shootout_last_phase := -1
 var shootout_banner_left := 0.0
+var _last_outcome := 0
 
 
 func setup() -> void:
@@ -39,10 +44,16 @@ func set_scoreboard(board: MatchScoreboard) -> void:
 	scoreboard = board
 
 
+func _apply_locale() -> void:
+	if shootout_banner != null and shootout_banner.visible and OUTCOME_KEYS.has(_last_outcome):
+		shootout_banner.text = UiText.t(String(OUTCOME_KEYS[_last_outcome]))
+
+
 func reset() -> void:
 	shootout_outcome_counter = 0
 	shootout_last_phase = -1
 	shootout_banner_left = 0.0
+	_last_outcome = 0
 	if shootout_layer != null:
 		shootout_layer.visible = false
 	if shootout_banner != null:
@@ -74,9 +85,10 @@ func update(snap: Dictionary, delta: float) -> void:
 	var counter := int(snap.get("shootout_outcome_counter", 0))
 	if counter != shootout_outcome_counter:
 		shootout_outcome_counter = counter
-		var text: String = OUTCOME_TEXT.get(int(snap.get("shootout_outcome", 0)), "")
-		if text != "":
-			shootout_banner.text = text
+		_last_outcome = int(snap.get("shootout_outcome", 0))
+		var key: String = String(OUTCOME_KEYS.get(_last_outcome, ""))
+		if not key.is_empty():
+			shootout_banner.text = UiText.t(key)
 			shootout_banner.visible = true
 			shootout_banner_left = BANNER_TIME
 	if shootout_banner_left > 0.0:

@@ -29,6 +29,8 @@ var _input_mode := "devices"
 var _show_names := false
 var _row_layout := "stack"
 var _back_label := "back"
+var _title_key := "sides.title"
+var _custom_title := ""
 var _body_height := 0.0
 
 
@@ -47,11 +49,21 @@ func _ready() -> void:
 		_ui_nav.device_changed.connect(_on_device_changed)
 	status_label = hints.status_label
 	legend = hints.legend
-	hints.setup(_keyboard_hints())
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
+	_apply_locale()
 	theme_changed.connect(_layout)
 	resized.connect(_layout)
 	get_viewport().size_changed.connect(_layout)
 	_layout()
+
+
+func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 
 
 func setup(new_rows: Array, options: Dictionary = {}) -> void:
@@ -59,16 +71,21 @@ func setup(new_rows: Array, options: Dictionary = {}) -> void:
 	_show_names = bool(options.get("show_names", _show_names))
 	_row_layout = str(options.get("row_layout", _row_layout))
 	_back_label = str(options.get("back_label", _back_label))
-	set_title(str(options.get("title", "SIDE SELECT")))
+	if options.has("title_key"):
+		_title_key = str(options["title_key"])
+		_custom_title = ""
+	elif options.has("title") and str(options["title"]) != "SIDE SELECT":
+		_title_key = ""
+		_custom_title = str(options["title"])
+	else:
+		_title_key = "sides.title"
+		_custom_title = ""
+	_apply_locale()
 	overlay_mode = bool(options.get("overlay", overlay_mode))
 	_apply_overlay_mode()
 	set_status(
 		str(options.get("status", "")),
 		bool(options.get("status_error", false))
-	)
-	hints.setup(
-		_gamepad_hints() if _ui_nav != null and _ui_nav.using_gamepad()
-		else _keyboard_hints()
 	)
 	apply_rows(new_rows)
 	_layout()
@@ -121,7 +138,7 @@ func apply_rows(new_rows: Array) -> void:
 		_place_ready_badge(node, side)
 		var name := str(row.get("name", ""))
 		if bool(row.get("local", false)) and not name.is_empty():
-			name = "YOU  " + name
+			name = UiText.t("sides.you_name", {"name": UiText.ltr_isolate(name)})
 		(node["name_label"] as Label).text = name
 
 	_update_row_geometry()
@@ -547,19 +564,57 @@ func _on_device_changed(gamepad: bool) -> void:
 	hints.setup(_gamepad_hints() if gamepad else _keyboard_hints())
 
 
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if title_label != null:
+		title_label.text = UiText.t(_title_key) if not _title_key.is_empty() else _custom_title
+	if home_label != null:
+		home_label.text = UiText.t("common.home")
+	if away_label != null:
+		away_label.text = UiText.t("common.away")
+	for i in _rows.size():
+		var row: Dictionary = _rows[i]
+		var id := str(row.get("id", "row:%d" % i))
+		var node: Dictionary = _row_nodes.get(id, {})
+		if node.is_empty():
+			continue
+		var name := str(row.get("name", ""))
+		if bool(row.get("local", false)) and not name.is_empty():
+			name = UiText.t("sides.you_name", {"name": UiText.ltr_isolate(name)})
+		(node["name_label"] as Label).text = name
+	if hints != null:
+		hints.setup(
+			_gamepad_hints() if _ui_nav != null and _ui_nav.using_gamepad()
+			else _keyboard_hints()
+		)
+
+
+func _localized_back_label() -> String:
+	match _back_label:
+		"leave":
+			return UiText.t("hints.leave")
+		"back":
+			return UiText.t("hints.back")
+		_:
+			return _back_label
+
+
 func _keyboard_hints() -> Array:
 	return [
-		{"keys": ["←", "→"], "label": "move"},
-		{"keys": ["ENTER"], "label": "ready"},
-		{"keys": ["ESC"], "label": _back_label},
+		{"keys": ["←", "→"], "label": UiText.t("hints.move")},
+		{"keys": ["ENTER"], "label": UiText.t("hints.ready")},
+		{"keys": ["ESC"], "label": _localized_back_label()},
 	]
 
 
 func _gamepad_hints() -> Array:
 	return [
-		{"keys": ["D-PAD"], "label": "move"},
-		{"keys": ["A"], "label": "ready"},
-		{"keys": ["B"], "label": _back_label},
+		{"keys": ["D-PAD"], "label": UiText.t("hints.move")},
+		{"keys": ["A"], "label": UiText.t("hints.ready")},
+		{"keys": ["B"], "label": _localized_back_label()},
 	]
 
 

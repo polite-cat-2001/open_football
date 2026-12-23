@@ -207,10 +207,17 @@ func _ready() -> void:
 	var nav := get_node_or_null("/root/UiNav")
 	if nav != null and nav.has_signal("device_changed"):
 		nav.connect("device_changed", _on_device_changed)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	visible = false
 
 
 func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	# Join any background WorkerThreadPool job and close the GDExtension SQLite
 	# handles held by global/session catalogs before engine/extension teardown runs.
 	if CareerSession.catalog != null:
@@ -476,12 +483,16 @@ func _on_device_changed(_gamepad: bool) -> void:
 	_refresh_cancel_text()
 
 
+func _on_locale_changed(_lang_id: String) -> void:
+	_refresh_cancel_text()
+
+
 func _refresh_cancel_text() -> void:
 	if _cancel_label == null:
 		return
 	var nav := get_node_or_null("/root/UiNav")
 	var gamepad := nav != null and bool(nav.call("using_gamepad"))
-	_cancel_label.text = "B · CANCEL" if gamepad else "ESC · CANCEL"
+	_cancel_label.text = UiText.t("hints.busy_cancel", {"key": "B" if gamepad else "ESC"})
 
 
 func _update_cancel_hint() -> void:

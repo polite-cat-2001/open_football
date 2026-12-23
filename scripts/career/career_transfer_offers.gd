@@ -28,7 +28,8 @@ static func proposal(career: Career, catalog: TeamCatalog, player_id,
 		return {"fee": 0, "loan_fee": 0, "wage_share": 0, "buyout": false,
 			"buyout_allowed": false, "release_clause": 0, "market_value": 0,
 			"balance": _balance(career), "can_submit": false,
-			"reason": "player not found"}
+			"reason": "player not found", "reason_key": "career.err.player_not_found",
+			"reason_params": {}}
 	var clause := int(player.get("release_clause", 0))
 	var market := int(player.get("market_value", 0))
 	var value := market if market > 0 else (clause if clause > 0 else 1000000)
@@ -36,14 +37,20 @@ static func proposal(career: Career, catalog: TeamCatalog, player_id,
 	var loan_fee := maxi(10000, python_round(float(value) * 0.05 / 10000.0) * 10000)
 	var can_submit := true
 	var reason := ""
+	var reason_key := ""
 	if bool(career.player_ids.has(str(player_id))):
 		can_submit = false
 		reason = "you cannot make an offer for your own player"
+		reason_key = "career.transfers.offer.err.own_player"
 	elif not CareerFinances.can_afford_transfer(career,
 			loan_fee if str(kind) == "loan" else fee):
 		can_submit = false
-		reason = "loan fee is above the transfer budget" if str(kind) == "loan" \
-			else "offer amount is above the transfer budget"
+		if str(kind) == "loan":
+			reason = "loan fee is above the transfer budget"
+			reason_key = "career.transfers.offer.err.loan_budget"
+		else:
+			reason = "offer amount is above the transfer budget"
+			reason_key = "career.transfers.offer.err.transfer_budget"
 	return {
 		"fee": fee,
 		"loan_fee": loan_fee,
@@ -55,6 +62,8 @@ static func proposal(career: Career, catalog: TeamCatalog, player_id,
 		"balance": _balance(career),
 		"can_submit": can_submit,
 		"reason": reason,
+		"reason_key": reason_key,
+		"reason_params": {},
 		"kind": str(kind),
 		"player_id": str(player_id),
 	}
@@ -64,11 +73,11 @@ static func submit(career: Career, catalog: TeamCatalog, player_id, kind := "tra
 		amount = null, loan_fee = null, wage_share = null, buyout := false) -> Dictionary:
 	var player := _player(catalog, career, player_id)
 	if player.is_empty():
-		return {"ok": false, "error": "player not found", "offer": {}}
+		return _fail("player not found", "career.err.player_not_found")
 	var key := str(player.get("id", ""))
 	var offer_kind := str(kind if not str(kind).is_empty() else "transfer")
 	if not OFFER_KINDS.has(offer_kind):
-		return _fail("unknown offer kind")
+		return _fail("unknown offer kind", "career.transfers.offer.err.unknown_kind")
 	var existing: Array = []
 	for offer in career.transfer_offers:
 		if offer is Dictionary and str(offer.get("player_id", "")) == key:
@@ -76,14 +85,18 @@ static func submit(career: Career, catalog: TeamCatalog, player_id, kind := "tra
 	var active := _active_offer(career, key)
 	var blocked := block(career, key, offer_kind)
 	if str(blocked.get("status", "")) == "pending":
-		return _fail("there is already an active offer for this player")
+		return _fail("there is already an active offer for this player",
+			"career.transfers.offer.err.already_active")
 	if str(blocked.get("status", "")) == "refused":
-		return _fail("you can make another offer after %s"
-			% str(blocked.get("retry_after", "")))
+		var retry_date := str(blocked.get("retry_after", ""))
+		return _fail("you can make another offer after %s" % retry_date,
+			"career.transfers.offer.err.retry_after",
+			{"date": CareerInbox._date_token(retry_date)})
 	if active.is_empty() and not existing.is_empty():
 		var last: Dictionary = existing[-1]
 		if str(last.get("status", "")) == "accepted":
-			return _fail("the club has already accepted an offer for this player")
+			return _fail("the club has already accepted an offer for this player",
+				"career.transfers.offer.err.already_accepted")
 
 	var clean_fee := 0
 	var clean_loan_fee := 0
@@ -92,15 +105,16 @@ static func submit(career: Career, catalog: TeamCatalog, player_id, kind := "tra
 	if offer_kind == "transfer":
 		var cleaned := _clean_transfer(career, player, amount, bool(buyout))
 		if not cleaned.get("ok", false):
-			return _fail(str(cleaned.get("error", "")))
+			return _fail(str(cleaned.get("error", "")), str(cleaned.get("error_key", "")))
 		clean_fee = int(cleaned["amount"])
 		clean_buyout = bool(cleaned["buyout"])
 	else:
 		if bool(buyout):
-			return _fail("buyout is only available for a transfer")
+			return _fail("buyout is only available for a transfer",
+				"career.transfers.offer.err.buyout_transfer_only")
 		var loan := _clean_loan(career, player, amount, loan_fee, wage_share)
 		if not loan.get("ok", false):
-			return _fail(str(loan.get("error", "")))
+			return _fail(str(loan.get("error", "")), str(loan.get("error_key", "")))
 		clean_loan_fee = int(loan["fee"])
 		clean_share = int(loan["share"])
 		clean_fee = clean_loan_fee
@@ -123,6 +137,8 @@ static func submit(career: Career, catalog: TeamCatalog, player_id, kind := "tra
 		active["overall"] = roundf(float(player.get("overall", 0.0)) * 10.0) / 10.0
 		active["due"] = _response_due(career, active)
 		active["message"] = PENDING_MESSAGE
+		active["message_key"] = "career.transfers.offer.pending"
+		active["message_params"] = {}
 		career.transfer_offers.append(active)
 		_journal(career, "transfer.offer.sent", {
 			"offer_id": str(active.get("id", "")),
@@ -130,7 +146,8 @@ static func submit(career: Career, catalog: TeamCatalog, player_id, kind := "tra
 			"kind": offer_kind,
 			"amount": int(clean_fee),
 		})
-		return {"ok": true, "error": "", "offer": view(career, active)}
+		return {"ok": true, "error": "", "error_key": "", "error_params": {},
+			"offer": view(career, active)}
 
 	var remaining: Array = []
 	for offer in career.transfer_offers:
@@ -155,6 +172,8 @@ static func submit(career: Career, catalog: TeamCatalog, player_id, kind := "tra
 		"counter": null,
 		"retry_after": null,
 		"message": PENDING_MESSAGE,
+		"message_key": "career.transfers.offer.pending",
+		"message_params": {},
 		"demand": _demand(career, offer_id, player, offer_kind),
 	}
 	created["due"] = _response_due(career, created)
@@ -165,7 +184,8 @@ static func submit(career: Career, catalog: TeamCatalog, player_id, kind := "tra
 		"kind": offer_kind,
 		"amount": int(clean_fee),
 	})
-	return {"ok": true, "error": "", "offer": view(career, created)}
+	return {"ok": true, "error": "", "error_key": "", "error_params": {},
+		"offer": view(career, created)}
 
 
 static func accept_counter(career: Career, catalog: TeamCatalog, offer_id) -> Dictionary:
@@ -173,11 +193,12 @@ static func accept_counter(career: Career, catalog: TeamCatalog, offer_id) -> Di
 	# opened next from the contract screen (CareerTransferContracts.open).
 	var offer := find_offer(career, offer_id)
 	if offer.is_empty():
-		return _fail("offer not found")
+		return _fail("offer not found", "career.transfers.err.offer_not_found")
 	if str(offer.get("status", "")) != "counter" or offer.get("counter") is not Dictionary:
-		return _fail("there is no counter-offer to accept")
+		return _fail("there is no counter-offer to accept", "career.transfers.err.no_counter")
 	if not _counter_affordable(career, offer):
-		return _fail("not enough money to accept these terms")
+		return _fail("not enough money to accept these terms",
+			"career.transfers.offer.err.counter_budget")
 	var counter: Dictionary = offer["counter"]
 	offer["amount"] = int(counter.get("amount", 0))
 	if str(offer.get("kind", "")) == "loan":
@@ -186,28 +207,33 @@ static func accept_counter(career: Career, catalog: TeamCatalog, offer_id) -> Di
 	offer["status"] = "accepted"
 	offer["counter"] = null
 	offer["message"] = ACCEPTED_MESSAGE
+	offer["message_key"] = "career.transfers.offer.accepted"
+	offer["message_params"] = {}
 	offer["responded_at"] = career.date
 	_journal(career, "transfer.offer.accepted", {
 		"offer_id": str(offer.get("id", "")),
 		"player_id": str(offer.get("player_id", "")),
 	})
-	return {"ok": true, "error": "", "offer": view(career, offer)}
+	return {"ok": true, "error": "", "error_key": "", "error_params": {},
+		"offer": view(career, offer)}
 
 
 static func withdraw(career: Career, catalog: TeamCatalog, offer_id) -> Dictionary:
 	var offer := find_offer(career, offer_id)
 	if offer.is_empty():
-		return _fail("offer not found")
+		return _fail("offer not found", "career.transfers.err.offer_not_found")
 	var status := str(offer.get("status", ""))
 	var active := status in ["pending", "counter"] \
 		or (status == "accepted" and not bool(offer.get("signed", false)))
 	if not active:
-		return _fail("this offer cannot be withdrawn")
+		return _fail("this offer cannot be withdrawn", "career.transfers.offer.err.cannot_withdraw")
 	offer["status"] = "withdrawn"
 	offer["counter"] = null
 	offer["due"] = null
 	offer["responded_at"] = career.date
 	offer["message"] = WITHDRAWN_MESSAGE
+	offer["message_key"] = "career.transfers.offer.withdrawn"
+	offer["message_params"] = {}
 	var talks: Dictionary = career.transfer_contracts
 	talks.erase(str(offer.get("player_id", "")))
 	career.transfer_contracts = talks
@@ -221,7 +247,7 @@ static func withdraw(career: Career, catalog: TeamCatalog, offer_id) -> Dictiona
 		"player_id": str(offer.get("player_id", "")),
 	})
 	var result := view(career, offer)
-	return {"ok": true, "error": "", "offer": result}
+	return {"ok": true, "error": "", "error_key": "", "error_params": {}, "offer": result}
 
 
 static func process_due(career: Career, catalog: TeamCatalog, today := "") -> Array:
@@ -251,6 +277,9 @@ static func process_due(career: Career, catalog: TeamCatalog, today := "") -> Ar
 			"kind": str(offer.get("kind", "transfer")),
 			"status": str(offer.get("status", "")),
 			"message": str(offer.get("message", "")),
+			"message_key": str(offer.get("message_key", "")),
+			"message_params": (offer.get("message_params", {}) as Dictionary).duplicate(true) \
+				if offer.get("message_params") is Dictionary else {},
 			"counter": _counter_view(offer),
 		})
 	return events
@@ -284,6 +313,9 @@ static func view(career: Career, offer: Dictionary) -> Dictionary:
 		"counter": null if counter_view.is_empty() else counter_view,
 		"retry_after": retry_after,
 		"message": str(offer.get("message", "")),
+		"message_key": str(offer.get("message_key", "")),
+		"message_params": (offer.get("message_params", {}) as Dictionary).duplicate(true) \
+			if offer.get("message_params") is Dictionary else {},
 		"can_offer_again": can_offer_again,
 		"can_accept_counter": status == "counter" and not counter_view.is_empty() and affordable,
 		"can_withdraw": status in ["pending", "counter"] \
@@ -356,11 +388,14 @@ static func latest(career: Career, player_id) -> Dictionary:
 static func detail(career: Career, catalog: TeamCatalog, offer_id) -> Dictionary:
 	var offer := find_offer(career, offer_id)
 	if offer.is_empty():
-		return {"ok": false, "error": "offer not found", "offer": {}, "player": {}}
+		return {"ok": false, "error": "offer not found",
+			"error_key": "career.transfers.err.offer_not_found", "error_params": {},
+			"offer": {}, "player": {}}
 	var player: Dictionary = {}
 	if catalog != null:
 		player = CareerSearch.profile(catalog, career, offer.get("player_id"))
-	return {"ok": true, "error": "", "offer": view(career, offer), "player": player}
+	return {"ok": true, "error": "", "error_key": "", "error_params": {},
+		"offer": view(career, offer), "player": player}
 
 
 static func python_round(value: float) -> int:
@@ -457,38 +492,46 @@ static func _clean_transfer(career: Career, player: Dictionary, amount,
 		buyout: bool) -> Dictionary:
 	var player_id := str(player.get("id", ""))
 	if career.player_ids.has(player_id):
-		return {"ok": false, "error": "you cannot make an offer for your own player"}
+		return {"ok": false, "error": "you cannot make an offer for your own player",
+			"error_key": "career.transfers.offer.err.own_player"}
 	var value := 0 if amount == null else int(amount)
 	if value < 0:
-		return {"ok": false, "error": "offer amount cannot be negative"}
+		return {"ok": false, "error": "offer amount cannot be negative",
+			"error_key": "career.transfers.offer.err.negative_amount"}
 	var release_clause := int(player.get("release_clause", 0))
 	if buyout:
 		if str(player.get("club_id", "")).is_empty() or release_clause <= 0:
-			return {"ok": false, "error": "release clause is not available for this player"}
+			return {"ok": false, "error": "release clause is not available for this player",
+				"error_key": "career.transfers.offer.err.no_clause"}
 		value = release_clause
 	if not CareerFinances.can_afford_transfer(career, value):
-		return {"ok": false, "error": "offer amount is above the transfer budget"}
-	return {"ok": true, "error": "", "amount": value, "buyout": buyout}
+		return {"ok": false, "error": "offer amount is above the transfer budget",
+			"error_key": "career.transfers.offer.err.transfer_budget"}
+	return {"ok": true, "error": "", "error_key": "", "amount": value, "buyout": buyout}
 
 
 static func _clean_loan(career: Career, player: Dictionary, amount, loan_fee,
 		wage_share) -> Dictionary:
 	var player_id := str(player.get("id", ""))
 	if career.player_ids.has(player_id):
-		return {"ok": false, "error": "you cannot make an offer for your own player"}
+		return {"ok": false, "error": "you cannot make an offer for your own player",
+			"error_key": "career.transfers.offer.err.own_player"}
 	var fee := 0
 	if loan_fee != null:
 		fee = int(loan_fee)
 	elif amount != null and int(amount) > 0:
 		fee = int(amount)
 	if fee < 0:
-		return {"ok": false, "error": "loan fee cannot be negative"}
+		return {"ok": false, "error": "loan fee cannot be negative",
+			"error_key": "career.transfers.offer.err.negative_loan_fee"}
 	if not CareerFinances.can_afford_transfer(career, fee):
-		return {"ok": false, "error": "loan fee is above the transfer budget"}
+		return {"ok": false, "error": "loan fee is above the transfer budget",
+			"error_key": "career.transfers.offer.err.loan_budget"}
 	var share := 0 if wage_share == null else int(wage_share)
 	if share < 0 or share > 100:
-		return {"ok": false, "error": "wage share must be between 0 and 100"}
-	return {"ok": true, "error": "", "fee": fee, "share": share}
+		return {"ok": false, "error": "wage share must be between 0 and 100",
+			"error_key": "career.transfers.offer.err.wage_share_range"}
+	return {"ok": true, "error": "", "error_key": "", "fee": fee, "share": share}
 
 
 static func _counter_affordable(career: Career, offer: Dictionary) -> bool:
@@ -551,6 +594,8 @@ static func _accept(offer: Dictionary, when: String) -> void:
 	offer["status"] = "accepted"
 	offer["counter"] = null
 	offer["message"] = ACCEPTED_MESSAGE
+	offer["message_key"] = "career.transfers.offer.accepted"
+	offer["message_params"] = {}
 	offer["responded_at"] = when
 
 
@@ -558,6 +603,8 @@ static func _refuse(offer: Dictionary, when: String) -> void:
 	offer["status"] = "refused"
 	offer["counter"] = null
 	offer["message"] = REFUSED_MESSAGE
+	offer["message_key"] = "career.transfers.offer.refused"
+	offer["message_params"] = {}
 	offer["responded_at"] = when
 	offer["retry_after"] = CareerSearch.add_days(when, RETRY_DAYS)
 
@@ -571,6 +618,8 @@ static func _counter(career: Career, offer: Dictionary, terms: Dictionary,
 		view[str(key)] = int(terms[key])
 	offer["counter"] = view
 	offer["message"] = COUNTER_MESSAGE
+	offer["message_key"] = "career.transfers.offer.counter"
+	offer["message_params"] = {}
 	offer["responded_at"] = when
 
 
@@ -582,5 +631,11 @@ static func _journal(career: Career, kind: String, payload: Dictionary) -> void:
 	})
 
 
-static func _fail(message: String) -> Dictionary:
-	return {"ok": false, "error": message, "offer": {}}
+static func _fail(message: String, error_key := "", error_params: Dictionary = {}) -> Dictionary:
+	return {
+		"ok": false,
+		"error": message,
+		"error_key": error_key,
+		"error_params": error_params.duplicate(true),
+		"offer": {},
+	}

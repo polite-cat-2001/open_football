@@ -64,14 +64,14 @@ static func club_prestige(catalog: TeamCatalog, career: Career,
 
 static func trust_verdict(trust: int) -> String:
 	if trust >= 85:
-		return "EXCEEDING"
+		return UiText.t("career.board.verdict.exceeding")
 	if trust >= 65:
-		return "ON TRACK"
+		return UiText.t("career.board.verdict.on_track")
 	if trust >= 50:
-		return "STEADY"
+		return UiText.t("career.board.verdict.steady")
 	if trust >= 40:
-		return "AT RISK"
-	return "CRITICAL"
+		return UiText.t("career.board.verdict.at_risk")
+	return UiText.t("career.board.verdict.critical")
 
 
 static func authority(career: Career, catalog: TeamCatalog = null) -> int:
@@ -368,7 +368,7 @@ static func snapshot(career: Career, catalog: TeamCatalog = null) -> Dictionary:
 		return {
 			"unemployed": true,
 			"trust": 0,
-			"verdict": "UNEMPLOYED",
+			"verdict": UiText.t("career.board.verdict.unemployed"),
 			"authority": auth,
 			"club_prestige": 0,
 			"categories": [],
@@ -395,11 +395,15 @@ static func snapshot(career: Career, catalog: TeamCatalog = null) -> Dictionary:
 			continue
 		var list: Array = grouped[cat]
 		var prio := str(priorities.get(cat, str((list[0] as Dictionary).get("priority", "medium"))))
+		var cat_label: String = UiText.t("career.board.cat.%s" % str(cat)) if CATEGORY_LABELS.has(cat) \
+			else str(cat).to_upper()
+		var prio_label: String = UiText.t("career.board.priority.%s" % prio) \
+			if PRIORITY_WEIGHTS.has(prio) else prio.replace("_", " ").to_upper()
 		categories.append({
 			"id": cat,
-			"label": str(CATEGORY_LABELS.get(cat, cat.to_upper())),
+			"label": cat_label,
 			"priority": prio,
-			"priority_label": prio.replace("_", " ").to_upper(),
+			"priority_label": prio_label,
 			"status": _aggregate_category_status(list),
 			"objectives": list,
 		})
@@ -469,40 +473,53 @@ static func _generate_objectives(career: Career, catalog: TeamCatalog,
 	var promo_places := CareerPyramids.promotion_places(career.league_id)
 	var rel_places := CareerPyramids.relegation_places(career.league_id)
 	if tier > 1 and rank <= maxi(2, promo_places):
+		var p_n := maxi(1, promo_places)
 		objs.append(_make_obj("obj-dom-league", "domestic", dom_prio, "gain_promotion",
-			"Achieve promotion (Top %d)" % maxi(1, promo_places), maxi(1, promo_places)))
+			"Achieve promotion (Top %d)" % p_n, p_n,
+			"career.board.obj.gain_promotion", {"places": p_n}))
 	elif rank <= 2 and tier <= 1:
 		objs.append(_make_obj("obj-dom-league", "domestic", dom_prio, "win_league",
-			"Win the league title", 1))
+			"Win the league title", 1,
+			"career.board.obj.win_league", {}))
 	elif frac <= 0.25:
 		var top_n := mini(4, maxi(2, total / 4))
 		objs.append(_make_obj("obj-dom-league", "domestic", dom_prio, "top_four",
-			"Finish in the top %d" % top_n, top_n))
+			"Finish in the top %d" % top_n, top_n,
+			"career.board.obj.top_four", {"places": top_n}))
 	elif frac <= 0.55:
 		var half := int(ceil(float(total) * 0.5))
 		objs.append(_make_obj("obj-dom-league", "domestic", dom_prio, "top_half",
-			"Finish in the top half (Top %d)" % half, half))
+			"Finish in the top half (Top %d)" % half, half,
+			"career.board.obj.top_half", {"places": half}))
 	else:
 		var safe_pos := maxi(1, total - maxi(1, rel_places))
 		objs.append(_make_obj("obj-dom-league", "domestic", dom_prio, "avoid_relegation",
-			"Avoid relegation (Finish %dth or higher)" % safe_pos, safe_pos))
+			"Avoid relegation (Finish %dth or higher)" % safe_pos, safe_pos,
+			"career.board.obj.avoid_relegation", {"position": safe_pos}))
 
 	# Domestic — Cup (if country has a cup in competitions)
 	var cup := _primary_cup(career)
 	if not cup.is_empty():
-		var cup_label := str(cup.get("label", "Domestic Cup"))
+		var raw_cup_label := str(cup.get("label", ""))
+		var cup_label := raw_cup_label if not raw_cup_label.is_empty() else "Domestic Cup"
+		var cup_param = raw_cup_label if not raw_cup_label.is_empty() \
+			else {"_k": "career.board.fallback.domestic_cup"}
 		if rank <= 2:
 			objs.append(_make_obj("obj-dom-cup", "domestic", "high", "cup_win",
-				"Win the %s" % cup_label, 4))
+				"Win the %s" % cup_label, 4,
+				"career.board.obj.cup_win", {"cup": cup_param}))
 		elif frac <= 0.30:
 			objs.append(_make_obj("obj-dom-cup", "domestic", "medium", "cup_semi",
-				"Reach the %s Semi-Finals" % cup_label, 3))
+				"Reach the %s Semi-Finals" % cup_label, 3,
+				"career.board.obj.cup_semi", {"cup": cup_param}))
 		elif frac <= 0.60:
 			objs.append(_make_obj("obj-dom-cup", "domestic", "low", "cup_quarter",
-				"Reach the %s Quarter-Finals" % cup_label, 2))
+				"Reach the %s Quarter-Finals" % cup_label, 2,
+				"career.board.obj.cup_quarter", {"cup": cup_param}))
 		else:
 			objs.append(_make_obj("obj-dom-cup", "domestic", "very_low", "cup_round_of_16",
-				"Reach the %s Round of 16" % cup_label, 1))
+				"Reach the %s Round of 16" % cup_label, 1,
+				"career.board.obj.cup_round_of_16", {"cup": cup_param}))
 
 	# 2. Continental (ONLY if participating!)
 	var cont_comp := _club_continental_comp(career)
@@ -510,65 +527,83 @@ static func _generate_objectives(career: Career, catalog: TeamCatalog,
 		var cont_prio := str(priorities.get("continental", "high"))
 		if prestige >= 86:
 			objs.append(_make_obj("obj-cont-main", "continental", cont_prio, "continental_win",
-				"Win the %s" % cont_comp, 1))
+				"Win the %s" % cont_comp, 1,
+				"career.board.obj.continental_win", {"competition": cont_comp}))
 		elif prestige >= 74:
 			objs.append(_make_obj("obj-cont-main", "continental", cont_prio, "continental_top_8",
-				"Reach %s Quarter-Finals / Top 8" % cont_comp, 8))
+				"Reach %s Quarter-Finals / Top 8" % cont_comp, 8,
+				"career.board.obj.continental_top_8", {"competition": cont_comp}))
 		else:
 			objs.append(_make_obj("obj-cont-main", "continental", cont_prio, "continental_top_24",
-				"Qualify for %s Knockout Phase (Top 24)" % cont_comp, 24))
+				"Qualify for %s Knockout Phase (Top 24)" % cont_comp, 24,
+				"career.board.obj.continental_top_24", {"competition": cont_comp}))
 
 	# 3. Youth Development
 	var youth_prio := str(priorities.get("youth", "medium"))
 	var sign_target := maxi(1, int(roundf((3.0 if youth_prio in ["critical", "high"] else 2.0) * ratio)))
 	objs.append(_make_obj("obj-youth-sign", "youth", youth_prio, "youth_sign",
 		"Sign %d youth academy %s" % [sign_target, "prospect" if sign_target == 1 else "prospects"],
-		sign_target))
+		sign_target,
+		"career.board.obj.youth_sign",
+		{"prospects": {"_plural": "career.board.obj.youth_prospects", "_count": sign_target}}))
 	var play_base := 12.0 if youth_prio in ["critical", "high"] else 6.0
 	var play_target := maxi(2, int(roundf(play_base * ratio)))
 	objs.append(_make_obj("obj-youth-play", "youth", "medium" if youth_prio == "high" else "low",
-		"youth_play", "Give academy graduates %d senior appearances" % play_target, play_target))
+		"youth_play", "Give academy graduates %d senior appearances" % play_target, play_target,
+		"career.board.obj.youth_play",
+		{"appearances": {"_plural": "career.board.obj.youth_appearances", "_count": play_target}}))
 	if youth_prio in ["critical", "high", "medium"]:
 		objs.append(_make_obj("obj-youth-promote", "youth", youth_prio, "youth_promote",
-			"Promote 1 youth player to the first team", 1))
+			"Promote 1 youth player to the first team", 1,
+			"career.board.obj.youth_promote", {}))
 
 	# 4. Finances
 	var fin_prio := str(priorities.get("finances", "medium"))
 	var profit_target := CareerFinances._round_1000(
 		maxf(500_000.0, float(CareerFinances.total_pool(career, catalog)) * 0.08 * ratio))
 	objs.append(_make_obj("obj-fin-profit", "finances", fin_prio, "finish_profit",
-		"Finish season with at least %s profit" % _money_short(profit_target), profit_target))
+		"Finish season with at least %s profit" % UiText.format_money(profit_target), profit_target,
+		"career.board.obj.finish_profit", {"amount": {"_money": profit_target}}))
 	var wage_cap_pct := 15 if fin_prio in ["critical", "high"] else 20
 	objs.append(_make_obj("obj-fin-wage", "finances", "medium", "wage_growth_cap",
-		"Keep weekly wage growth within +%d%%" % wage_cap_pct, wage_cap_pct))
+		"Keep weekly wage growth within +%d%%" % wage_cap_pct, wage_cap_pct,
+		"career.board.obj.wage_growth_cap", {"percent": wage_cap_pct}))
 
 	# 5. Brand Exposure (strictly measurable gameplay goals)
 	var brand_prio := str(priorities.get("brand", "medium"))
 	var home_target := maxi(2, int(roundf((10.0 if prestige >= 75 else 6.0) * ratio)))
 	objs.append(_make_obj("obj-brand-home", "brand", brand_prio, "home_wins",
-		"Win %d home league matches" % home_target, home_target))
+		"Win %d home league matches" % home_target, home_target,
+		"career.board.obj.home_wins",
+		{"matches": {"_plural": "career.board.obj.home_league_matches", "_count": home_target}}))
 	var streak_target := maxi(3, int(roundf((6.0 if prestige >= 78 else 4.0) * ratio)))
 	objs.append(_make_obj("obj-brand-streak", "brand", "medium" if brand_prio == "high" else "low",
-		"unbeaten_streak", "Go %d consecutive matches unbeaten" % streak_target, streak_target))
+		"unbeaten_streak", "Go %d consecutive matches unbeaten" % streak_target, streak_target,
+		"career.board.obj.unbeaten_streak",
+		{"matches": {"_plural": "career.board.obj.consecutive_matches", "_count": streak_target}}))
 	if ratio >= 0.35 and prestige >= 68:
 		var players := CareerSquad.roster(catalog, career, int(career.club_id), false) \
 			if catalog != null and career.club_id.is_valid_int() else []
 		var top11 := int(roundf(CareerSeason.squad_strength(players))) if not players.is_empty() else 75
 		var star_ovr := maxi(80, top11 + 2) if prestige >= 80 else (top11 + 2)
 		objs.append(_make_obj("obj-brand-star", "brand", brand_prio, "sign_star",
-			"Sign a marquee player (OVR %d+)" % star_ovr, star_ovr))
+			"Sign a marquee player (OVR %d+)" % star_ovr, star_ovr,
+			"career.board.obj.sign_star", {"ovr": star_ovr}))
 
 	return objs
 
 
 static func _make_obj(id: String, category: String, priority: String,
-		kind: String, title: String, target: int) -> Dictionary:
+		kind: String, title: String, target: int,
+		title_key := "", title_params: Dictionary = {}) -> Dictionary:
 	return {
 		"id": id,
 		"category": category,
 		"priority": priority,
 		"kind": kind,
 		"title": title,
+		"title_key": title_key,
+		"title_params": title_params.duplicate(true),
 		"target": target,
 		"progress": 0,
 		"status": "on_track",
@@ -686,15 +721,19 @@ static func _check_warnings(career: Career, board: Dictionary) -> void:
 			"tab": CareerInbox.TAB_EMAIL,
 			"date": career.date,
 			"sender": "Board of Directors",
+			"sender_key": "career.inbox.sender.board",
 			"sender_kind": "board",
 			"subject": "Final warning: manager position under review",
+			"subject_key": "career.board.email.final_warning.subject",
 			"body": "The Board has lost patience with recent results and our standing against seasonal expectations. Your position is at immediate risk if performances do not improve.",
+			"body_key": "career.board.email.final_warning.body",
 			"category": "board.final_warning",
 			"source_key": "board.final_warning:%s:%s" % [career.club_id, career.season_start],
 			"stops_sim": true,
 			"action": {
 				"kind": "navigate",
 				"label": "VIEW EXPECTATIONS",
+				"label_key": "career.inbox.action.view_expectations",
 				"route": {"tab": "office", "view": "board", "subtab": ""},
 			},
 		})
@@ -704,15 +743,19 @@ static func _check_warnings(career: Career, board: Dictionary) -> void:
 			"tab": CareerInbox.TAB_EMAIL,
 			"date": career.date,
 			"sender": "Board of Directors",
+			"sender_key": "career.inbox.sender.board",
 			"sender_kind": "board",
 			"subject": "Board concern over club form",
+			"subject_key": "career.board.email.warning.subject",
 			"body": "The Board is growing concerned with our progress toward this season's targets. We expect a clear turnaround over the coming fixtures.",
+			"body_key": "career.board.email.warning.body",
 			"category": "board.warning",
 			"source_key": "board.warning:%s:%s" % [career.club_id, career.season_start],
 			"stops_sim": true,
 			"action": {
 				"kind": "navigate",
 				"label": "VIEW EXPECTATIONS",
+				"label_key": "career.inbox.action.view_expectations",
 				"route": {"tab": "office", "view": "board", "subtab": ""},
 			},
 		})
@@ -942,11 +985,3 @@ static func _aggregate_category_status(objectives: Array) -> String:
 	if any_risk:
 		return "at_risk"
 	return "on_track"
-
-
-static func _money_short(amount: int) -> String:
-	if abs(amount) >= 1_000_000:
-		return "€%.1fM" % (float(amount) / 1_000_000.0)
-	if abs(amount) >= 1_000:
-		return "€%dK" % int(round(float(amount) / 1_000.0))
-	return "€%d" % amount

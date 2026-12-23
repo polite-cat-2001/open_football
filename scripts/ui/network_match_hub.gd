@@ -27,7 +27,9 @@ var _host := false
 var _local_id := -1
 var _lobby: Dictionary = {}
 var _status := ""
+var _status_key := ""
 var _back_status := ""
+var _back_status_key := ""
 var _leaving := false
 var _match_started := false
 var _last_revision := -1
@@ -44,6 +46,9 @@ func _ready() -> void:
 	view.lineup_changed.connect(_on_lineups_changed)
 	view.option_changed.connect(_on_option_changed)
 	view.exit_requested.connect(_on_exit_requested)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	_setup_back_vote()
 	_load_data()
 	# START MATCH is a few seconds away at best: load the heavy match scene in the
@@ -224,7 +229,7 @@ func _refresh_state() -> void:
 		var owner := _owner_for_side(index)
 		sides.append({
 			"side": index,
-			"label": "HOME" if index == 0 else "AWAY",
+			"label": UiText.t("common.home") if index == 0 else UiText.t("common.away"),
 			"team": {
 				"name": str(team.get("name", "")),
 				"texture": UiAssets.usable_texture(UiAssets.team_logo(team)),
@@ -241,11 +246,12 @@ func _refresh_state() -> void:
 	var votes := _start_vote_count()
 	var peers := _peer_count()
 	if status.is_empty():
-		status = "WAITING FOR OTHER PLAYER" if _start_vote else \
-			("START MATCH WHEN READY" if _host else "WAITING FOR HOST")
-	var start_label := "STARTING..." if _match_started else "START MATCH (%d/%d)" % [votes, peers]
+		status = UiText.t("net.hub.waiting_other") if _start_vote else \
+			(UiText.t("net.hub.start_when_ready") if _host else UiText.t("net.hub.waiting_host"))
+	var start_label := UiText.t("hub.starting") if _match_started else \
+		UiText.t("net.hub.start_match_votes", {"votes": votes, "peers": peers})
 	if _start_vote and not _match_started:
-		start_label = "WAITING FOR OTHER PLAYER"
+		start_label = UiText.t("net.hub.waiting_other")
 	view.setup({
 		"meta": {
 			"competition": MatchHubState.competition_name(catalog, ShellState.home_team,
@@ -291,7 +297,7 @@ func _owner_for_side(side: int) -> String:
 			continue
 		var name := str(player.get("name", ""))
 		if int(player.get("id", -1)) == _local_id:
-			return "YOU  " + name
+			return UiText.t("sides.you_name", {"name": UiText.ltr_isolate(name)})
 		return name
 	return ""
 
@@ -358,7 +364,8 @@ func _start_host() -> void:
 	var ids: Array = lobby.get("team_ids", [])
 	var runtime := NET_SHELL.active_runtime(get_tree())
 	if runtime == null:
-		_status = "Network session is gone."
+		_status_key = "net.err.session_gone"
+		_status = UiText.t(_status_key)
 		_refresh_state()
 		return
 	if back_vote != null:
@@ -425,6 +432,10 @@ func _drop_match_loader() -> void:
 
 
 func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	if not _match_started:
 		_drop_match_loader()
 
@@ -443,12 +454,26 @@ func _on_back_agreed(action: int) -> void:
 	if action == NetworkBackVote.VOTE_LEAVE_SESSION:
 		_leave_session()
 	else:
-		_back_status = "GOING BACK TO TEAM SELECT..."
+		_back_status_key = "net.back.to_teams"
+		_back_status = UiText.t(_back_status_key)
 		_refresh_state()
 
 
 func _on_back_status(status: String) -> void:
+	_back_status_key = ""
 	_back_status = status
+	_refresh_state()
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if not _status_key.is_empty():
+		_status = UiText.t(_status_key)
+	if not _back_status_key.is_empty():
+		_back_status = UiText.t(_back_status_key)
 	_refresh_state()
 
 
