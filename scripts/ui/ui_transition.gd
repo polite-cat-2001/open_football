@@ -163,6 +163,31 @@ func change_scene(path: String) -> void:
 	_run_change(path, null)
 
 
+func change_scene_when_ready(path: String) -> void:
+	_run_change_when_ready(path, false)
+
+
+func change_scene_loading_when_ready(path: String) -> void:
+	_run_change_when_ready(path, true)
+
+
+func _run_change_when_ready(path: String, loading: bool) -> void:
+	if instant or not is_inside_tree():
+		if loading:
+			change_scene_loading(path)
+		else:
+			change_scene(path)
+		return
+	var guard := 0
+	while _busy and guard < 180:
+		await get_tree().process_frame
+		guard += 1
+	if loading:
+		change_scene_loading(path)
+	else:
+		change_scene(path)
+
+
 # Swap into a scene whose own start-up blocks the main thread (a match builds the
 # runtime for ~2 s or CareerHub builds its dashboard): raise UiBusy first, so the
 # player sees the unified loader instead of a frozen screen. The incoming scene

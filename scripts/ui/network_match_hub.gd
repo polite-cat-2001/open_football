@@ -55,8 +55,12 @@ func _ready() -> void:
 	_setup_back_vote()
 	_load_data()
 	# START MATCH is a few seconds away at best: load the heavy match scene in the
-	# background now, so the curtain does not freeze on it.
+	# background now, so the curtain does not freeze on it. Also warm neighbouring
+	# shell screens so back/exit swaps crossfade smoothly.
 	ResourceLoader.load_threaded_request(MATCH_SCENE)
+	if DisplayServer.get_name() != "headless":
+		for path in [KIT_SCENE, SIDES_SCENE, LOBBY_SCENE, MAIN_MENU_SCENE, NETWORK_MENU_SCENE]:
+			ResourceLoader.load_threaded_request(path, "PackedScene")
 	_poll_lobby()
 	set_process(true)
 
@@ -284,13 +288,13 @@ func _poll_lobby() -> void:
 		_leaving = true
 		if back_vote != null:
 			back_vote.withdraw()
-		UiTransition.change_scene(SIDES_SCENE)
+		UiTransition.change_scene_when_ready(SIDES_SCENE)
 		return
 	if phase == 1:
 		_leaving = true
 		if back_vote != null:
 			back_vote.withdraw()
-		UiTransition.change_scene(LOBBY_SCENE)
+		UiTransition.change_scene_when_ready(LOBBY_SCENE)
 		return
 	if phase != 2:
 		_leave_session()
@@ -584,6 +588,10 @@ func _drop_match_loader() -> void:
 func _exit_tree() -> void:
 	if not _match_started:
 		_drop_match_loader()
+	for path in [KIT_SCENE, SIDES_SCENE, LOBBY_SCENE, MAIN_MENU_SCENE, NETWORK_MENU_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
 
 
 func _on_back_requested(_input: Dictionary) -> void:
@@ -593,7 +601,7 @@ func _on_back_requested(_input: Dictionary) -> void:
 	if back_vote != null:
 		back_vote.withdraw()
 	_leaving = true
-	UiTransition.change_scene(KIT_SCENE)
+	UiTransition.change_scene_when_ready(KIT_SCENE)
 
 
 func _on_back_agreed(action: int) -> void:
@@ -659,9 +667,9 @@ func _do_exit_to_main_menu() -> void:
 		NET_SHELL.leave(get_tree())
 	if not CareerSession.pending_match.is_empty():
 		CareerSession.clear_pending_match()
-		UiTransition.change_scene_loading(CAREER_HUB_SCENE)
+		UiTransition.change_scene_loading_when_ready(CAREER_HUB_SCENE)
 		return
-	UiTransition.change_scene(MAIN_MENU_SCENE)
+	UiTransition.change_scene_when_ready(MAIN_MENU_SCENE)
 
 
 func _leave_session() -> void:
@@ -678,9 +686,9 @@ func _do_leave_session() -> void:
 		NET_SHELL.leave(get_tree())
 	if not CareerSession.pending_match.is_empty():
 		CareerSession.clear_pending_match()
-		UiTransition.change_scene_loading(CAREER_HUB_SCENE)
+		UiTransition.change_scene_loading_when_ready(CAREER_HUB_SCENE)
 		return
-	UiTransition.change_scene(NETWORK_MENU_SCENE)
+	UiTransition.change_scene_when_ready(NETWORK_MENU_SCENE)
 
 
 func _process(_delta: float) -> void:

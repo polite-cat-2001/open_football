@@ -44,14 +44,16 @@ func _ready() -> void:
 	_load_data()
 	_poll_lobby()
 	if DisplayServer.get_name() != "headless":
-		ResourceLoader.load_threaded_request(OPTIONS_SCENE, "PackedScene")
+		for path in [OPTIONS_SCENE, SIDES_SCENE, LOBBY_SCENE, NETWORK_MENU_SCENE]:
+			ResourceLoader.load_threaded_request(path, "PackedScene")
 	set_process(true)
 
 
 func _exit_tree() -> void:
-	if ResourceLoader.load_threaded_get_status(OPTIONS_SCENE) \
-			== ResourceLoader.THREAD_LOAD_LOADED:
-		ResourceLoader.load_threaded_get(OPTIONS_SCENE)
+	for path in [OPTIONS_SCENE, SIDES_SCENE, LOBBY_SCENE, NETWORK_MENU_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
 
 
 func _is_career_mode() -> bool:
@@ -193,11 +195,11 @@ func _poll_lobby() -> void:
 	var phase := int(lobby.get("phase", -1))
 	if phase == 0:
 		_leaving = true
-		UiTransition.change_scene(SIDES_SCENE)
+		UiTransition.change_scene_when_ready(SIDES_SCENE)
 		return
 	if phase == 1:
 		_leaving = true
-		UiTransition.change_scene(LOBBY_SCENE)
+		UiTransition.change_scene_when_ready(LOBBY_SCENE)
 		return
 	if phase != 2:
 		_leave_session()
@@ -377,7 +379,7 @@ func _continue() -> void:
 	if back_vote != null:
 		back_vote.withdraw()
 	_leaving = true
-	UiTransition.change_scene(OPTIONS_SCENE)
+	UiTransition.change_scene_when_ready(OPTIONS_SCENE)
 
 
 func _back() -> void:
@@ -418,9 +420,9 @@ func _leave_session() -> void:
 		NET_SHELL.leave(get_tree())
 	if not CareerSession.pending_match.is_empty():
 		CareerSession.clear_pending_match()
-		UiTransition.change_scene_loading(CAREER_HUB_SCENE)
+		UiTransition.change_scene_loading_when_ready(CAREER_HUB_SCENE)
 		return
-	UiTransition.change_scene(NETWORK_MENU_SCENE)
+	UiTransition.change_scene_when_ready(NETWORK_MENU_SCENE)
 
 
 func _process(_delta: float) -> void:
