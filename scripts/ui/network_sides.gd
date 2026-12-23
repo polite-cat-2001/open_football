@@ -45,6 +45,7 @@ var _closing := false
 var _status_text := ""
 var _status_until_ms := 0
 var _teams_signature := ""
+var _career_own_side := ""
 
 
 func _ready() -> void:
@@ -388,16 +389,23 @@ func _local_participant() -> Dictionary:
 	return {}
 
 
-# A joining client takes the guest (away) side with its own input by default;
-# either player can still move sides on this screen afterwards.
+# A joining client takes the opponent side by default (away in normal LAN, or
+# whichever side is NOT the career host's club in career mode); either player
+# can still move sides on this screen afterwards.
 func _assign_guest_side(info: Dictionary) -> void:
 	if _guest_assigned or not bool(info.get("is_client", false)):
 		return
 	var local := _local_participant()
 	if local.is_empty() or int(local.get("side", 0)) != 0:
 		return
+	var lobby: Dictionary = info.get("lobby", {})
+	var target_net_side := 1
+	if bool(lobby.get("career_mode", false)):
+		if _career_own_side.is_empty():
+			return
+		target_net_side = 0 if _career_own_side == "away" else 1
 	_guest_assigned = true
-	NET_SHELL.action(get_tree(), "set_side", 1, 0, 0)
+	NET_SHELL.action(get_tree(), "set_side", target_net_side, 0, 0)
 
 
 func _on_row_move(_row_id: String, delta: int, input: Dictionary) -> void:
@@ -513,6 +521,7 @@ func _sync_career_teams(lobby: Dictionary) -> void:
 		_sync_shell_teams(home_team, away_team)
 	if home_team.is_empty() or away_team.is_empty():
 		return
+	_career_own_side = own_side
 	var signature := "%d|%d|%s|%s|%s" % [
 		int(home_team.get("id", home_team.get("database_id", 0))),
 		int(away_team.get("id", away_team.get("database_id", 0))),
