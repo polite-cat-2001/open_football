@@ -270,6 +270,13 @@ func _check_prematch() -> void:
 	await _frames(2)
 
 	_check(plan.is_open(), "the game plan opens")
+	var bg: ColorRect = plan.get("_background")
+	_check(bg != null and bg.get_parent() == plan and bg.visible,
+		"the scrim stays outside the scaled panels root and shows by default")
+	plan.set_scrim(false)
+	_check(not bg.visible, "set_scrim(false) hides the internal scrim")
+	plan.set_scrim(true)
+	_check(bg.visible, "set_scrim(true) restores the internal scrim")
 	_check((plan.get("_panels") as Array).size() == 2, "1P sees both halves")
 	var home_panel := _panel(plan, 0)
 	_check(GpfGamePlan.TAB_NAMES.size() == 3, "there are three tabs")

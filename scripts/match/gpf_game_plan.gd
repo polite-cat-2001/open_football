@@ -38,6 +38,7 @@ const C_PITCH_LINE := Color(1.0, 1.0, 1.0, 0.86)
 const C_TILE_ALT := Color(0.910, 0.925, 0.949, 1.0)
 const C_SHADOW := Color(0.016, 0.035, 0.078, 0.30)
 const C_PANEL_BG := Color(0.190, 0.160, 0.300, 0.78)
+const C_SCRIM := Color(0.015, 0.035, 0.078, 0.18)
 
 const TAB_SQUAD := 0
 const TAB_FORMATIONS := 1
@@ -1230,6 +1231,8 @@ var _display_teams: Array = []
 
 var _built := false
 var _closing := false
+var _scrim := true
+var _scrim_tween: Tween
 var _background: ColorRect
 var _panels_root: Control
 var _status: Label
@@ -1334,6 +1337,25 @@ func lineup_model(team_id: int) -> MatchLineup:
 	return _lineups.get(team_id)
 
 
+func set_scrim(enabled: bool) -> void:
+	_scrim = enabled
+	_apply_scrim()
+
+
+func _apply_scrim() -> void:
+	if _background == null:
+		return
+	var active := _scrim and formation_source.is_empty()
+	_background.visible = active
+	_background.color = C_SCRIM if active else Color(0, 0, 0, 0)
+
+
+func _kill_scrim_tween() -> void:
+	if _scrim_tween != null:
+		_scrim_tween.kill()
+		_scrim_tween = null
+
+
 func open_plan() -> void:
 	if not _built:
 		_build_chrome()
@@ -1342,10 +1364,8 @@ func open_plan() -> void:
 		nav.device_changed.connect(_on_device_changed)
 	_closing = false
 	# Chrome is built in _ready, before the caller knows the mode: pick the
-	# background for this open. Career shows the stage with no dim.
-	if _background != null:
-		_background.color = Color(0, 0, 0, 0) if not formation_source.is_empty() \
-			else Color(0.015, 0.035, 0.078, 0.18)
+	# background for this open. Screens mounted over UiStage disable the scrim.
+	_apply_scrim()
 	visible = true
 	_set_music_shortcut(false)
 	move_to_front()
@@ -1376,18 +1396,29 @@ func close_plan() -> void:
 		return
 	_close_at_ms = 0
 	_held_clear()
+	_kill_scrim_tween()
 	var transition := get_node_or_null("/root/UiTransition")
 	if transition == null or bool(transition.get("instant")):
 		visible = false
 		_set_music_shortcut(true)
 		return
 	_closing = true
+	if _background != null and _background.visible:
+		var out_time := float(transition.get("OUT_TIME"))
+		if out_time <= 0.0:
+			out_time = 0.15
+		_scrim_tween = create_tween()
+		_scrim_tween.tween_property(_background, "modulate:a", 0.0, out_time) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	transition.hide_target(_panels_root, _finish_close)
 
 
 func _finish_close() -> void:
+	_kill_scrim_tween()
 	_closing = false
 	visible = false
+	if _background != null:
+		_background.modulate.a = 1.0
 	_set_music_shortcut(true)
 
 
@@ -1403,15 +1434,27 @@ func _set_music_shortcut(enabled: bool) -> void:
 
 
 func _exit_tree() -> void:
+	_kill_scrim_tween()
 	_set_music_shortcut(true)
 
 
 func _animate_open() -> void:
+	_kill_scrim_tween()
 	var transition := get_node_or_null("/root/UiTransition")
 	if transition == null or bool(transition.get("instant")):
+		if _background != null:
+			_background.modulate.a = 1.0
 		_panels_root.modulate.a = 1.0
 		_panels_root.scale = Vector2.ONE
 		return
+	if _background != null and _background.visible:
+		var in_time := float(transition.get("IN_TIME"))
+		if in_time <= 0.0:
+			in_time = 0.24
+		_background.modulate.a = 0.0
+		_scrim_tween = create_tween()
+		_scrim_tween.tween_property(_background, "modulate:a", 1.0, in_time) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	transition.show_target(_panels_root)
 
 
@@ -1607,19 +1650,19 @@ func _build_chrome() -> void:
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
+	# Keep the scrim outside _panels_root so scale transitions never pull it
+	# away from the viewport edges.
 	_background = ColorRect.new()
-	_background.color = Color(0.015, 0.035, 0.078, 0.18)
+	_background.color = C_SCRIM
 	_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_background)
+	_apply_scrim()
 
 	_panels_root = Control.new()
 	_panels_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_panels_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_panels_root)
-	# The scrim fades/scales with the panels so the whole plan is one transition.
-	_background.reparent(_panels_root)
-	_panels_root.move_child(_background, 0)
 
 	_status = Label.new()
 	_status.visible = false

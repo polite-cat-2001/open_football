@@ -228,6 +228,7 @@ func _ready() -> void:
 	_plan = GpfGamePlan.new()
 	_plan.name = "GamePlan"
 	_plan.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_plan.set_scrim(false)
 	_plan.close_requested.connect(_close_plan_overlay)
 	plan_host.add_child(_plan)
 	next_tile.pressed.connect(_on_next_pressed)
