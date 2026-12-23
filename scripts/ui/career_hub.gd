@@ -291,7 +291,18 @@ func _ready() -> void:
 			else _matchday_data()
 		_match_phase = "matchday_results"
 		_match_return_tile = next_tile
-		call_deferred("_open_match_overlay")
+		var busy := get_node_or_null("/root/UiBusy")
+		if busy != null and bool(busy.call("has_named", &"scene_load")):
+			# Returning behind UiBusy: open RESULTS OF THE DAY right away so the
+			# dashboard never flashes before the overlay appears.
+			_render_match_overlay()
+			_match_overlay.open()
+			if not UiTransition.instant:
+				_match_confirm_guard_until = Time.get_ticks_msec() + 300
+			body.visible = false
+			_sync_header_visibility()
+		else:
+			call_deferred("_open_match_overlay")
 	else:
 		call_deferred("_focus_initial")
 		call_deferred("_reclaim_focus")
@@ -306,6 +317,10 @@ func _exit_tree() -> void:
 			tr.call("cancel_owner", tab_bar)
 		if hints != null:
 			tr.call("cancel_owner", hints)
+	for path in [CONTROLLER_SELECT_SCENE, NETWORK_HOST_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
 
 
 func _end_scene_loader_now() -> void:
@@ -2515,6 +2530,9 @@ func _on_play_pressed() -> void:
 	var comp_name := _competition_name(comp_id)
 	var gp := UiNav.using_gamepad()
 	var confirm_key := "A" if gp else "Enter"
+	if DisplayServer.get_name() != "headless":
+		ResourceLoader.load_threaded_request(CONTROLLER_SELECT_SCENE, "PackedScene")
+		ResourceLoader.load_threaded_request(NETWORK_HOST_SCENE, "PackedScene")
 	_play_modal_open = true
 	UiNav.push_modal(_play_modal)
 	_play_modal.open(
@@ -2527,15 +2545,31 @@ func _on_play_pressed() -> void:
 
 
 func _on_play_modal_action(action_id: String) -> void:
-	if _play_modal != null and _play_modal.is_open():
-		_play_modal.close()
 	if action_id != "local" and action_id != "online":
+		if _play_modal != null and _play_modal.is_open():
+			_play_modal.close()
 		return
 	var mode := "local" if action_id == "local" else "online_host"
 	var ctx := CareerMatchContext.build(CareerSession.catalog, _career, mode)
 	if ctx.is_empty():
+		if _play_modal != null and _play_modal.is_open():
+			_play_modal.close()
 		hints.set_status(CareerMatchContext.last_error, true)
 		return
+	if UiTransition.instant:
+		if _play_modal != null and _play_modal.is_open():
+			_play_modal.close()
+	else:
+		# Fold the open modal + window scrim into the scene crossfade so they
+		# fade out in sync with PanelWrap instead of freezing when old.process_mode
+		# is disabled during UiTransition._crossfade().
+		_play_modal_open = false
+		if _play_modal != null:
+			UiNav.pop_modal(_play_modal)
+			_play_modal.add_to_group(&"ui_transition_target")
+		var scrim := get_node_or_null(UiModalShell.WINDOW_SCRIM_NAME)
+		if scrim != null:
+			scrim.add_to_group(&"ui_transition_target")
 	CareerSession.pending_match = ctx
 	_leave(CONTROLLER_SELECT_SCENE if mode == "local" else NETWORK_HOST_SCENE)
 

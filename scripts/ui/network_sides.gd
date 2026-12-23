@@ -70,6 +70,11 @@ func _ready() -> void:
 	if not resume_mode and bool(NET_SHELL.lobby(get_tree()).get("is_client", false)):
 		_show_connecting()
 	_poll_lobby()
+	if not resume_mode and DisplayServer.get_name() != "headless":
+		var init_lobby: Dictionary = NET_SHELL.lobby(get_tree()).get("lobby", {})
+		var next_lobby_scene := KIT_SCENE if bool(init_lobby.get("career_mode", false)) \
+			or not CareerSession.pending_match.is_empty() else LOBBY_SCENE
+		ResourceLoader.load_threaded_request(next_lobby_scene, "PackedScene")
 	set_process(true)
 
 
@@ -89,6 +94,10 @@ func _hide_connecting() -> void:
 
 func _exit_tree() -> void:
 	_hide_connecting()
+	for path in [KIT_SCENE, LOBBY_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
 
 
 # The peer never reached the match, so leaving needs no vote from the host: drop
@@ -465,7 +474,7 @@ func _leave() -> void:
 		NET_SHELL.leave(get_tree())
 	if not CareerSession.pending_match.is_empty():
 		CareerSession.clear_pending_match()
-		UiTransition.change_scene(CAREER_HUB_SCENE)
+		UiTransition.change_scene_loading(CAREER_HUB_SCENE)
 		return
 	UiTransition.change_scene(NETWORK_MENU_SCENE)
 

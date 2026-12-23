@@ -62,6 +62,7 @@ func _ready() -> void:
 	# from the hub instead of under the match curtain. The two pitch source PNGs
 	# are owned by GpfEnvironment.start_pitch_texture_warm() below.
 	if DisplayServer.get_name() != "headless":
+		ResourceLoader.load_threaded_request(KIT_SCENE, "PackedScene")
 		for path in [GpfEnvironment.STADIUM_SCENE, GpfEnvironment.PITCH_SCENE,
 				GpfActors.BODY_SCENE, GpfActors.BALL_SCENE, GpfActors.BALL_TEXTURE]:
 			ResourceLoader.load_threaded_request(path)
@@ -84,6 +85,9 @@ func _exit_tree() -> void:
 	# The pitch texture warm may still be running and the match needs its
 	# result; never leave the worker dangling either.
 	GpfEnvironment.join_pitch_texture_warm()
+	if ResourceLoader.load_threaded_get_status(KIT_SCENE) \
+			== ResourceLoader.THREAD_LOAD_LOADED:
+		ResourceLoader.load_threaded_get(KIT_SCENE)
 
 
 func _load_lineups() -> void:
@@ -98,7 +102,7 @@ func _load_lineups() -> void:
 		away_lineup = ctx.get("away_lineup") as MatchLineup
 		if home_lineup == null or away_lineup == null:
 			CareerSession.clear_pending_match()
-			_leave_to(CAREER_HUB_SCENE)
+			UiTransition.change_scene_loading(CAREER_HUB_SCENE)
 			return
 		view.setup_game_plan(home_lineup, away_lineup, _human_teams(), {
 			"local_two_player": _device_keys().size() > 1,
@@ -302,7 +306,7 @@ func _on_exit_requested() -> void:
 		return
 	if _is_career():
 		CareerSession.clear_pending_match()
-		UiTransition.change_scene(CAREER_HUB_SCENE)
+		UiTransition.change_scene_loading(CAREER_HUB_SCENE)
 		return
 	UiTransition.change_scene(MAIN_MENU_SCENE)
 

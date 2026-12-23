@@ -1827,7 +1827,14 @@ func _finish_career_match(is_forfeit: bool) -> void:
 			await match_over.closed
 	elif pause_menu != null and pause_menu.is_open():
 		pause_menu.dismiss()
-	await get_tree().process_frame
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy != null and DisplayServer.get_name() != "headless":
+		busy.call("begin_named", &"scene_load", -1, Color(-1.0, 0.0, 0.0, 0.0), true, false)
+		var deadline := Time.get_ticks_usec() + 300_000
+		while not bool(busy.call("is_opaque")) and Time.get_ticks_usec() < deadline:
+			await get_tree().process_frame
+	else:
+		await get_tree().process_frame
 	var report: Dictionary = {}
 	if runtime != null and is_instance_valid(runtime) and runtime.has_method("get_match_report"):
 		report = runtime.get_match_report()
@@ -1846,8 +1853,12 @@ func _finish_career_match(is_forfeit: bool) -> void:
 	CareerSession.clear_pending_match()
 	var transition := get_node_or_null("/root/UiTransition")
 	if transition != null:
-		transition.change_scene(CAREER_HUB_SCENE)
+		if not transition.change_scene_loading(CAREER_HUB_SCENE):
+			if busy != null:
+				busy.call("end_named", &"scene_load")
 	else:
+		if busy != null:
+			busy.call("end_named", &"scene_load")
 		get_tree().change_scene_to_file(CAREER_HUB_SCENE)
 
 
@@ -1883,7 +1894,7 @@ func _return_to_team_select() -> void:
 			runtime.net_leave()
 		var transition := get_node_or_null("/root/UiTransition")
 		if transition != null:
-			transition.change_scene(CAREER_HUB_SCENE)
+			transition.change_scene_loading(CAREER_HUB_SCENE)
 		else:
 			get_tree().change_scene_to_file(CAREER_HUB_SCENE)
 		return

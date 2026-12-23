@@ -43,7 +43,15 @@ func _ready() -> void:
 	_setup_back_vote()
 	_load_data()
 	_poll_lobby()
+	if DisplayServer.get_name() != "headless":
+		ResourceLoader.load_threaded_request(OPTIONS_SCENE, "PackedScene")
 	set_process(true)
+
+
+func _exit_tree() -> void:
+	if ResourceLoader.load_threaded_get_status(OPTIONS_SCENE) \
+			== ResourceLoader.THREAD_LOAD_LOADED:
+		ResourceLoader.load_threaded_get(OPTIONS_SCENE)
 
 
 func _is_career_mode() -> bool:
@@ -410,7 +418,7 @@ func _leave_session() -> void:
 		NET_SHELL.leave(get_tree())
 	if not CareerSession.pending_match.is_empty():
 		CareerSession.clear_pending_match()
-		UiTransition.change_scene(CAREER_HUB_SCENE)
+		UiTransition.change_scene_loading(CAREER_HUB_SCENE)
 		return
 	UiTransition.change_scene(NETWORK_MENU_SCENE)
 
