@@ -91,17 +91,20 @@ func _warm_catalog() -> void:
 func _build_participants() -> void:
 	var devices := InputSetup.available_devices()
 	var count := devices.size()
-	var saved: Array = ShellState.controllers if ShellState.controllers_configured else []
+	var career_local := _is_career_local()
+	var career_own_side := _side_value(str(CareerSession.pending_match.get("own_side", "home"))) \
+		if career_local else -1
+	var saved: Array = ShellState.controllers if (ShellState.controllers_configured and not career_local) else []
 	participants.clear()
 	_device_order.clear()
 	for i in count:
 		var device: Dictionary = devices[i]
 		var side := 0
-		# A lone keyboard starts on home. With several devices every row starts in
-		# the centre until it is moved: a pre-assigned home row would otherwise
-		# block the other device's ready (all active rows must confirm).
+		# A lone keyboard starts on home (or on the manager's club side in career).
+		# With several devices every row starts in the centre until it is moved:
+		# a pre-assigned home row would otherwise block the other device's ready.
 		if count == 1 and i == 0:
-			side = -1
+			side = career_own_side if career_local else -1
 		for entry in saved:
 			if not (entry is Dictionary):
 				continue

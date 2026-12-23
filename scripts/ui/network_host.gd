@@ -262,6 +262,9 @@ func _publish_career_lobby(runtime: Node) -> bool:
 	if not bool(runtime.net_set_career_payload(payload_json, home_id, away_id, difficulty, duration)):
 		_set_status(String(runtime.get_last_error()), true)
 		return false
+	# Default the career host to their own club's side (Home = 0, Away = 1).
+	var own_net_side := 1 if str(ctx.get("own_side", "home")) == "away" else 0
+	runtime.net_action("set_side", own_net_side, 0, 0)
 	ShellState.set_teams(home_team, away_team)
 	ShellState.set_match_options(opts)
 	return true
