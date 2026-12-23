@@ -130,6 +130,18 @@ func content_node() -> VBoxContainer:
 	return _content
 
 
+func _apply_locale() -> void:
+	if _events_btn != null:
+		_events_btn.text = UiText.t("career.match_report.tab.events")
+	if _lineups_btn != null:
+		_lineups_btn.text = UiText.t("career.match_report.tab.lineups")
+	if _close_btn != null:
+		_close_btn.text = UiText.upper(UiText.t("hints.close"))
+	if _open:
+		_populate_header()
+		_rebuild_body()
+
+
 # Build ----------------------------------------------------------------------
 
 func _build() -> void:
@@ -186,8 +198,8 @@ func _build() -> void:
 	_tab_bar = HBoxContainer.new()
 	_tab_bar.add_theme_constant_override(&"separation", 8)
 	_card.add_child(_tab_bar)
-	_events_btn = _make_tab_button("EVENTS", func() -> void: switch_tab("events"))
-	_lineups_btn = _make_tab_button("LINEUPS", func() -> void: switch_tab("lineups"))
+	_events_btn = _make_tab_button(UiText.t("career.match_report.tab.events"), func() -> void: switch_tab("events"))
+	_lineups_btn = _make_tab_button(UiText.t("career.match_report.tab.lineups"), func() -> void: switch_tab("lineups"))
 	_tab_bar.add_child(_events_btn)
 	_tab_bar.add_child(_lineups_btn)
 
@@ -212,7 +224,7 @@ func _build() -> void:
 	_footer.add_child(_footer_hint)
 
 	_close_btn = Button.new()
-	_close_btn.text = "CLOSE"
+	_close_btn.text = UiText.upper(UiText.t("hints.close"))
 	_close_btn.focus_mode = Control.FOCUS_NONE
 	_close_btn.add_theme_font_override(&"font", UiTheme.inter(700))
 	_close_btn.add_theme_font_size_override(&"font_size", 13)
@@ -300,11 +312,12 @@ func _populate_header() -> void:
 	var comp_name := _competition_label(comp_id)
 	var round_no := int(_fixture.get("round", 0))
 	var stage := str(_fixture.get("stage", ""))
-	var round_txt := "ROUND %d" % round_no if round_no > 0 else stage.replace("_", " ").to_upper()
+	var round_txt := UiText.t("career.match.round_num", {"round": round_no}) if round_no > 0 \
+		else UiText.upper(stage.replace("_", " "))
 	var date_txt := _date_long(str(_fixture.get("date", "")))
 	var meta_parts: Array[String] = []
 	if not comp_name.is_empty():
-		meta_parts.append(comp_name.to_upper())
+		meta_parts.append(UiText.ltr_isolate(UiText.upper(comp_name)))
 	if not round_txt.is_empty():
 		meta_parts.append(round_txt)
 	if not date_txt.is_empty():
@@ -323,23 +336,24 @@ func _populate_header() -> void:
 
 	var hg := int(_score.get("home", 0))
 	var ag := int(_score.get("away", 0))
-	_score_label.text = "%d – %d" % [hg, ag]
+	_score_label.text = UiText.ltr_isolate("%d – %d" % [hg, ag])
 
 	var sub_parts: Array[String] = []
 	var et = _score.get("et", _events.get("et"))
 	var pens = _score.get("pens", _events.get("pens"))
 	var decided_by := str(_score.get("decided_by", _events.get("decided_by", "")))
 	if et is Dictionary or decided_by == "et":
-		sub_parts.append("AET")
+		sub_parts.append(UiText.t("career.fixtures.aet_short"))
 	if pens is Dictionary:
-		sub_parts.append("PENS %d–%d" % [
-			int((pens as Dictionary).get("home", 0)),
-			int((pens as Dictionary).get("away", 0)),
-		])
+		sub_parts.append(UiText.t("career.match_report.pens_score", {
+			"score": UiText.ltr_isolate("%d–%d" % [
+				int((pens as Dictionary).get("home", 0)),
+				int((pens as Dictionary).get("away", 0)),
+			]),
+		}))
 	_score_sub.text = "  ·  ".join(sub_parts)
 	_update_tab_styles()
-	_footer_hint.text = "Q / E: EVENTS / LINEUPS   ·   ↑ / ↓: SCROLL   ·   ESC / B: CLOSE" \
-		if _has_lineups else "↑ / ↓: SCROLL   ·   ESC / B: CLOSE"
+	_footer_hint.text = UiText.t("career.match_report.hint_with_lineups" if _has_lineups else "career.match_report.hint_events_only")
 
 
 func _update_tab_styles() -> void:
@@ -407,7 +421,7 @@ func _build_events_body() -> void:
 
 	if home_items.is_empty() and away_items.is_empty():
 		var empty_lbl := _label(15, UiTheme.inter(500), UiTokens.INK_2)
-		empty_lbl.text = "No key match events recorded."
+		empty_lbl.text = UiText.t("career.match_report.empty_events")
 		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		empty_lbl.custom_minimum_size = Vector2(0.0, 60.0)
 		_content.add_child(empty_lbl)
@@ -441,7 +455,7 @@ func _build_events_body() -> void:
 	if bool(_events.get("own", false)):
 		var subs: Array = _events.get("subs", []) if _events.get("subs") is Array else []
 		if not subs.is_empty():
-			_content.add_child(_section_header("SUBSTITUTIONS"))
+			_content.add_child(_section_header(UiText.t("career.match_report.substitutions")))
 			var sub_cols := HBoxContainer.new()
 			sub_cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			sub_cols.add_theme_constant_override(&"separation", 24)
@@ -456,8 +470,8 @@ func _build_events_body() -> void:
 				if not (s is Dictionary):
 					continue
 				var lbl := _label(13, UiTheme.inter(500), UiTokens.INK)
-				var in_name := _player_name(str(s.get("in", "")))
-				var out_name := _player_name(str(s.get("out", "")))
+				var in_name := UiText.ltr_isolate(_player_name(str(s.get("in", ""))))
+				var out_name := UiText.ltr_isolate(_player_name(str(s.get("out", ""))))
 				lbl.text = "%d'  ↑ %s  /  ↓ %s" % [int(s.get("m", 0)), in_name, out_name]
 				if str(s.get("t", "h")) == "h":
 					h_box.add_child(lbl)
@@ -466,17 +480,20 @@ func _build_events_body() -> void:
 
 		var injuries: Array = _events.get("injuries", []) if _events.get("injuries") is Array else []
 		if not injuries.is_empty():
-			_content.add_child(_section_header("INJURIES"))
+			_content.add_child(_section_header(UiText.t("career.match_report.injuries")))
 			for inj in injuries:
 				if not (inj is Dictionary):
 					continue
 				var ilbl := _label(13, UiTheme.inter(600), COL_INJ)
-				var side_txt := "HOME" if str(inj.get("t", "h")) == "h" else "AWAY"
+				var side_txt := UiText.t("common.home" if str(inj.get("t", "h")) == "h" else "common.away")
+				var kind_txt := UiText.resolve_record(inj, "kind")
+				if kind_txt.is_empty():
+					kind_txt = UiText.t("career.match_report.injury_default")
 				ilbl.text = "%d'  [%s]  %s — %s" % [
 					int(inj.get("m", 0)),
 					side_txt,
-					_player_name(str(inj.get("p", ""))),
-					str(inj.get("kind", "Injury")),
+					UiText.ltr_isolate(_player_name(str(inj.get("p", "")))),
+					kind_txt,
 				]
 				_content.add_child(ilbl)
 
@@ -505,20 +522,21 @@ func _make_event_row(item: Dictionary, is_home: bool) -> Control:
 
 	if str(item.get("kind", "")) == "goal":
 		bp_style.bg_color = UiTokens.FOCUS_FILL
-		badge_lbl.text = "PEN" if bool(item.get("pen", false)) else "GOAL"
+		badge_lbl.text = UiText.t("career.match_report.badge.pen" if bool(item.get("pen", false)) else "career.match_report.badge.goal")
 		badge_lbl.add_theme_color_override(&"font_color", UiTokens.FOCUS_MARK)
-		main_lbl.text = pname + (" (pen)" if bool(item.get("pen", false)) else "")
+		var pen_suffix := " " + UiText.t("career.match_report.pen_tag") if bool(item.get("pen", false)) else ""
+		main_lbl.text = UiText.ltr_isolate(pname) + pen_suffix
 	else:
 		var ck := str(item.get("card", "y"))
 		if ck == "y":
 			bp_style.bg_color = COL_YELLOW
-			badge_lbl.text = "Y"
+			badge_lbl.text = UiText.t("career.match_report.badge.yellow")
 		elif ck == "yr":
 			bp_style.bg_color = COL_RED
-			badge_lbl.text = "2Y·R"
+			badge_lbl.text = UiText.t("career.match_report.badge.second_yellow")
 		else:
 			bp_style.bg_color = COL_RED
-			badge_lbl.text = "R"
+			badge_lbl.text = UiText.t("career.match_report.badge.red")
 		main_lbl.text = pname
 
 	badge_panel.add_theme_stylebox_override(&"panel", bp_style)
@@ -538,7 +556,7 @@ func _make_event_row(item: Dictionary, is_home: bool) -> Control:
 	var ast_id := str(item.get("a", ""))
 	if str(item.get("kind", "")) == "goal" and not ast_id.is_empty():
 		var ast_lbl := _label(12, UiTheme.inter(500), UiTokens.INK_2)
-		ast_lbl.text = "Assist: %s" % _player_name(ast_id)
+		ast_lbl.text = UiText.t("career.match_report.assist", {"player": UiText.ltr_isolate(_player_name(ast_id))})
 		ast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if is_home else HORIZONTAL_ALIGNMENT_LEFT
 		box.add_child(ast_lbl)
 	return box
@@ -569,7 +587,7 @@ func _build_xi_column(team_name: String, lu: Dictionary) -> VBoxContainer:
 
 	var form := str(lu.get("formation", ""))
 	var hdr := _label(15, UiTheme.barlow(700), UiTokens.INK)
-	hdr.text = "%s  (%s)" % [team_name.to_upper(), form] if not form.is_empty() else team_name.to_upper()
+	hdr.text = "%s  (%s)" % [UiText.upper(team_name), form] if not form.is_empty() else UiText.upper(team_name)
 	col.add_child(hdr)
 
 	var xi: Array = lu.get("xi", []) if lu.get("xi") is Array else []
@@ -579,7 +597,7 @@ func _build_xi_column(team_name: String, lu: Dictionary) -> VBoxContainer:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override(&"separation", 8)
 		var role_lbl := _label(12, UiTheme.inter(700), UiTokens.INK_2)
-		role_lbl.text = str(pinfo.get("role", "")).to_upper()
+		role_lbl.text = UiText.pos(str(pinfo.get("role", "")))
 		role_lbl.custom_minimum_size = Vector2(36.0, 0.0)
 		var name_lbl := _label(14, UiTheme.inter(500), UiTokens.INK)
 		name_lbl.text = str(pinfo.get("name", pid))
@@ -721,10 +739,7 @@ func _club_logo(club: Dictionary) -> Texture2D:
 static func _date_long(iso: String) -> String:
 	if iso.length() < 10:
 		return iso
-	var m := int(iso.substr(5, 2))
-	var months := CareerHubModel.MONTHS
-	var mon := str(months[clampi(m - 1, 0, 11)])
-	return "%02d %s %s" % [int(iso.substr(8, 2)), mon, iso.substr(0, 4)]
+	return UiText.format_date(int(iso.substr(0, 4)), int(iso.substr(5, 2)), int(iso.substr(8, 2)), true)
 
 
 func _tex_rect() -> TextureRect:

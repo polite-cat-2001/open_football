@@ -106,13 +106,18 @@ func set_open(value: bool) -> void:
 	_play_close()
 
 
+func _is_instant() -> bool:
+	var tr := get_node_or_null("/root/UiTransition")
+	return tr != null and bool(tr.get("instant"))
+
+
 # Fold the panel down and come back when the animation is over, so a host can
 # run its action only after the accordion is gone.
 func fold() -> void:
 	if not _open:
 		return
 	set_open(false)
-	if UiTransition.instant or _height_tween == null:
+	if _is_instant() or _height_tween == null:
 		return
 	await _height_tween.finished
 
@@ -288,13 +293,13 @@ func _refresh() -> void:
 	_flag.custom_minimum_size = Vector2(FLAG, FLAG)
 	_crest.texture = CareerPlayerCard.crest_texture(_player)
 	_crest.visible = _crest.texture != null
-	_kind.text = CareerTransfers.kind_label(kind).to_upper()
+	_kind.text = UiText.upper(CareerTransfers.kind_label(kind))
 	_photo.show_texture(CareerPlayerCard.face_texture(_player))
-	_name.text = str(_player.get("name", "")).to_upper()
-	_pos.text = CareerPlayerCard.position_code(str(_player.get("position", "")),
-		str(_player.get("position_group", "")))
+	_name.text = UiText.upper(str(_player.get("name", "")))
+	_pos.text = UiText.pos(CareerPlayerCard.position_code(str(_player.get("position", "")),
+		str(_player.get("position_group", ""))))
 	var created := str(_offer.get("created_at", "") if _offer.get("created_at") != null else "")
-	_date.text = CareerHubModel.short_date(created)
+	_date.text = _short_date(created)
 	_apply_state()
 	_layout()
 
@@ -321,7 +326,7 @@ func _build_accordion() -> void:
 		_acc.visible = false
 		return
 	_acc.visible = true
-	_left.add_child(_acc_title("NEGOTIATIONS"))
+	_left.add_child(_acc_title(UiText.t("career.transfer.row.negotiations")))
 	_note = Label.new()
 	_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_note.clip_text = true
@@ -344,7 +349,7 @@ func _build_accordion() -> void:
 		_actions.append(action)
 	_note.visible = not str(_note.text).is_empty()
 
-	_right.add_child(_acc_title("TRANSFER TALKS"))
+	_right.add_child(_acc_title(UiText.t("career.transfer.row.transfer_talks")))
 	var club := HBoxContainer.new()
 	club.add_theme_constant_override(&"separation", 12)
 	_right.add_child(club)
@@ -362,15 +367,16 @@ func _build_accordion() -> void:
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	club.add_child(info)
 	_club_name = _label(info, UiTheme.inter(600), 16, UiTokens.FOCUS_INK)
-	_club_name.text = str(_player.get("club_name", ""))
-	if _club_name.text.is_empty():
-		_club_name.text = "FREE AGENT"
-	_club_name.text = _club_name.text.to_upper()
+	var cname := str(_player.get("club_name", ""))
+	if cname.is_empty():
+		cname = UiText.t("career.transfers.kind.free_agent")
+	_club_name.text = UiText.upper(cname)
 	_club_label = _label(info, UiTheme.inter(500), 16, UiTokens.FOCUS_INK_2)
 	var counter = _offer.get("counter")
-	_club_label.text = "CLUB COUNTER-OFFER" if counter is Dictionary else "OFFER"
+	_club_label.text = UiText.t("career.transfer.centre.extra.club_counter" \
+		if counter is Dictionary else "career.transfer.centre.col.offer")
 	_club_amount = _label(info, UiTheme.barlow(700), 28, UiTokens.FOCUS_INK)
-	_club_amount.text = CareerPlayerPane.money(_club_amount_value())
+	_club_amount.text = UiText.format_money(_club_amount_value())
 
 
 func _acc_title(text: String) -> Label:
@@ -398,42 +404,53 @@ func _action_specs() -> Array:
 	if status == "pending":
 		specs.append({"note": _pending_note()})
 		if bool(row.get("can_withdraw", false)):
-			specs.append({"id": "withdraw", "label": "END TALKS"})
+			specs.append({"id": "withdraw", "label": UiText.t("career.transfer.row.end_talks")})
 	elif status == "accepted":
 		if bool(_offer.get("signed", false)):
 			specs.append({"note": _signed_note()})
 		else:
-			specs.append({"id": "contract", "label": "CONTRACT TALKS",
+			specs.append({"id": "contract", "label": UiText.t("career.transfer.row.contract_talks"),
 				"enabled": bool(row.get("can_negotiate", false))})
 			if bool(row.get("can_withdraw", false)):
-				specs.append({"id": "withdraw", "label": "END TALKS"})
+				specs.append({"id": "withdraw", "label": UiText.t("career.transfer.row.end_talks")})
 	else:
 		if bool(row.get("can_accept_counter", false)):
-			specs.append({"id": "accept_counter", "label": "ACCEPT COUNTER-OFFER"})
+			specs.append({"id": "accept_counter",
+				"label": UiText.t("career.transfer.row.accept_counter")})
 		elif status == "counter":
-			specs.append({"note": "NOT ENOUGH FUNDS FOR THE COUNTER-OFFER."})
+			specs.append({"note": UiText.t("career.transfer.row.not_enough_funds_counter")})
 		if bool(row.get("can_reoffer", false)):
 			specs.append({"id": "reoffer",
-				"label": "SEND OFFER AGAIN" if status == "refused" else "SEND NEW OFFER"})
+				"label": UiText.t("career.transfer.row.send_offer_again" if status == "refused" \
+					else "career.transfer.row.send_new_offer")})
 		if bool(row.get("can_withdraw", false)):
-			specs.append({"id": "withdraw", "label": "END TALKS"})
+			specs.append({"id": "withdraw", "label": UiText.t("career.transfer.row.end_talks")})
 	return specs
 
 
 func _pending_note() -> String:
 	var due = _offer.get("due")
 	if due == null or str(due).is_empty():
-		return "THE CLUB HAS NOT ANSWERED YET."
-	return "THE CLUB HAS NOT ANSWERED YET. ANSWER BY %s." \
-		% CareerHubModel.short_date(str(due)).to_upper()
+		return UiText.t("career.transfer.row.pending_note")
+	return UiText.t("career.transfer.row.pending_note_due", {
+		"date": _short_date(str(due)),
+	})
 
 
 func _signed_note() -> String:
 	var execute_on = _offer.get("execute_on")
 	if execute_on == null or str(execute_on).is_empty():
-		return "TRANSFER COMPLETED."
-	return "TRANSFER COMPLETED · JOINS %s." \
-		% CareerHubModel.short_date(str(execute_on)).to_upper()
+		return UiText.t("career.transfer.row.signed_note")
+	return UiText.t("career.transfer.row.signed_note_joins", {
+		"date": _short_date(str(execute_on)),
+	})
+
+
+static func _short_date(iso: String) -> String:
+	if iso.length() < 10:
+		return iso
+	return UiText.upper(UiText.format_date(
+		int(iso.substr(0, 4)), int(iso.substr(5, 2)), int(iso.substr(8, 2)), false))
 
 
 # Layout / state -------------------------------------------------------------
@@ -495,7 +512,7 @@ func _sync_height(animate := false) -> void:
 		_acc.visible = false
 	if _height_tween != null and _height_tween.is_valid():
 		_height_tween.kill()
-	if not animate or UiTransition.instant or not is_inside_tree():
+	if not animate or _is_instant() or not is_inside_tree():
 		custom_minimum_size.y = target
 		return
 	_height_tween = create_tween()

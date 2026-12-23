@@ -36,7 +36,7 @@ func refresh(career: Career, catalog: TeamCatalog, snapshot: Dictionary = {}) ->
 	_manager_name = career.manager.name
 	_auth = CareerBoard.authority(career, catalog)
 	if _unemployed:
-		_club_line = "UNEMPLOYED · FREE AGENT"
+		_club_line = UiText.t("career.header.unemployed")
 		_trust = 0
 		_crest_path = ""
 		_crest_tex = UiIcon.texture("globe")
@@ -51,6 +51,12 @@ func refresh(career: Career, catalog: TeamCatalog, snapshot: Dictionary = {}) ->
 		if logo != _crest_path:
 			_crest_path = logo
 			_crest_tex = _load_crest(logo)
+	queue_redraw()
+
+
+func _apply_locale(_lang_id := "") -> void:
+	if _unemployed:
+		_club_line = UiText.t("career.header.unemployed")
 	queue_redraw()
 
 
@@ -129,7 +135,7 @@ func _draw() -> void:
 	var cur_x := left_w
 	if not _unemployed:
 		draw_rect(Rect2(cur_x, 0.0, trust_w, h), PLATE_TRUST, true)
-		draw_string(font_cap, Vector2(cur_x, 16.0), "TRUST",
+		draw_string(font_cap, Vector2(cur_x, 16.0), UiText.t("career.header.trust"),
 			HORIZONTAL_ALIGNMENT_CENTER, trust_w, 11, Color(1.0, 1.0, 1.0, 0.74))
 		draw_string(font_num, Vector2(cur_x, 48.0), str(_trust),
 			HORIZONTAL_ALIGNMENT_CENTER, trust_w, 34, Color.WHITE)
@@ -145,7 +151,7 @@ func _draw() -> void:
 	draw_colored_polygon(auth_poly, PLATE_AUTH)
 	if not _unemployed:
 		draw_line(Vector2(cur_x, 0.0), Vector2(cur_x, h), Color(1.0, 1.0, 1.0, 0.16), 1.0)
-	draw_string(font_cap, Vector2(cur_x + 4.0, 16.0), "AUTH",
+	draw_string(font_cap, Vector2(cur_x + 4.0, 16.0), UiText.t("career.header.auth"),
 		HORIZONTAL_ALIGNMENT_CENTER, auth_w - 4.0, 11, Color(1.0, 1.0, 1.0, 0.74))
 	draw_string(font_num, Vector2(cur_x + 4.0, 48.0), str(_auth),
 		HORIZONTAL_ALIGNMENT_CENTER, auth_w - 4.0, 34, Color.WHITE)

@@ -111,14 +111,14 @@ static func position_code(position: String, group := "") -> String:
 static func status_label(status: String) -> String:
 	match status:
 		"free":
-			return "FREE AGENT"
+			return UiText.t("career.player.status.free")
 		"transfer":
-			return "TRANSFER LISTED"
+			return UiText.t("career.player.status.transfer")
 		"loan":
-			return "ON LOAN"
+			return UiText.t("career.player.status.loan")
 		"blocked":
-			return "BLOCKED"
-	return "AT CLUB"
+			return UiText.t("career.player.status.blocked")
+	return UiText.t("career.player.status.at_club")
 
 
 static func face_texture(player: Dictionary) -> Texture2D:
@@ -149,7 +149,7 @@ static func age_value(player: Dictionary) -> String:
 
 static func age_text(player: Dictionary) -> String:
 	var value := age_value(player)
-	return value + " y.o." if value != "—" else value
+	return UiText.t("career.player.age_yo", {"age": value}) if value != "—" else value
 
 
 static func crest_texture(player: Dictionary) -> Texture2D:
@@ -221,6 +221,11 @@ func player() -> Dictionary:
 
 func player_id() -> String:
 	return _player_id
+
+
+func _apply_locale() -> void:
+	if _name != null:
+		_refresh()
 
 
 func set_selected(value: bool) -> void:
@@ -369,7 +374,7 @@ func _tile_box(tone: Color) -> StyleBoxFlat:
 # Content --------------------------------------------------------------------
 
 func _refresh() -> void:
-	_name.text = str(_player.get("name", "")).to_upper()
+	_name.text = UiText.upper(str(_player.get("name", "")))
 	_photo.show_texture(face_texture(_player))
 	var tile := not _ovr_text.is_empty() or shows_overall_tile(_player)
 	_ovr_tile.visible = tile
@@ -386,9 +391,10 @@ func _refresh() -> void:
 		_crest.texture = crest_texture(_player)
 		_crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_crest.visible = _crest.texture != null
-	_age.text = age_text(_player) + ("" if _pot_text.is_empty() else " · POT %s" % _pot_text)
+	_age.text = age_text(_player) if _pot_text.is_empty() \
+		else UiText.t("career.player.age_pot", {"age": age_text(_player), "pot": _pot_text})
 	var group := str(_player.get("position_group", ""))
-	_pos.text = position_code(str(_player.get("position", "")), group)
+	_pos.text = UiText.pos(position_code(str(_player.get("position", "")), group))
 	var dot_box := _pos_dot.get_theme_stylebox(&"panel") as StyleBoxFlat
 	dot_box.bg_color = UiTokens.position_color(group)
 	_refresh_chips()

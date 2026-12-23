@@ -25,6 +25,24 @@ const FLAG_W := 34.0
 const FLAG_H := 24.0
 const WORLD_MAP_PATH := "res://assets/data/world_map.json"
 const WORLD_ASPECT := 2.05
+const REGION_KEYS := {
+	"british-isles": "career.scout.region.british_isles",
+	"north-europe": "career.scout.region.north_europe",
+	"west-europe": "career.scout.region.west_europe",
+	"south-europe": "career.scout.region.south_europe",
+	"east-europe": "career.scout.region.east_europe",
+	"north-america": "career.scout.region.north_america",
+	"latin-america": "career.scout.region.latin_america",
+	"africa": "career.scout.region.africa",
+	"asia-pacific": "career.scout.region.asia_pacific",
+}
+
+
+static func region_label(region_id: String, fallback := "") -> String:
+	var key := str(REGION_KEYS.get(region_id, ""))
+	if not key.is_empty():
+		return UiText.t(key)
+	return fallback if not fallback.is_empty() else region_id
 
 static var _world_cache: Dictionary = {}
 
@@ -443,8 +461,8 @@ class SideRow extends Button:
 			UiTokens.FOCUS_INK if focused else UiTokens.INK)
 
 
-var country_prompt := "CHOOSE A COUNTRY TO SET UP THE NETWORK"
-var confirm_label := "SET UP NETWORK"
+var country_prompt := ""
+var confirm_label := ""
 var dim_existing_networks := true
 
 var _step := "region"
@@ -488,6 +506,17 @@ func _ready() -> void:
 	call_deferred("_layout")
 
 
+func _apply_locale() -> void:
+	if _panel == null:
+		return
+	_built_step = ""
+	_list_step = ""
+	if not _regions.is_empty():
+		setup(_step, _regions, _region, _country, _networks, _scouts, _assign_id, _leagues)
+	else:
+		_head_title.text = UiText.t("career.scout.head.select_region")
+
+
 func setup(step: String, regions: Array, region: Dictionary, country: Dictionary,
 		networks: Array, scouts: Array, assign_scout_id: String,
 		leagues: Array = []) -> void:
@@ -518,15 +547,20 @@ func setup(step: String, regions: Array, region: Dictionary, country: Dictionary
 func select(region: Dictionary, country: Dictionary) -> void:
 	_region = region
 	_country = country
-	_head_title.text = str(region.get("name", "")).to_upper() \
-		if _step == "country" else "SELECT REGION"
-	_head_sub.text = country_prompt if _step == "country" \
-		else "PICK A REGION ON THE MAP TO SCAN"
+	var reg_name := region_label(str(region.get("id", "")), str(region.get("name", "")))
+	_head_title.text = UiText.upper(reg_name) \
+		if _step == "country" else UiText.t("career.scout.head.select_region")
+	var prompt_country := country_prompt if not country_prompt.is_empty() \
+		else UiText.t("career.scout.map.country_prompt")
+	_head_sub.text = prompt_country if _step == "country" \
+		else UiText.t("career.scout.map.region_prompt")
 	_region_label.visible = false
 	_sync_surface()
 	_refresh_list()
 	_refresh_mini()
-	_next.set_copy("NEXT" if _step == "region" else confirm_label)
+	var confirm_text := confirm_label if not confirm_label.is_empty() \
+		else UiText.t("career.scout.map.confirm_network")
+	_next.set_copy(UiText.t("hints.next") if _step == "region" else confirm_text)
 	_layout_nodes()
 
 
@@ -659,7 +693,7 @@ func _build() -> void:
 	add_child(_panel)
 
 	_head_title = _label(UiTheme.barlow(700), 24)
-	_head_title.text = "SELECT REGION"
+	_head_title.text = UiText.t("career.scout.head.select_region")
 	_panel.add_child(_head_title)
 	_head_sub = _label(UiTheme.inter(500), 16)
 	_head_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -745,7 +779,8 @@ func _build_nodes() -> void:
 			var node := MapNode.new()
 			node.name = "Region_" + str(data.get("id", ""))
 			_map.add_child(node)
-			node.setup(str(data.get("id", "")), null, str(data.get("name", "")))
+			node.setup(str(data.get("id", "")), null,
+				region_label(str(data.get("id", "")), str(data.get("name", ""))))
 			node.modulate.a = 0.55 if (dim_existing_networks and locked.has(str(data.get("id", "")))) else 1.0
 			node.pressed.connect(func() -> void: region_selected.emit(node.id))
 			node.focus_entered.connect(func() -> void: region_focused.emit(node.id))
@@ -764,7 +799,7 @@ func _build_nodes() -> void:
 					"tm_id": str(data.get("id", "")),
 					"iso2": str(data.get("iso2", "")),
 				})),
-				str(data.get("name", "")), flag_h)
+				UiText.country(str(data.get("name", ""))), flag_h)
 			node.pressed.connect(func() -> void: country_selected.emit(node.id))
 			node.focus_entered.connect(func() -> void: country_focused.emit(node.id))
 			_nodes.append(node)
@@ -773,8 +808,8 @@ func _build_nodes() -> void:
 
 func _refresh_list() -> void:
 	var region_id := str(_region.get("id", ""))
-	_list_title.text = str(_region.get("name", "")).to_upper() \
-		if _step == "region" else str(_country.get("name", "")).to_upper()
+	_list_title.text = UiText.upper(region_label(region_id, str(_region.get("name", "")))) \
+		if _step == "region" else UiText.upper(UiText.country(str(_country.get("name", ""))))
 	var youth_country_list := _step == "country" and _leagues.is_empty() and not dim_existing_networks
 	if youth_country_list and _list_step == _step and _list_region == region_id \
 			and _list_box.get_child_count() > 0:
@@ -799,7 +834,7 @@ func _refresh_list() -> void:
 					"tm_id": str(data.get("id", "")),
 					"iso2": str(data.get("iso2", "")),
 				})),
-				str(data.get("name", "")))
+				UiText.country(str(data.get("name", ""))))
 			row.focus_entered.connect(func() -> void: _list_scroll.ensure_control_visible(row))
 			row.pressed.connect(func() -> void: country_selected.emit(row.id))
 	elif youth_country_list:
@@ -819,7 +854,7 @@ func _refresh_list() -> void:
 					"tm_id": str(data.get("id", "")),
 					"iso2": str(data.get("iso2", "")),
 				})),
-				str(data.get("name", "")))
+				UiText.country(str(data.get("name", ""))))
 			row.focus_entered.connect(func() -> void:
 				_list_scroll.ensure_control_visible(row)
 				country_focused.emit(row.id))
@@ -868,10 +903,12 @@ func _refresh_mini() -> void:
 			break
 	_mini_flag.texture = null if scout.is_empty() else CareerScoutCard.flag_texture(scout)
 	_mini_flag.visible = _mini_flag.texture != null
-	_mini_name.text = str(scout.get("name", "")).to_upper()
-	_mini_country.text = str(scout.get("nationality", ""))
-	_mini_exp.text = "EXPERIENCE %d / 5" % int(scout.get("experience", 0))
-	_mini_judge.text = "JUDGEMENT %d / 5" % int(scout.get("judgement", 0))
+	_mini_name.text = UiText.upper(str(scout.get("name", "")))
+	_mini_country.text = UiText.country(str(scout.get("nationality", "")))
+	_mini_exp.text = UiText.t("career.scout.map.exp_of_five",
+		{"value": int(scout.get("experience", 0))})
+	_mini_judge.text = UiText.t("career.scout.map.judge_of_five",
+		{"value": int(scout.get("judgement", 0))})
 
 
 # Layout ---------------------------------------------------------------------

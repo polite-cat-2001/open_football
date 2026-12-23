@@ -30,7 +30,7 @@ static func negotiation_state(career: Career, catalog: TeamCatalog,
 	var key := str(player_id)
 	var player := _find(_squad(catalog, career), key)
 	if player.is_empty():
-		return {"error": "player is not in this squad", "player_id": key}
+		return {"error": "player is not in this squad", "error_key": "career.squad.err.not_in_squad", "player_id": key}
 	var contract: Dictionary = career.player_contracts.get(key) \
 		if career.player_contracts.get(key) is Dictionary else {}
 	var negotiation: Dictionary = career.negotiations.get(key) \
@@ -63,6 +63,7 @@ static func negotiation_state(career: Career, catalog: TeamCatalog,
 		"rounds": int(negotiation.get("rounds", 0)),
 		"counter_offers": int(negotiation.get("counter_offers", 0)),
 		"message": str(negotiation.get("message", "")),
+		"message_key": str(negotiation.get("message_key", "")),
 		"acknowledged": bool(negotiation.get("acknowledged", true)),
 		"unread": not negotiation.is_empty() and status != "pending" \
 			and not bool(negotiation.get("acknowledged", true)),
@@ -126,15 +127,15 @@ static func start(career: Career, catalog: TeamCatalog, player_id,
 	var key := str(player_id)
 	var player := _find(_squad(catalog, career), key)
 	if player.is_empty():
-		return _fail("player is not in this squad")
+		return _fail("player is not in this squad", "career.squad.err.not_in_squad")
 	var clean := _clean_terms(terms)
 	if not clean.get("ok", false):
-		return _fail(str(clean.get("error", "")))
+		return _fail(str(clean.get("error", "")), str(clean.get("error_key", "")))
 	var state_value := _state_for(career, key)
 	if not state_value.is_empty() and str(state_value.get("status", "")) == "accepted":
-		return _fail("the contract is already agreed, confirm it first")
+		return _fail("the contract is already agreed, confirm it first", "career.squad.err.already_agreed")
 	if not state_value.is_empty() and str(state_value.get("status", "")) == "pending":
-		return _fail("the player is still thinking about the current offer")
+		return _fail("the player is still thinking about the current offer", "career.squad.err.still_thinking")
 	if state_value.is_empty() or str(state_value.get("status", "")) == "refused":
 		state_value = {
 			"demand": demand(catalog, career, player),
@@ -158,6 +159,7 @@ static func start(career: Career, catalog: TeamCatalog, player_id,
 	state_value["status"] = "pending"
 	state_value["acknowledged"] = true
 	state_value["message"] = PENDING_MESSAGE
+	state_value["message_key"] = "career.squad.msg.pending"
 	_journal(career, "contract.negotiation", {
 		"player_id": key,
 		"terms": (clean["terms"] as Dictionary).duplicate(),
@@ -176,13 +178,13 @@ static func accept_counter(career: Career, catalog: TeamCatalog, player_id) -> D
 	var state_value := _state_for(career, key)
 	if state_value.is_empty() or str(state_value.get("status", "")) != "counter" \
 			or not (state_value.get("counter") is Dictionary):
-		return _fail("there is no counter-offer to accept")
+		return _fail("there is no counter-offer to accept", "career.squad.err.no_counter")
 	var clean := _clean_terms(state_value["counter"])
 	if not clean.get("ok", false):
-		return _fail(str(clean.get("error", "")))
+		return _fail(str(clean.get("error", "")), str(clean.get("error_key", "")))
 	var terms: Dictionary = clean["terms"]
 	if not CareerSquad.wage_fund_ok(career, key, int(terms.get("weekly_wage", 0))):
-		return _fail("not enough money to accept these terms")
+		return _fail("not enough money to accept these terms", "career.squad.err.not_enough_money_accept")
 	var contract := _apply_contract(career, key, terms)
 	career.negotiations = _without_key(career.negotiations, key)
 	_journal(career, "contract.signed", {
@@ -197,9 +199,9 @@ static func ack(career: Career, catalog: TeamCatalog, player_id) -> Dictionary:
 	var key := str(player_id)
 	var state_value := _state_for(career, key)
 	if state_value.is_empty():
-		return _fail("there is no negotiation for this player")
+		return _fail("there is no negotiation for this player", "career.squad.err.no_negotiation")
 	if str(state_value.get("status", "")) == "pending":
-		return _fail("the player is still thinking about the current offer")
+		return _fail("the player is still thinking about the current offer", "career.squad.err.still_thinking")
 	state_value["acknowledged"] = true
 	_journal(career, "contract.negotiation.acknowledged", {"player_id": key})
 	return {"ok": true, "error": "", "state": negotiation_state(career, catalog, key)}
@@ -209,13 +211,13 @@ static func sign(career: Career, catalog: TeamCatalog, player_id) -> Dictionary:
 	var key := str(player_id)
 	var state_value := _state_for(career, key)
 	if state_value.is_empty() or str(state_value.get("status", "")) != "accepted":
-		return _fail("the contract is not agreed yet")
+		return _fail("the contract is not agreed yet", "career.squad.err.not_agreed")
 	var clean := _clean_terms(state_value.get("offer"))
 	if not clean.get("ok", false):
-		return _fail(str(clean.get("error", "")))
+		return _fail(str(clean.get("error", "")), str(clean.get("error_key", "")))
 	var terms: Dictionary = clean["terms"]
 	if not CareerSquad.wage_fund_ok(career, key, int(terms.get("weekly_wage", 0))):
-		return _fail("not enough money to sign this contract")
+		return _fail("not enough money to sign this contract", "career.squad.err.not_enough_money_sign")
 	var contract := _apply_contract(career, key, terms)
 	career.negotiations = _without_key(career.negotiations, key)
 	_journal(career, "contract.signed", {
@@ -247,6 +249,7 @@ static func process_due(career: Career, catalog: TeamCatalog, today := "") -> Ar
 			"player_name": str(player.get("name", "")),
 			"status": str(state_value.get("status", "")),
 			"message": str(state_value.get("message", "")),
+			"message_key": str(state_value.get("message_key", "")),
 			"counter": state_value.get("counter"),
 		})
 	return events
@@ -256,18 +259,18 @@ static func set_shirt_number(career: Career, player_id, number,
 		catalog: TeamCatalog = null) -> Dictionary:
 	var key := str(player_id)
 	if not career.player_ids.has(key):
-		return _fail("player is not in this squad")
+		return _fail("player is not in this squad", "career.squad.err.not_in_squad")
 	if number == null:
-		return _fail("shirt number is required")
+		return _fail("shirt number is required", "career.squad.err.number_required")
 	var value := int(number)
 	if value < 1 or value > MAX_SHIRT_NUMBER:
-		return _fail("shirt number must be between 1 and 99")
+		return _fail("shirt number must be between 1 and 99", "career.squad.err.number_range")
 	if catalog != null:
 		_ensure_numbers(career, catalog)
 	var numbers: Dictionary = career.shirt_numbers
 	for other_id in numbers:
 		if str(other_id) != key and int(numbers[other_id]) == value:
-			return _fail("shirt number is already taken")
+			return _fail("shirt number is already taken", "career.squad.err.number_taken")
 	numbers[key] = value
 	career.shirt_numbers = numbers
 	_journal(career, "player.shirt_number", {"player_id": key, "number": value})
@@ -323,7 +326,9 @@ static func release_preview(career: Career, catalog: TeamCatalog, player_id) -> 
 	var player := _find(_squad(catalog, career), key)
 	if player.is_empty():
 		return {"player_id": key, "player_name": "", "can_release": false,
-			"reason": "player is not in this squad", "squad_size": career.player_ids.size()}
+			"reason": "player is not in this squad",
+			"reason_key": "career.squad.err.not_in_squad",
+			"squad_size": career.player_ids.size()}
 	var contract: Dictionary = career.player_contracts.get(key) \
 		if career.player_contracts.get(key) is Dictionary else {}
 	var can_release := career.player_ids.size() > MIN_SQUAD_SIZE
@@ -337,15 +342,16 @@ static func release_preview(career: Career, catalog: TeamCatalog, player_id) -> 
 		"squad_size": career.player_ids.size(),
 		"can_release": can_release,
 		"reason": "" if can_release else "the squad cannot drop below 11 players",
+		"reason_key": "" if can_release else "career.squad.err.min_squad",
 	}
 
 
 static func release_player(career: Career, catalog: TeamCatalog, player_id) -> Dictionary:
 	var key := str(player_id)
 	if not career.player_ids.has(key):
-		return _fail("player is not in this squad")
+		return _fail("player is not in this squad", "career.squad.err.not_in_squad")
 	if career.player_ids.size() <= MIN_SQUAD_SIZE:
-		return _fail("the squad cannot drop below 11 players")
+		return _fail("the squad cannot drop below 11 players", "career.squad.err.min_squad")
 	var preview := release_preview(career, catalog, key)
 	var old_wage := int(preview.get("weekly_wage", 0))
 	var ids: Array = career.player_ids
@@ -388,10 +394,12 @@ static func _resolve_one(career: Career, player_id: String, state_value: Diction
 		state_value["status"] = "accepted"
 		state_value["counter"] = null
 		state_value["message"] = ACCEPTED_MESSAGE
+		state_value["message_key"] = "career.squad.msg.accepted"
 	elif int(state_value.get("counter_offers", 0)) >= MAX_COUNTER_OFFERS:
 		state_value["status"] = "refused"
 		state_value["counter"] = null
 		state_value["message"] = REFUSED_MESSAGE
+		state_value["message_key"] = "career.squad.msg.refused"
 	else:
 		state_value["counter_offers"] = int(state_value.get("counter_offers", 0)) + 1
 		state_value["status"] = "counter"
@@ -401,6 +409,7 @@ static func _resolve_one(career: Career, player_id: String, state_value: Diction
 			if COUNTER_MESSAGES.has(key):
 				messages.append(str(COUNTER_MESSAGES[key]))
 		state_value["message"] = " ".join(PackedStringArray(messages))
+		state_value["message_key"] = ("career.squad.msg.counter." + str(shortfalls[0])) if shortfalls.size() == 1 else ""
 	state_value["acknowledged"] = false
 
 
@@ -442,19 +451,24 @@ static func _counter_terms(offer: Dictionary, demand_terms: Dictionary, value: i
 
 static func _clean_terms(terms) -> Dictionary:
 	if not (terms is Dictionary):
-		return {"ok": false, "error": "contract length must be between 1 and 5 years"}
+		return {"ok": false, "error": "contract length must be between 1 and 5 years",
+			"error_key": "career.squad.err.years_range"}
 	var years := int(terms.get("years", 0))
 	if years < 1 or years > 5:
-		return {"ok": false, "error": "contract length must be between 1 and 5 years"}
+		return {"ok": false, "error": "contract length must be between 1 and 5 years",
+			"error_key": "career.squad.err.years_range"}
 	var wage := int(terms.get("weekly_wage", 0))
 	if wage < CareerSquad.MIN_WEEKLY_WAGE or wage > MAX_WEEKLY_WAGE:
-		return {"ok": false, "error": "weekly wage is out of range"}
+		return {"ok": false, "error": "weekly wage is out of range",
+			"error_key": "career.squad.err.wage_range"}
 	var role_id := str(terms.get("squad_role", ""))
 	if not CareerSquad.SQUAD_ROLE_SHARE.has(role_id):
-		return {"ok": false, "error": "unknown squad role"}
+		return {"ok": false, "error": "unknown squad role",
+			"error_key": "career.squad.err.unknown_role"}
 	var clause := int(terms.get("release_clause", 0))
 	if clause < 0:
-		return {"ok": false, "error": "release clause cannot be negative"}
+		return {"ok": false, "error": "release clause cannot be negative",
+			"error_key": "career.squad.err.clause_negative"}
 	return {"ok": true, "error": "", "terms": {
 		"years": years,
 		"weekly_wage": wage,
@@ -546,5 +560,10 @@ static func _journal(career: Career, kind: String, payload: Dictionary) -> void:
 	})
 
 
-static func _fail(message: String) -> Dictionary:
-	return {"ok": false, "error": message, "state": {}, "contract": {}}
+static func _fail(message: String, key := "", params := {}) -> Dictionary:
+	var out := {"ok": false, "error": message, "state": {}, "contract": {}}
+	if not key.is_empty():
+		out["error_key"] = key
+		if not params.is_empty():
+			out["error_params"] = params
+	return out

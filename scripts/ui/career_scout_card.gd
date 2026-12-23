@@ -74,7 +74,7 @@ class Empty extends Button:
 		_rail.visible = false
 		add_child(_rail)
 		_label = Label.new()
-		_label.text = "HIRE A SCOUT"
+		_label.text = UiText.t("career.scout.card.hire")
 		_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_label.add_theme_font_override(&"font", UiTheme.barlow(700))
 		_label.add_theme_font_size_override(&"font_size", 22)
@@ -121,20 +121,22 @@ static func status_for(scout: Dictionary) -> Dictionary:
 		var days := int((report as Dictionary).get("days_left", 0))
 		return {
 			"tone": "active",
-			"title": "WATCHING %s" % str(
-				(report as Dictionary).get("player_name", "")).to_upper(),
-			"detail": "%d %s LEFT" % [days, "DAY" if days == 1 else "DAYS"],
+			"title": UiText.t("career.scout.card.watching",
+				{"player": UiText.ltr_isolate(UiText.upper(str(
+					(report as Dictionary).get("player_name", ""))))}),
+			"detail": UiText.plural("career.scout.days_left_upper", days),
 		}
 	var task = scout.get("task")
 	if task is Dictionary:
 		var found := int((task as Dictionary).get("found_count", 0))
+		var cname := UiText.country(str((task as Dictionary).get("country_name", "")))
 		return {
 			"tone": "active",
-			"title": "SCOUTING %s" % str(
-				(task as Dictionary).get("country_name", "")).to_upper(),
-			"detail": "%d %s FOUND" % [found, "PLAYER" if found == 1 else "PLAYERS"],
+			"title": UiText.t("career.scout.card.scouting_country",
+				{"country": UiText.upper(cname)}),
+			"detail": UiText.plural("career.scout.card.players_found_upper", found),
 		}
-	return {"tone": "free", "title": "SCOUT AVAILABLE", "detail": ""}
+	return {"tone": "free", "title": UiText.t("career.scout.card.available"), "detail": ""}
 
 
 static func flag_texture(scout: Dictionary) -> Texture2D:
@@ -243,7 +245,7 @@ func _build() -> void:
 	_stars = star_row()
 	add_child(_stars)
 	_judgement_label = _make_label(UiTheme.inter(600), 14)
-	_judgement_label.text = "JUDGEMENT"
+	_judgement_label.text = UiText.t("career.scout.card.judgement")
 
 
 func _make_label(font: Font, font_size: int) -> Label:
@@ -259,11 +261,12 @@ func _make_label(font: Font, font_size: int) -> Label:
 
 
 func _refresh() -> void:
-	_name.text = str(_scout.get("name", "")).to_upper()
+	_name.text = UiText.upper(str(_scout.get("name", "")))
 	_flag.texture = flag_texture(_scout)
 	_flag.visible = _flag.texture != null
 	_status_label.text = str(_status.get("title", ""))
 	_detail.text = str(_status.get("detail", ""))
+	_judgement_label.text = UiText.t("career.scout.card.judgement")
 	paint_stars(_stars, int(_scout.get("judgement", 0)), UiTokens.INK, STAR_OFF)
 	_layout_content()
 	_apply_state()

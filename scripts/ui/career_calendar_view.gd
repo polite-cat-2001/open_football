@@ -143,6 +143,31 @@ func refresh() -> void:
 	_refresh_right_panel()
 
 
+func _apply_locale() -> void:
+	if _month_title != null:
+		_month_title.text = "%s %04d" % [UiText.upper(UiText.format_month(_view_month, false)), _view_year]
+	if _sim_title_lbl != null:
+		_sim_title_lbl.text = UiText.t("career.calendar.simulating")
+	if _sim_stop_lbl != null:
+		_sim_stop_lbl.text = UiText.t("career.calendar.sim_stop_hint")
+	_refresh_weekdays()
+	if _legend_box != null:
+		_legend_box.queue_redraw()
+	if _career != null:
+		_today_badge.text = UiText.t("career.calendar.today_badge", {"date": CareerHubModel.short_date(_career.date)})
+		for c in _cells:
+			c.queue_redraw()
+		_refresh_right_panel()
+	if _report_modal != null and _report_modal.has_method("_apply_locale"):
+		_report_modal.call("_apply_locale")
+	if _summary_modal != null:
+		_summary_modal._apply_locale()
+	if _confirm_modal != null and _confirm_modal.is_open() and not _confirm_target.is_empty():
+		var target := _confirm_target
+		_confirm_modal.close()
+		_open_confirm_modal(target)
+
+
 func focus_initial() -> void:
 	if not _open or not is_inside_tree():
 		return
@@ -164,13 +189,13 @@ func hints() -> Array:
 	var nav := _safe_nav()
 	var gp: bool = nav != null and bool(nav.call("using_gamepad"))
 	if _simulating:
-		return [{"keys": ["B"] if gp else ["ESC"], "label": "stop simulation"}]
+		return [{"keys": ["B"] if gp else ["ESC"], "label": UiText.t("career.calendar.hint.stop_sim")}]
 	var out: Array = [
-		{"keys": ["LB", "RB"] if gp else ["Q", "E"], "label": "month"},
+		{"keys": ["LB", "RB"] if gp else ["Q", "E"], "label": UiText.t("career.calendar.hint.month")},
 	]
 	if _career != null and _selected_date > _career.date and _date_in_range(_selected_date):
-		out.append({"keys": ["A"] if gp else ["ENTER"], "label": "simulate to date"})
-	out.append({"keys": ["B"] if gp else ["ESC"], "label": "back"})
+		out.append({"keys": ["A"] if gp else ["ENTER"], "label": UiText.t("career.calendar.hint.sim_to_date")})
+	out.append({"keys": ["B"] if gp else ["ESC"], "label": UiText.t("career.hint.back")})
 	return out
 
 
@@ -344,7 +369,7 @@ func _build() -> void:
 	_info_sim_box.add_theme_constant_override(&"separation", 10)
 	_info_body.add_child(_info_sim_box)
 	_sim_title_lbl = _label(22, UiTheme.barlow(700), UiTokens.FOCUS_MARK)
-	_sim_title_lbl.text = "SIMULATING…"
+	_sim_title_lbl.text = UiText.t("career.calendar.simulating")
 	_info_sim_box.add_child(_sim_title_lbl)
 	_sim_date_lbl = _label(18, UiTheme.inter(600), UiTokens.FOCUS_INK)
 	_info_sim_box.add_child(_sim_date_lbl)
@@ -365,7 +390,7 @@ func _build() -> void:
 	_sim_wdl_lbl = _label(16, UiTheme.inter(700), UiTokens.FOCUS_INK)
 	_info_sim_box.add_child(_sim_wdl_lbl)
 	_sim_stop_lbl = _label(13, UiTheme.inter(600), UiTokens.FOCUS_INK_2)
-	_sim_stop_lbl.text = "ESC / B — STOP"
+	_sim_stop_lbl.text = UiText.t("career.calendar.sim_stop_hint")
 	_info_sim_box.add_child(_sim_stop_lbl)
 
 	# Match details block
@@ -512,7 +537,7 @@ func _set_view_month(y: int, m: int, rebuild: bool) -> void:
 	var ym := clampi(y * 12 + (m - 1), _min_ym, _max_ym)
 	_view_year = int(ym / 12)
 	_view_month = (ym % 12) + 1
-	_month_title.text = "%s %04d" % [MONTHS_FULL[_view_month - 1], _view_year]
+	_month_title.text = "%s %04d" % [UiText.upper(UiText.format_month(_view_month, false)), _view_year]
 	if rebuild:
 		_rebuild_grid()
 
@@ -527,7 +552,7 @@ func _rebuild_grid() -> void:
 	_cells_by_date.clear()
 	if _career == null:
 		return
-	_today_badge.text = "TODAY: %s" % CareerHubModel.short_date(_career.date)
+	_today_badge.text = UiText.t("career.calendar.today_badge", {"date": CareerHubModel.short_date(_career.date)})
 	var first_day := "%04d-%02d-01" % [_view_year, _view_month]
 	var first_wd := _weekday_of(first_day)
 	var order := UiCalendarLocale.weekday_order(_locale_override)
@@ -580,7 +605,7 @@ func _apply_cell_data(cell: _DayCell, date: String, in_month: bool, in_range: bo
 				outcome = "W"
 			elif our_p < opp_p:
 				outcome = "L"
-		score_txt = "%d – %d P" % [hg, ag] if score.get("pens") is Dictionary else "%d – %d" % [hg, ag]
+		score_txt = "%d – %d %s" % [hg, ag, UiText.t("career.fixtures.pens_short")] if score.get("pens") is Dictionary else "%d – %d" % [hg, ag]
 
 	cell.setup({
 		"date": date,
@@ -616,19 +641,21 @@ func _refresh_right_panel() -> void:
 		d = _career.date
 	_info_date.text = CareerMatchReportModal._date_long(d)
 	var win_open := CareerTransferContracts.window_open(d)
-	_info_window.text = "⇄  TRANSFER WINDOW OPEN" if win_open else ""
+	_info_window.text = UiText.t("career.calendar.window_open") if win_open else ""
 	_info_window.visible = win_open
 
 	if _simulating:
-		_info_comp.text = "CALENDAR SIMULATION"
+		_info_comp.text = UiText.t("career.calendar.sim_eyebrow")
 		_info_sim_box.visible = true
 		_info_match_box.visible = false
 		_info_empty_box.visible = false
 		_sim_date_lbl.text = CareerMatchReportModal._date_long(_career.date)
 		var pct := float(_sim_done_days) / maxf(1.0, float(_sim_total_days))
 		_sim_bar_fill.size = Vector2(_sim_bar_bg.size.x * clampf(pct, 0.0, 1.0), 12.0)
-		_sim_progress_lbl.text = "%d / %d DAYS" % [_sim_done_days, _sim_total_days]
-		_sim_wdl_lbl.text = "RECORD:  %dW – %dD – %dL" % [_sim_wins, _sim_draws, _sim_losses]
+		_sim_progress_lbl.text = UiText.t("career.calendar.sim_progress", {"done": _sim_done_days, "total": _sim_total_days})
+		_sim_wdl_lbl.text = UiText.t("career.calendar.sim_record", {
+			"wins": _sim_wins, "draws": _sim_draws, "losses": _sim_losses,
+		})
 		return
 
 	_info_sim_box.visible = false
@@ -647,7 +674,7 @@ func _populate_match_info(f: Dictionary) -> void:
 	for c in _info_match_box.get_children():
 		c.queue_free()
 	var comp_id := str(f.get("competition", _career.league_id))
-	_info_comp.text = _competition_label(comp_id).to_upper()
+	_info_comp.text = UiText.upper(_competition_label(comp_id))
 	var fid := str(f.get("id", ""))
 	var is_home := str(f.get("home", "")) == _career.club_id
 	var h_id := str(f.get("home", ""))
@@ -657,14 +684,19 @@ func _populate_match_info(f: Dictionary) -> void:
 
 	var round_no := int(f.get("round", 0))
 	var meta_lbl := _label(13, UiTheme.inter(600), UiTokens.FOCUS_INK_2)
+	var round_part := UiText.t("career.match.round_num", {"round": round_no}) if round_no > 0 \
+		else UiText.upper(str(f.get("stage", "")).replace("_", " "))
 	meta_lbl.text = "%s  ·  %s" % [
-		"HOME" if is_home else "AWAY",
-		"ROUND %d" % round_no if round_no > 0 else str(f.get("stage", "")).replace("_", " ").to_upper(),
+		UiText.t("common.home" if is_home else "common.away"),
+		round_part,
 	]
 	_info_match_box.add_child(meta_lbl)
 
 	var teams_lbl := _label(18, UiTheme.barlow(700), UiTokens.FOCUS_INK)
-	teams_lbl.text = "%s  vs  %s" % [str(h_club.get("name", h_id)), str(a_club.get("name", a_id))]
+	teams_lbl.text = UiText.t("career.calendar.fixture_vs", {
+		"home": UiText.ltr_isolate(str(h_club.get("name", h_id))),
+		"away": UiText.ltr_isolate(str(a_club.get("name", a_id))),
+	})
 	teams_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_info_match_box.add_child(teams_lbl)
 
@@ -676,11 +708,15 @@ func _populate_match_info(f: Dictionary) -> void:
 		var opp_g := ag if is_home else hg
 		var wdl := "WIN" if our_g > opp_g else ("DRAW" if our_g == opp_g else "LOSS")
 		var wdl_col := COL_WIN if wdl == "WIN" else (COL_DRAW if wdl == "DRAW" else COL_LOSS)
+		var wdl_key := "career.calendar.result.win" if wdl == "WIN" \
+			else ("career.calendar.result.draw" if wdl == "DRAW" else "career.calendar.result.loss")
 		var sc_lbl := _label(36, UiTheme.barlow(700), UiTokens.FOCUS_MARK)
-		sc_lbl.text = "%d – %d" % [hg, ag]
+		sc_lbl.text = UiText.ltr_isolate("%d – %d" % [hg, ag])
 		_info_match_box.add_child(sc_lbl)
 		var badge := _label(14, UiTheme.inter(700), wdl_col)
-		badge.text = wdl + (" (PENS)" if (score as Dictionary).get("pens") is Dictionary else "")
+		var wdl_txt := UiText.t(wdl_key)
+		badge.text = UiText.t("career.calendar.result.with_pens", {"result": wdl_txt}) \
+			if (score as Dictionary).get("pens") is Dictionary else wdl_txt
 		_info_match_box.add_child(badge)
 
 		# Up to 6 key events (goals + red cards)
@@ -689,17 +725,18 @@ func _populate_match_info(f: Dictionary) -> void:
 			var lines: Array[String] = []
 			for g in (evs as Dictionary).get("goals", []):
 				if g is Dictionary:
-					var pn := _player_name(str(g.get("p", "")))
-					lines.append("%d'  ⚽ %s%s" % [int(g.get("m", 0)), pn, " (pen)" if bool(g.get("pen", false)) else ""])
+					var pn := UiText.ltr_isolate(_player_name(str(g.get("p", ""))))
+					var pen_txt := " " + UiText.t("career.match_report.pen_tag") if bool(g.get("pen", false)) else ""
+					lines.append("%d'  ⚽ %s%s" % [int(g.get("m", 0)), pn, pen_txt])
 			for c in (evs as Dictionary).get("cards", []):
 				if c is Dictionary and str(c.get("k", "y")) != "y":
-					lines.append("%d'  🟥 %s" % [int(c.get("m", 0)), _player_name(str(c.get("p", "")))])
+					lines.append("%d'  🟥 %s" % [int(c.get("m", 0)), UiText.ltr_isolate(_player_name(str(c.get("p", ""))))])
 			for i in range(mini(6, lines.size())):
 				var el := _label(13, UiTheme.inter(500), UiTokens.FOCUS_INK_2)
 				el.text = lines[i]
 				_info_match_box.add_child(el)
 		var hint_lbl := _label(13, UiTheme.inter(700), UiTokens.FOCUS_MARK)
-		hint_lbl.text = "PRESS ENTER FOR FULL REPORT"
+		hint_lbl.text = UiText.t("career.calendar.enter_full_report")
 		_info_match_box.add_child(hint_lbl)
 	else:
 		var d := str(f.get("date", ""))
@@ -707,15 +744,18 @@ func _populate_match_info(f: Dictionary) -> void:
 			var days := CareerHubModel.days_between(_career.date, d)
 			var matches_cnt := _count_matches_to(d)
 			var sim_hint := _label(14, UiTheme.inter(700), UiTokens.FOCUS_MARK)
-			sim_hint.text = "PRESS ENTER TO SIMULATE TO %s" % CareerHubModel.short_date(d)
+			sim_hint.text = UiText.t("career.calendar.enter_sim_to", {"date": CareerHubModel.short_date(d)})
 			sim_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_info_match_box.add_child(sim_hint)
 			var sub := _label(13, UiTheme.inter(500), UiTokens.FOCUS_INK_2)
-			sub.text = "%d days  ·  %d club match%s on the way" % [days, matches_cnt, "" if matches_cnt == 1 else "es"]
+			sub.text = "%s  ·  %s" % [
+				UiText.plural("career.calendar.days_count", days),
+				UiText.plural("career.calendar.club_matches_on_way", matches_cnt),
+			]
 			_info_match_box.add_child(sub)
 		else:
 			var today_lbl := _label(14, UiTheme.inter(600), UiTokens.FOCUS_INK_2)
-			today_lbl.text = "MATCH DAY — PLAY FROM CENTRE OR SIMULATE PAST TODAY"
+			today_lbl.text = UiText.t("career.calendar.match_day_prompt")
 			today_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_info_match_box.add_child(today_lbl)
 
@@ -723,23 +763,26 @@ func _populate_match_info(f: Dictionary) -> void:
 func _populate_empty_info(date: String) -> void:
 	for c in _info_empty_box.get_children():
 		c.queue_free()
-	_info_comp.text = "FREE AGENT" if CareerJobs.is_unemployed(_career) else "NO MATCH"
+	_info_comp.text = UiText.t("career.header.free_agent" if CareerJobs.is_unemployed(_career) else "career.calendar.no_match")
 	var title := _label(20, UiTheme.barlow(700), UiTokens.FOCUS_INK)
-	title.text = "NO MATCH SCHEDULED"
+	title.text = UiText.t("career.calendar.no_match_scheduled")
 	_info_empty_box.add_child(title)
 	if date > _career.date and _date_in_range(date):
 		var days := CareerHubModel.days_between(_career.date, date)
 		var matches_cnt := _count_matches_to(date)
 		var sim_hint := _label(14, UiTheme.inter(700), UiTokens.FOCUS_MARK)
-		sim_hint.text = "PRESS ENTER TO SIMULATE TO %s" % CareerHubModel.short_date(date)
+		sim_hint.text = UiText.t("career.calendar.enter_sim_to", {"date": CareerHubModel.short_date(date)})
 		sim_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_info_empty_box.add_child(sim_hint)
 		var sub := _label(13, UiTheme.inter(500), UiTokens.FOCUS_INK_2)
-		sub.text = "%d days  ·  %d club match%s on the way" % [days, matches_cnt, "" if matches_cnt == 1 else "es"]
+		sub.text = "%s  ·  %s" % [
+			UiText.plural("career.calendar.days_count", days),
+			UiText.plural("career.calendar.club_matches_on_way", matches_cnt),
+		]
 		_info_empty_box.add_child(sub)
 	elif date == _career.date:
 		var lbl := _label(13, UiTheme.inter(500), UiTokens.FOCUS_INK_2)
-		lbl.text = "Select any future date to simulate forward."
+		lbl.text = UiText.t("career.calendar.select_future_hint")
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_info_empty_box.add_child(lbl)
 
@@ -789,12 +832,14 @@ func _open_confirm_modal(target_date: String) -> void:
 	var gp: bool = nav != null and bool(nav.call("using_gamepad"))
 	var days := CareerHubModel.days_between(_career.date, target_date)
 	var matches_cnt := _count_matches_to(target_date)
-	var msg := "SIMULATE TO %s\n\nAdvance %d days and auto-simulate %d club matches without stopping." % [
-		CareerMatchReportModal._date_long(target_date), days, matches_cnt,
-	]
+	var msg := UiText.t("career.calendar.confirm_sim", {
+		"date": CareerMatchReportModal._date_long(target_date),
+		"days": days,
+		"matches": matches_cnt,
+	})
 	_confirm_modal.open(msg, [
-		{"id": "simulate", "label": "SIMULATE", "key": "A" if gp else "ENTER"},
-		{"id": "cancel", "label": "CANCEL", "key": "B" if gp else "ESC"},
+		{"id": "simulate", "label": UiText.t("career.calendar.btn.simulate"), "key": "A" if gp else "ENTER"},
+		{"id": "cancel", "label": UiText.upper(UiText.t("common.cancel")), "key": "B" if gp else "ESC"},
 	])
 
 
@@ -904,7 +949,7 @@ func _run_simulation_loop(target_date: String) -> void:
 			_compute_bounds()
 			_set_view_month(next_y, next_m, true)
 		else:
-			_today_badge.text = "TODAY: %s" % CareerHubModel.short_date(_career.date)
+			_today_badge.text = UiText.t("career.calendar.today_badge", {"date": CareerHubModel.short_date(_career.date)})
 			_refresh_cell(prev_d)
 			_refresh_cell(next_d)
 		_selected_date = _career.date
@@ -1257,7 +1302,7 @@ class _DayCell extends Button:
 			var badge_fg := UiTokens.FOCUS_FILL if focused else UiTokens.FOCUS_MARK
 			draw_rect(badge_rect, badge_bg, true)
 			draw_string(font_b, Vector2(badge_rect.position.x, badge_rect.position.y + 10.5),
-				"TODAY", HORIZONTAL_ALIGNMENT_CENTER, badge_rect.size.x, 9, badge_fg)
+				UiText.t("career.calendar.today_short"), HORIZONTAL_ALIGNMENT_CENTER, badge_rect.size.x, 9, badge_fg)
 
 		if window_open and in_month:
 			var wcol := Color("88e0a8") if focused else (
@@ -1265,7 +1310,7 @@ class _DayCell extends Button:
 			draw_string(font_b, Vector2(size.x - 22.0, 17.0), "⇄", HORIZONTAL_ALIGNMENT_RIGHT, 18.0, 13, wcol)
 
 		if has_match and in_month:
-			var ha := "H" if is_home else "A"
+			var ha := UiText.t("career.calendar.home_short" if is_home else "career.calendar.away_short")
 			var ha_col := UiTokens.FOCUS_INK_2 if focused else (
 				Color(UiTokens.INK_2, 0.42) if is_past else UiTokens.INK_2)
 			draw_string(font_b, Vector2(size.x - 22.0, 38.0), ha, HORIZONTAL_ALIGNMENT_RIGHT, 16.0, 11, ha_col)
@@ -1290,11 +1335,11 @@ class _LegendStrip extends Control:
 		draw_line(Vector2(0.0, 0.0), Vector2(size.x, 0.0), Color(1.0, 1.0, 1.0, 0.14), 1.0)
 		var font := UiTheme.inter(600)
 		var items := [
-			{"label": "League Match", "col": COL_LEAGUE, "sym": ""},
-			{"label": "Cup Match", "col": COL_CUP, "sym": ""},
-			{"label": "Super Cup", "col": COL_SUPERCUP, "sym": ""},
-			{"label": "Continental Match", "col": COL_CONTINENTAL, "sym": ""},
-			{"label": "Transfer Window", "col": COL_WINDOW, "sym": "⇄"},
+			{"label": UiText.t("career.calendar.legend.league"), "col": COL_LEAGUE, "sym": ""},
+			{"label": UiText.t("career.calendar.legend.cup"), "col": COL_CUP, "sym": ""},
+			{"label": UiText.t("career.calendar.legend.supercup"), "col": COL_SUPERCUP, "sym": ""},
+			{"label": UiText.t("career.calendar.legend.continental"), "col": COL_CONTINENTAL, "sym": ""},
+			{"label": UiText.t("career.calendar.legend.window"), "col": COL_WINDOW, "sym": "⇄"},
 		]
 		var col_w := size.x * 0.5
 		for i in range(items.size()):
@@ -1332,6 +1377,7 @@ class _SimulationSummaryModal extends UiModalShell:
 	var _focus_idx := 0
 	var _open := false
 	var _has_inbox := false
+	var _last_summary: Dictionary = {}
 
 	func _ready() -> void:
 		visible = false
@@ -1342,6 +1388,7 @@ class _SimulationSummaryModal extends UiModalShell:
 		resized.connect(_layout)
 
 	func open(summary: Dictionary) -> void:
+		_last_summary = summary.duplicate(true)
 		UiModalShell.host_overlay(self)
 		_open = true
 		visible = true
@@ -1352,6 +1399,17 @@ class _SimulationSummaryModal extends UiModalShell:
 		_populate(summary)
 		_layout()
 		present(_card, _scrim)
+
+	func _apply_locale() -> void:
+		if _title != null:
+			_title.text = UiText.t("career.calendar.summary.title")
+		if _inbox_btn != null:
+			_inbox_btn.text = UiText.t("career.calendar.summary.open_inbox")
+		if _close_btn != null:
+			_close_btn.text = UiText.upper(UiText.t("hints.close"))
+		if _open and not _last_summary.is_empty():
+			_populate(_last_summary)
+			_layout()
 
 	func close() -> void:
 		if not _open:
@@ -1398,7 +1456,7 @@ class _SimulationSummaryModal extends UiModalShell:
 		add_child(_card)
 
 		_title = _lbl(28, UiTheme.barlow(700), UiTokens.INK)
-		_title.text = "SIMULATION SUMMARY"
+		_title.text = UiText.t("career.calendar.summary.title")
 		_card.add_child(_title)
 		_range_lbl = _lbl(14, UiTheme.inter(600), UiTokens.INK_2)
 		_card.add_child(_range_lbl)
@@ -1420,10 +1478,10 @@ class _SimulationSummaryModal extends UiModalShell:
 		_msgs_lbl = _lbl(14, UiTheme.inter(700), UiTokens.INK)
 		_card.add_child(_msgs_lbl)
 
-		_inbox_btn = _act_btn("OPEN INBOX", func() -> void:
+		_inbox_btn = _act_btn(UiText.t("career.calendar.summary.open_inbox"), func() -> void:
 			close()
 			open_inbox_requested.emit())
-		_close_btn = _act_btn("CLOSE", close)
+		_close_btn = _act_btn(UiText.upper(UiText.t("hints.close")), close)
 		_card.add_child(_inbox_btn)
 		_card.add_child(_close_btn)
 
@@ -1431,12 +1489,14 @@ class _SimulationSummaryModal extends UiModalShell:
 		var start_d := CareerMatchReportModal._date_long(str(s.get("start_date", "")))
 		var end_d := CareerMatchReportModal._date_long(str(s.get("end_date", "")))
 		var days := int(s.get("days", 0))
-		_range_lbl.text = "%s  →  %s  ·  %d DAY%s" % [start_d, end_d, days, "" if days == 1 else "S"]
+		_range_lbl.text = "%s  →  %s  ·  %s" % [
+			start_d, end_d, UiText.upper(UiText.plural("career.calendar.days_count", days)),
+		]
 
 		var dismissed := bool(s.get("dismissed", false))
 		var season_ended := bool(s.get("season_ended", false))
 		if dismissed:
-			_banner.text = "DISMISSED BY BOARD · NOW UNEMPLOYED"
+			_banner.text = UiText.t("career.calendar.summary.dismissed")
 			var bstyle := StyleBoxFlat.new()
 			bstyle.bg_color = COL_LOSS
 			bstyle.content_margin_top = 6
@@ -1444,7 +1504,7 @@ class _SimulationSummaryModal extends UiModalShell:
 			_banner.add_theme_stylebox_override(&"normal", bstyle)
 			_banner.visible = true
 		elif season_ended:
-			_banner.text = "SEASON COMPLETE · Go to CENTRE to start the new season"
+			_banner.text = UiText.t("career.calendar.summary.season_complete")
 			var bstyle := StyleBoxFlat.new()
 			bstyle.bg_color = UiTokens.FOCUS_FILL
 			bstyle.content_margin_top = 6
@@ -1456,12 +1516,14 @@ class _SimulationSummaryModal extends UiModalShell:
 
 		var matches: Array = s.get("matches", [])
 		if matches.is_empty():
-			_wdl_lbl.text = "NO CLUB MATCHES PLAYED"
+			_wdl_lbl.text = UiText.t("career.calendar.summary.no_matches")
 		else:
-			_wdl_lbl.text = "CLUB RECORD:  %dW – %dD – %dL  (%d MATCH%s)" % [
-				int(s.get("wins", 0)), int(s.get("draws", 0)), int(s.get("losses", 0)),
-				matches.size(), "" if matches.size() == 1 else "ES",
-			]
+			_wdl_lbl.text = UiText.t("career.calendar.summary.club_record", {
+				"wins": int(s.get("wins", 0)),
+				"draws": int(s.get("draws", 0)),
+				"losses": int(s.get("losses", 0)),
+				"matches": UiText.upper(UiText.plural("career.calendar.matches_count", matches.size())),
+			})
 
 		for ch in _list.get_children():
 			ch.queue_free()
@@ -1470,33 +1532,36 @@ class _SimulationSummaryModal extends UiModalShell:
 				continue
 			var oc := str(m.get("outcome", "D"))
 			var col := COL_WIN if oc == "W" else (COL_DRAW if oc == "D" else COL_LOSS)
+			var oc_lbl := UiText.t("table.col.w" if oc == "W" else ("table.col.d" if oc == "D" else "table.col.l"))
 			var row := _lbl(14, UiTheme.inter(600), col)
-			var ha := "H" if bool(m.get("home", true)) else "A"
-			row.text = "%s  ·  %s  ·  %s (%s)  %d–%d  [%s]" % [
+			var ha := UiText.t("career.calendar.home_short" if bool(m.get("home", true)) else "career.calendar.away_short")
+			row.text = "%s  ·  %s  ·  %s (%s)  %s  [%s]" % [
 				CareerHubModel.short_date(str(m.get("date", ""))),
-				str(m.get("competition_label", "")),
-				str(m.get("opponent_name", "")),
+				UiText.ltr_isolate(str(m.get("competition_label", ""))),
+				UiText.ltr_isolate(str(m.get("opponent_name", ""))),
 				ha,
-				int(m.get("home_goals", 0)),
-				int(m.get("away_goals", 0)),
-				oc,
+				UiText.ltr_isolate("%d–%d" % [int(m.get("home_goals", 0)), int(m.get("away_goals", 0))]),
+				oc_lbl,
 			]
 			_list.add_child(row)
 
 		var injuries: Array = s.get("injuries", [])
 		if not injuries.is_empty():
 			var ih := _lbl(13, UiTheme.barlow(700), COL_LOSS)
-			ih.text = "INJURIES & SUSPENSIONS"
+			ih.text = UiText.t("career.calendar.summary.injuries_header")
 			_list.add_child(ih)
 			for inj in injuries:
 				if not (inj is Dictionary):
 					continue
 				var il := _lbl(13, UiTheme.inter(500), UiTokens.INK)
-				il.text = str(inj.get("message", str(inj.get("player_name", "Squad incident"))))
+				var inj_msg := UiText.resolve_record(inj, "message")
+				if inj_msg.is_empty():
+					inj_msg = str(inj.get("player_name", UiText.t("career.calendar.squad_incident")))
+				il.text = inj_msg
 				_list.add_child(il)
 
 		var new_msgs := int(s.get("new_messages", 0))
-		_msgs_lbl.text = "%d NEW MESSAGE%s IN INBOX" % [new_msgs, "" if new_msgs == 1 else "S"]
+		_msgs_lbl.text = UiText.plural("career.calendar.summary.new_messages", new_msgs)
 		_has_inbox = new_msgs > 0
 		_inbox_btn.visible = _has_inbox
 		_actions.clear()

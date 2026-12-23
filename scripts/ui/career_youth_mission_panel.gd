@@ -17,6 +17,8 @@ var _duration := 6
 var _panel: Panel
 var _header_title: Label
 var _header_sub: Label
+var _arch_head: Label
+var _dur_head: Label
 var _arch_buttons: Array[CareerPlayerPane.ActionRow] = []
 var _dur_buttons: Array[CareerPlayerPane.ActionRow] = []
 var _confirm_btn: CareerPlayerPane.ActionRow
@@ -65,6 +67,15 @@ func select_archetype(arch: String) -> void:
 func select_duration(months: int) -> void:
 	if CareerYouthScouting.DURATIONS.has(months):
 		_duration = months
+		_refresh()
+
+
+func _apply_locale() -> void:
+	if _arch_head != null:
+		_arch_head.text = UiText.t("career.youth.mission.player_type")
+	if _dur_head != null:
+		_dur_head.text = UiText.t("career.youth.mission.duration")
+	if _panel != null:
 		_refresh()
 
 
@@ -166,12 +177,12 @@ func _build() -> void:
 	left_col.name = "Archetypes"
 	left_col.add_theme_constant_override(&"separation", 4)
 	_panel.add_child(left_col)
-	var arch_head := Label.new()
-	arch_head.text = "PLAYER TYPE"
-	arch_head.add_theme_font_override(&"font", UiTheme.inter(700))
-	arch_head.add_theme_font_size_override(&"font_size", 14)
-	arch_head.add_theme_color_override(&"font_color", UiTokens.INK_2)
-	left_col.add_child(arch_head)
+	_arch_head = Label.new()
+	_arch_head.text = UiText.t("career.youth.mission.player_type")
+	_arch_head.add_theme_font_override(&"font", UiTheme.inter(700))
+	_arch_head.add_theme_font_size_override(&"font_size", 14)
+	_arch_head.add_theme_color_override(&"font_color", UiTokens.INK_2)
+	left_col.add_child(_arch_head)
 
 	for arch_id in CareerYouthGenerator.ARCHETYPE_ORDER:
 		var row := CareerPlayerPane.ActionRow.new()
@@ -187,12 +198,12 @@ func _build() -> void:
 	right_col.name = "Duration"
 	right_col.add_theme_constant_override(&"separation", 8)
 	_panel.add_child(right_col)
-	var dur_head := Label.new()
-	dur_head.text = "DURATION (FREE ASSIGNMENT)"
-	dur_head.add_theme_font_override(&"font", UiTheme.inter(700))
-	dur_head.add_theme_font_size_override(&"font_size", 14)
-	dur_head.add_theme_color_override(&"font_color", UiTokens.INK_2)
-	right_col.add_child(dur_head)
+	_dur_head = Label.new()
+	_dur_head.text = UiText.t("career.youth.mission.duration")
+	_dur_head.add_theme_font_override(&"font", UiTheme.inter(700))
+	_dur_head.add_theme_font_size_override(&"font_size", 14)
+	_dur_head.add_theme_color_override(&"font_color", UiTokens.INK_2)
+	right_col.add_child(_dur_head)
 
 	for months in CareerYouthScouting.DURATIONS:
 		var row := CareerPlayerPane.ActionRow.new()
@@ -226,32 +237,40 @@ func _build() -> void:
 
 
 func _refresh() -> void:
-	_header_title.text = "MISSION SETUP · %s" % _country_name.to_upper()
-	_header_sub.text = "%s · EXP %d★ · JUDG %d★" % [
-		str(_scout.get("name", "")).to_upper(),
-		int(_scout.get("experience", 1)),
-		int(_scout.get("judgement", 1)),
-	]
+	_header_title.text = UiText.t("career.youth.mission.setup", {
+		"country": UiText.upper(UiText.country(_country_name)),
+	})
+	_header_sub.text = UiText.t("career.youth.mission.sub", {
+		"scout": UiText.upper(str(_scout.get("name", ""))),
+		"exp": int(_scout.get("experience", 1)),
+		"judg": int(_scout.get("judgement", 1)),
+	})
+	var sel_key := UiText.t("career.youth.mission.selected")
 	for i in range(CareerYouthGenerator.ARCHETYPE_ORDER.size()):
 		var aid: String = CareerYouthGenerator.ARCHETYPE_ORDER[i]
+		var ak := "career.youth.archetype." + aid
+		var atxt := UiText._lookup(UiText.locale(), ak)
+		if atxt.is_empty():
+			atxt = UiText._lookup(UiText.FALLBACK, ak)
+		var alabel := atxt if not atxt.is_empty() else str(CareerYouthGenerator.ARCHETYPE_LABELS.get(aid, aid))
 		_arch_buttons[i].setup({
 			"id": aid,
-			"label": str(CareerYouthGenerator.ARCHETYPE_LABELS.get(aid, aid)),
-			"key": "SELECTED" if aid == _archetype else "",
+			"label": alabel,
+			"key": sel_key if aid == _archetype else "",
 			"enabled": true,
 		})
 	for i in range(CareerYouthScouting.DURATIONS.size()):
 		var m: int = CareerYouthScouting.DURATIONS[i]
 		_dur_buttons[i].setup({
 			"id": str(m),
-			"label": "%d MONTHS" % m,
-			"key": "SELECTED" if m == _duration else "",
+			"label": UiText.t("career.youth.mission.months", {"count": m}),
+			"key": sel_key if m == _duration else "",
 			"enabled": true,
 		})
 	_confirm_btn.setup({
 		"id": "confirm",
-		"label": "CONFIRM ASSIGNMENT",
-		"key": "FREE",
+		"label": UiText.t("career.youth.mission.confirm"),
+		"key": UiText.t("career.youth.mission.free"),
 		"enabled": true,
 	})
 

@@ -21,6 +21,7 @@ var _soon: Label
 var _section := 0
 var _unemployed := false
 var _rstick_latched := false
+var _last_model: Dictionary = {}
 
 
 func _ready() -> void:
@@ -30,7 +31,7 @@ func _ready() -> void:
 	_round = _label(16, UiTheme.inter(600), UiTokens.INK_2)
 	_round.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_soon = _label(16, UiTheme.inter(500), UiTokens.INK_2)
-	_soon.text = "SOON"
+	_soon.text = UiText.t("common.soon")
 	_soon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_soon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_child(_title)
@@ -54,19 +55,20 @@ func _ready() -> void:
 
 
 func setup(model: Dictionary) -> void:
+	_last_model = model
 	if _title == null:
 		return
 	_unemployed = bool(model.get("unemployed", false))
-	_competition.text = str(model.get("competition", "")).to_upper()
+	_competition.text = UiText.upper(str(model.get("competition", "")))
 	var round := int(model.get("round", 0))
-	_round.text = "ROUND %d" % round if round > 0 else ""
+	_round.text = UiText.t("career.hub.table.round", {"round": round}) if round > 0 else ""
 	_build_rows(model.get("rows", []))
 	_build_scorers_rows(model.get("scorers", []))
 	for dot in _section_dots:
 		(dot["button"] as Button).visible = not _unemployed
 	if _unemployed:
 		_section = 0
-		_title.text = str(model.get("title", "FREE AGENT"))
+		_title.text = str(model.get("title", UiText.t("career.hub.free_agent")))
 		for row in _rows:
 			(row["root"] as Control).visible = false
 		for row in _scorers_rows:
@@ -75,6 +77,11 @@ func setup(model: Dictionary) -> void:
 		_apply_state(false)
 		return
 	_select_section(_section)
+
+
+func _apply_locale(_lang_id := "") -> void:
+	if not _last_model.is_empty():
+		setup(_last_model)
 
 
 func active_section_name() -> String:
@@ -122,7 +129,8 @@ func _build_rows(rows: Array) -> void:
 		row["root"].queue_free()
 	_rows.clear()
 	var head := _make_row()
-	_set_row_text(head, "#", "", "CLUB", "P", "PTS", false, true)
+	_set_row_text(head, "#", "", UiText.t("table.col.club"), UiText.t("table.col.p"),
+		UiText.t("table.col.pts"), false, true)
 	_rows.append(head)
 	for item in rows:
 		var row := _make_row()
@@ -142,7 +150,8 @@ func _build_scorers_rows(scorers: Array) -> void:
 		row["root"].queue_free()
 	_scorers_rows.clear()
 	var head := _make_row()
-	_set_row_text(head, "#", "", "PLAYER", "APPS", "G", false, true)
+	_set_row_text(head, "#", "", UiText.t("table.col.player"), UiText.t("table.col.apps"),
+		UiText.t("table.col.g"), false, true)
 	_scorers_rows.append(head)
 	var limit := mini(6, scorers.size())
 	for idx in range(limit):
@@ -204,7 +213,8 @@ func _set_row_text(row: Dictionary, pos: String, logo: String, club: String,
 
 func _select_section(index: int) -> void:
 	_section = clampi(index, 0, CareerHubModel.OVERVIEW_SECTIONS.size() - 1)
-	_title.text = CareerHubModel.OVERVIEW_SECTIONS[_section]
+	var sec_id := CareerHubModel.OVERVIEW_SECTIONS[_section]
+	_title.text = CareerHubModel.overview_section_label(sec_id)
 	var show_table := _section == 0
 	var show_scorers := _section == 1 and _scorers_rows.size() > 1
 	for row in _rows:
@@ -214,15 +224,15 @@ func _select_section(index: int) -> void:
 	if show_table or show_scorers:
 		_soon.visible = false
 	elif _section == 1:
-		_soon.text = "NO GOALS RECORDED YET"
+		_soon.text = UiText.t("career.hub.table.no_goals")
 		_soon.visible = true
 	else:
-		_soon.text = "SOON"
+		_soon.text = UiText.t("common.soon")
 		_soon.visible = true
 	for i in range(_section_dots.size()):
 		(_section_dots[i]["button"] as Button).set_meta(&"active", i == _section)
 	_apply_state(false)
-	section_changed.emit(CareerHubModel.OVERVIEW_SECTIONS[_section])
+	section_changed.emit(sec_id)
 
 
 func _layout_content() -> void:

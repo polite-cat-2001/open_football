@@ -28,17 +28,17 @@ const PAGER_W := 34.0
 
 # transferHubCards from the prototype, translated. Payloads feed the host.
 const CARDS := [
-	{"id": "search", "label": "SEARCH PLAYERS",
-		"note": "Find a specific player to buy, loan or study.",
+	{"id": "search", "label_key": "career.transfer.hub.card.search.label",
+		"note_key": "career.transfer.hub.card.search.note",
 		"icon": "tactics", "view": "filters", "payload": {}},
-	{"id": "centre", "label": "TRANSFER CENTRE",
-		"note": "Shortlist, offers and negotiations",
+	{"id": "centre", "label_key": "career.transfer.hub.card.centre.label",
+		"note_key": "career.transfer.hub.card.centre.note",
 		"icon": "shirt", "view": "centre", "payload": {}},
-	{"id": "network", "label": "WORLD NETWORK",
-		"note": "Scouts, assignments and reports across the world",
+	{"id": "network", "label_key": "career.transfer.hub.card.network.label",
+		"note_key": "career.transfer.hub.card.network.note",
 		"icon": "globe", "view": "network", "payload": {"mode": "scouts"}},
-	{"id": "history", "label": "HISTORY",
-		"note": "Every deal, offer and move",
+	{"id": "history", "label_key": "career.transfer.hub.card.history.label",
+		"note_key": "career.transfer.hub.card.history.note",
 		"icon": "layers", "view": "history", "payload": {}},
 ]
 
@@ -65,7 +65,7 @@ class EmptySlot extends Control:
 		add_child(_icon)
 		_label = Label.new()
 		_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_label.text = "FREE SLOT"
+		_label.text = UiText.t("career.transfer.hub.free_slot")
 		_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_label.clip_text = true
 		_label.add_theme_font_override(&"font", UiTheme.inter(500))
@@ -73,6 +73,12 @@ class EmptySlot extends Control:
 		add_child(_label)
 		resized.connect(_layout)
 		set_inverted(false)
+
+
+	func apply_locale() -> void:
+		if _label != null:
+			_label.text = UiText.t("career.transfer.hub.free_slot")
+			_layout()
 
 
 	func set_inverted(focused: bool) -> void:
@@ -143,15 +149,16 @@ class ReportsCard extends Control:
 		_rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_rail)
 		_kicker = _label(UiTheme.inter(600), 16, UiTokens.INK_2)
-		_kicker.text = "SCOUTING"
+		_kicker.text = UiText.t("career.transfer.hub.scouting_kicker")
 		_title = _label(UiTheme.barlow(800), 46, UiTokens.INK)
-		_title.text = "SCOUT REPORTS"
+		_title.text = UiText.t("career.transfer.hub.scout_reports_title")
 		_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		for index in 2:
 			var value := _label(UiTheme.barlow(700), 24, UiTokens.RAIL)
 			value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			var caption := _label(UiTheme.inter(600), 15, UiTokens.INK_2)
-			caption.text = "NEW" if index == 0 else "UPDATES"
+			caption.text = UiText.t("career.transfer.hub.count_new" if index == 0 \
+				else "career.transfer.hub.count_updates")
 			_count_values.append(value)
 			_count_labels.append(caption)
 		_divider = ColorRect.new()
@@ -229,13 +236,26 @@ class ReportsCard extends Control:
 				add_child(slot)
 			_slots.append(slot)
 		if entries.is_empty():
-			_foot.text = "No scout reports yet. Send a scout from player search."
+			_foot.text = UiText.t("career.transfer.hub.empty_reports")
 		else:
 			_foot.text = "%d / %d" % [page + 1, pages]
 		_prev.visible = pages > 1
 		_next.visible = pages > 1
 		_layout()
 		_apply_state()
+
+
+	func apply_locale() -> void:
+		if _kicker != null:
+			_kicker.text = UiText.t("career.transfer.hub.scouting_kicker")
+		if _title != null:
+			_title.text = UiText.t("career.transfer.hub.scout_reports_title")
+		if _count_labels.size() >= 2:
+			_count_labels[0].text = UiText.t("career.transfer.hub.count_new")
+			_count_labels[1].text = UiText.t("career.transfer.hub.count_updates")
+		for slot in _slots:
+			if slot.has_method("apply_locale"):
+				slot.call("apply_locale")
 
 
 	func _layout() -> void:
@@ -383,14 +403,14 @@ class Card extends Control:
 		_rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_rail)
 		_status = _label(UiTheme.inter(600), 15, UiTokens.INK_2)
-		_status.text = "OPEN"
+		_status.text = UiText.t("career.transfer.hub.card_open")
 		_title = _label(UiTheme.barlow(700), 36, UiTokens.INK)
-		_title.text = str(data.get("label", ""))
+		_title.text = UiText.t(str(data.get("label_key", "")))
 		_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if str(data.get("id", "")) == "search":
 			_title.add_theme_font_size_override(&"font_size", 38)
 		_note = _label(UiTheme.inter(500), 15, UiTokens.INK_2)
-		_note.text = str(data.get("note", ""))
+		_note.text = UiText.t(str(data.get("note_key", "")))
 		_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_icon = TextureRect.new()
 		_icon.texture = UiIcon.texture(str(data.get("icon", "")))
@@ -437,6 +457,15 @@ class Card extends Control:
 	func payload() -> Dictionary:
 		var value = _data.get("payload", {})
 		return (value as Dictionary).duplicate(true) if value is Dictionary else {}
+
+
+	func apply_locale() -> void:
+		if _status != null:
+			_status.text = UiText.t("career.transfer.hub.card_open")
+		if _title != null:
+			_title.text = UiText.t(str(_data.get("label_key", "")))
+		if _note != null:
+			_note.text = UiText.t(str(_data.get("note_key", "")))
 
 
 	func _layout() -> void:
@@ -514,7 +543,24 @@ func _ready() -> void:
 		nav.cancelled.connect(_on_nav_cancelled)
 		nav.tab_previous.connect(_on_tab_previous)
 		nav.tab_next.connect(_on_tab_next)
+	var locale := get_node_or_null("/root/UiLocale")
+	if locale != null and locale.has_signal("locale_changed"):
+		locale.connect("locale_changed", _on_locale_changed)
 	call_deferred("_layout")
+
+
+func _on_locale_changed(_lang: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if _reports != null:
+		_reports.apply_locale()
+	for card in _cards:
+		if card != null:
+			card.apply_locale()
+	if is_node_ready():
+		_refresh()
 
 
 func open(next_career: Career, next_catalog: TeamCatalog, _payload := {}) -> void:
@@ -556,12 +602,13 @@ func hints() -> Array:
 	var nav := _ui_nav()
 	if nav != null:
 		gamepad = nav.using_gamepad()
-	var first := {"keys": ["D-PAD"] if gamepad else ["↑", "↓", "←", "→"], "label": "navigate"}
+	var first := {"keys": ["D-PAD"] if gamepad else ["↑", "↓", "←", "→"],
+		"label": UiText.t("career.transfer.hint.navigate")}
 	return [
 		first,
-		{"keys": ["A"] if gamepad else ["ENTER"], "label": "select"},
-		{"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": "tabs"},
-		{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+		{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.select")},
+		{"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": UiText.t("hints.tabs")},
+		{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 	]
 
 

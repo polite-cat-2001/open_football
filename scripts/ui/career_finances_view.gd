@@ -51,12 +51,36 @@ var _slider_rect := Rect2()
 var _apply_rect := Rect2()
 
 
+func _tab_labels() -> Array[String]:
+	return [
+		UiText.t("career.finances.tab.overview"),
+		UiText.t("career.finances.tab.transactions"),
+		UiText.t("career.finances.tab.budget"),
+	]
+
+
+func _tx_filter_label(index: int) -> String:
+	var keys := [
+		"career.finances.filter.all",
+		"career.finances.filter.transfers",
+		"career.finances.filter.club_ops",
+	]
+	return UiText.t(keys[clampi(index, 0, keys.size() - 1)])
+
+
+func _apply_locale() -> void:
+	if _tab_bar != null:
+		_tab_bar.set_labels(_tab_labels())
+		_tab_bar.fit_width()
+	queue_redraw()
+
+
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_NONE
 	_tab_bar = UiTabBar.new()
 	_tab_bar.name = "FinancesTabs"
-	_tab_bar.setup(TABS)
+	_tab_bar.setup(_tab_labels())
 	_tab_bar.tab_selected.connect(_on_tab_selected)
 	add_child(_tab_bar)
 	_connect_nav()
@@ -147,7 +171,7 @@ func apply_allocation() -> bool:
 	CareerFinances.allocate(_career, _draft_ratio)
 	refresh()
 	_sync_draft_from_career()
-	_status = "Budget allocation saved (52:1)."
+	_status = UiText.t("career.finances.status.allocation_saved")
 	_status_error = false
 	changed.emit()
 	state_changed.emit()
@@ -167,17 +191,17 @@ func hints() -> Array:
 	var nav := _ui_nav()
 	var gp: bool = nav != null and bool(nav.call("using_gamepad"))
 	var out: Array = [
-		{"keys": ["LB", "RB"] if gp else ["Q", "E"], "label": "sections"},
+		{"keys": ["LB", "RB"] if gp else ["Q", "E"], "label": UiText.t("career.finances.hint.sections")},
 	]
 	if _tab == 1:
-		out.append({"keys": ["Z", "X"] if not gp else ["LT", "RT"], "label": "filter"})
-		out.append({"keys": ["↑", "↓"], "label": "browse"})
+		out.append({"keys": ["Z", "X"] if not gp else ["LT", "RT"], "label": UiText.t("career.finances.hint.filter")})
+		out.append({"keys": ["↑", "↓"], "label": UiText.t("career.finances.hint.browse")})
 	elif _tab == 2:
-		out.append({"keys": ["←", "→"], "label": "adjust 1% (Shift 5%)"})
-		out.append({"keys": ["A"] if gp else ["ENTER"], "label": "apply allocation"})
+		out.append({"keys": ["←", "→"], "label": UiText.t("career.finances.hint.adjust")})
+		out.append({"keys": ["A"] if gp else ["ENTER"], "label": UiText.t("career.finances.hint.apply")})
 	else:
-		out.append({"keys": ["↑", "↓"], "label": "breakdown"})
-	out.append({"keys": ["B"] if gp else ["ESC"], "label": "office"})
+		out.append({"keys": ["↑", "↓"], "label": UiText.t("career.finances.hint.breakdown")})
+	out.append({"keys": ["B"] if gp else ["ESC"], "label": UiText.t("career.board.hint.office")})
 	return out
 
 
@@ -384,21 +408,21 @@ func _draw_overview(area: Rect2) -> void:
 	var exp := int(_snap.get("expenses", 0))
 	var cards := [
 		{
-			"title": "SEASON PROFIT",
+			"title": UiText.t("career.finances.card.profit"),
 			"value": ("%s%s" % ["+" if profit >= 0 else "−", _money(abs(profit))]),
-			"sub": "Revenue %s  ·  Expenses %s" % [_money(rev), _money(exp)],
+			"sub": UiText.t("career.finances.card.profit_sub", {"rev": _money(rev), "exp": _money(exp)}),
 			"accent": COL_POS if profit >= 0 else COL_NEG,
 		},
 		{
-			"title": "TOTAL REVENUE",
+			"title": UiText.t("career.finances.card.revenue"),
 			"value": _money(rev),
-			"sub": "Transfers · Matchday Gate · TV · Prizes",
+			"sub": UiText.t("career.finances.card.revenue_sub"),
 			"accent": COL_POS,
 		},
 		{
-			"title": "TOTAL EXPENSES",
+			"title": UiText.t("career.finances.card.expenses"),
 			"value": _money(exp),
-			"sub": "Transfers · Squad Wages · Scouting",
+			"sub": UiText.t("career.finances.card.expenses_sub"),
 			"accent": COL_NEG,
 		},
 	]
@@ -434,11 +458,15 @@ func _draw_overview(area: Rect2) -> void:
 	var worth := int(_snap.get("club_worth", 0))
 	var forecast := int(_snap.get("club_worth_forecast", worth))
 	var diff := forecast - worth
-	_draw_kpi_plate(Rect2(right_x, kpi_y, kpi_w, kpi_h), "CLUB WORTH", _money(worth),
-		"Squad + Stadium + Budget + P&L", UiTokens.INK_2)
+	_draw_kpi_plate(Rect2(right_x, kpi_y, kpi_w, kpi_h),
+		UiText.t("career.finances.kpi.club_worth"), _money(worth),
+		UiText.t("career.finances.kpi.club_worth_sub"), UiTokens.INK_2)
 	_draw_kpi_plate(Rect2(right_x + kpi_w + GAP, kpi_y, right_w - kpi_w - GAP, kpi_h),
-		"SEASON-END FORECAST", _money(forecast),
-		"%s %s projected" % ["▲" if diff >= 0 else "▼", _money(abs(diff))],
+		UiText.t("career.finances.kpi.forecast"), _money(forecast),
+		UiText.t("career.finances.kpi.forecast_sub", {
+			"arrow": "▲" if diff >= 0 else "▼",
+			"amount": _money(abs(diff)),
+		}),
 		COL_POS if diff >= 0 else COL_NEG)
 
 
@@ -447,33 +475,33 @@ func _draw_breakdown_panel(rect: Rect2) -> void:
 	var title := ""
 	var center_val := ""
 	if _overview_card == 0:
-		title = "REVENUE VS EXPENSES"
+		title = UiText.t("career.finances.chart.rev_vs_exp")
 		var rev := maxi(0, int(_snap.get("revenue", 0)))
 		var exp := maxi(0, int(_snap.get("expenses", 0)))
 		var net := rev - exp
 		center_val = "%s%s" % ["+" if net >= 0 else "−", _money(abs(net))]
 		segments = [
-			{"label": "Revenue", "value": rev, "color": COL_POS},
-			{"label": "Expenses", "value": exp, "color": COL_NEG},
+			{"label": UiText.t("career.finances.seg.revenue"), "value": rev, "color": COL_POS},
+			{"label": UiText.t("career.finances.seg.expenses"), "value": exp, "color": COL_NEG},
 		]
 	elif _overview_card == 1:
-		title = "REVENUE BREAKDOWN"
+		title = UiText.t("career.finances.chart.rev_breakdown")
 		var rb: Dictionary = _snap.get("revenue_breakdown", {})
 		center_val = _money(int(_snap.get("revenue", 0)))
 		segments = [
-			{"label": "Transfers", "value": int(rb.get("transfers", 0)), "color": COL_ACCENT},
-			{"label": "Gate Receipts", "value": int(rb.get("gate", 0)), "color": COL_POS},
-			{"label": "TV & Broadcast", "value": int(rb.get("tv", 0)), "color": COL_PURPLE},
-			{"label": "Competition Prizes", "value": int(rb.get("prizes", 0)), "color": COL_AMBER},
+			{"label": UiText.t("career.finances.seg.transfers"), "value": int(rb.get("transfers", 0)), "color": COL_ACCENT},
+			{"label": UiText.t("career.finances.seg.gate"), "value": int(rb.get("gate", 0)), "color": COL_POS},
+			{"label": UiText.t("career.finances.seg.tv"), "value": int(rb.get("tv", 0)), "color": COL_PURPLE},
+			{"label": UiText.t("career.finances.seg.prizes"), "value": int(rb.get("prizes", 0)), "color": COL_AMBER},
 		]
 	else:
-		title = "EXPENSES BREAKDOWN"
+		title = UiText.t("career.finances.chart.exp_breakdown")
 		var eb: Dictionary = _snap.get("expenses_breakdown", {})
 		center_val = _money(int(_snap.get("expenses", 0)))
 		segments = [
-			{"label": "Transfers", "value": int(eb.get("transfers", 0)), "color": COL_NEG},
-			{"label": "Squad Wages", "value": int(eb.get("wages", 0)), "color": COL_AMBER},
-			{"label": "Scouting", "value": int(eb.get("scouts", 0)), "color": COL_PURPLE},
+			{"label": UiText.t("career.finances.seg.transfers"), "value": int(eb.get("transfers", 0)), "color": COL_NEG},
+			{"label": UiText.t("career.finances.seg.wages"), "value": int(eb.get("wages", 0)), "color": COL_AMBER},
+			{"label": UiText.t("career.finances.seg.scouting"), "value": int(eb.get("scouts", 0)), "color": COL_PURPLE},
 		]
 
 	draw_string(UiTheme.inter(700), Vector2(rect.position.x + 26.0, rect.position.y + 34.0),
@@ -545,7 +573,7 @@ func _draw_transactions(area: Rect2) -> void:
 		if not active:
 			draw_rect(r, Color(0.0, 0.0, 0.0, 0.12), false, 1.0)
 		draw_string(UiTheme.inter(700), Vector2(r.position.x, r.position.y + 25.0),
-			TX_FILTER_LABELS[i], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14,
+			_tx_filter_label(i), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14,
 			UiTokens.FOCUS_MARK if active else UiTokens.INK)
 		fx += 162.0
 
@@ -561,7 +589,7 @@ func _draw_transactions(area: Rect2) -> void:
 	var txs: Array = _snap.get("transactions", [])
 	if txs.is_empty():
 		draw_string(UiTheme.inter(500), Vector2(area.position.x + 24.0, list_y + 44.0),
-			"No financial transactions recorded yet in this filter.",
+			UiText.t("career.finances.tx.empty"),
 			HORIZONTAL_ALIGNMENT_LEFT, list_w - 48.0, 16, UiTokens.INK_2)
 		return
 
@@ -580,7 +608,7 @@ func _draw_transactions(area: Rect2) -> void:
 		draw_string(UiTheme.inter(600), Vector2(r.position.x + 16.0, r.position.y + 32.0),
 			date_str, HORIZONTAL_ALIGNMENT_LEFT, 108.0, 14, sub)
 		draw_string(UiTheme.inter(600), Vector2(r.position.x + 130.0, r.position.y + 32.0),
-			str(tx.get("label", "")), HORIZONTAL_ALIGNMENT_LEFT, list_w - 290.0, 16, ink)
+			UiText.resolve_record(tx, "label"), HORIZONTAL_ALIGNMENT_LEFT, list_w - 290.0, 16, ink)
 		var amt_str := "%s%s" % ["+" if amt >= 0 else "−", _money(abs(amt))]
 		draw_string(UiTheme.barlow(700), Vector2(r.end.x - 154.0, r.position.y + 33.0),
 			amt_str, HORIZONTAL_ALIGNMENT_RIGHT, 138.0, 20, COL_POS if amt >= 0 else COL_NEG)
@@ -591,28 +619,40 @@ func _draw_transactions(area: Rect2) -> void:
 	var dy := list_y + 36.0
 	var dw := detail_w - 56.0
 	var samt := int(sel_tx.get("amount", 0))
-	var cat_label := "TRANSFERS" if str(sel_tx.get("category", "")) == "transfers" else "CLUB OPERATIONS"
+	var cat_label := UiText.t("career.finances.filter.transfers") if str(sel_tx.get("category", "")) == "transfers" \
+		else UiText.t("career.finances.tx.club_operations")
 	draw_string(UiTheme.inter(700), Vector2(dx, dy), cat_label,
 		HORIZONTAL_ALIGNMENT_LEFT, dw, 14, UiTokens.INK_2)
 	draw_string(UiTheme.barlow(700), Vector2(dx, dy + 42.0),
-		str(sel_tx.get("label", "")), HORIZONTAL_ALIGNMENT_LEFT, dw, 30, UiTokens.INK)
+		UiText.resolve_record(sel_tx, "label"), HORIZONTAL_ALIGNMENT_LEFT, dw, 30, UiTokens.INK)
 	draw_string(UiTheme.barlow(700), Vector2(dx, dy + 96.0),
 		"%s%s" % ["+" if samt >= 0 else "−", _money(abs(samt))],
 		HORIZONTAL_ALIGNMENT_LEFT, dw, 42, COL_POS if samt >= 0 else COL_NEG)
 
+	var kind_id := str(sel_tx.get("kind", ""))
+	var kind_text := UiText.upper(kind_id.replace("_", " "))
+	if not kind_id.is_empty():
+		var kind_key := "career.finances.kind." + kind_id
+		var kind_lut := UiText._lookup(UiText.locale(), kind_key)
+		if kind_lut.is_empty():
+			kind_lut = UiText._lookup(UiText.FALLBACK, kind_key)
+		if not kind_lut.is_empty():
+			kind_text = kind_lut
 	var detail_rows: Array = [
-		["DATE", str(sel_tx.get("month", sel_tx.get("date", "—")))],
-		["TYPE", str(sel_tx.get("kind", "")).replace("_", " ").to_upper()],
+		[UiText.t("career.inbox.meta.date"), str(sel_tx.get("month", sel_tx.get("date", "—")))],
+		[UiText.t("career.finances.tx.type"), kind_text],
 	]
 	if int(sel_tx.get("weekly_wage", 0)) > 0:
-		detail_rows.append(["WEEKLY WAGE", _money(int(sel_tx["weekly_wage"])) + " / wk"])
+		detail_rows.append([UiText.t("career.release.weekly_wage"), UiText.format_money(int(sel_tx["weekly_wage"]), true)])
 	if int(sel_tx.get("count", 0)) > 0:
-		detail_rows.append(["ENTRIES AGGREGATED", str(int(sel_tx["count"]))])
+		detail_rows.append([UiText.t("career.finances.tx.entries_aggregated"), str(int(sel_tx["count"]))])
 	var denom := int(_snap.get("revenue", 0)) if samt >= 0 else int(_snap.get("expenses", 0))
 	if denom > 0:
 		var share := clampf(float(abs(samt)) / float(denom) * 100.0, 0.0, 100.0)
-		detail_rows.append(["SHARE OF SEASON " + ("REVENUE" if samt >= 0 else "EXPENSES"),
-			"%.1f%%" % share])
+		detail_rows.append([
+			UiText.t("career.finances.tx.share_rev") if samt >= 0 else UiText.t("career.finances.tx.share_exp"),
+			"%.1f%%" % share,
+		])
 
 	var ry := dy + 144.0
 	for pair in detail_rows:
@@ -642,24 +682,24 @@ func _draw_budget(area: Rect2) -> void:
 	draw_rect(left_r, COL_PANEL, true)
 	draw_rect(Rect2(left_r.position.x, left_r.position.y, 4.0, left_r.size.y), UiTokens.FOCUS_FILL, true)
 	draw_string(UiTheme.inter(700), Vector2(left_r.position.x + 26.0, left_r.position.y + 34.0),
-		"TRANSFER BUDGET", HORIZONTAL_ALIGNMENT_LEFT, half_w - 52.0, 15, UiTokens.INK_2)
+		UiText.t("career.squad.finance.transfer_budget"), HORIZONTAL_ALIGNMENT_LEFT, half_w - 52.0, 15, UiTokens.INK_2)
 	draw_string(UiTheme.barlow(700), Vector2(left_r.position.x + 26.0, left_r.position.y + 88.0),
 		_money(new_tb), HORIZONTAL_ALIGNMENT_LEFT, half_w - 52.0, 46, UiTokens.INK)
-	_draw_budget_row(left_r, 128.0, "STARTING BUDGET", _money(start_tb))
-	_draw_budget_row(left_r, 166.0, "SPENT / EARNED", "%s / %s" % [_money(spent), _money(earned)])
-	_draw_budget_row(left_r, 204.0, "CURRENT SAVED", _money(int(_snap.get("transfer_budget", 0))))
+	_draw_budget_row(left_r, 128.0, UiText.t("career.finances.budget.starting"), _money(start_tb))
+	_draw_budget_row(left_r, 166.0, UiText.t("career.finances.budget.spent_earned"), "%s / %s" % [_money(spent), _money(earned)])
+	_draw_budget_row(left_r, 204.0, UiText.t("career.finances.budget.current_saved"), _money(int(_snap.get("transfer_budget", 0))))
 
 	# Right summary: WAGE BUDGET
 	var right_r := Rect2(area.position.x + half_w + GAP, area.position.y, area.size.x - half_w - GAP, top_h)
 	draw_rect(right_r, COL_PANEL, true)
 	draw_rect(Rect2(right_r.position.x, right_r.position.y, 4.0, right_r.size.y), UiTokens.RAIL, true)
 	draw_string(UiTheme.inter(700), Vector2(right_r.position.x + 26.0, right_r.position.y + 34.0),
-		"WAGE BUDGET (FREE / WEEK)", HORIZONTAL_ALIGNMENT_LEFT, right_r.size.x - 52.0, 15, UiTokens.INK_2)
+		UiText.t("career.finances.budget.wage_free"), HORIZONTAL_ALIGNMENT_LEFT, right_r.size.x - 52.0, 15, UiTokens.INK_2)
 	draw_string(UiTheme.barlow(700), Vector2(right_r.position.x + 26.0, right_r.position.y + 88.0),
-		_money(new_wb) + " / wk", HORIZONTAL_ALIGNMENT_LEFT, right_r.size.x - 52.0, 46, UiTokens.INK)
-	_draw_budget_row(right_r, 128.0, "STARTING WAGE BUDGET", _money(start_wb) + " / wk")
-	_draw_budget_row(right_r, 166.0, "CURRENT WEEKLY WAGE BILL", _money(weekly_bill) + " / wk")
-	_draw_budget_row(right_r, 204.0, "CURRENT SAVED FREE", _money(int(_snap.get("wage_budget", 0))) + " / wk")
+		UiText.format_money(new_wb, true), HORIZONTAL_ALIGNMENT_LEFT, right_r.size.x - 52.0, 46, UiTokens.INK)
+	_draw_budget_row(right_r, 128.0, UiText.t("career.finances.budget.starting_wage"), UiText.format_money(start_wb, true))
+	_draw_budget_row(right_r, 166.0, UiText.t("career.finances.budget.weekly_bill"), UiText.format_money(weekly_bill, true))
+	_draw_budget_row(right_r, 204.0, UiText.t("career.finances.budget.saved_free"), UiText.format_money(int(_snap.get("wage_budget", 0)), true))
 
 	# Bottom panel: 52:1 Interactive Slider + Apply button
 	var bot_y := area.position.y + top_h + GAP
@@ -671,10 +711,10 @@ func _draw_budget(area: Rect2) -> void:
 	var tr_pct := int(roundf(_draft_ratio * 100.0))
 	var wg_pct := 100 - tr_pct
 	draw_string(UiTheme.inter(700), Vector2(bot_r.position.x + 28.0, bot_r.position.y + 36.0),
-		"BUDGET ALLOCATION SLIDER  ·  52:1 RATE (€52 TRANSFER ↔ €1/WK WAGE)",
+		UiText.t("career.finances.budget.slider_title"),
 		HORIZONTAL_ALIGNMENT_LEFT, bot_r.size.x - 280.0, 15, UiTokens.INK_2)
 	draw_string(UiTheme.barlow(700), Vector2(bot_r.position.x + 28.0, bot_r.position.y + 38.0),
-		"%d%% TRANSFER  /  %d%% WAGE" % [tr_pct, wg_pct],
+		UiText.t("career.finances.budget.split", {"transfer": tr_pct, "wage": wg_pct}),
 		HORIZONTAL_ALIGNMENT_RIGHT, bot_r.size.x - 56.0, 24, UiTokens.INK)
 
 	_slider_rect = Rect2(bot_r.position.x + 36.0, bot_r.position.y + 84.0, bot_r.size.x - 72.0, 18.0)
@@ -690,10 +730,10 @@ func _draw_budget(area: Rect2) -> void:
 	_apply_rect = Rect2(bot_r.end.x - 286.0, bot_r.end.y - 68.0, 254.0, 48.0)
 	draw_rect(_apply_rect, UiTokens.FOCUS_FILL, true)
 	draw_string(UiTheme.barlow(700), Vector2(_apply_rect.position.x, _apply_rect.position.y + 32.0),
-		"APPLY ALLOCATION", HORIZONTAL_ALIGNMENT_CENTER, _apply_rect.size.x, 20,
+		UiText.t("career.finances.budget.apply"), HORIZONTAL_ALIGNMENT_CENTER, _apply_rect.size.x, 20,
 		UiTokens.FOCUS_MARK if _budget_focus == 1 else UiTokens.FOCUS_INK)
 	draw_string(UiTheme.inter(500), Vector2(bot_r.position.x + 36.0, bot_r.end.y - 38.0),
-		"Press ENTER / A to save allocation · ESC / B discards changes.",
+		UiText.t("career.finances.budget.footer_hint"),
 		HORIZONTAL_ALIGNMENT_LEFT, bot_r.size.x - 360.0, 15, UiTokens.INK_2)
 
 
@@ -709,10 +749,4 @@ func _ui_nav() -> Node:
 
 
 static func _money(amount: int) -> String:
-	if amount >= 1_000_000_000:
-		return "€%.2fB" % (float(amount) / 1_000_000_000.0)
-	if amount >= 1_000_000:
-		return "€%.1fM" % (float(amount) / 1_000_000.0)
-	if amount >= 1_000:
-		return "€%dK" % int(round(float(amount) / 1_000.0))
-	return "€%d" % amount
+	return UiText.format_money(amount)

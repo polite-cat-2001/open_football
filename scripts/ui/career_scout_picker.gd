@@ -99,16 +99,20 @@ class Row extends Button:
 		_judgement = int(scout.get("judgement", 0))
 		if _name == null:
 			return
-		_name.text = str(scout.get("name", "")).to_upper()
+		_name.text = UiText.upper(str(scout.get("name", "")))
 		_flag.texture = CareerScoutPicker.flag_texture(scout)
 		_flag.visible = _flag.texture != null
-		var note := "EXPERIENCE %d · JUDGEMENT %d" % [
-			int(scout.get("experience", 0)), _judgement]
+		var note := UiText.t("career.scout.picker.exp_judge", {
+			"exp": int(scout.get("experience", 0)),
+			"judge": _judgement,
+		})
 		if busy:
-			note = "BUSY · WATCHING %s" % str((report as Dictionary).get("player_name", ""))
+			note = UiText.t("career.scout.picker.busy_watching", {
+				"player": UiText.ltr_isolate(str((report as Dictionary).get("player_name", ""))),
+			})
 		var nationality := str(scout.get("nationality", ""))
 		if not nationality.is_empty():
-			note = "%s · %s" % [nationality.to_upper(), note]
+			note = "%s · %s" % [UiText.upper(UiText.country(nationality)), note]
 		_note.text = note
 		_apply_state()
 		_layout_content()
@@ -161,6 +165,8 @@ var _armed := false
 var _rows: Array[Row] = []
 var _scrim: ColorRect
 var _card: PanelContainer
+var _eyebrow: Label
+var _title: Label
 var _text: Label
 var _list: ScrollContainer
 var _rows_box: VBoxContainer
@@ -189,7 +195,23 @@ func _ready() -> void:
 	_build()
 	resized.connect(_layout)
 	_connect_nav()
+	var locale := get_node_or_null("/root/UiLocale")
+	if locale != null and locale.has_signal("locale_changed"):
+		locale.connect("locale_changed", _on_locale_changed)
 	call_deferred("_layout")
+
+
+func _on_locale_changed(_lang: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if _eyebrow != null:
+		_eyebrow.text = UiText.t("career.scout.picker.eyebrow")
+	if _title != null:
+		_title.text = UiText.t("career.scout.picker.title")
+	if _rows_box != null and (_open or not _player_name.is_empty()):
+		setup(_scouts, _player_name)
 
 
 func setup(scouts: Array, player_name: String) -> void:
@@ -211,8 +233,9 @@ func setup(scouts: Array, player_name: String) -> void:
 		row.setup(scout)
 		row.pressed.connect(_on_row_pressed.bind(row))
 		_rows.append(row)
-	_text.text = ("No scouts are available." if _rows.is_empty()
-		else "Who should watch %s?" % _player_name)
+	_text.text = (UiText.t("career.scout.hire.empty") if _rows.is_empty()
+		else UiText.t("career.scout.picker.who_watch",
+			{"player": UiText.ltr_isolate(_player_name)}))
 	_list.custom_minimum_size.y = minf(LIST_MAX_H, ROW_H * float(_rows.size())
 		+ float(maxi(0, _rows.size() - 1)))
 
@@ -299,18 +322,18 @@ func _build() -> void:
 	var titles := VBoxContainer.new()
 	titles.add_theme_constant_override(&"separation", 2)
 	head.add_child(titles)
-	var eyebrow := Label.new()
-	eyebrow.text = "ASSIGN SCOUT"
-	eyebrow.add_theme_font_override(&"font", UiTheme.inter(600))
-	eyebrow.add_theme_font_size_override(&"font_size", 16)
-	eyebrow.add_theme_color_override(&"font_color", UiTokens.INK_2)
-	titles.add_child(eyebrow)
-	var title := Label.new()
-	title.text = "CHOOSE A SCOUT"
-	title.add_theme_font_override(&"font", UiTheme.barlow(700))
-	title.add_theme_font_size_override(&"font_size", 30)
-	title.add_theme_color_override(&"font_color", UiTokens.INK)
-	titles.add_child(title)
+	_eyebrow = Label.new()
+	_eyebrow.text = UiText.t("career.scout.picker.eyebrow")
+	_eyebrow.add_theme_font_override(&"font", UiTheme.inter(600))
+	_eyebrow.add_theme_font_size_override(&"font_size", 16)
+	_eyebrow.add_theme_color_override(&"font_color", UiTokens.INK_2)
+	titles.add_child(_eyebrow)
+	_title = Label.new()
+	_title.text = UiText.t("career.scout.picker.title")
+	_title.add_theme_font_override(&"font", UiTheme.barlow(700))
+	_title.add_theme_font_size_override(&"font_size", 30)
+	_title.add_theme_color_override(&"font_color", UiTokens.INK)
+	titles.add_child(_title)
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override(&"margin_left", int(PAD))

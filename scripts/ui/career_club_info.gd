@@ -5,6 +5,14 @@ extends Control
 
 const ROW_ICONS := ["trophy", "globe", "layers", "pitch", "shirt", "sliders"]
 const ROW_LABELS := ["LEAGUE", "COUNTRY", "TIER", "FOUNDED", "STADIUM", "CAPACITY"]
+const ROW_KEYS := [
+	"career.club_info.row.league",
+	"career.club_info.row.country",
+	"career.club_info.row.tier",
+	"career.club_info.row.founded",
+	"career.club_info.row.stadium",
+	"career.club_info.row.capacity",
+]
 
 var _bg: Panel
 var _title: Label
@@ -42,6 +50,16 @@ func setup(club: Dictionary, squad: Array) -> void:
 	_refresh()
 
 
+func _apply_locale() -> void:
+	if _title != null:
+		_title.text = UiText.t("career.club_info.title")
+	for index in mini(_row_labels.size(), ROW_KEYS.size()):
+		_row_labels[index].text = UiText.t(ROW_KEYS[index])
+	if _kits_title != null:
+		_kits_title.text = UiText.t("career.club_info.kits")
+	_refresh()
+
+
 func _build() -> void:
 	_bg = Panel.new()
 	_bg.name = "Bg"
@@ -55,7 +73,7 @@ func _build() -> void:
 	add_child(_bg)
 
 	_title = _label("Title", 15, UiTheme.inter(700), UiTokens.FOCUS_INK_2)
-	_title.text = "CLUB PROFILE"
+	_title.text = UiText.t("career.club_info.title")
 	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_child(_title)
 
@@ -95,7 +113,7 @@ func _build() -> void:
 		_row_icons.append(icon)
 
 		var label := _label("Label", 11, UiTheme.inter(700), UiTokens.FOCUS_INK_2)
-		label.text = ROW_LABELS[index]
+		label.text = UiText.t(ROW_KEYS[index])
 		row.add_child(label)
 		_row_labels.append(label)
 
@@ -120,7 +138,7 @@ func _build() -> void:
 		_stat_values.append(stat_value)
 
 	_kits_title = _label("KitsTitle", 11, UiTheme.inter(700), UiTokens.FOCUS_INK_2)
-	_kits_title.text = "KITS"
+	_kits_title.text = UiText.t("career.club_info.kits")
 	add_child(_kits_title)
 	for index in 4:
 		var art := KitArt.new()
@@ -152,20 +170,21 @@ func _refresh() -> void:
 	var founded_year := founded.substr(0, 4) if founded.length() >= 4 else "-"
 	var league := str(_club.get("league_name", ""))
 	var country := str(_club.get("country_name", ""))
+	var country_display := UiText.country(country) if not country.is_empty() else "-"
 	var tier := str(_club.get("tier_name", ""))
 	if tier.is_empty():
-		tier = "TIER %d" % int(_club.get("tier", 0))
+		tier = UiText.t("career.club_info.tier_n", {"tier": int(_club.get("tier", 0))})
 	var stadium: Dictionary = _club.get("stadium", {})
 	var stadium_name := str(stadium.get("name", ""))
 	var seats := int(stadium.get("seats", 0))
 
 	_club_name.text = club_name
-	_founded.text = "Founded %s  ·  %s" % [founded_year, tier]
-	_description.text = _describe(club_name, league, country, founded_year,
+	_founded.text = UiText.t("career.club_info.founded_tier", {"year": founded_year, "tier": tier})
+	_description.text = _describe(club_name, league, country_display if not country.is_empty() else "", founded_year,
 		stadium_name, seats)
 
 	_row_values[0].text = league if not league.is_empty() else "-"
-	_row_values[1].text = country if not country.is_empty() else "-"
+	_row_values[1].text = country_display
 	_row_values[2].text = tier
 	_row_values[3].text = founded_year
 	_row_values[4].text = stadium_name if not stadium_name.is_empty() else "-"
@@ -184,13 +203,13 @@ func _refresh() -> void:
 	var average_age := 0.0
 	if not ages.is_empty():
 		average_age = round(float(_array_sum(ages)) / ages.size() * 10.0) / 10.0
-	_stat_labels[0].text = "SQUAD"
+	_stat_labels[0].text = UiText.t("career.new.stat.squad")
 	_stat_values[0].text = str(_squad.size())
-	_stat_labels[1].text = "AVG OVR"
+	_stat_labels[1].text = UiText.t("career.club_info.stat.avg_ovr")
 	_stat_values[1].text = "%.1f" % average_overall
-	_stat_labels[2].text = "AVG AGE"
+	_stat_labels[2].text = UiText.t("career.club_info.stat.avg_age")
 	_stat_values[2].text = "%.1f" % average_age if not ages.is_empty() else "-"
-	_stat_labels[3].text = "SQUAD VALUE"
+	_stat_labels[3].text = UiText.t("career.club_info.stat.squad_value")
 	_stat_values[3].text = _format_value(_squad_value())
 	var kits: Array = []
 	if _kit_catalog != null and not _club.is_empty():
@@ -203,7 +222,14 @@ func _refresh() -> void:
 		if shown:
 			var kit: Dictionary = kits[index]
 			_kit_arts[index].set_kit(kit)
-			_kit_labels[index].text = str(kit.get("label", ""))
+			var slot := str(kit.get("slot", ""))
+			var slot_txt := ""
+			if not slot.is_empty():
+				var slot_key := "kits.slot." + slot
+				slot_txt = UiText._lookup(UiText.locale(), slot_key)
+				if slot_txt.is_empty():
+					slot_txt = UiText._lookup(UiText.FALLBACK, slot_key)
+			_kit_labels[index].text = slot_txt if not slot_txt.is_empty() else str(kit.get("label", ""))
 	_layout_content()
 
 
@@ -211,15 +237,28 @@ func _describe(club_name: String, league: String, country: String, founded: Stri
 		stadium: String, seats: int) -> String:
 	var parts: Array[String] = []
 	if not league.is_empty() and not country.is_empty():
-		parts.append("%s plays in %s (%s)." % [club_name, league, country])
+		parts.append(UiText.t("career.club_info.desc.plays_in_country", {
+			"club": UiText.ltr_isolate(club_name),
+			"league": UiText.ltr_isolate(league),
+			"country": country,
+		}))
 	elif not league.is_empty():
-		parts.append("%s plays in %s." % [club_name, league])
+		parts.append(UiText.t("career.club_info.desc.plays_in", {
+			"club": UiText.ltr_isolate(club_name),
+			"league": UiText.ltr_isolate(league),
+		}))
 	if founded != "-":
-		parts.append("Founded in %s." % founded)
+		parts.append(UiText.t("career.club_info.desc.founded_in", {"year": founded}))
 	if not stadium.is_empty():
-		parts.append("Home ground: %s%s." % [
-			stadium, "" if seats <= 0 else " (%s seats)" % _thousands(seats),
-		])
+		if seats > 0:
+			parts.append(UiText.t("career.club_info.desc.home_ground_seats", {
+				"stadium": UiText.ltr_isolate(stadium),
+				"seats": _thousands(seats),
+			}))
+		else:
+			parts.append(UiText.t("career.club_info.desc.home_ground", {
+				"stadium": UiText.ltr_isolate(stadium),
+			}))
 	return " ".join(parts)
 
 
@@ -299,13 +338,7 @@ func _squad_value() -> int:
 
 
 static func _format_value(value: int) -> String:
-	if value >= 1000000000:
-		return "€%.2fB" % (float(value) / 1000000000.0)
-	if value >= 1000000:
-		return "€%.1fM" % (float(value) / 1000000.0)
-	if value >= 1000:
-		return "€%.0fK" % (float(value) / 1000.0)
-	return "€%d" % value
+	return UiText.format_money(value)
 
 
 static func _thousands(value: int) -> String:

@@ -112,10 +112,27 @@ func focus_initial() -> void:
 		_scouts_view.focus_initial()
 
 
+func _crumb_label(view: String) -> String:
+	if view == "roster":
+		return UiText.t("career.office.youth_academy.title")
+	if view == "scouts":
+		return UiText.t("career.office.youth_scouts.title")
+	return str(CRUMBS.get(view, UiText.upper(view)))
+
+
+func _apply_locale() -> void:
+	_refresh_landing()
+	if _roster_view != null and _roster_view.has_method("_apply_locale"):
+		_roster_view.call("_apply_locale")
+	if _scouts_view != null and _scouts_view.has_method("_apply_locale"):
+		_scouts_view.call("_apply_locale")
+	view_changed.emit()
+
+
 func breadcrumb(view := _current) -> Array[String]:
 	if view == "hub":
 		return []
-	return ["CAREER", "ACADEMY", str(CRUMBS.get(view, view.to_upper()))]
+	return [UiText.t("menu.career"), UiText.t("career.academy.crumb.academy"), _crumb_label(view)]
 
 
 func hints() -> Array:
@@ -126,9 +143,9 @@ func hints() -> Array:
 	var nav := _ui_nav()
 	var gamepad: bool = nav != null and bool(nav.call("using_gamepad"))
 	return [
-		{"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": "tabs"},
-		{"keys": ["A"] if gamepad else ["ENTER"], "label": "open"},
-		{"keys": ["B"] if gamepad else ["ESC"], "label": "centre"},
+		{"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": UiText.t("hints.tabs")},
+		{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.open")},
+		{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("career.hub.hint.centre")},
 	]
 
 
@@ -177,8 +194,8 @@ func _build() -> void:
 
 	_academy_tile = BentoTile.new()
 	_academy_tile.name = "YouthAcademyTile"
-	_academy_tile.title = "YOUTH ACADEMY"
-	_academy_tile.subtitle = "Signed youth prospects"
+	_academy_tile.title = UiText.t("career.office.youth_academy.title")
+	_academy_tile.subtitle = UiText.t("career.office.youth_academy.sub")
 	_academy_tile.glyph_name = "layers"
 	_academy_tile.hero = true
 	_academy_tile.pressed.connect(func() -> void: _show("roster", {}))
@@ -187,8 +204,8 @@ func _build() -> void:
 
 	_scouts_tile = BentoTile.new()
 	_scouts_tile.name = "YouthScoutsTile"
-	_scouts_tile.title = "YOUTH SCOUTS"
-	_scouts_tile.subtitle = "Send scouts & view reports"
+	_scouts_tile.title = UiText.t("career.office.youth_scouts.title")
+	_scouts_tile.subtitle = UiText.t("career.academy.scouts.sub")
 	_scouts_tile.glyph_name = "globe"
 	_scouts_tile.pressed.connect(func() -> void: _show("scouts", {}))
 	_scouts_tile.focus_entered.connect(func() -> void: set_deferred("_shell_focused", false))
@@ -233,19 +250,25 @@ func _refresh_landing() -> void:
 	var ya := CareerYouthAcademy.summary(_career, _catalog)
 	var ys := CareerYouthScouting.summary(_career)
 	var ready := int(ya.get("ready", 0))
-	var ya_sub := "%d / %d PLAYERS" % [int(ya.get("count", 0)), int(ya.get("max", 16))]
-	var ya_meta := "%d READY TO PROMOTE (16+)" % ready if ready > 0 \
-		else "Promote prospects at age 16"
-	_academy_tile.set_copy("YOUTH ACADEMY", ya_sub, ya_meta)
-	_academy_tile.set_badge("ULTIMATUM" if bool(ya.get("has_ultimatum", false)) else "")
+	var ya_sub := UiText.t("career.office.youth.players_count", {
+		"count": int(ya.get("count", 0)),
+		"max": int(ya.get("max", 16)),
+	})
+	var ya_meta := UiText.t("career.office.youth.ready_promote", {"count": ready}) if ready > 0 \
+		else UiText.t("career.office.youth.promote_at_16")
+	_academy_tile.set_copy(UiText.t("career.office.youth_academy.title"), ya_sub, ya_meta)
+	_academy_tile.set_badge(UiText.t("career.office.youth.ultimatum") if bool(ya.get("has_ultimatum", false)) else "")
 
-	var ys_sub := "%d / %d SCOUTS" % [int(ys.get("scouts", 0)), int(ys.get("max_scouts", 3))]
+	var ys_sub := UiText.t("career.office.youth.scouts_count", {
+		"count": int(ys.get("scouts", 0)),
+		"max": int(ys.get("max_scouts", 3)),
+	})
 	var active := int(ys.get("active_missions", 0))
-	var ys_meta := "%d ACTIVE ASSIGNMENT%s" % [active, "" if active == 1 else "S"] if active > 0 \
-		else "No active assignments"
+	var ys_meta := UiText.plural("career.academy.active_assignments", active) if active > 0 \
+		else UiText.t("career.academy.no_assignments")
 	var unread := int(ys.get("unread", 0))
-	_scouts_tile.set_copy("YOUTH SCOUTS", ys_sub, ys_meta)
-	_scouts_tile.set_badge("" if unread == 0 else "%d NEW" % unread)
+	_scouts_tile.set_copy(UiText.t("career.office.youth_scouts.title"), ys_sub, ys_meta)
+	_scouts_tile.set_badge("" if unread == 0 else UiText.t("career.hub.badge.new", {"count": unread}))
 
 
 func _screen_for(view: String) -> Control:

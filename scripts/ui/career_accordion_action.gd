@@ -49,8 +49,8 @@ func setup(spec: Dictionary) -> void:
 	enabled = bool(spec.get("enabled", true))
 	if _label == null:
 		return
-	_label.text = str(spec.get("label", "")).to_upper()
-	_ticket.text = str(spec.get("ticket", "")).to_upper()
+	_label.text = UiText.upper(str(spec.get("label", "")))
+	_ticket.text = UiText.upper(str(spec.get("ticket", "")))
 	_apply_state()
 	_layout_content()
 

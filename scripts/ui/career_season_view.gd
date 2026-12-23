@@ -36,6 +36,13 @@ const CRUMBS := {
 	"player_stats": "PLAYER STATS",
 	"fixtures": "FIXTURES",
 }
+const CRUMB_KEYS := {
+	"calendar": "career.season.tile.calendar",
+	"other_leagues": "career.season.tile.other_leagues",
+	"team_stats": "career.season.tile.team_stats",
+	"player_stats": "career.season.tile.player_stats",
+	"fixtures": "career.season.tile.fixtures",
+}
 
 static var last_other_league_id := ""
 
@@ -156,7 +163,8 @@ func breadcrumb(view := _current) -> Array[String]:
 	var norm := _normalize_view(view)
 	if norm == "hub":
 		return []
-	return ["CAREER", "SEASON", str(CRUMBS.get(norm, norm.to_upper()))]
+	var leaf := UiText.t(str(CRUMB_KEYS[norm])) if CRUMB_KEYS.has(norm) else UiText.upper(norm)
+	return [UiText.t("career.crumb.career"), UiText.t("career.tab.season"), leaf]
 
 
 func hints() -> Array:
@@ -166,9 +174,9 @@ func hints() -> Array:
 	var nav := _ui_nav()
 	var gamepad: bool = nav != null and bool(nav.call("using_gamepad"))
 	return [
-		{"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": "tabs"},
-		{"keys": ["A"] if gamepad else ["ENTER"], "label": "open"},
-		{"keys": ["B"] if gamepad else ["ESC"], "label": "centre"},
+		{"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": UiText.t("career.hint.tabs")},
+		{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("career.hint.open")},
+		{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("career.hint.centre")},
 	]
 
 
@@ -192,6 +200,17 @@ func refresh() -> void:
 		var active := _screen_for(_current)
 		if active != null and active.has_method("refresh"):
 			active.call("refresh")
+
+
+func _apply_locale() -> void:
+	if _calendar_tile != null:
+		_refresh_landing()
+	for node in _screens.values():
+		if node != null and node.has_method("_apply_locale"):
+			node.call("_apply_locale")
+	if _current != "hub" and _screen_for(_current) == _placeholder and _placeholder != null:
+		var title := UiText.t(str(CRUMB_KEYS[_current])) if CRUMB_KEYS.has(_current) else UiText.upper(_current)
+		_placeholder.setup(title, [])
 
 
 func calendar_tile() -> BentoTile:
@@ -237,25 +256,31 @@ func _build() -> void:
 	_landing.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_landing)
 
-	_calendar_tile = _make_tile("CalendarTile", "CALENDAR", "Season schedule & simulation", "pitch", true, true)
+	_calendar_tile = _make_tile("CalendarTile", UiText.t("career.season.tile.calendar"),
+		UiText.t("career.season.tile.calendar_sub"), "pitch", true, true)
 	_calendar_tile.pressed.connect(func() -> void: _show("calendar", {}))
 
-	_other_leagues_tile = _make_tile("OtherLeaguesTile", "OTHER LEAGUES", "World leagues & archives", "globe", false, true)
+	_other_leagues_tile = _make_tile("OtherLeaguesTile", UiText.t("career.season.tile.other_leagues"),
+		UiText.t("career.season.tile.other_leagues_sub"), "globe", false, true)
 	_other_leagues_tile.pressed.connect(func() -> void: _show("other_leagues", {}))
 
-	_team_stats_tile = _make_tile("TeamStatsTile", "TEAM STATS", "Club metrics & form", "ratings", false, true)
+	_team_stats_tile = _make_tile("TeamStatsTile", UiText.t("career.season.tile.team_stats"),
+		UiText.t("career.season.tile.team_stats_sub"), "ratings", false, true)
 	_team_stats_tile.pressed.connect(func() -> void: _show("team_stats", {}))
 	_team_form_dots = _FormDots.new()
 	_team_form_dots.name = "FormDots"
 	_team_stats_tile.add_child(_team_form_dots)
 
-	_player_stats_tile = _make_tile("PlayerStatsTile", "PLAYER STATS", "Top scorers, assists & clean sheets", "skills", false, true)
+	_player_stats_tile = _make_tile("PlayerStatsTile", UiText.t("career.season.tile.player_stats"),
+		UiText.t("career.season.tile.player_stats_sub"), "skills", false, true)
 	_player_stats_tile.pressed.connect(func() -> void: _show("player_stats", {}))
 
-	_fixtures_tile = _make_tile("FixturesTile", "FIXTURES", "Match schedule & reports", "tactics", false, false)
+	_fixtures_tile = _make_tile("FixturesTile", UiText.t("career.season.tile.fixtures"),
+		UiText.t("career.season.tile.fixtures_sub"), "tactics", false, false)
 	_fixtures_tile.pressed.connect(func() -> void: _show("fixtures", {}))
 
-	_settings_tile = _make_tile("SettingsTile", "SETTINGS", "Career & match options", "gear", false, false)
+	_settings_tile = _make_tile("SettingsTile", UiText.t("career.season.tile.settings"),
+		UiText.t("career.season.tile.settings_sub"), "gear", false, false)
 	_settings_tile.pressed.connect(func() -> void: settings_requested.emit())
 
 	_placeholder = UiMenuPanel.new()
@@ -377,15 +402,19 @@ func _refresh_landing() -> void:
 	# 1. CALENDAR
 	var month_txt := CareerHubModel.month_label(_career.date)
 	if unemployed:
-		_calendar_tile.set_copy("CALENDAR", "%s · FREE AGENT" % month_txt,
-			"Advance date & monitor transfer windows", "SCHEDULE")
+		_calendar_tile.set_copy(UiText.t("career.season.tile.calendar"),
+			UiText.t("career.season.calendar.free_agent_sub", {"month": month_txt}),
+			UiText.t("career.season.calendar.free_agent_desc"),
+			UiText.t("career.season.eyebrow.schedule"))
 		_calendar_tile.set_art(null)
 		_calendar_tile.set_badge("")
 	else:
 		var next := CareerSeason.next_fixture(_career)
 		if next.is_empty():
-			_calendar_tile.set_copy("CALENDAR", "%s · OFF-SEASON" % month_txt,
-				"No upcoming matches this season", "SCHEDULE")
+			_calendar_tile.set_copy(UiText.t("career.season.tile.calendar"),
+				UiText.t("career.season.calendar.off_season_sub", {"month": month_txt}),
+				UiText.t("career.season.calendar.off_season_desc"),
+				UiText.t("career.season.eyebrow.schedule"))
 			_calendar_tile.set_art(null)
 			_calendar_tile.set_badge("")
 		else:
@@ -396,29 +425,34 @@ func _refresh_landing() -> void:
 			var comp_id := str(next.get("competition", _career.league_id))
 			var comp_name := _competition_label(comp_id)
 			var next_date := CareerHubModel.short_date(str(next.get("date", "")))
-			_calendar_tile.set_copy("CALENDAR",
-				"%s · NEXT %s" % [month_txt, next_date],
-				"%s %s · %s" % ["vs" if is_home else "@", opp_name, comp_name],
-				"SCHEDULE")
+			_calendar_tile.set_copy(UiText.t("career.season.tile.calendar"),
+				UiText.t("career.season.calendar.next_sub", {"month": month_txt, "date": next_date}),
+				UiText.t("career.season.calendar.next_home_desc" if is_home else "career.season.calendar.next_away_desc", {
+					"opponent": UiText.ltr_isolate(opp_name),
+					"competition": UiText.ltr_isolate(comp_name),
+				}),
+				UiText.t("career.season.eyebrow.schedule"))
 			var opp_logo := str(opp.get("career_logo", opp.get("logo", "")))
 			_calendar_tile.set_art(_logo(opp_logo))
-			_calendar_tile.set_badge("HOME" if is_home else "AWAY")
+			_calendar_tile.set_badge(UiText.t("common.home" if is_home else "common.away"))
 
 	# 2. OTHER LEAGUES
 	var leagues_count := _catalog.career_leagues().size()
-	var sub_other := "%d Leagues · All Tiers" % leagues_count
+	var sub_other := UiText.t("career.season.other_leagues.sub", {"count": leagues_count})
 	var badge_other := ""
 	if not last_other_league_id.is_empty():
 		var lg := _catalog.league_by_id(last_other_league_id)
-		badge_other = str(lg.get("name", last_other_league_id)).to_upper()
-	_other_leagues_tile.set_copy("OTHER LEAGUES", sub_other,
-		"Standings, fixtures, scorers & season archive", "WORLD")
+		badge_other = UiText.upper(str(lg.get("name", last_other_league_id)))
+	_other_leagues_tile.set_copy(UiText.t("career.season.tile.other_leagues"), sub_other,
+		UiText.t("career.season.other_leagues.desc"), UiText.t("career.season.eyebrow.world"))
 	_other_leagues_tile.set_badge(badge_other)
 
 	# 3. TEAM STATS
 	if unemployed:
-		_team_stats_tile.set_copy("TEAM STATS", "BROWSE CLUB METRICS ACROSS LEAGUES",
-			"Form, attack, defence & discipline", "ANALYTICS")
+		_team_stats_tile.set_copy(UiText.t("career.season.tile.team_stats"),
+			UiText.t("career.season.team_stats.unemployed_sub"),
+			UiText.t("career.season.team_stats.unemployed_desc"),
+			UiText.t("career.season.eyebrow.analytics"))
 		_team_stats_tile.set_badge("")
 		_team_form_dots.set_form([])
 	else:
@@ -429,8 +463,10 @@ func _refresh_landing() -> void:
 				own_row = r
 				break
 		if own_row.is_empty():
-			_team_stats_tile.set_copy("TEAM STATS", _competition_label(_career.league_id),
-				"Form, attack, defence & squad metrics", "ANALYTICS")
+			_team_stats_tile.set_copy(UiText.t("career.season.tile.team_stats"),
+				_competition_label(_career.league_id),
+				UiText.t("career.season.team_stats.empty_desc"),
+				UiText.t("career.season.eyebrow.analytics"))
 			_team_stats_tile.set_badge("")
 			_team_form_dots.set_form([])
 		else:
@@ -439,54 +475,76 @@ func _refresh_landing() -> void:
 			var ga := int(own_row.get("goals_against", 0))
 			var pts := int(own_row.get("points", 0))
 			var form: Array = own_row.get("form", [])
-			_team_stats_tile.set_copy("TEAM STATS",
-				"#%d %s · %d GF / %d GA" % [pos, _competition_label(_career.league_id), gf, ga],
-				"%d PTS · %d PLAYED" % [pts, int(own_row.get("played", 0))],
-				"ANALYTICS")
+			_team_stats_tile.set_copy(UiText.t("career.season.tile.team_stats"),
+				UiText.t("career.season.team_stats.own_sub", {
+					"pos": pos,
+					"league": UiText.ltr_isolate(_competition_label(_career.league_id)),
+					"gf": gf,
+					"ga": ga,
+				}),
+				UiText.t("career.season.team_stats.own_desc", {
+					"pts": pts,
+					"played": int(own_row.get("played", 0)),
+				}),
+				UiText.t("career.season.eyebrow.analytics"))
 			_team_stats_tile.set_badge("")
 			_team_form_dots.set_form(form)
 
 	# 4. PLAYER STATS
 	if unemployed:
-		_player_stats_tile.set_copy("PLAYER STATS", "BROWSE PLAYER LEADERS WORLDWIDE",
-			"Goals, assists, clean sheets & discipline", "LEADERS")
+		_player_stats_tile.set_copy(UiText.t("career.season.tile.player_stats"),
+			UiText.t("career.season.player_stats.unemployed_sub"),
+			UiText.t("career.season.player_stats.unemployed_desc"),
+			UiText.t("career.season.eyebrow.leaders"))
 		_player_stats_tile.set_badge("")
 	else:
 		var scorers := CareerPlayerStatsModel.top_scorers(_career, _catalog, _career.league_id, 1)
 		if scorers.is_empty():
-			_player_stats_tile.set_copy("PLAYER STATS", "TOP SCORERS, ASSISTS & CLEAN SHEETS",
-				"Season leaderboards across all competitions", "LEADERS")
+			_player_stats_tile.set_copy(UiText.t("career.season.tile.player_stats"),
+				UiText.t("career.season.player_stats.empty_sub"),
+				UiText.t("career.season.player_stats.empty_desc"),
+				UiText.t("career.season.eyebrow.leaders"))
 			_player_stats_tile.set_badge("")
 		else:
 			var top: Dictionary = scorers[0]
-			_player_stats_tile.set_copy("PLAYER STATS",
-				"%s · %d GOALS" % [str(top.get("name", "")), int(top.get("goals", 0))],
-				"%s · %d APPS" % [str(top.get("club_name", "")), int(top.get("apps", 0))],
-				"LEADERS")
-			_player_stats_tile.set_badge("#1 SCORER")
+			_player_stats_tile.set_copy(UiText.t("career.season.tile.player_stats"),
+				UiText.t("career.season.player_stats.top_sub", {
+					"name": UiText.ltr_isolate(str(top.get("name", ""))),
+					"goals": int(top.get("goals", 0)),
+				}),
+				UiText.t("career.season.player_stats.top_desc", {
+					"club": UiText.ltr_isolate(str(top.get("club_name", ""))),
+					"apps": int(top.get("apps", 0)),
+				}),
+				UiText.t("career.season.eyebrow.leaders"))
+			_player_stats_tile.set_badge(UiText.t("career.season.player_stats.top_badge"))
 
 	# 5. FIXTURES
 	if unemployed:
-		_fixtures_tile.set_copy("FIXTURES", "UNAVAILABLE WHILE UNEMPLOYED",
-			"Join a club to inspect match fixtures & reports", "COMPETITIONS")
+		_fixtures_tile.set_copy(UiText.t("career.season.tile.fixtures"),
+			UiText.t("career.office.unemployed_unavailable"),
+			UiText.t("career.season.fixtures.unemployed_desc"),
+			UiText.t("career.season.eyebrow.competitions"))
 		_fixtures_tile.set_badge("")
 		_fixtures_tile.set_tile_disabled(true)
 	else:
 		_fixtures_tile.set_tile_disabled(false)
 		var last_line := _last_match_summary()
 		var next_fix := CareerSeason.next_fixture(_career)
-		var next_line := "No upcoming match"
+		var next_line := UiText.t("career.season.fixtures.no_upcoming")
 		if not next_fix.is_empty():
 			var ih := str(next_fix.get("home", "")) == _career.club_id
 			var oid := str(next_fix.get("away", "")) if ih else str(next_fix.get("home", ""))
 			var oclub := _catalog.career_club(int(oid)) if oid.is_valid_int() else {}
-			next_line = "Next: %s %s" % ["vs" if ih else "@", str(oclub.get("name", oid))]
+			next_line = UiText.t("career.season.fixtures.next_home" if ih else "career.season.fixtures.next_away", {
+				"opponent": UiText.ltr_isolate(str(oclub.get("name", oid))),
+			})
 		var played_rnd := _played_league_round()
-		_fixtures_tile.set_copy("FIXTURES",
+		_fixtures_tile.set_copy(UiText.t("career.season.tile.fixtures"),
 			last_line if not last_line.is_empty() else next_line,
-			next_line if not last_line.is_empty() else "Browse rounds & match reports",
-			"COMPETITIONS")
-		_fixtures_tile.set_badge("ROUND %d" % played_rnd if played_rnd > 0 else "")
+			next_line if not last_line.is_empty() else UiText.t("career.season.fixtures.browse_desc"),
+			UiText.t("career.season.eyebrow.competitions"))
+		_fixtures_tile.set_badge(UiText.t("career.match.round_num", {"round": played_rnd}) if played_rnd > 0 else "")
 
 	# 6. SETTINGS (always active)
 	refresh_settings_tile()
@@ -501,11 +559,11 @@ func refresh_settings_tile() -> void:
 		float(opts.get("duration", MatchPackage.DEFAULT_DURATION)))))
 	var diff := float(opts.get("difficulty", 0.8))
 	var auto_on := _career.autosave
-	_settings_tile.set_copy("SETTINGS",
-		"%d MIN · DIFFICULTY %.2f" % [mins, diff],
-		"Match & global options", "CAREER")
+	_settings_tile.set_copy(UiText.t("career.season.tile.settings"),
+		UiText.t("career.season.settings.sub", {"mins": mins, "diff": "%.2f" % diff}),
+		UiText.t("career.season.settings.desc"), UiText.t("career.crumb.career"))
 	_settings_tile.set_badge(
-		"AUTOSAVE: ON" if auto_on else "AUTOSAVE: OFF",
+		UiText.t("career.season.autosave_on" if auto_on else "career.season.autosave_off"),
 		Color("1f7a44") if auto_on else Color("5c6675"),
 		Color.WHITE)
 
@@ -535,10 +593,14 @@ func _last_match_summary() -> String:
 	var ag := int(best_res.get("away", 0))
 	var ours := hg if is_home else ag
 	var theirs := ag if is_home else hg
-	var wdl := "W" if ours > theirs else ("D" if ours == theirs else "L")
+	var wdl := UiText.t("table.col.w") if ours > theirs else (UiText.t("table.col.d") if ours == theirs else UiText.t("table.col.l"))
 	var opp_id := str(best_fix.get("away", "")) if is_home else str(best_fix.get("home", ""))
 	var opp := _catalog.career_club(int(opp_id)) if opp_id.is_valid_int() else {}
-	return "LAST: %s %d–%d vs %s" % [wdl, hg, ag, str(opp.get("name", opp_id))]
+	return UiText.t("career.season.fixtures.last_match", {
+		"wdl": wdl,
+		"score": UiText.ltr_isolate("%d–%d" % [hg, ag]),
+		"opponent": UiText.ltr_isolate(str(opp.get("name", opp_id))),
+	})
 
 
 func _played_league_round() -> int:
@@ -745,10 +807,11 @@ func _open_screen(target: String, node: Control, payload: Dictionary) -> void:
 			_refresh_landing()
 		elif _other_leagues_tile != null and _catalog != null and not last_other_league_id.is_empty():
 			var lg := _catalog.league_by_id(last_other_league_id)
-			_other_leagues_tile.set_badge(str(lg.get("name", last_other_league_id)).to_upper())
+			_other_leagues_tile.set_badge(UiText.upper(str(lg.get("name", last_other_league_id))))
 		return
 	if node == _placeholder:
-		_placeholder.setup(str(CRUMBS.get(target, target.to_upper())), [])
+		var title := UiText.t(str(CRUMB_KEYS[target])) if CRUMB_KEYS.has(target) else UiText.upper(target)
+		_placeholder.setup(title, [])
 		return
 	if node != null and node.has_method("open"):
 		node.call("open", _career, _catalog, payload)

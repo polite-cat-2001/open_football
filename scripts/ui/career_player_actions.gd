@@ -40,7 +40,8 @@ var _scouts: Array = []
 var _report: Dictionary = {}
 var _date := ""
 var _can_discuss := false
-var _eyebrow := "PLAYER ACTIONS"
+var _eyebrow := ""
+var _custom_eyebrow := false
 var _extra_rows: Array = []
 var _show_scout := true
 var _show_shortlist := true
@@ -96,7 +97,8 @@ func setup(next_career: Career, next_catalog: TeamCatalog, player: Dictionary,
 	_date = str(options.get("date", career.date if career != null else ""))
 	_can_discuss = career != null and catalog != null \
 		and CareerTransferContracts.can_discuss(catalog, career, player)
-	_eyebrow = str(options.get("eyebrow", "PLAYER ACTIONS"))
+	_custom_eyebrow = options.has("eyebrow")
+	_eyebrow = str(options.get("eyebrow", UiText.t("career.actions.eyebrow")))
 	_extra_rows = options.get("extra_rows", []) if options.get("extra_rows") is Array else []
 	_read_only = bool(options.get("read_only", false))
 	_show_scout = false if _read_only else bool(options.get("show_scout", true))
@@ -194,6 +196,19 @@ func player_id() -> String:
 	return _player_id
 
 
+func _apply_locale() -> void:
+	if not _custom_eyebrow:
+		_eyebrow = UiText.t("career.actions.eyebrow")
+	if _card != null:
+		_refresh()
+	if _pane != null and _pane.has_method("_apply_locale"):
+		_pane.call("_apply_locale")
+	if _picker != null and _picker.has_method("_apply_locale"):
+		_picker.call("_apply_locale")
+	if _recall_modal != null and _recall_modal.has_method("_apply_locale"):
+		_recall_modal.call("_apply_locale")
+
+
 func row_ids() -> Array:
 	var ids: Array = []
 	for row in _rows:
@@ -273,7 +288,7 @@ func _build() -> void:
 # Content --------------------------------------------------------------------
 
 func _refresh() -> void:
-	_eyebrow_label.text = _eyebrow.to_upper()
+	_eyebrow_label.text = UiText.upper(_eyebrow)
 	# No eyebrow, no header row: the card starts at the top.
 	(_eyebrow_label.get_parent() as Control).visible = not _eyebrow.is_empty()
 	# The pane rebuilds the player body and the action rows from the current
@@ -305,31 +320,34 @@ func _collect_rows() -> void:
 
 func _action_rows() -> Array:
 	if _read_only:
-		return [{"id": "close", "enabled": true, "label": "CLOSE", "key": "B"}]
+		return [{"id": "close", "enabled": true, "label": UiText.upper(UiText.t("hints.close")), "key": "B"}]
 	var rows: Array = []
 	var revealed := bool(_player.get("scouted", false))
 	if _show_scout and not revealed:
 		if not _report.is_empty():
 			var days := int(_report.get("days_left", 0))
+			var scout_name := str(_report.get("scout_name", ""))
+			if scout_name.is_empty():
+				scout_name = UiText.t("career.actions.a_scout")
 			rows.append({
 				"id": "scout",
 				# A running report opens the recall card; a finished one has
 				# nothing to recall (its player is `scouted` by then anyway).
 				"enabled": str(_report.get("kind", "")) == "studying",
-				"label": "%s IS WATCHING" % str(_report.get("scout_name", "A SCOUT")),
-				"key": ("%d DAYS LEFT" % days) if days > 0 else "REPORT DUE",
+				"label": UiText.t("career.actions.is_watching", {"scout": UiText.ltr_isolate(scout_name)}),
+				"key": UiText.plural("career.actions.days_left", days) if days > 0 else UiText.t("career.actions.report_due"),
 			})
 		elif not _scouts.is_empty():
 			rows.append({"id": "scout", "enabled": true,
-				"label": "ASSIGN SCOUT", "key": "A"})
+				"label": UiText.t("career.actions.assign_scout"), "key": "A"})
 		else:
 			rows.append({"id": "scout", "enabled": false,
-				"label": "HIRE A SCOUT", "key": "NETWORK"})
+				"label": UiText.t("career.actions.hire_scout"), "key": UiText.t("career.actions.network")})
 	if _show_shortlist:
 		rows.append({
 			"id": "shortlist", "enabled": true,
-			"label": "REMOVE FROM SHORTLIST" if bool(_player.get("shortlisted", false)) \
-				else "ADD TO SHORTLIST",
+			"label": UiText.t("career.actions.remove_shortlist") if bool(_player.get("shortlisted", false)) \
+				else UiText.t("career.actions.add_shortlist"),
 			"key": "A",
 		})
 	rows.append_array(_offer_rows())
@@ -348,12 +366,12 @@ func _offer_rows() -> Array:
 	var offer := CareerTransferOffers.latest(career, _player_id) if career != null else {}
 	if bool(offer.get("can_negotiate", false)):
 		rows.append({"id": "discuss", "enabled": true,
-			"label": "CONTRACT TALKS", "key": "A"})
+			"label": UiText.t("career.squad.crumb.renew"), "key": "A"})
 	elif bool(offer.get("signed", false)):
 		var joins := str(offer.get("execute_on", ""))
 		rows.append({"id": "transfer_agreed", "enabled": false,
-			"label": "TRANSFER AGREED",
-			"key": ("JOINS " + joins) if not joins.is_empty() else "SIGNED"})
+			"label": UiText.t("career.actions.transfer_agreed"),
+			"key": UiText.t("career.actions.joins", {"date": joins}) if not joins.is_empty() else UiText.t("career.actions.signed")})
 	else:
 		if not str(_player.get("club_id", "")).is_empty():
 			# One negotiation per player at a time — transfer or loan — so any
@@ -363,17 +381,18 @@ func _offer_rows() -> Array:
 				if career != null else {}
 			if not own and blocked.is_empty():
 				rows.append({"id": "offer_transfer", "enabled": true,
-					"label": "MAKE TRANSFER OFFER", "key": "A"})
+					"label": UiText.t("career.actions.make_transfer_offer"), "key": "A"})
 				rows.append({"id": "offer_loan", "enabled": true,
-					"label": "MAKE LOAN OFFER", "key": "A"})
+					"label": UiText.t("career.actions.make_loan_offer"), "key": "A"})
 			elif not own:
 				var pending := str(blocked.get("status", "")) == "pending"
 				rows.append({"id": "offer_blocked", "enabled": false,
-					"label": "OFFER IS WITH THE CLUB" if pending else "OFFER REFUSED",
-					"key": "TRANSFER CENTRE" if pending \
-						else "RETRY " + str(blocked.get("retry_after", ""))})
+					"label": UiText.t("career.actions.offer_with_club") if pending else UiText.t("career.actions.offer_refused"),
+					"key": UiText.t("career.actions.transfer_centre") if pending \
+						else UiText.t("career.actions.retry_after", {"date": str(blocked.get("retry_after", ""))})})
 		rows.append({"id": "discuss", "enabled": _can_discuss,
-			"label": "DISCUSS MOVE", "key": "A" if _can_discuss else "NOT EXPIRING"})
+			"label": UiText.t("career.actions.discuss_move"),
+			"key": "A" if _can_discuss else UiText.t("career.actions.not_expiring")})
 	return rows
 
 
@@ -460,15 +479,26 @@ func _on_scout_assigned(scout_id: String) -> void:
 
 
 func _open_recall() -> void:
-	var scout_name := str(_report.get("scout_name", "The scout"))
+	var scout_name := str(_report.get("scout_name", ""))
+	if scout_name.is_empty():
+		scout_name = UiText.t("career.actions.the_scout")
+	var player_name := str(_player.get("name", ""))
+	if player_name.is_empty():
+		player_name = UiText.t("career.actions.the_player")
 	if _recall_modal == null:
 		_recall_modal = CareerScoutingModal.new()
 		_recall_modal.name = "RecallModal"
 		add_child(_recall_modal)
 		_recall_modal.action_chosen.connect(_on_recall_chosen)
+	var rows := [
+		{"id": "recall", "label": UiText.t("career.actions.recall_scout"), "ticket": "A"},
+		{"id": "cancel", "label": UiText.t("common.cancel"), "ticket": "B"},
+	]
 	_recall_modal.setup(scout_name,
-		"Call %s back? %s stays unscouted." % [scout_name,
-			str(_player.get("name", "The player"))], RECALL_ROWS)
+		UiText.t("career.actions.recall_body", {
+			"scout": UiText.ltr_isolate(scout_name),
+			"player": UiText.ltr_isolate(player_name),
+		}), rows)
 	_recall_modal.open()
 
 

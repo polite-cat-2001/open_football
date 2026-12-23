@@ -37,12 +37,26 @@ var _prev_season_rect := Rect2()
 var _next_season_rect := Rect2()
 
 
+func _mode_labels() -> Array[String]:
+	return [
+		UiText.t("career.summary.mode.overall"),
+		UiText.t("career.summary.mode.by_season"),
+	]
+
+
+func _apply_locale() -> void:
+	if _tab_bar != null:
+		_tab_bar.set_labels(_mode_labels())
+		_tab_bar.fit_width()
+	queue_redraw()
+
+
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_NONE
 	_tab_bar = UiTabBar.new()
 	_tab_bar.name = "SummaryTabs"
-	_tab_bar.setup(MODES)
+	_tab_bar.setup(_mode_labels())
 	_tab_bar.tab_selected.connect(_on_mode_selected)
 	add_child(_tab_bar)
 	_connect_nav()
@@ -135,11 +149,11 @@ func hints() -> Array:
 	var nav := _ui_nav()
 	var gp: bool = nav != null and bool(nav.call("using_gamepad"))
 	var out: Array = [
-		{"keys": ["LB", "RB"] if gp else ["Q", "E"], "label": "overall / season"},
+		{"keys": ["LB", "RB"] if gp else ["Q", "E"], "label": UiText.t("career.summary.hint.mode")},
 	]
 	if _mode == 1 and _seasons.size() > 1:
-		out.append({"keys": ["←", "→"], "label": "select season"})
-	out.append({"keys": ["B"] if gp else ["ESC"], "label": "office"})
+		out.append({"keys": ["←", "→"], "label": UiText.t("career.summary.hint.season")})
+	out.append({"keys": ["B"] if gp else ["ESC"], "label": UiText.t("career.board.hint.office")})
 	return out
 
 
@@ -255,7 +269,7 @@ func _draw() -> void:
 		var empty_r := Rect2(0.0, body_y, size.x, body_h)
 		draw_rect(empty_r, COL_PANEL, true)
 		draw_string(UiTheme.inter(600), Vector2(28.0, body_y + 48.0),
-			"No seasonal records recorded yet. Play matches or join a club to build your history.",
+			UiText.t("career.summary.empty"),
 			HORIZONTAL_ALIGNMENT_LEFT, size.x - 56.0, 18, UiTokens.INK_2)
 		return
 
@@ -263,10 +277,10 @@ func _draw() -> void:
 	var kpi_h := 104.0
 	var kpi_w := (size.x - GAP * 3.0) / 4.0
 	var kpis := [
-		{"cap": "LEAGUE TITLES", "val": str(int(data.get("league_titles", 0))), "col": COL_AMBER},
-		{"cap": "DOMESTIC CUPS", "val": str(int(data.get("domestic_cups", 0))), "col": COL_ACCENT},
-		{"cap": "CONTINENTAL CUPS", "val": str(int(data.get("continental_cups", 0))), "col": COL_POS},
-		{"cap": "WIN RATE", "val": "%.1f%%" % float(data.get("win_rate", 0.0)), "col": COL_DARK},
+		{"cap": UiText.t("career.summary.kpi.league_titles"), "val": str(int(data.get("league_titles", 0))), "col": COL_AMBER},
+		{"cap": UiText.t("career.summary.kpi.domestic_cups"), "val": str(int(data.get("domestic_cups", 0))), "col": COL_ACCENT},
+		{"cap": UiText.t("career.summary.kpi.continental_cups"), "val": str(int(data.get("continental_cups", 0))), "col": COL_POS},
+		{"cap": UiText.t("career.summary.kpi.win_rate"), "val": "%.1f%%" % float(data.get("win_rate", 0.0)), "col": COL_DARK},
 	]
 	for i in range(4):
 		var kr := Rect2(i * (kpi_w + GAP), body_y, kpi_w, kpi_h)
@@ -306,16 +320,17 @@ func _draw_manager_card(r: Rect2) -> void:
 	var mgr := _career.manager
 	var tx := icon_r.end.x + 22.0
 	draw_string(UiTheme.barlow(700), Vector2(tx, r.position.y + 46.0),
-		mgr.name.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, 560.0, 32, Color.WHITE)
+		UiText.upper(mgr.name), HORIZONTAL_ALIGNMENT_LEFT, 560.0, 32, Color.WHITE)
 
 	var nat_name := mgr.nationality
 	if nat_name.is_empty() and _catalog != null and mgr.nationality_id.is_valid_int():
 		nat_name = str(_catalog.country_by_id(int(mgr.nationality_id)).get("name", ""))
-	var club_line := "FREE AGENT · UNEMPLOYED"
+	var nat_display := UiText.country(nat_name) if not nat_name.is_empty() else ""
+	var club_line := UiText.t("career.summary.free_agent_unemployed")
 	if not unemployed and _catalog != null and _career.club_id.is_valid_int():
 		var club := _catalog.career_club(int(_career.club_id))
 		club_line = "%s · %s" % [str(club.get("name", "")), str(club.get("league_name", ""))]
-	var subtitle := ("%s  ·  %s" % [nat_name, club_line]) if not nat_name.is_empty() else club_line
+	var subtitle := ("%s  ·  %s" % [nat_display, club_line]) if not nat_display.is_empty() else club_line
 	draw_string(UiTheme.inter(500), Vector2(tx, r.position.y + 78.0),
 		subtitle, HORIZONTAL_ALIGNMENT_LEFT, 600.0, 16, Color("cbd5e1"))
 
@@ -324,9 +339,9 @@ func _draw_manager_card(r: Rect2) -> void:
 	var auth := CareerBoard.authority(_career, _catalog)
 	var clubs_n := int(_overall.get("clubs_count", 0))
 	var pills := [
-		{"cap": "WEEKLY SALARY", "val": "FREE AGENT" if unemployed or sal <= 0 else CareerFinancesView._money(sal) + "/wk", "col": COL_POS},
-		{"cap": "AUTHORITY", "val": "%d / 100" % auth, "col": COL_ACCENT},
-		{"cap": "CLUBS MANAGED", "val": str(clubs_n), "col": COL_AMBER},
+		{"cap": UiText.t("career.summary.weekly_salary"), "val": UiText.t("career.hub.free_agent") if unemployed or sal <= 0 else UiText.format_money(sal, true), "col": COL_POS},
+		{"cap": UiText.t("career.summary.authority"), "val": "%d / 100" % auth, "col": COL_ACCENT},
+		{"cap": UiText.t("career.summary.clubs_managed"), "val": str(clubs_n), "col": COL_AMBER},
 	]
 	var pill_w := 184.0
 	var px := r.end.x - 20.0 - float(pills.size()) * (pill_w + 10.0) + 10.0
@@ -346,11 +361,11 @@ func _draw_season_picker(r: Rect2) -> void:
 	draw_rect(r, Color(0.0, 0.0, 0.0, 0.08), false, 1.0)
 	if _seasons.is_empty():
 		draw_string(UiTheme.inter(600), Vector2(r.position.x + 18.0, r.position.y + 30.0),
-			"NO SEASONS RECORDED", HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 36.0, 15, UiTokens.INK_2)
+			UiText.t("career.summary.no_seasons"), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 36.0, 15, UiTokens.INK_2)
 		return
 	var s := selected_season()
 	var pos := int(s.get("final_position", 0))
-	var pos_str := "#%d" % pos if pos > 0 else "IN PROGRESS"
+	var pos_str := "#%d" % pos if pos > 0 else UiText.t("career.summary.in_progress")
 	var text := "%s  ·  %s  (%s)  ·  %s" % [
 		str(s.get("season_label", "")),
 		str(s.get("club_name", "")),
@@ -376,17 +391,17 @@ func _draw_record_column(r: Rect2, data: Dictionary) -> void:
 	draw_rect(strip_r, COL_PANEL, true)
 	draw_rect(strip_r, Color(0.0, 0.0, 0.0, 0.08), false, 1.0)
 	draw_string(UiTheme.inter(700), Vector2(strip_r.position.x + 22.0, strip_r.position.y + 30.0),
-		"MATCH RECORD", HORIZONTAL_ALIGNMENT_LEFT, strip_r.size.x - 44.0, 14, UiTokens.INK_2)
+		UiText.t("career.summary.match_record"), HORIZONTAL_ALIGNMENT_LEFT, strip_r.size.x - 44.0, 14, UiTokens.INK_2)
 
 	var gd := int(data.get("gd", 0))
 	var cols := [
-		["P", str(int(data.get("played", 0))), UiTokens.INK],
-		["W", str(int(data.get("won", 0))), COL_POS],
-		["D", str(int(data.get("drawn", 0))), COL_SLATE],
-		["L", str(int(data.get("lost", 0))), COL_NEG],
-		["GF", str(int(data.get("gf", 0))), UiTokens.INK],
-		["GA", str(int(data.get("ga", 0))), UiTokens.INK],
-		["GD", "%+d" % gd, COL_POS if gd >= 0 else COL_NEG],
+		[UiText.t("table.col.p"), str(int(data.get("played", 0))), UiTokens.INK],
+		[UiText.t("table.col.w"), str(int(data.get("won", 0))), COL_POS],
+		[UiText.t("table.col.d"), str(int(data.get("drawn", 0))), COL_SLATE],
+		[UiText.t("table.col.l"), str(int(data.get("lost", 0))), COL_NEG],
+		[UiText.t("table.col.gf"), str(int(data.get("gf", 0))), UiTokens.INK],
+		[UiText.t("table.col.ga"), str(int(data.get("ga", 0))), UiTokens.INK],
+		[UiText.t("table.col.gd"), "%+d" % gd, COL_POS if gd >= 0 else COL_NEG],
 	]
 	var cw := (strip_r.size.x - 44.0) / float(cols.size())
 	for i in range(cols.size()):
@@ -401,9 +416,9 @@ func _draw_record_column(r: Rect2, data: Dictionary) -> void:
 	var bot_h := maxf(110.0, r.end.y - bot_y)
 	var half_w := (r.size.x - GAP) * 0.5
 	_draw_match_highlight(Rect2(r.position.x, bot_y, half_w, bot_h),
-		"BIGGEST WIN", data.get("biggest_win"), COL_POS)
+		UiText.t("career.summary.biggest_win"), data.get("biggest_win"), COL_POS)
 	_draw_match_highlight(Rect2(r.position.x + half_w + GAP, bot_y, r.size.x - half_w - GAP, bot_h),
-		"BIGGEST DEFEAT", data.get("biggest_defeat"), COL_NEG)
+		UiText.t("career.summary.biggest_defeat"), data.get("biggest_defeat"), COL_NEG)
 
 
 func _draw_match_highlight(r: Rect2, title: String, rec, accent: Color) -> void:
@@ -418,7 +433,7 @@ func _draw_match_highlight(r: Rect2, title: String, rec, accent: Color) -> void:
 			score, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 36.0, 38, accent)
 		var opp := str(rec.get("opponent", rec.get("opponent_name", "")))
 		draw_string(UiTheme.inter(600), Vector2(r.position.x + 20.0, r.position.y + 114.0),
-			"vs %s" % opp if not opp.is_empty() else "",
+			UiText.t("career.hub.match.vs_opponent", {"club": UiText.ltr_isolate(opp)}) if not opp.is_empty() else "",
 			HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 36.0, 16, UiTokens.INK)
 		draw_string(UiTheme.inter(500), Vector2(r.position.x + 20.0, r.end.y - 18.0),
 			str(rec.get("date", "")), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 36.0, 14, UiTokens.INK_2)
@@ -433,22 +448,22 @@ func _draw_transfers_timeline_column(r: Rect2, data: Dictionary) -> void:
 	draw_rect(tr_r, COL_PANEL, true)
 	draw_rect(tr_r, Color(0.0, 0.0, 0.0, 0.08), false, 1.0)
 	draw_string(UiTheme.inter(700), Vector2(tr_r.position.x + 22.0, tr_r.position.y + 30.0),
-		"TRANSFER RECORD", HORIZONTAL_ALIGNMENT_LEFT, tr_r.size.x - 44.0, 14, UiTokens.INK_2)
+		UiText.t("career.summary.transfer_record"), HORIZONTAL_ALIGNMENT_LEFT, tr_r.size.x - 44.0, 14, UiTokens.INK_2)
 
 	var rec_tr = data.get("record_transfer")
 	var rec_val := "—"
-	var rec_sub := "No record transfer yet"
+	var rec_sub := UiText.t("career.summary.no_record_transfer")
 	if rec_tr is Dictionary and int(rec_tr.get("amount", 0)) > 0:
-		rec_val = CareerFinancesView._money(int(rec_tr.get("amount", 0)))
+		rec_val = UiText.format_money(int(rec_tr.get("amount", 0)))
 		rec_sub = str(rec_tr.get("player_name", ""))
-	var earned := CareerFinancesView._money(int(data.get("total_earned", 0)))
-	var spent := CareerFinancesView._money(int(data.get("total_spent", 0)))
+	var earned := UiText.format_money(int(data.get("total_earned", 0)))
+	var spent := UiText.format_money(int(data.get("total_spent", 0)))
 
 	var cw := (tr_r.size.x - 44.0) / 3.0
 	var items := [
-		["RECORD TRANSFER", rec_val, rec_sub, UiTokens.INK],
-		["TOTAL EARNED", earned, "Transfer sales", UiTokens.INK],
-		["TOTAL SPENT", spent, "Transfer signings", UiTokens.INK],
+		[UiText.t("career.summary.record_transfer"), rec_val, rec_sub, UiTokens.INK],
+		[UiText.t("career.summary.total_earned"), earned, UiText.t("career.summary.transfer_sales"), UiTokens.INK],
+		[UiText.t("career.summary.total_spent"), spent, UiText.t("career.summary.transfer_signings"), UiTokens.INK],
 	]
 	for i in range(3):
 		var ix := tr_r.position.x + 22.0 + float(i) * cw
@@ -465,12 +480,12 @@ func _draw_transfers_timeline_column(r: Rect2, data: Dictionary) -> void:
 	draw_rect(tl_r, COL_PANEL, true)
 	draw_rect(tl_r, Color(0.0, 0.0, 0.0, 0.08), false, 1.0)
 	draw_string(UiTheme.inter(700), Vector2(tl_r.position.x + 22.0, tl_r.position.y + 30.0),
-		"CAREER TIMELINE", HORIZONTAL_ALIGNMENT_LEFT, tl_r.size.x - 44.0, 14, UiTokens.INK_2)
+		UiText.t("career.summary.timeline"), HORIZONTAL_ALIGNMENT_LEFT, tl_r.size.x - 44.0, 14, UiTokens.INK_2)
 
 	var clubs: Array = _overall.get("clubs", [])
 	if clubs.is_empty():
 		draw_string(UiTheme.inter(500), Vector2(tl_r.position.x + 22.0, tl_r.position.y + 66.0),
-			"No club history yet.", HORIZONTAL_ALIGNMENT_LEFT, tl_r.size.x - 44.0, 15, UiTokens.INK_2)
+			UiText.t("career.summary.no_club_history"), HORIZONTAL_ALIGNMENT_LEFT, tl_r.size.x - 44.0, 15, UiTokens.INK_2)
 		return
 	var ry := tl_r.position.y + 44.0
 	for i in range(clubs.size() - 1, -1, -1):
@@ -481,10 +496,15 @@ func _draw_transfers_timeline_column(r: Rect2, data: Dictionary) -> void:
 			continue
 		var from_d := str(stint.get("from_date", "")).substr(0, 7)
 		var to_d := str(stint.get("to_date", "")).substr(0, 7)
-		var span := "%s – %s" % [from_d, to_d if not to_d.is_empty() else "PRESENT"]
-		var reason := str(stint.get("exit_reason", "")).to_upper()
-		if reason.is_empty():
-			reason = "CURRENT"
+		var span := "%s – %s" % [from_d, to_d if not to_d.is_empty() else UiText.t("career.summary.present")]
+		var raw_reason := str(stint.get("exit_reason", "")).to_lower()
+		var reason := UiText.t("career.summary.current")
+		if not raw_reason.is_empty():
+			var rk := "career.summary.exit." + raw_reason
+			var r_txt := UiText._lookup(UiText.locale(), rk)
+			if r_txt.is_empty():
+				r_txt = UiText._lookup(UiText.FALLBACK, rk)
+			reason = r_txt if not r_txt.is_empty() else UiText.upper(raw_reason)
 		draw_rect(Rect2(tl_r.position.x + 22.0, ry, tl_r.size.x - 44.0, 32.0), COL_CARD, true)
 		draw_string(UiTheme.barlow(700), Vector2(tl_r.position.x + 32.0, ry + 23.0),
 			str(stint.get("club_name", "")), HORIZONTAL_ALIGNMENT_LEFT, tl_r.size.x * 0.44, 18, UiTokens.INK)

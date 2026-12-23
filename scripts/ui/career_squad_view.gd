@@ -124,6 +124,129 @@ var _overview_lifts: Dictionary = {}
 var _overview_tweens: Dictionary = {}
 
 
+func _centre_tab_labels() -> Array[String]:
+	return [
+		UiText.t("plan.details.status"),
+		UiText.t("plan.details.statistics"),
+		UiText.t("plan.details.attributes"),
+		UiText.t("plan.details.finance"),
+	]
+
+
+func _detail_page_label(index: int) -> String:
+	var keys := [
+		"plan.details.attributes",
+		"plan.details.status",
+		"plan.details.statistics",
+		"plan.details.finance",
+	]
+	return UiText.t(keys[clampi(index, 0, keys.size() - 1)])
+
+
+func _plan_tab_label(id: String) -> String:
+	match id:
+		"squad":
+			return UiText.t("plan.tab.squad")
+		"schemes":
+			return UiText.t("plan.tab.formations")
+		"roles":
+			return UiText.t("plan.tab.roles")
+	return UiText.upper(id)
+
+
+static func _try_t(key: String, fallback: String) -> String:
+	var txt := UiText._lookup(UiText.locale(), key)
+	if txt.is_empty():
+		txt = UiText._lookup(UiText.FALLBACK, key)
+	return txt if not txt.is_empty() else fallback
+
+
+func _overview_tile_label(id: String, fallback: String) -> String:
+	return _try_t("career.squad.tile." + id.replace("-", "_"), fallback)
+
+
+func _overview_tile_note(id: String, fallback: String) -> String:
+	return _try_t("career.squad.tile." + id.replace("-", "_") + "_note", fallback)
+
+
+func _attr_group_label(id: String, fallback: String) -> String:
+	return _try_t("plan.attr_group." + id.to_lower(), fallback)
+
+
+func _attr_row_label(row: Dictionary) -> String:
+	var key := str(row.get("key", ""))
+	if not key.is_empty():
+		var translated := _try_t("plan.stat." + key, "")
+		if not translated.is_empty():
+			return translated
+	return str(row.get("label", ""))
+
+
+func _radar_label(item: Dictionary) -> String:
+	var key := str(item.get("key", item.get("id", ""))).to_lower()
+	var map := {
+		"tempo": "plan.radar.tempo",
+		"pace": "plan.radar.tempo",
+		"shots": "plan.radar.shots",
+		"shooting": "plan.radar.shots",
+		"pass": "plan.radar.pass",
+		"passing": "plan.radar.pass",
+		"dribble": "plan.radar.dribble",
+		"dribbling": "plan.radar.dribble",
+		"defence": "plan.radar.defence",
+		"defense": "plan.radar.defence",
+		"phys": "plan.radar.phys",
+		"physical": "plan.radar.phys",
+	}
+	var label_raw := str(item.get("label", ""))
+	var lookup := key if map.has(key) else label_raw.to_lower()
+	if map.has(lookup):
+		return UiText.t(map[lookup])
+	return label_raw
+
+
+func _role_label(role_id: String) -> String:
+	match role_id:
+		"captain":
+			return UiText.upper(UiText.t("plan.role.captain"))
+		"free_kick_left":
+			return UiText.t("career.squad.role.fk_left")
+		"free_kick_right":
+			return UiText.t("career.squad.role.fk_right")
+		"free_kick_long":
+			return UiText.upper(UiText.t("plan.role.fk_far"))
+		"corner_left":
+			return UiText.upper(UiText.t("plan.role.corner_left"))
+		"corner_right":
+			return UiText.upper(UiText.t("plan.role.corner_right"))
+		"penalties":
+			return UiText.upper(UiText.t("plan.role.penalty"))
+	return str(CareerRoles.LABELS.get(role_id, role_id))
+
+
+func _foot_text(raw: String) -> String:
+	match raw.to_lower():
+		"left":
+			return UiText.t("career.player.foot.left")
+		"right":
+			return UiText.t("career.player.foot.right")
+		"both":
+			return UiText.t("career.player.foot.both")
+	return raw if not raw.is_empty() else "—"
+
+
+func _apply_locale() -> void:
+	if _centre_tabs_bar != null:
+		_centre_tabs_bar.set_labels(_centre_tab_labels())
+		_centre_tabs_bar.fit_width()
+	if _actions_row != null and _actions_row.has_method("_apply_locale"):
+		_actions_row.call("_apply_locale")
+	_rebuild_elements()
+	_sync_tab_marker(false)
+	_sync_centre_tabs()
+	queue_redraw()
+
+
 # The centre's tabs are the hub's TabBar component: same strip, plate and
 # pacing as the main tabs. The view keeps its own focus model, so the bar runs
 # in external-focus mode and only draws/labels.
@@ -133,10 +256,7 @@ func _build_centre_tabs() -> void:
 	_centre_tabs_bar = UiTabBar.new()
 	_centre_tabs_bar.name = "CentreTabs"
 	_centre_tabs_bar.external_focus = true
-	var labels: Array[String] = []
-	for label in CENTRE_TABS:
-		labels.append(label)
-	_centre_tabs_bar.setup(labels)
+	_centre_tabs_bar.setup(_centre_tab_labels())
 	_centre_tabs_bar.fit_width()
 	_centre_tabs_bar.tab_selected.connect(_on_centre_tab_selected)
 	for index in range(CENTRE_TABS.size()):
@@ -427,51 +547,51 @@ func hints() -> Array:
 	var arrows: Array = ["L-STICK"] if gamepad else ["ARROWS"]
 	if view == View.OVERVIEW:
 		return [
-			{"keys": accept, "label": "Game plan"},
-			{"keys": tabs, "label": "Tabs"},
-			{"keys": back, "label": "Back"},
+			{"keys": accept, "label": UiText.t("career.squad.hint.game_plan")},
+			{"keys": tabs, "label": UiText.t("hints.tabs")},
+			{"keys": back, "label": UiText.t("hints.back")},
 		]
 	if view == View.CENTRE:
 		var list: Array = [
-			{"keys": arrows, "label": "Navigate"},
-			{"keys": tabs, "label": "Tabs"},
-			{"keys": back, "label": "Back"},
+			{"keys": arrows, "label": UiText.t("career.squad.hint.navigate")},
+			{"keys": tabs, "label": UiText.t("hints.tabs")},
+			{"keys": back, "label": UiText.t("hints.back")},
 		]
 		return list
 	if view == View.DETAILS:
 		return [
-			{"keys": tabs, "label": "Page"},
-			{"keys": ["Y"] if gamepad else ["R"], "label": "Close details"},
-			{"keys": back, "label": "Back"},
+			{"keys": tabs, "label": UiText.t("career.squad.hint.page")},
+			{"keys": ["Y"] if gamepad else ["R"], "label": UiText.t("career.squad.hint.close_details")},
+			{"keys": back, "label": UiText.t("hints.back")},
 		]
 	if plan_tab == "schemes":
 		return [
-			{"keys": tabs, "label": "Tabs"},
-			{"keys": arrows, "label": "Formations"},
-			{"keys": accept, "label": "Select"},
-			{"keys": back, "label": "Back"},
+			{"keys": tabs, "label": UiText.t("hints.tabs")},
+			{"keys": arrows, "label": UiText.t("career.squad.hint.formations")},
+			{"keys": accept, "label": UiText.t("hints.select")},
+			{"keys": back, "label": UiText.t("hints.back")},
 		]
 	if plan_tab == "roles" and not role_picking.is_empty():
 		return [
-			{"keys": arrows, "label": "Choose player"},
-			{"keys": accept, "label": "Assign"},
-			{"keys": back, "label": "Cancel"},
+			{"keys": arrows, "label": UiText.t("career.squad.hint.choose_player")},
+			{"keys": accept, "label": UiText.t("career.squad.hint.assign")},
+			{"keys": back, "label": UiText.t("hints.cancel")},
 		]
 	if plan_tab == "roles":
 		return [
-			{"keys": tabs, "label": "Tabs"},
-			{"keys": arrows, "label": "Role"},
-			{"keys": accept, "label": "Choose"},
-			{"keys": back, "label": "Back"},
+			{"keys": tabs, "label": UiText.t("hints.tabs")},
+			{"keys": arrows, "label": UiText.t("career.squad.hint.role")},
+			{"keys": accept, "label": UiText.t("hints.choose")},
+			{"keys": back, "label": UiText.t("hints.back")},
 		]
-	var select := "Select"
+	var select := UiText.t("hints.select")
 	if not anchor_id.is_empty():
-		select = "Swap" if _can_swap() else "Unavailable"
+		select = UiText.t("career.squad.hint.swap") if _can_swap() else UiText.t("career.squad.hint.unavailable")
 	return [
-		{"keys": arrows, "label": "Navigate"},
+		{"keys": arrows, "label": UiText.t("career.squad.hint.navigate")},
 		{"keys": accept, "label": select},
-		{"keys": ["Y"] if gamepad else ["R"], "label": "Details"},
-		{"keys": back, "label": "Back" if anchor_id.is_empty() else "Clear"},
+		{"keys": ["Y"] if gamepad else ["R"], "label": UiText.t("hints.details")},
+		{"keys": back, "label": UiText.t("hints.back") if anchor_id.is_empty() else UiText.t("career.squad.hint.clear")},
 	]
 
 
@@ -1023,7 +1143,7 @@ func _draw_centre_roster(rect: Rect2) -> void:
 		var meta_y := row.position.y + 24.0
 		var role := str(player.get("role", ""))
 		var role_color := UiTokens.FOCUS_INK_2 if focused else _role_color(role)
-		_draw_text(Rect2(row.position.x + 52.0, meta_y, 44.0, 18.0), role,
+		_draw_text(Rect2(row.position.x + 52.0, meta_y, 44.0, 18.0), UiText.pos(role),
 			UiTheme.inter(600), 14, role_color)
 		_draw_text(Rect2(row.position.x + 98.0, meta_y, row.size.x - 220.0, 18.0),
 			str(player.get("squad_role_short", "")), UiTheme.inter(500), 14,
@@ -1031,9 +1151,12 @@ func _draw_centre_roster(rect: Rect2) -> void:
 		if centre_tab == 1:
 			var season: Dictionary = player.get("season_stats", {})
 			_draw_text(Rect2(row.end.x - 300.0, row.position.y, 288.0, row.size.y),
-				"%d APP · %d G · %d A · %d MIN" % [int(season.get("apps", 0)),
-					int(season.get("goals", 0)), int(season.get("assists", 0)),
-					int(season.get("minutes", 0))],
+				UiText.t("career.squad.stats_strip", {
+					"apps": int(season.get("apps", 0)),
+					"goals": int(season.get("goals", 0)),
+					"assists": int(season.get("assists", 0)),
+					"minutes": int(season.get("minutes", 0)),
+				}),
 				UiTheme.inter(500), 15,
 				UiTokens.FOCUS_INK_2 if focused else UiTokens.INK_2,
 				HORIZONTAL_ALIGNMENT_RIGHT)
@@ -1069,12 +1192,17 @@ func _draw_morale_face(rect: Rect2, player: Dictionary) -> void:
 
 func _draw_finance_summary(rect: Rect2) -> void:
 	var finance: Dictionary = squad.get("finance", {})
-	var labels := ["TRANSFER BUDGET", "WAGE BUDGET", "SQUAD VALUE", "WEEKLY WAGES"]
+	var labels := [
+		UiText.t("career.squad.finance.transfer_budget"),
+		UiText.t("career.squad.finance.wage_budget"),
+		UiText.t("career.club_info.stat.squad_value"),
+		UiText.t("career.squad.finance.weekly_wages"),
+	]
 	var values := [
 		_format_value(int(finance.get("transfer_budget", finance.get("balance", 0)))),
-		_format_value(int(finance.get("wage_budget", 0))) + " / WEEK",
+		UiText.t("career.player.wage_per_week", {"amount": _format_value(int(finance.get("wage_budget", 0)))}),
 		_format_value(int(finance.get("total_market_value", 0))),
-		_format_value(int(finance.get("weekly_wage_bill", 0))) + " / WEEK",
+		UiText.t("career.player.wage_per_week", {"amount": _format_value(int(finance.get("weekly_wage_bill", 0)))}),
 	]
 	var card_w := (rect.size.x - GAP * 3.0) / 4.0
 	for index in range(4):
@@ -1102,14 +1230,14 @@ func _draw_finance_header(rect: Rect2) -> void:
 	var years_col: Rect2 = columns["years"]
 	_draw_text(Rect2(photo_col.position.x, player_col.position.y,
 		player_col.end.x - photo_col.position.x, player_col.size.y),
-		"PLAYER", UiTheme.inter(600), 13, UiTokens.INK_2)
-	_draw_text(age_col, "AGE", UiTheme.inter(600), 13, UiTokens.INK_2,
+		UiText.t("table.col.player"), UiTheme.inter(600), 13, UiTokens.INK_2)
+	_draw_text(age_col, UiText.t("table.col.age"), UiTheme.inter(600), 13, UiTokens.INK_2,
 		HORIZONTAL_ALIGNMENT_CENTER)
-	_draw_text(value_col, "VALUE", UiTheme.inter(600), 13, UiTokens.INK_2,
+	_draw_text(value_col, UiText.t("table.col.value"), UiTheme.inter(600), 13, UiTokens.INK_2,
 		HORIZONTAL_ALIGNMENT_RIGHT)
-	_draw_text(wage_col, "WAGE", UiTheme.inter(600), 13, UiTokens.INK_2,
+	_draw_text(wage_col, UiText.t("table.col.wage"), UiTheme.inter(600), 13, UiTokens.INK_2,
 		HORIZONTAL_ALIGNMENT_RIGHT)
-	_draw_text(years_col, "CONTRACT", UiTheme.inter(600), 13, UiTokens.INK_2,
+	_draw_text(years_col, UiText.t("plan.finance.contract"), UiTheme.inter(600), 13, UiTokens.INK_2,
 		HORIZONTAL_ALIGNMENT_RIGHT)
 
 
@@ -1132,7 +1260,7 @@ func _draw_finance_table(list: Rect2) -> void:
 		var row_wage: Rect2 = cols["wage"]
 		var row_years: Rect2 = cols["years"]
 		_draw_player_photo(row_photo, player)
-		_draw_text(row_pos, str(player.get("role", "")), UiTheme.inter(600), 14,
+		_draw_text(row_pos, UiText.pos(str(player.get("role", ""))), UiTheme.inter(600), 14,
 			UiTokens.FOCUS_INK_2 if focused else _role_color(str(player.get("role", ""))),
 			HORIZONTAL_ALIGNMENT_CENTER)
 		_draw_text(row_player, _initial_name(player), UiTheme.barlow(700), 18,
@@ -1149,7 +1277,7 @@ func _draw_finance_table(list: Rect2) -> void:
 			UiTheme.inter(500), 15,
 			UiTokens.FOCUS_INK_2 if focused else UiTokens.INK_2,
 			HORIZONTAL_ALIGNMENT_RIGHT)
-		_draw_text(row_years, "%d Y" % int(contract.get("years", 1)),
+		_draw_text(row_years, UiText.t("career.squad.years_short", {"count": int(contract.get("years", 1))}),
 			UiTheme.inter(500), 15,
 			UiTokens.FOCUS_INK_2 if focused else UiTokens.INK_2,
 			HORIZONTAL_ALIGNMENT_RIGHT)
@@ -1192,59 +1320,68 @@ func _draw_centre_pane(rect: Rect2) -> void:
 	_draw_player_photo(photo, player)
 	var info_x := photo.end.x + 16.0
 	var info_w := rect.end.x - info_x - pad
-	var eyebrow: String = ["PLAYER STATUS", "PLAYER STATISTICS", "PLAYER ATTRIBUTES",
-		"PLAYER FINANCE"][centre_tab]
+	var eyebrow_keys := [
+		"career.squad.eyebrow.status",
+		"career.squad.eyebrow.statistics",
+		"career.squad.eyebrow.attributes",
+		"career.squad.eyebrow.finance",
+	]
+	var eyebrow := UiText.t(eyebrow_keys[centre_tab])
 	_draw_text(Rect2(info_x, rect.position.y + 14.0, info_w, 18.0), eyebrow,
 		UiTheme.inter(600), 13, UiTokens.INK_2)
 	_draw_text(Rect2(info_x, rect.position.y + 30.0, info_w, 30.0),
 		_initial_name(player), UiTheme.barlow(700), 24, UiTokens.INK)
+	var role_code := str(player.get("role", ""))
 	_draw_text(Rect2(info_x, rect.position.y + 60.0, info_w, 20.0),
-		"%s · %s · %d OVR" % [str(player.get("position", "")),
-			str(player.get("role", "")), int(round(float(player.get("overall", 0.0))))],
+		UiText.t("career.squad.pos_ovr", {
+			"position": _try_t("pos_full." + role_code.to_upper(), str(player.get("position", ""))),
+			"role": UiText.pos(role_code),
+			"ovr": int(round(float(player.get("overall", 0.0)))),
+		}),
 		UiTheme.inter(500), 15, UiTokens.INK_2)
 	var y := rect.position.y + 102.0
 	match centre_tab:
 		0:
 			y = _draw_morale_block(rect, y, player)
-			y = _draw_pane_block(rect, y, "PERSONAL", [
-				["AGE", str(int(player.get("age", 0)))],
-				["CITIZENSHIP", _citizenship(player)],
-				["HEIGHT", "%d CM" % int(player.get("height", 0))],
-				["WEIGHT", "%d KG" % int(player.get("weight", 0))],
-				["FOOT", str(player.get("foot", "—"))],
-				["NUMBER", str(player.get("shirt_number", "—"))],
+			y = _draw_pane_block(rect, y, UiText.t("career.squad.block.personal"), [
+				[UiText.t("career.player.fact.age"), str(int(player.get("age", 0)))],
+				[UiText.t("career.squad.label.citizenship"), _citizenship(player)],
+				[UiText.t("career.player.fact.height"), UiText.t("career.player.height_cm", {"cm": int(player.get("height", 0))})],
+				[UiText.t("career.squad.label.weight"), UiText.t("career.squad.weight_kg", {"kg": int(player.get("weight", 0))})],
+				[UiText.t("career.player.fact.foot"), _foot_text(str(player.get("foot", "—")))],
+				[UiText.t("career.squad.label.number"), str(player.get("shirt_number", "—"))],
 			])
 			var contract: Dictionary = player.get("contract", {})
-			y = _draw_pane_block(rect, y, "CONTRACT", [
-				["ROLE", str(player.get("squad_role_label", ""))],
-				["YEARS", "%d" % int(contract.get("years", 1))],
-				["WAGE", _format_value(int(contract.get("weekly_wage", 0))) + " / WEEK"],
-				["RELEASE CLAUSE", _format_value(int(contract.get("release_clause", 0)))],
+			y = _draw_pane_block(rect, y, UiText.t("plan.finance.contract"), [
+				[UiText.t("career.squad.label.role"), str(player.get("squad_role_label", ""))],
+				[UiText.t("career.squad.label.years"), "%d" % int(contract.get("years", 1))],
+				[UiText.t("plan.finance.wage"), UiText.t("career.player.wage_per_week", {"amount": _format_value(int(contract.get("weekly_wage", 0)))})],
+				[UiText.t("plan.finance.release_clause"), _format_value(int(contract.get("release_clause", 0)))],
 			])
-			_draw_pane_block(rect, y, "AVAILABILITY", _availability(player))
+			_draw_pane_block(rect, y, UiText.t("career.squad.block.availability"), _availability(player))
 		1:
 			var season: Dictionary = player.get("season_stats", {})
 			var keeper := str(player.get("role", "")) == "GK"
 			var metrics: Array = [
-				["APPS", int(season.get("apps", 0))],
-				["MINUTES", int(season.get("minutes", 0))],
+				[UiText.t("plan.stats.apps"), int(season.get("apps", 0))],
+				[UiText.t("plan.stats.minutes"), int(season.get("minutes", 0))],
 			]
 			if keeper:
-				metrics.append(["CLEAN SHEETS", int(season.get("clean_sheets", 0))])
+				metrics.append([UiText.t("career.squad.stats.clean_sheets"), int(season.get("clean_sheets", 0))])
 			else:
-				metrics.append(["GOALS", int(season.get("goals", 0))])
-				metrics.append(["ASSISTS", int(season.get("assists", 0))])
+				metrics.append([UiText.t("plan.stats.goals"), int(season.get("goals", 0))])
+				metrics.append([UiText.t("plan.stats.assists"), int(season.get("assists", 0))])
 			_draw_total_grid(rect, y, metrics)
 			y += 104.0
 			_draw_text(Rect2(rect.position.x + pad, y, rect.size.x - pad * 2.0, 20.0),
-				"BY COMPETITION", UiTheme.inter(600), 14, UiTokens.INK_2)
+				UiText.t("career.squad.by_competition"), UiTheme.inter(600), 14, UiTokens.INK_2)
 			draw_line(Vector2(rect.position.x + pad, y + 24.0),
 				Vector2(rect.end.x - pad, y + 24.0), Color(UiTokens.INK, 0.12), 1.0)
 			y += 34.0
 			var competitions: Array = player.get("competition_stats", [])
 			if competitions.is_empty():
 				_draw_text(Rect2(rect.position.x + pad, y, rect.size.x - pad * 2.0, 24.0),
-					"Statistics appear after the first matches.",
+					UiText.t("career.squad.stats_empty"),
 					UiTheme.inter(500), 15, UiTokens.INK_2)
 			else:
 				for competition in competitions:
@@ -1256,32 +1393,34 @@ func _draw_centre_pane(rect: Rect2) -> void:
 			_draw_attribute_pane(rect, y, player)
 		3:
 			var contract: Dictionary = player.get("contract", {})
-			y = _draw_pane_block(rect, y, "FINANCE", [
-				["MARKET VALUE", _format_value(int(player.get("market_value", 0)))],
-				["WAGE", _format_value(int(contract.get("weekly_wage", 0))) + " / WEEK"],
-				["RELEASE CLAUSE", _format_value(int(contract.get("release_clause", 0)))],
+			y = _draw_pane_block(rect, y, UiText.t("plan.details.finance"), [
+				[UiText.t("plan.finance.market_value"), _format_value(int(player.get("market_value", 0)))],
+				[UiText.t("plan.finance.wage"), UiText.t("career.player.wage_per_week", {"amount": _format_value(int(contract.get("weekly_wage", 0)))})],
+				[UiText.t("plan.finance.release_clause"), _format_value(int(contract.get("release_clause", 0)))],
 			])
-			y = _draw_pane_block(rect, y, "CONTRACT", [
-				["YEARS", "%d" % int(contract.get("years", 1))],
-				["ROLE", str(player.get("squad_role_label", ""))],
+			y = _draw_pane_block(rect, y, UiText.t("plan.finance.contract"), [
+				[UiText.t("career.squad.label.years"), "%d" % int(contract.get("years", 1))],
+				[UiText.t("career.squad.label.role"), str(player.get("squad_role_label", ""))],
 			])
-			_draw_pane_block(rect, y, "STATUS", _availability(player))
+			_draw_pane_block(rect, y, UiText.t("plan.status.label"), _availability(player))
 
 
 func _draw_morale_block(rect: Rect2, y: float, player: Dictionary) -> float:
 	var box := Rect2(rect.position.x + 18.0, y, rect.size.x - 36.0, 66.0)
 	draw_rect(box, Color(UiTokens.INK, 0.05), true)
 	_draw_text(Rect2(box.position.x + 12.0, box.position.y + 8.0, 180.0, 20.0),
-		"MORALE", UiTheme.inter(600), 14, UiTokens.INK_2)
+		UiText.t("plan.status.morale"), UiTheme.inter(600), 14, UiTokens.INK_2)
 	var expected := int(player.get("expected_minutes", 0))
 	var value := "%d%%" % int(player.get("morale", 100)) if expected > 0 else "—"
 	_draw_text(Rect2(box.end.x - 112.0, box.position.y + 4.0, 100.0, 24.0),
 		value, UiTheme.barlow(700), 22, UiTokens.INK, HORIZONTAL_ALIGNMENT_RIGHT)
-	var meta := "Expected minutes appear after the first matches."
+	var meta := UiText.t("career.squad.morale_empty")
 	if expected > 0:
-		meta = "Actual %d · Planned %d min · %d%% expected" % [
-			int(player.get("actual_minutes", 0)), expected,
-			int(round(float(player.get("expected_share", 0.0)) * 100.0))]
+		meta = UiText.t("career.squad.morale_meta", {
+			"actual": int(player.get("actual_minutes", 0)),
+			"expected": expected,
+			"pct": int(round(float(player.get("expected_share", 0.0)) * 100.0)),
+		})
 	_draw_text(Rect2(box.position.x + 12.0, box.position.y + 32.0,
 		box.size.x - 24.0, 26.0), meta, UiTheme.inter(500), 14, UiTokens.INK_2,
 		HORIZONTAL_ALIGNMENT_LEFT, true)
@@ -1325,23 +1464,23 @@ func _draw_attribute_pane(rect: Rect2, y: float, player: Dictionary) -> void:
 		if str(player.get("role", "")) != "GK":
 			_draw_radar(radar_rect, _radar(player), [])
 		else:
-			_draw_text(radar_rect, "GOALKEEPER PROFILE", UiTheme.inter(600), 13,
+			_draw_text(radar_rect, UiText.t("career.squad.gk_profile"), UiTheme.inter(600), 13,
 				UiTokens.INK_2, HORIZONTAL_ALIGNMENT_CENTER)
 		var facts_x := radar_rect.end.x + 18.0
 		var facts_w := rect.end.x - facts_x - 18.0
 		var season: Dictionary = player.get("season_stats", {})
-		_draw_text(Rect2(facts_x, y, facts_w, 20.0), "GENERAL",
+		_draw_text(Rect2(facts_x, y, facts_w, 20.0), UiText.t("career.squad.general"),
 			UiTheme.inter(600), 14, UiTokens.INK_2)
 		draw_line(Vector2(facts_x, y + 24.0), Vector2(rect.end.x - 18.0, y + 24.0),
 			Color(UiTokens.INK, 0.12), 1.0)
 		var facts := [
-			["AGE", str(int(player.get("age", 0)))],
-			["SQUAD ROLE", str(player.get("squad_role_short", ""))],
-			["MORALE", "%d%%" % int(player.get("morale", 100))
+			[UiText.t("career.player.fact.age"), str(int(player.get("age", 0)))],
+			[UiText.t("plan.status.squad_role"), str(player.get("squad_role_short", ""))],
+			[UiText.t("plan.status.morale"), "%d%%" % int(player.get("morale", 100))
 				if int(player.get("expected_minutes", 0)) > 0 else "—"],
-			["POTENTIAL", str(int(round(float(player.get("pot", 0.0)))))],
-			["VALUE", _format_value(int(player.get("market_value", 0)))],
-			["APPS", str(int(season.get("apps", 0)))],
+			[UiText.t("career.player.metric.potential"), str(int(round(float(player.get("pot", 0.0)))))],
+			[UiText.t("table.col.value"), _format_value(int(player.get("market_value", 0)))],
+			[UiText.t("plan.stats.apps"), str(int(season.get("apps", 0)))],
 		]
 		var fy := y + 31.0
 		for fact in facts:
@@ -1353,7 +1492,7 @@ func _draw_attribute_pane(rect: Rect2, y: float, player: Dictionary) -> void:
 			fy += 24.0
 		var axis_y := maxf(y + 190.0, fy + 8.0)
 		_draw_text(Rect2(rect.position.x + 18.0, axis_y, rect.size.x - 36.0, 20.0),
-			"RADAR", UiTheme.inter(600), 14, UiTokens.INK_2)
+			UiText.t("career.squad.radar"), UiTheme.inter(600), 14, UiTokens.INK_2)
 		axis_y += 26.0
 		var values := _radar(player)
 		var per_row := 3
@@ -1362,7 +1501,7 @@ func _draw_attribute_pane(rect: Rect2, y: float, player: Dictionary) -> void:
 			var row := int(index / per_row)
 			var cell := Rect2(rect.position.x + 18.0 + col * ((rect.size.x - 36.0) / 3.0),
 				axis_y + row * 24.0, (rect.size.x - 36.0) / 3.0 - 10.0, 20.0)
-			_draw_text(cell, str(values[index].get("label", "")), UiTheme.inter(500),
+			_draw_text(cell, _radar_label(values[index]), UiTheme.inter(500),
 				13, UiTokens.INK_2)
 			_draw_text(Rect2(cell.end.x - 36.0, cell.position.y, 36.0, 20.0),
 				str(values[index].get("value", 0)), UiTheme.barlow(700), 15,
@@ -1379,7 +1518,8 @@ func _draw_attribute_pane(rect: Rect2, y: float, player: Dictionary) -> void:
 	if group.is_empty():
 		return
 	_draw_text(Rect2(rect.position.x + 18.0, y, rect.size.x - 36.0, 20.0),
-		str(group.get("label", "")), UiTheme.inter(600), 14, UiTokens.INK_2)
+		_attr_group_label(str(group.get("id", "")), str(group.get("label", ""))),
+		UiTheme.inter(600), 14, UiTokens.INK_2)
 	draw_line(Vector2(rect.position.x + 18.0, y + 24.0),
 		Vector2(rect.end.x - 18.0, y + 24.0), Color(UiTokens.INK, 0.12), 1.0)
 	var rows: Array = group.get("rows", [])
@@ -1391,7 +1531,7 @@ func _draw_attribute_pane(rect: Rect2, y: float, player: Dictionary) -> void:
 		var row_index := int(index / 2)
 		var cell := Rect2(rect.position.x + 18.0 + col * col_w,
 			row_y + row_index * 26.0, col_w - 14.0, 24.0)
-		_draw_text(cell, str(row.get("label", "")), UiTheme.inter(500), 14,
+		_draw_text(cell, _attr_row_label(row), UiTheme.inter(500), 14,
 			UiTokens.INK_2)
 		_draw_text(Rect2(cell.end.x - 40.0, cell.position.y, 40.0, 24.0),
 			str(row.get("value", "")), UiTheme.barlow(700), 16,
@@ -1412,22 +1552,28 @@ func _centre_current() -> Dictionary:
 func _citizenship(player: Dictionary) -> String:
 	var value = player.get("citizenship", [])
 	if value is Array:
-		return ", ".join(PackedStringArray(value)) if not value.is_empty() else "—"
-	return str(value) if not str(value).is_empty() else "—"
+		if (value as Array).is_empty():
+			return "—"
+		var parts: PackedStringArray = []
+		for item in (value as Array):
+			parts.append(UiText.country(str(item)))
+		return ", ".join(parts)
+	var s := str(value)
+	return UiText.country(s) if not s.is_empty() else "—"
 
 
 func _availability(player: Dictionary) -> Array:
 	var rows: Array = []
 	if player.get("injury") != null:
 		var injury: Dictionary = player.get("injury", {})
-		rows.append(["INJURY", str(injury.get("type", "—"))])
-		rows.append(["RETURN", str(injury.get("until", "—"))])
+		rows.append([UiText.t("plan.status.injury"), str(injury.get("type", "—"))])
+		rows.append([UiText.t("plan.status.return"), str(injury.get("until", "—"))])
 	elif player.get("suspension") != null:
 		var suspension: Dictionary = player.get("suspension", {})
-		rows.append(["SUSPENSION", "%d MATCHES" % int(suspension.get("matches", 0))])
+		rows.append([UiText.t("plan.status.suspension"), UiText.plural("plan.status.matches", int(suspension.get("matches", 0)))])
 	else:
-		rows.append(["STATUS", "READY TO PLAY"])
-	rows.append(["CONDITION", "%d%%" % int(player.get("fatigue", 100))])
+		rows.append([UiText.t("plan.status.label"), UiText.t("plan.status.ready_to_play")])
+	rows.append([UiText.t("plan.status.condition"), "%d%%" % int(player.get("fatigue", 100))])
 	return rows
 
 
@@ -1515,11 +1661,12 @@ func _plan_tab_rects(stage_w: float) -> Array:
 	var items: Array = []
 	var x := 0.0
 	for item in PLAN_TABS:
-		var width := _text_width(str(item["label"]), UiTheme.inter(600), 16) + 32.0
+		var tab_label := _plan_tab_label(str(item["id"]))
+		var width := _text_width(tab_label, UiTheme.inter(600), 16) + 32.0
 		if x + width > stage_w:
 			width = maxf(60.0, stage_w - x)
 		items.append({
-			"id": item["id"], "label": item["label"],
+			"id": item["id"], "label": tab_label,
 			"disabled": item["disabled"],
 			"rect": Rect2(x, 0.0, width, TAB_H),
 		})
@@ -1584,15 +1731,16 @@ func _draw_team_tile(rect: Rect2) -> void:
 	if focused:
 		ink_2 = UiTokens.FOCUS_INK_2
 		mark = UiTokens.FOCUS_MARK
-	_draw_text(Rect2(text_x, head_y, text_w, 21.0), "CLUB SQUAD",
+	_draw_text(Rect2(text_x, head_y, text_w, 21.0), UiText.t("career.squad.club_squad"),
 		UiTheme.inter(600), 16, ink_2)
 	_draw_text(Rect2(text_x, head_y + 19.0, text_w, 40.0),
-		"%s: DEFAULT" % str(club.get("name", "")), UiTheme.barlow(700), 34, mark)
+		UiText.t("career.squad.default_lineup", {"club": UiText.ltr_isolate(str(club.get("name", "")))}),
+		UiTheme.barlow(700), 34, mark)
 	_draw_text(Rect2(text_x, head_y + 58.0, text_w, 20.0),
 		"%s · %s" % [career.formation,
 			str(club.get("league_name", ""))], UiTheme.inter(500), 16, ink_2)
 	_draw_text(Rect2(rect.end.x - pad_right - 136.0, head_y, 136.0, 20.0),
-		"A · GAME PLAN", UiTheme.inter(600), 16, ink_2,
+		UiText.t("career.squad.a_game_plan"), UiTheme.inter(600), 16, ink_2,
 		HORIZONTAL_ALIGNMENT_RIGHT)
 	var summary: Dictionary = squad.get("summary", {})
 	var foot_y := rect.end.y - 16.0 - 21.0
@@ -1600,7 +1748,10 @@ func _draw_team_tile(rect: Rect2) -> void:
 	var age_text := "—" if average_age == null else str(average_age)
 	_draw_text(Rect2(rect.position.x + pad_left, foot_y,
 		rect.size.x * 0.55, 21.0),
-		"%d players · average age %s" % [int(summary.get("squad_size", 0)), age_text],
+		UiText.t("career.squad.team_footer", {
+			"count": int(summary.get("squad_size", 0)),
+			"age": age_text,
+		}),
 		UiTheme.inter(500), 16, ink_2)
 	_draw_text(Rect2(rect.position.x + rect.size.x * 0.55, foot_y,
 		rect.size.x * 0.45 - pad_right, 21.0),
@@ -1626,10 +1777,10 @@ func _draw_squad_tile(rect: Rect2, tile: Dictionary) -> void:
 	note_color = Color(note_color, note_color.a * alpha)
 	icon_color = Color(icon_color, icon_color.a * alpha)
 	_draw_text(Rect2(rect.position.x + 24.0, rect.position.y + 18.0,
-		rect.size.x - 48.0, 30.0), str(tile.get("label", "")),
+		rect.size.x - 48.0, 30.0), _overview_tile_label(id, str(tile.get("label", ""))),
 		UiTheme.barlow(700), 26, label_color)
 	_draw_text(Rect2(rect.position.x + 24.0, rect.end.y - 16.0 - 42.0,
-		rect.size.x - 48.0, 42.0), str(tile.get("note", "")),
+		rect.size.x - 48.0, 42.0), _overview_tile_note(id, str(tile.get("note", ""))),
 		UiTheme.inter(500), 16, note_color, HORIZONTAL_ALIGNMENT_LEFT, true)
 	if selected:
 		if _club_logo != null:
@@ -1691,11 +1842,11 @@ func _draw_player_head(rect: Rect2) -> void:
 		else:
 			_draw_text(Rect2(radar_rect.position.x - 10.0, radar_rect.position.y + 28.0,
 				radar_rect.size.x + 20.0, 20.0),
-				"GOALKEEPER", UiTheme.inter(600), 12, UiTokens.INK_2,
+				UiText.upper(UiText.t("pos_full.GK")), UiTheme.inter(600), 12, UiTokens.INK_2,
 				HORIZONTAL_ALIGNMENT_CENTER)
 			_draw_text(Rect2(radar_rect.position.x - 10.0, radar_rect.position.y + 46.0,
 				radar_rect.size.x + 20.0, 20.0),
-				"NO RADAR", UiTheme.inter(500), 12, UiTokens.INK_2,
+				UiText.t("career.squad.no_radar"), UiTheme.inter(500), 12, UiTokens.INK_2,
 				HORIZONTAL_ALIGNMENT_CENTER)
 
 
@@ -1721,7 +1872,7 @@ func _draw_player_block(rect: Rect2, player: Dictionary, mirrored: bool,
 	var role := CareerSquad.current_role(_lineup(), player)
 	var rating := CareerSquad.rating_at(player, role)
 	var row_y := name_y + 30.0
-	var line_text := "%s  %d" % [role, rating]
+	var line_text := "%s  %d" % [UiText.pos(role), rating]
 	if comparing and not counterpart.is_empty():
 		var target_slot := CareerSquad.slot_for(_lineup(), str(counterpart.get("id", "")))
 		if not target_slot.is_empty():
@@ -1733,14 +1884,17 @@ func _draw_player_block(rect: Rect2, player: Dictionary, mirrored: bool,
 				arrow = "▲"
 			elif delta < 0:
 				arrow = "▼"
-			line_text = "%s  ›  %s %d %s" % [line_text, target_role, target_rating, arrow]
+			line_text = "%s  ›  %s %d %s" % [line_text, UiText.pos(target_role), target_rating, arrow]
 	_draw_text(Rect2(info_x, row_y, info_w, 24.0), line_text, UiTheme.barlow(700), 20,
 		UiTokens.rating_color(rating), align)
 	var season: Dictionary = player.get("season_stats", {})
 	_draw_text(Rect2(info_x, row_y + 30.0, info_w, 20.0),
-		"%d APP · %d G · %d A · %d MIN" % [int(season.get("apps", 0)),
-			int(season.get("goals", 0)), int(season.get("assists", 0)),
-			int(season.get("minutes", 0))],
+		UiText.t("career.squad.stats_strip", {
+			"apps": int(season.get("apps", 0)),
+			"goals": int(season.get("goals", 0)),
+			"assists": int(season.get("assists", 0)),
+			"minutes": int(season.get("minutes", 0)),
+		}),
 		UiTheme.inter(500), 15, UiTokens.INK_2, align)
 
 
@@ -1888,13 +2042,13 @@ func _draw_bench_drawer(rect: Rect2) -> void:
 	if expanded:
 		var y := rect.position.y + 10.0 - bench_scroll
 		_draw_text(Rect2(inner.position.x + 2.0, y, inner.size.x, 18.0),
-			"BENCH · %d" % bench_count, UiTheme.inter(600), 13, UiTokens.INK_2)
+			UiText.t("career.squad.bench_count", {"count": bench_count}), UiTheme.inter(600), 13, UiTokens.INK_2)
 		var reserve_count := players.size() - bench_count
 		if reserve_count > 0:
 			var reserve_y := grid_top + int(ceil(float(bench_count) / 4.0)) * (card_h + 8.0) \
 				- bench_scroll
 			_draw_text(Rect2(inner.position.x + 2.0, reserve_y, inner.size.x, 18.0),
-				"RESERVE · %d" % reserve_count, UiTheme.inter(600), 13, UiTokens.INK_2)
+				UiText.t("career.squad.reserve_count", {"count": reserve_count}), UiTheme.inter(600), 13, UiTokens.INK_2)
 
 
 func _bench_players() -> Array:
@@ -1975,7 +2129,7 @@ func _draw_role_panel(rect: Rect2) -> void:
 		var player_color := UiTokens.FOCUS_MARK if picking \
 			else (UiTokens.FOCUS_INK if focused else UiTokens.INK)
 		_draw_text(Rect2(role_rect.position.x + 8.0, role_rect.position.y + 7.0,
-			role_rect.size.x - 16.0, 34.0), str(CareerRoles.LABELS.get(role, role)),
+			role_rect.size.x - 16.0, 34.0), _role_label(role),
 			UiTheme.barlow(700), 15, name_color, HORIZONTAL_ALIGNMENT_CENTER, true)
 		var icon_rect := Rect2(role_rect.position.x + role_rect.size.x * 0.22,
 			role_rect.position.y + 42.0, role_rect.size.x * 0.56,
@@ -1996,8 +2150,8 @@ func _draw_scheme_panel(rect: Rect2) -> void:
 	if catalog != null:
 		club_name = str(catalog.career_club(int(career.club_id)).get("name", ""))
 	_draw_text(Rect2(header.position.x + 12.0, header.position.y, header.size.x * 0.75,
-		header.size.y), "FORMATIONS: %s" % club_name, UiTheme.inter(600), 13,
-		UiTokens.INK_2)
+		header.size.y), UiText.t("career.squad.formations_club", {"club": UiText.ltr_isolate(club_name)}),
+		UiTheme.inter(600), 13, UiTokens.INK_2)
 	var page_count := maxi(1, int(ceil(float(CareerFormations.ORDER.size()) / 3.0)))
 	_draw_text(Rect2(header.end.x - 72.0, header.position.y, 60.0, header.size.y),
 		"%d / %d" % [formation_page + 1, page_count], UiTheme.inter(600), 13,
@@ -2061,7 +2215,7 @@ func _draw_details(rect: Rect2) -> void:
 			UiTokens.RAIL, true)
 	var pad := 22.0
 	_draw_text(Rect2(rect.position.x + pad, rect.position.y + 16.0,
-		rect.size.x - pad * 2.0, 30.0), DETAIL_PAGES[details_page],
+		rect.size.x - pad * 2.0, 30.0), _detail_page_label(details_page),
 		UiTheme.barlow(700), 26, UiTokens.INK)
 	var player := _focused_player()
 	if player.is_empty():
@@ -2090,27 +2244,28 @@ func _draw_attributes_page(rect: Rect2, y: float, player: Dictionary) -> void:
 	var pad := 22.0
 	var radar_rect := Rect2(rect.position.x + pad, y + 4.0, 190.0, 190.0)
 	if str(player.get("role", "")) == "GK":
-		_draw_text(radar_rect, "GOALKEEPER PROFILE", UiTheme.inter(600), 13,
+		_draw_text(radar_rect, UiText.t("career.squad.gk_profile"), UiTheme.inter(600), 13,
 			UiTokens.INK_2, HORIZONTAL_ALIGNMENT_CENTER)
 	else:
 		_draw_radar(radar_rect, _radar(player), [])
 	var facts := Rect2(radar_rect.end.x + 18.0, rect.position.y,
 		rect.end.x - radar_rect.end.x - 18.0 - pad, rect.size.y)
-	_draw_pane_block(facts, y, "GENERAL", _general_rows(player))
+	_draw_pane_block(facts, y, UiText.t("career.squad.general"), _general_rows(player))
 	var groups := CareerSquad.attribute_groups(player.get("stats", {}))
 	var top := y + 210.0
 	var col_w := (rect.size.x - pad * 2.0) / 3.0
 	for index in range(groups.size()):
 		var group: Dictionary = groups[index]
 		var x := rect.position.x + pad + index * col_w
-		_draw_text(Rect2(x, top, col_w - 18.0, 20.0), str(group.get("label", "")),
+		_draw_text(Rect2(x, top, col_w - 18.0, 20.0),
+			_attr_group_label(str(group.get("id", "")), str(group.get("label", ""))),
 			UiTheme.inter(600), 14, UiTokens.INK_2)
 		draw_line(Vector2(x, top + 24.0), Vector2(x + col_w - 22.0, top + 24.0),
 			Color(UiTokens.INK, 0.12), 1.0)
 		var row_y := top + 30.0
 		for row in group.get("rows", []):
 			_draw_text(Rect2(x, row_y, col_w - 64.0, 20.0),
-				str(row.get("label", "")), UiTheme.inter(500), 13, UiTokens.INK_2)
+				_attr_row_label(row), UiTheme.inter(500), 13, UiTokens.INK_2)
 			_draw_text(Rect2(x + col_w - 60.0, row_y, 38.0, 20.0),
 				str(row.get("value", "")), UiTheme.barlow(700), 15,
 				_stat_color(int(row.get("value", 0))), HORIZONTAL_ALIGNMENT_RIGHT)
@@ -2123,16 +2278,16 @@ func _draw_status_page(rect: Rect2, y: float, player: Dictionary) -> void:
 	var left := Rect2(rect.position.x + pad, rect.position.y, half, rect.size.y)
 	var right := Rect2(left.end.x + 24.0, rect.position.y, half, rect.size.y)
 	var rows := _availability(player)
-	rows.append(["FATIGUE", "%d%%" % int(player.get("fatigue", 100))])
-	_draw_pane_block(left, y, "AVAILABILITY", rows)
+	rows.append([UiText.t("career.squad.label.fatigue"), "%d%%" % int(player.get("fatigue", 100))])
+	_draw_pane_block(left, y, UiText.t("career.squad.block.availability"), rows)
 	var contract: Dictionary = player.get("contract", {})
 	var expected := int(player.get("expected_minutes", 0))
-	_draw_pane_block(right, y, "SQUAD ROLE", [
-		["ROLE", str(player.get("squad_role_label", ""))],
-		["MORALE", "%d%%" % int(player.get("morale", 100)) if expected > 0 else "—"],
-		["EXPECTED", "%d MIN" % expected if expected > 0 else "AFTER FIRST MATCH"],
-		["PLAYED", "%d MIN" % int(player.get("actual_minutes", 0))],
-		["CONTRACT", "%d Y" % int(contract.get("years", 1))],
+	_draw_pane_block(right, y, UiText.t("plan.status.squad_role"), [
+		[UiText.t("career.squad.label.role"), str(player.get("squad_role_label", ""))],
+		[UiText.t("plan.status.morale"), "%d%%" % int(player.get("morale", 100)) if expected > 0 else "—"],
+		[UiText.t("career.squad.label.expected"), UiText.t("career.squad.min_short", {"min": expected}) if expected > 0 else UiText.t("career.squad.after_first_match")],
+		[UiText.t("career.squad.label.played"), UiText.t("career.squad.min_short", {"min": int(player.get("actual_minutes", 0))})],
+		[UiText.t("plan.finance.contract"), UiText.t("career.squad.years_short", {"count": int(contract.get("years", 1))})],
 	])
 
 
@@ -2141,22 +2296,25 @@ func _draw_statistics_page(rect: Rect2, y: float, player: Dictionary) -> void:
 	_draw_info_rows(rect, y, _season_rows(player))
 	var list_y := y + _season_rows(player).size() * 28.0 + 14.0
 	_draw_text(Rect2(rect.position.x + pad, list_y, rect.size.x - pad * 2.0, 20.0),
-		"BY COMPETITION", UiTheme.inter(600), 14, UiTokens.INK_2)
+		UiText.t("career.squad.by_competition"), UiTheme.inter(600), 14, UiTokens.INK_2)
 	draw_line(Vector2(rect.position.x + pad, list_y + 24.0),
 		Vector2(rect.end.x - pad, list_y + 24.0), Color(UiTokens.INK, 0.12), 1.0)
 	var row_y := list_y + 32.0
 	var competitions: Array = player.get("competition_stats", [])
 	if competitions.is_empty():
 		_draw_text(Rect2(rect.position.x + pad, row_y, rect.size.x - pad * 2.0, 22.0),
-			"Statistics appear after the first matches.", UiTheme.inter(500), 15,
+			UiText.t("career.squad.stats_empty"), UiTheme.inter(500), 15,
 			UiTokens.INK_2)
 		return
 	for competition in competitions:
 		_draw_text(Rect2(rect.position.x + pad, row_y, rect.size.x * 0.6, 22.0),
 			str(competition.get("name", "")), UiTheme.inter(600), 15, UiTokens.INK)
 		_draw_text(Rect2(rect.end.x - pad - 220.0, row_y, 220.0, 22.0),
-			"%d APP · %d G · %d A" % [int(competition.get("apps", 0)),
-				int(competition.get("goals", 0)), int(competition.get("assists", 0))],
+			UiText.t("career.squad.comp_stats_strip", {
+				"apps": int(competition.get("apps", 0)),
+				"goals": int(competition.get("goals", 0)),
+				"assists": int(competition.get("assists", 0)),
+			}),
 			UiTheme.inter(500), 14, UiTokens.INK_2, HORIZONTAL_ALIGNMENT_RIGHT)
 		row_y += 26.0
 
@@ -2167,15 +2325,15 @@ func _draw_finance_page(rect: Rect2, y: float, player: Dictionary) -> void:
 	var left := Rect2(rect.position.x + pad, rect.position.y, half, rect.size.y)
 	var right := Rect2(left.end.x + 24.0, rect.position.y, half, rect.size.y)
 	var contract: Dictionary = player.get("contract", {})
-	_draw_pane_block(left, y, "FINANCE", [
-		["MARKET VALUE", _format_value(int(player.get("market_value", 0)))],
-		["WAGE", _format_value(int(contract.get("weekly_wage", 0))) + " / WEEK"],
-		["RELEASE CLAUSE", _format_value(int(contract.get("release_clause", 0)))],
+	_draw_pane_block(left, y, UiText.t("plan.details.finance"), [
+		[UiText.t("plan.finance.market_value"), _format_value(int(player.get("market_value", 0)))],
+		[UiText.t("plan.finance.wage"), UiText.t("career.player.wage_per_week", {"amount": _format_value(int(contract.get("weekly_wage", 0)))})],
+		[UiText.t("plan.finance.release_clause"), _format_value(int(contract.get("release_clause", 0)))],
 	])
-	_draw_pane_block(right, y, "CONTRACT", [
-		["YEARS", "%d" % int(contract.get("years", 1))],
-		["SQUAD ROLE", str(player.get("squad_role_label", ""))],
-		["VALUE", _format_value(int(player.get("market_value", 0)))],
+	_draw_pane_block(right, y, UiText.t("plan.finance.contract"), [
+		[UiText.t("career.squad.label.years"), "%d" % int(contract.get("years", 1))],
+		[UiText.t("plan.status.squad_role"), str(player.get("squad_role_label", ""))],
+		[UiText.t("table.col.value"), _format_value(int(player.get("market_value", 0)))],
 	])
 
 
@@ -2228,7 +2386,7 @@ func _draw_radar(rect: Rect2, values: Array, secondary: Array) -> void:
 		var angle := TAU * float(index) / float(values.size()) - PI * 0.5
 		var pos := center + Vector2(cos(angle), sin(angle)) * radius * 1.28
 		var label_rect := Rect2(pos.x - label_w * 0.5, pos.y - 9.0, label_w, 18.0)
-		_draw_text(label_rect, str(values[index].get("label", "")),
+		_draw_text(label_rect, _radar_label(values[index]),
 			UiTheme.inter(600), label_size, UiTokens.INK_2,
 			HORIZONTAL_ALIGNMENT_CENTER)
 
@@ -2955,7 +3113,7 @@ func _activate_player(player_id: String) -> void:
 		return
 	var player := _player_by_id(player_id)
 	if player.is_empty() or player.get("available", true) == false:
-		_status = "Player is unavailable"
+		_status = UiText.t("plan.status.player_unavailable")
 		_status_error = true
 		state_changed.emit()
 		return
@@ -2976,7 +3134,7 @@ func _activate_player(player_id: String) -> void:
 		queue_redraw()
 		return
 	if not _can_swap():
-		_status = "Player is unavailable"
+		_status = UiText.t("plan.status.player_unavailable")
 		_status_error = true
 		state_changed.emit()
 		return
@@ -3209,27 +3367,28 @@ func _slot_role_for_player(player: Dictionary) -> String:
 
 func _general_rows(player: Dictionary) -> Array:
 	var values := CareerSquad.info_values(player)
+	var role_code := str(player.get("role", ""))
 	return [
-		["POSITION", str(values["position"])],
-		["AGE", str(values["age"])],
-		["HEIGHT", str(values["height"])],
-		["WEIGHT", str(values["weight"])],
-		["FOOT", str(values["foot"])],
-		["NUMBER", str(values["shirtNumber"])],
-		["POTENTIAL", str(values["potential"])],
+		[UiText.t("career.player.fact.position"), _try_t("pos_full." + role_code.to_upper(), str(values["position"]))],
+		[UiText.t("career.player.fact.age"), str(values["age"])],
+		[UiText.t("career.player.fact.height"), str(values["height"])],
+		[UiText.t("career.squad.label.weight"), str(values["weight"])],
+		[UiText.t("career.player.fact.foot"), _foot_text(str(values["foot"]))],
+		[UiText.t("career.squad.label.number"), str(values["shirtNumber"])],
+		[UiText.t("career.player.metric.potential"), str(values["potential"])],
 	]
 
 
 func _season_rows(player: Dictionary) -> Array:
 	var season: Dictionary = player.get("season_stats", {})
 	return [
-		{"label": "APPS", "left": str(int(season.get("apps", 0)))},
-		{"label": "STARTS", "left": str(int(season.get("starts", 0)))},
-		{"label": "MINUTES", "left": str(int(season.get("minutes", 0)))},
-		{"label": "GOALS", "left": str(int(season.get("goals", 0)))},
-		{"label": "ASSISTS", "left": str(int(season.get("assists", 0)))},
-		{"label": "YELLOW", "left": str(int(season.get("yellow", 0)))},
-		{"label": "RED", "left": str(int(season.get("red", 0)))},
+		{"label": UiText.t("plan.stats.apps"), "left": str(int(season.get("apps", 0)))},
+		{"label": UiText.t("plan.stats.starts"), "left": str(int(season.get("starts", 0)))},
+		{"label": UiText.t("plan.stats.minutes"), "left": str(int(season.get("minutes", 0)))},
+		{"label": UiText.t("plan.stats.goals"), "left": str(int(season.get("goals", 0)))},
+		{"label": UiText.t("plan.stats.assists"), "left": str(int(season.get("assists", 0)))},
+		{"label": UiText.t("plan.stats.yellow"), "left": str(int(season.get("yellow", 0)))},
+		{"label": UiText.t("plan.stats.red"), "left": str(int(season.get("red", 0)))},
 	]
 
 
@@ -3297,7 +3456,7 @@ func _player_name(player: Dictionary) -> String:
 
 
 func _short_role(role: String) -> String:
-	return role if not role.is_empty() else "—"
+	return UiText.pos(role) if not role.is_empty() else "—"
 
 
 func _role_color(role: String) -> Color:
@@ -3328,18 +3487,11 @@ func _initial_name(player: Dictionary) -> String:
 	var initial := ""
 	if not first.is_empty():
 		initial = "%s. " % first.substr(0, 1)
-	return ("%s%s" % [initial, last]).to_upper()
+	return UiText.upper("%s%s" % [initial, last])
 
 
 func _format_value(value: int) -> String:
-	if value >= 1000000000:
-		return "€%.1fB" % (float(value) / 1000000000.0)
-	if value >= 1000000:
-		var millions := float(value) / 1000000.0
-		return "€%.0fM" % millions if value >= 10000000 else "€%.1fM" % millions
-	if value >= 1000:
-		return "€%dK" % int(round(float(value) / 1000.0))
-	return "€%d" % value
+	return UiText.format_money(value)
 
 
 func index_of(array: Array, item: Dictionary) -> int:

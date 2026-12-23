@@ -79,7 +79,7 @@ func setup(scout: Dictionary, title: String, subtitle: String,
 	_scout_id = str(scout.get("id", ""))
 	if _owner == null:
 		return
-	_owner.text = str(scout.get("name", "")).to_upper()
+	_owner.text = UiText.upper(str(scout.get("name", "")))
 	_title.text = title
 	_sub.text = subtitle
 	_chip_a.text = found

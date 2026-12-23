@@ -123,12 +123,12 @@ class YouthScoutCard extends Control:
 		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_stack.add_child(spacer)
 
-		var exp_row := _rating_block("EXPERIENCE")
+		var exp_row := _rating_block(UiText.t("career.youth.scout.experience"))
 		_exp_stars = exp_row["stars"]
 		_exp_lbl = exp_row["label"]
 		_stack.add_child(exp_row["box"])
 
-		var judge_row := _rating_block("JUDGEMENT")
+		var judge_row := _rating_block(UiText.t("career.youth.scout.judgement"))
 		_judge_stars = judge_row["stars"]
 		_judge_lbl = judge_row["label"]
 		_stack.add_child(judge_row["box"])
@@ -181,11 +181,12 @@ class YouthScoutCard extends Control:
 	func _refresh() -> void:
 		if _name_lbl == null:
 			return
-		_name_lbl.text = str(_scout.get("name", "")).to_upper()
-		_nat_lbl.text = str(_scout.get("nationality", ""))
+		_name_lbl.text = UiText.upper(str(_scout.get("name", "")))
+		var nat_raw := str(_scout.get("nationality", ""))
+		_nat_lbl.text = UiText.country(nat_raw) if not nat_raw.is_empty() else ""
 		_flag.texture = CareerScoutCard.flag_texture(_scout)
 		_flag.visible = _flag.texture != null
-		_status_title.text = str(_scout.get("_title_text", "AVAILABLE"))
+		_status_title.text = str(_scout.get("_title_text", UiText.t("career.youth.scout.available")))
 		_status_detail.text = str(_scout.get("_detail_text", ""))
 		_status_detail.visible = not _status_detail.text.is_empty()
 		_status_sub.text = str(_scout.get("_sub_text", ""))
@@ -297,7 +298,7 @@ class YouthEmptySlot extends Button:
 		stack.add_child(_plus)
 
 		_label = Label.new()
-		_label.text = "HIRE A SCOUT"
+		_label.text = UiText.t("career.actions.hire_scout")
 		_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_label.add_theme_font_override(&"font", UiTheme.barlow(700))
@@ -305,7 +306,7 @@ class YouthEmptySlot extends Button:
 		stack.add_child(_label)
 
 		_sub = Label.new()
-		_sub.text = "Recruit from monthly pool"
+		_sub.text = UiText.t("career.youth.scout.recruit_sub")
 		_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_sub.add_theme_font_override(&"font", UiTheme.inter(500))
@@ -497,40 +498,85 @@ func focus_initial() -> void:
 	state_changed.emit()
 
 
+func _top_tab_labels() -> Array[String]:
+	return [
+		UiText.t("career.youth.tab.scouts"),
+		UiText.t("career.youth.tab.reports"),
+	]
+
+
+func _pos_tab_labels() -> Array[String]:
+	return [
+		UiText.upper(UiText.t("common.all")),
+		UiText.pos("GK"),
+		UiText.t("career.youth.pos.def"),
+		UiText.t("career.youth.pos.mid"),
+		UiText.t("career.youth.pos.fwd"),
+	]
+
+
+func _archetype_label(aid: String) -> String:
+	var k := "career.youth.archetype." + aid
+	var txt := UiText._lookup(UiText.locale(), k)
+	if txt.is_empty():
+		txt = UiText._lookup(UiText.FALLBACK, k)
+	return txt if not txt.is_empty() else str(CareerYouthGenerator.ARCHETYPE_LABELS.get(aid, aid))
+
+
+func _apply_locale() -> void:
+	if _top_tabs != null:
+		_top_tabs.set_labels(_top_tab_labels())
+		_top_tabs.fit_width(false)
+	if _pos_tabs != null:
+		_pos_tabs.set_labels(_pos_tab_labels())
+		_pos_tabs.fit_width(true)
+	if _rep_empty != null:
+		_rep_empty.text = UiText.t("career.youth.reports.empty")
+	if _map_panel != null:
+		_map_panel.country_prompt = UiText.t("career.youth.map.prompt")
+		_map_panel.confirm_label = UiText.t("career.youth.map.next")
+	if _rep_pane != null and _rep_pane.has_method("_apply_locale"):
+		_rep_pane.call("_apply_locale")
+	if _mission_panel != null and _mission_panel.has_method("_apply_locale"):
+		_mission_panel.call("_apply_locale")
+	if _open:
+		_refresh_all(false)
+
+
 func hints() -> Array:
 	var nav := _ui_nav()
 	var gamepad: bool = nav != null and bool(nav.call("using_gamepad"))
 	if _confirm != null and _confirm.is_open():
 		return [
-			{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": "choose"},
-			{"keys": ["A"] if gamepad else ["ENTER"], "label": "confirm"},
-			{"keys": ["B"] if gamepad else ["ESC"], "label": "cancel"},
+			{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": UiText.t("hints.choose")},
+			{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.confirm")},
+			{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.cancel")},
 		]
 	if _hire_modal != null and _hire_modal.is_open():
 		return [
-			{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": "scouts"},
-			{"keys": ["A"] if gamepad else ["ENTER"], "label": "hire"},
-			{"keys": ["B"] if gamepad else ["ESC"], "label": "cancel"},
+			{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": UiText.t("career.youth.hint.scouts")},
+			{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("career.youth.hint.hire")},
+			{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.cancel")},
 		]
 	if _mode == "map_region" or _mode == "map_country" or _mode == "mission":
 		return [
-			{"keys": ["D-PAD"] if gamepad else ["↑", "↓", "←", "→"], "label": "select"},
-			{"keys": ["A"] if gamepad else ["ENTER"], "label": "confirm"},
-			{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+			{"keys": ["D-PAD"] if gamepad else ["↑", "↓", "←", "→"], "label": UiText.t("hints.select")},
+			{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.confirm")},
+			{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 		]
 	if _mode == "reports":
 		return [
-			{"keys": ["D-PAD"] if gamepad else ["↑", "↓", "←", "→"], "label": "reports"},
-			{"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": "scouts / reports"},
-			{"keys": ["X"], "label": "scout filter"},
-			{"keys": ["A"] if gamepad else ["ENTER"], "label": "actions"},
-			{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+			{"keys": ["D-PAD"] if gamepad else ["↑", "↓", "←", "→"], "label": UiText.t("career.youth.hint.reports")},
+			{"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": UiText.t("career.youth.hint.scouts_reports")},
+			{"keys": ["X"], "label": UiText.t("career.youth.hint.scout_filter")},
+			{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("career.youth.hint.actions")},
+			{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 		]
 	return [
-		{"keys": ["D-PAD"] if gamepad else ["←", "→"], "label": "scouts"},
-		{"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": "scouts / reports"},
-		{"keys": ["A"] if gamepad else ["ENTER"], "label": "actions"},
-		{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+		{"keys": ["D-PAD"] if gamepad else ["←", "→"], "label": UiText.t("career.youth.hint.scouts")},
+		{"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": UiText.t("career.youth.hint.scouts_reports")},
+		{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("career.youth.hint.actions")},
+		{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 	]
 
 
@@ -608,7 +654,7 @@ func open_hire_modal() -> void:
 		return
 	var candidates: Array = _snapshot.get("candidates", [])
 	var bal := CareerFinances.transfer_budget(career)
-	_hire_modal.setup_candidates(candidates, bal, "Hire a youth scout")
+	_hire_modal.setup_candidates(candidates, bal, UiText.t("career.youth.hire_title"))
 	_hire_modal.open()
 	state_changed.emit()
 
@@ -631,10 +677,7 @@ func _build() -> void:
 	_top_tabs = UiTabBar.new()
 	_top_tabs.name = "YouthScoutTabs"
 	add_child(_top_tabs)
-	var labels: Array[String] = []
-	for l in TOP_TABS:
-		labels.append(l)
-	_top_tabs.setup(labels)
+	_top_tabs.setup(_top_tab_labels())
 	_top_tabs.fit_width()
 	_top_tabs.tab_selected.connect(func(idx: int) -> void:
 		if idx >= 0 and idx < TOP_IDS.size():
@@ -664,10 +707,7 @@ func _build() -> void:
 
 	_pos_tabs = UiTabBar.new()
 	_pos_tabs.name = "PosTabs"
-	var plabels: Array[String] = []
-	for pl in POS_TABS:
-		plabels.append(pl)
-	_pos_tabs.setup(plabels)
+	_pos_tabs.setup(_pos_tab_labels())
 	_pos_tabs.tab_selected.connect(func(idx: int) -> void:
 		if idx >= 0 and idx < POS_IDS.size():
 			_pos_filter = POS_IDS[idx]
@@ -703,7 +743,7 @@ func _build() -> void:
 	_rep_scroll.add_child(_rep_grid)
 
 	_rep_empty = Label.new()
-	_rep_empty.text = "NO YOUTH SCOUT REPORTS YET\nSend a youth scout on a 3, 6 or 9 month assignment."
+	_rep_empty.text = UiText.t("career.youth.reports.empty")
 	_rep_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_rep_empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_rep_empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -720,8 +760,8 @@ func _build() -> void:
 	# --- Map & Mission ---
 	_map_panel = CareerScoutMapPanel.new()
 	_map_panel.name = "YouthMap"
-	_map_panel.country_prompt = "CHOOSE A COUNTRY TO SCOUT"
-	_map_panel.confirm_label = "NEXT: MISSION"
+	_map_panel.country_prompt = UiText.t("career.youth.map.prompt")
+	_map_panel.confirm_label = UiText.t("career.youth.map.next")
 	_map_panel.dim_existing_networks = false
 	_map_panel.visible = false
 	_map_panel.region_focused.connect(func(rid: String) -> void:
@@ -929,17 +969,19 @@ func _refresh_scouts() -> void:
 			_slots_grid.add_child(card)
 			var m = scout.get("mission")
 			var rep_count := int(scout.get("reports_count", 0))
-			var title_txt := "AVAILABLE"
-			var detail_txt := "Ready for youth assignment"
-			var sub_txt := "" if rep_count == 0 else "%d report%s ready" % [rep_count, "" if rep_count == 1 else "s"]
+			var title_txt := UiText.t("career.youth.scout.available")
+			var detail_txt := UiText.t("career.youth.scout.ready_assign")
+			var sub_txt := "" if rep_count == 0 else UiText.plural("career.youth.scout.reports_ready", rep_count)
 			if m is Dictionary:
-				title_txt = str(m.get("country_name", "")).to_upper()
-				detail_txt = "%s · %d / %d MO" % [
-					str(CareerYouthGenerator.ARCHETYPE_LABELS.get(str(m.get("archetype", "any")), "ANY")),
-					int(m.get("reports_sent", 0)),
-					int(m.get("duration_months", 3)),
-				]
-				sub_txt = "Next report: %s" % CareerInboxView.date_label(str(m.get("next_report_at", "")))
+				title_txt = UiText.upper(UiText.country(str(m.get("country_name", ""))))
+				detail_txt = UiText.t("career.youth.scout.mission_progress", {
+					"archetype": _archetype_label(str(m.get("archetype", "any"))),
+					"sent": int(m.get("reports_sent", 0)),
+					"total": int(m.get("duration_months", 3)),
+				})
+				sub_txt = UiText.t("career.youth.scout.next_report", {
+					"date": CareerInboxView.date_label(str(m.get("next_report_at", ""))),
+				})
 			card.setup(scout, title_txt, detail_txt, sub_txt)
 			card.set_selected(slot_idx == _selected_slot)
 			var idx := slot_idx
@@ -997,35 +1039,38 @@ func _open_scout_action_modal(slot_idx: int) -> void:
 	var ok_key := "A" if gamepad else "ENTER"
 	var back_key := "B" if gamepad else "ESC"
 	var m = scout.get("mission")
-	var status_line := "Available for assignment"
+	var status_line := UiText.t("career.youth.scout.available_line")
 	if m is Dictionary:
-		status_line = "Scouting %s (%s) · %d/%d mo" % [
-			str(m.get("country_name", "")),
-			str(CareerYouthGenerator.ARCHETYPE_LABELS.get(str(m.get("archetype", "any")), "ANY")),
-			int(m.get("reports_sent", 0)),
-			int(m.get("duration_months", 3)),
-		]
-	var subtitle := "%s · EXP %d★ · JUDG %d★ · %s" % [
-		str(scout.get("nationality", "")),
-		int(scout.get("experience", 1)),
-		int(scout.get("judgement", 1)),
-		status_line,
-	]
+		status_line = UiText.t("career.youth.scout.scouting_line", {
+			"country": UiText.country(str(m.get("country_name", ""))),
+			"archetype": _archetype_label(str(m.get("archetype", "any"))),
+			"sent": int(m.get("reports_sent", 0)),
+			"total": int(m.get("duration_months", 3)),
+		})
+	var subtitle := UiText.t("career.youth.scout.modal_sub", {
+		"nat": UiText.country(str(scout.get("nationality", ""))),
+		"exp": int(scout.get("experience", 1)),
+		"judg": int(scout.get("judgement", 1)),
+		"status": status_line,
+	})
 	var rows: Array = []
 	if m is Dictionary:
-		rows.append({"id": "recall", "label": "Recall scout", "ticket": ok_key, "enabled": true})
+		rows.append({"id": "recall", "label": UiText.t("career.actions.recall_scout"), "ticket": ok_key, "enabled": true})
 	else:
-		rows.append({"id": "assign", "label": "Send on assignment", "ticket": "FREE", "enabled": true})
+		rows.append({"id": "assign", "label": UiText.t("career.youth.scout.send_assign"), "ticket": UiText.t("career.youth.mission.free"), "enabled": true})
 	var rep_count := int(scout.get("reports_count", 0))
 	rows.append({
 		"id": "reports",
-		"label": "View reports (%d)" % rep_count,
-		"ticket": ok_key if rep_count > 0 else "EMPTY",
+		"label": UiText.t("career.youth.scout.view_reports", {"count": rep_count}),
+		"ticket": ok_key if rep_count > 0 else UiText.t("career.youth.scout.empty"),
 		"enabled": rep_count > 0,
 	})
-	rows.append({"id": "dismiss", "label": "Dismiss scout", "ticket": ok_key, "enabled": true})
-	rows.append({"id": "cancel", "label": "Cancel", "ticket": back_key, "enabled": true})
-	_scout_action_modal.setup(str(scout.get("name", "YOUTH SCOUT")), subtitle, rows)
+	rows.append({"id": "dismiss", "label": UiText.t("career.youth.scout.dismiss"), "ticket": ok_key, "enabled": true})
+	rows.append({"id": "cancel", "label": UiText.t("common.cancel"), "ticket": back_key, "enabled": true})
+	var s_name := str(scout.get("name", ""))
+	if s_name.is_empty():
+		s_name = UiText.t("career.youth.scout.fallback_name")
+	_scout_action_modal.setup(s_name, subtitle, rows)
 	_scout_action_modal.open()
 	state_changed.emit()
 
@@ -1069,7 +1114,10 @@ func _refresh_reports() -> void:
 		var poached := status == "poached"
 		var chips: Array = []
 		if poached:
-			chips.append("SIGNED BY %s" % str(rep.get("poached_by_club_name", "CLUB")).to_upper())
+			var poached_club := str(rep.get("poached_by_club_name", ""))
+			chips.append(UiText.t("career.youth.chip.signed_by", {
+				"club": UiText.ltr_isolate(UiText.upper(poached_club)) if not poached_club.is_empty() else UiText.t("career.youth.fallback_club"),
+			}))
 		var card := CareerPlayerCard.new()
 		card.custom_minimum_size.y = CARD_H
 		_rep_grid.add_child(card)
@@ -1129,21 +1177,22 @@ func _open_report_action_modal() -> void:
 	var gamepad: bool = nav != null and bool(nav.call("using_gamepad"))
 	var ok_key := "A" if gamepad else "ENTER"
 	var back_key := "B" if gamepad else "ESC"
-	var pos := CareerPlayerCard.position_code(
-		str(p.get("position", "")), str(p.get("position_group", "")))
-	var nat := str(p.get("nationality", ""))
-	var subtitle := ("%s · %s · %d y.o. · OVR %s · POT %s" % [
-		pos, nat, int(p.get("age", 0)),
-		str(p.get("ovr_text", "?")), str(p.get("pot_text", "?")),
-	]) if not nat.is_empty() else ("%s · %d y.o. · OVR %s · POT %s" % [
-		pos, int(p.get("age", 0)),
-		str(p.get("ovr_text", "?")), str(p.get("pot_text", "?")),
-	])
+	var pos := UiText.pos(CareerPlayerCard.position_code(
+		str(p.get("position", "")), str(p.get("position_group", ""))))
+	var nat_raw := str(p.get("nationality", ""))
+	var nat := UiText.country(nat_raw) if not nat_raw.is_empty() else ""
+	var subtitle := UiText.t("career.youth.modal_sub_nat", {
+		"pos": pos, "nat": nat, "age": int(p.get("age", 0)),
+		"ovr": str(p.get("ovr_text", "?")), "pot": str(p.get("pot_text", "?")),
+	}) if not nat.is_empty() else UiText.t("career.youth.modal_sub", {
+		"pos": pos, "age": int(p.get("age", 0)),
+		"ovr": str(p.get("ovr_text", "?")), "pot": str(p.get("pot_text", "?")),
+	})
 	var rows: Array = []
 	if poached:
 		rows.append({
 			"id": "reject",
-			"label": "Remove from report",
+			"label": UiText.t("career.youth.report.remove"),
 			"ticket": ok_key,
 			"enabled": true,
 		})
@@ -1152,26 +1201,32 @@ func _open_report_action_modal() -> void:
 		var full := int(academy_summary.get("count", 0)) >= CareerYouthAcademy.MAX_ACADEMY_PLAYERS
 		var budget_ok := CareerSquad.wage_fund_ok(career, "", CareerYouthAcademy.YOUTH_WEEKLY_WAGE)
 		var sign_enabled := not full and budget_ok
-		var sign_reason := "ACADEMY FULL" if full else ("" if budget_ok else "INSUFFICIENT BUDGET")
+		var sign_reason := UiText.t("career.youth.report.academy_full") if full \
+			else ("" if budget_ok else UiText.t("career.academy.reason.insufficient_budget"))
 		rows.append({
 			"id": "sign",
-			"label": "Sign to academy (€500/wk)",
+			"label": UiText.t("career.youth.report.sign", {
+				"wage": UiText.format_money(CareerYouthAcademy.YOUTH_WEEKLY_WAGE, true),
+			}),
 			"ticket": ok_key if sign_enabled else sign_reason,
 			"enabled": sign_enabled,
 		})
 		rows.append({
 			"id": "reject",
-			"label": "Reject",
+			"label": UiText.t("career.youth.report.reject"),
 			"ticket": ok_key,
 			"enabled": true,
 		})
 	rows.append({
 		"id": "cancel",
-		"label": "Cancel",
+		"label": UiText.t("common.cancel"),
 		"ticket": back_key,
 		"enabled": true,
 	})
-	_rep_action_modal.setup(str(p.get("name", "YOUTH PROSPECT")), subtitle, rows)
+	var p_name := str(p.get("name", ""))
+	if p_name.is_empty():
+		p_name = UiText.upper(UiText.t("career.player.youth_prospect"))
+	_rep_action_modal.setup(p_name, subtitle, rows)
 	_rep_action_modal.open()
 	state_changed.emit()
 
@@ -1244,9 +1299,9 @@ func _on_scout_action(action_id: String) -> void:
 				_scout_action_modal.close()
 			var res := CareerYouthScouting.recall(career, sid)
 			if not bool(res.get("ok", false)):
-				_set_status(str(res.get("error", "")), true)
+				_set_status(UiText.resolve_record(res, "error"), true)
 				return
-			_set_status("Youth scout recalled.", false)
+			_set_status(UiText.t("career.youth.status.recalled"), false)
 			_refresh_all(false)
 			focus_initial()
 			changed.emit()
@@ -1267,11 +1322,14 @@ func _on_scout_action(action_id: String) -> void:
 			var nav := _ui_nav()
 			var gp: bool = nav != null and bool(nav.call("using_gamepad"))
 			_confirm_armed = false
+			var s_name := str(scout.get("name", ""))
+			if s_name.is_empty():
+				s_name = UiText.t("career.youth.this_scout")
 			_confirm.open(
-				"Dismiss %s?\nExisting scout reports will remain available until they expire." % str(scout.get("name", "this scout")),
+				UiText.t("career.youth.dismiss_confirm", {"scout": UiText.ltr_isolate(s_name)}),
 				[
-					{"id": "confirm", "label": "DISMISS SCOUT", "key": "A" if gp else "ENTER"},
-					{"id": "cancel", "label": "CANCEL", "key": "B" if gp else "ESC"},
+					{"id": "confirm", "label": UiText.t("career.youth.dismiss_btn"), "key": "A" if gp else "ENTER"},
+					{"id": "cancel", "label": UiText.upper(UiText.t("common.cancel")), "key": "B" if gp else "ESC"},
 				])
 			if nav != null:
 				nav.push_modal(_confirm)
@@ -1283,10 +1341,11 @@ func _on_hire_selected(candidate_id: String) -> void:
 	_hire_modal.close()
 	var res := CareerYouthScouting.hire(career, candidate_id)
 	if not bool(res.get("ok", false)):
-		_set_status(str(res.get("error", "Cannot hire scout.")), true)
+		var err := UiText.resolve_record(res, "error")
+		_set_status(err if not err.is_empty() else UiText.t("career.youth.err.hire_failed"), true)
 		focus_initial()
 		return
-	_set_status("Youth scout hired.", false)
+	_set_status(UiText.t("career.youth.status.hired"), false)
 	_refresh_all(false)
 	focus_initial()
 	changed.emit()
@@ -1299,9 +1358,9 @@ func _on_confirm_action(id: String) -> void:
 	if id == "confirm" and not target_id.is_empty():
 		var res := CareerYouthScouting.dismiss(career, target_id)
 		if not bool(res.get("ok", false)):
-			_set_status(str(res.get("error", "")), true)
+			_set_status(UiText.resolve_record(res, "error"), true)
 		else:
-			_set_status("Youth scout dismissed.", false)
+			_set_status(UiText.t("career.youth.status.dismissed"), false)
 			_selected_slot = maxi(0, _selected_slot - 1)
 			_refresh_all(false)
 			changed.emit()
@@ -1327,9 +1386,10 @@ func _on_mission_confirmed(archetype: String, duration_months: int) -> void:
 	var res := CareerYouthScouting.assign_mission(career, catalog, _assign_scout_id,
 		_region_id, _country_id, archetype, duration_months)
 	if not bool(res.get("ok", false)):
-		_set_status(str(res.get("error", "Cannot start mission.")), true)
+		var err := UiText.resolve_record(res, "error")
+		_set_status(err if not err.is_empty() else UiText.t("career.youth.err.mission_failed"), true)
 		return
-	_set_status("Youth scout sent on %d-month assignment." % duration_months, false)
+	_set_status(UiText.t("career.youth.status.assigned", {"months": duration_months}), false)
 	_transition_mode("scouts", -1, func() -> void: changed.emit())
 
 
@@ -1341,9 +1401,12 @@ func _on_report_action(action_id: String) -> void:
 	if action_id == "sign":
 		var res := CareerYouthAcademy.sign_to_academy(career, catalog, _selected_player_id)
 		if not bool(res.get("ok", false)):
-			_set_status(str(res.get("error", "Cannot sign prospect.")), true)
+			var err := UiText.resolve_record(res, "error")
+			_set_status(err if not err.is_empty() else UiText.t("career.youth.err.sign_failed"), true)
 			return
-		_set_status("Prospect signed to the Youth Academy (€500/wk).", false)
+		_set_status(UiText.t("career.youth.status.signed", {
+			"wage": UiText.format_money(CareerYouthAcademy.YOUTH_WEEKLY_WAGE, true),
+		}), false)
 		_selected_player_id = ""
 		_refresh_all(false)
 		focus_initial()
@@ -1351,9 +1414,9 @@ func _on_report_action(action_id: String) -> void:
 	elif action_id == "reject":
 		var res := CareerYouthScouting.reject_report(career, _selected_player_id)
 		if not bool(res.get("ok", false)):
-			_set_status(str(res.get("error", "")), true)
+			_set_status(UiText.resolve_record(res, "error"), true)
 			return
-		_set_status("Removed from scout reports.", false)
+		_set_status(UiText.t("career.youth.status.removed"), false)
 		_selected_player_id = ""
 		_refresh_all(false)
 		focus_initial()
@@ -1579,14 +1642,18 @@ func _input(event: InputEvent) -> void:
 
 func _scout_filter_label() -> String:
 	if _scout_filter.is_empty():
-		return "SCOUT: ALL"
+		return UiText.t("career.youth.filter.all")
 	for s in _snapshot.get("scouts", []):
 		if s is Dictionary and str(s.get("id", "")) == _scout_filter:
-			return "SCOUT: %s" % str(s.get("name", "")).get_slice(" ", 0).to_upper()
+			return UiText.t("career.youth.filter.named", {
+				"scout": UiText.upper(str(s.get("name", "")).get_slice(" ", 0)),
+			})
 	for rep in _snapshot.get("reports", []):
 		if rep is Dictionary and str(rep.get("scout_id", "")) == _scout_filter:
-			return "SCOUT: %s" % str(rep.get("scout_name", "")).get_slice(" ", 0).to_upper()
-	return "SCOUT: FILTERED"
+			return UiText.t("career.youth.filter.named", {
+				"scout": UiText.upper(str(rep.get("scout_name", "")).get_slice(" ", 0)),
+			})
+	return UiText.t("career.youth.filter.filtered")
 
 
 func _find_report(pid: String) -> Dictionary:

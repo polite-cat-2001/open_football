@@ -27,6 +27,7 @@ var _player_id := ""
 var _candidate := 0
 var _free: Array = []
 var _error := ""
+var _error_record: Dictionary = {}
 
 var _card: Panel
 var _shirt_bg: Panel
@@ -57,6 +58,7 @@ func open(career: Career, catalog: TeamCatalog, payload: Dictionary) -> void:
 	_career = career
 	_catalog = catalog
 	_error = ""
+	_error_record = {}
 	var next_player := str(payload.get("player_id", ""))
 	if not next_player.is_empty():
 		_player_id = next_player
@@ -76,10 +78,20 @@ func close() -> void:
 func hints() -> Array:
 	var gamepad := _gamepad()
 	return [
-		{"keys": ["D-PAD"] if gamepad else ["←", "→"], "label": "number"},
-		{"keys": ["A"] if gamepad else ["ENTER"], "label": "confirm"},
-		{"keys": ["B"] if gamepad else ["ESC"], "label": "cancel"},
+		{"keys": ["D-PAD"] if gamepad else ["←", "→"], "label": UiText.t("career.shirt.hint.number")},
+		{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.confirm")},
+		{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.cancel")},
 	]
+
+
+func _apply_locale() -> void:
+	if _kicker != null:
+		_kicker.text = UiText.t("career.squad.crumb.number")
+	if _note_a != null:
+		_note_a.text = UiText.t("career.shirt.note_free")
+	if not _error_record.is_empty():
+		_error = UiText.resolve_record(_error_record, "error")
+	_refresh()
 
 
 func focus_initial() -> void:
@@ -160,14 +172,14 @@ func _build() -> void:
 	_card.add_child(_number)
 
 	_kicker = _make_label("Kicker", UiTheme.inter(600), 15, UiTokens.INK_2)
-	_kicker.text = "SHIRT NUMBER"
+	_kicker.text = UiText.t("career.squad.crumb.number")
 	_card.add_child(_kicker)
 	_name = _make_label("Name", UiTheme.barlow(700), 46, UiTokens.INK)
 	_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_name.max_lines_visible = 2
 	_card.add_child(_name)
 	_note_a = _make_label("NoteFree", UiTheme.inter(500), 16, UiTokens.INK_2)
-	_note_a.text = "Free numbers 1–99 · taken numbers are skipped"
+	_note_a.text = UiText.t("career.shirt.note_free")
 	_note_a.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_card.add_child(_note_a)
 	_note_b = _make_label("NoteCurrent", UiTheme.inter(500), 16, UiTokens.INK_2)
@@ -198,9 +210,11 @@ func _refresh() -> void:
 		return
 	_number.text = str(_candidate) if _candidate > 0 else "—"
 	_number.add_theme_color_override(&"font_color", UiTokens.RAIL)
-	_name.text = str(_player.get("name", "")).to_upper()
+	_name.text = UiText.upper(str(_player.get("name", "")))
 	var current := _current_number()
-	_note_b.text = "Current number: %s" % (str(current) if current > 0 else "—")
+	_note_b.text = UiText.t("career.shirt.note_current", {
+		"number": str(current) if current > 0 else "—",
+	})
 	_error_label.text = _error
 	_error_label.visible = not _error.is_empty()
 	_shirt.set_kit(_club_kit())
@@ -223,6 +237,7 @@ func _cycle(delta: int) -> void:
 	var index := maxi(0, _free.find(_candidate))
 	_candidate = int(_free[posmod(index + delta, _free.size())])
 	_error = ""
+	_error_record = {}
 	_refresh()
 
 
@@ -232,10 +247,12 @@ func _confirm() -> void:
 	var result := CareerSquadActions.set_shirt_number(_career, _player_id, _candidate,
 		_catalog)
 	if not bool(result.get("ok", false)):
-		_error = str(result.get("error", ""))
+		_error_record = result
+		_error = UiText.resolve_record(result, "error")
 		_refresh()
 		return
 	_error = ""
+	_error_record = {}
 	changed.emit()
 	closed.emit()
 

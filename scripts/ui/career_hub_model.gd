@@ -17,6 +17,27 @@ const MONTHS := ["JAN", "FEB", "MAR", "APR", "MAY", "JUN",
 	"JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 
 
+static func tab_labels() -> Array[String]:
+	return [
+		UiText.t("career.hub.tab.centre"),
+		UiText.t("career.hub.tab.squad"),
+		UiText.t("career.hub.tab.transfers"),
+		UiText.t("career.hub.tab.office"),
+		UiText.t("career.hub.tab.season"),
+	]
+
+
+static func overview_section_label(sec_id: String) -> String:
+	match sec_id:
+		"TABLE": return UiText.t("career.hub.overview.table")
+		"SCORERS": return UiText.t("career.hub.overview.scorers")
+		"FIXTURES": return UiText.t("career.hub.overview.fixtures")
+		"TOP TRANSFERS": return UiText.t("career.hub.overview.top_transfers")
+		"NEW TRANSFERS": return UiText.t("career.hub.overview.new_transfers")
+		"UNEMPLOYED": return UiText.t("career.hub.free_agent")
+	return sec_id
+
+
 static func next_tile(snapshot: Dictionary, display_date := "", track_start := "") -> Dictionary:
 	var club: Dictionary = snapshot.get("club", {})
 	var season: Dictionary = snapshot.get("season", {})
@@ -29,12 +50,12 @@ static func next_tile(snapshot: Dictionary, display_date := "", track_start := "
 		var u_count := maxi(14, days_between(u_start, next_win) + 4) if simulating else 7
 		return {
 			"match_day": false,
-			"eyebrow": "SIMULATING" if simulating else "FREE AGENT",
-			"title": "STOP" if simulating else "SIMULATE",
+			"eyebrow": UiText.t("career.hub.next.simulating") if simulating else UiText.t("career.hub.free_agent"),
+			"title": UiText.t("career.hub.next.stop") if simulating else UiText.t("career.hub.next.simulate"),
 			"month": month_label(today),
 			"home_name": "", "away_name": "",
 			"home_logo": "", "away_logo": "", "opponent_logo": "",
-			"meta": "FREE AGENT · NEXT OFFERS %s" % short_date(next_win),
+			"meta": UiText.t("career.hub.next.free_agent_meta", {"date": short_date(next_win)}),
 			"form": [],
 			"days": week_strip(u_start, next_win, u_count, today),
 			"day_offset": u_offset,
@@ -61,12 +82,12 @@ static func next_tile(snapshot: Dictionary, display_date := "", track_start := "
 				count = maxi(14, days_between(start, season_end) + 4)
 			return {
 				"match_day": false,
-				"eyebrow": "SIMULATING" if simulating else "OFF-SEASON",
-				"title": "STOP" if simulating else "SIMULATE",
+				"eyebrow": UiText.t("career.hub.next.simulating") if simulating else UiText.t("career.hub.next.off_season"),
+				"title": UiText.t("career.hub.next.stop") if simulating else UiText.t("career.hub.next.simulate"),
 				"month": month_label(today),
 				"home_name": "", "away_name": "",
 				"home_logo": "", "away_logo": "", "opponent_logo": "",
-				"meta": "SEASON END · %s" % short_date(season_end),
+				"meta": UiText.t("career.hub.next.season_end_meta", {"date": short_date(season_end)}),
 				"form": [],
 				"days": week_strip(start, season_end, count, today),
 				"day_offset": offset,
@@ -74,17 +95,19 @@ static func next_tile(snapshot: Dictionary, display_date := "", track_start := "
 				"season_complete": false,
 				"transition": true,
 			}
-		var meta := "SEASON COMPLETE"
+		var meta := UiText.t("career.hub.next.season_complete")
 		if not own.is_empty():
-			meta = "%d%s · %d PTS · %d PLAYED" % [
-				int(own.get("position", 0)), _ordinal(int(own.get("position", 0))),
-				int(own.get("points", 0)), int(own.get("played", 0)),
-			]
+			var pos_val := int(own.get("position", 0))
+			meta = UiText.t("career.hub.next.season_complete_meta", {
+				"pos": "%d%s" % [pos_val, _ordinal(pos_val)],
+				"points": int(own.get("points", 0)),
+				"played": int(own.get("played", 0)),
+			})
 		return {
 			"match_day": false,
-			"eyebrow": "SEASON",
-			"title": "SEASON COMPLETE",
-			"season_title": "START NEW SEASON",
+			"eyebrow": UiText.t("career.hub.tab.season"),
+			"title": UiText.t("career.hub.next.season_complete"),
+			"season_title": UiText.t("career.hub.next.start_new_season"),
 			"month": month_label(today),
 			"home_name": "", "away_name": "",
 			"home_logo": "", "away_logo": "", "opponent_logo": "",
@@ -112,18 +135,22 @@ static func next_tile(snapshot: Dictionary, display_date := "", track_start := "
 		days = week_strip(today, match_date, 7, today)
 	return {
 		"match_day": today >= match_date,
-		"eyebrow": "SIMULATING" if simulating else ("MATCH" if today >= match_date else "CALENDAR"),
-		"title": "STOP" if simulating else ("MATCH DAY" if today >= match_date else "SIMULATE"),
+		"eyebrow": UiText.t("career.hub.next.simulating") if simulating else (
+			UiText.t("career.hub.next.match") if today >= match_date else UiText.t("career.hub.next.calendar")),
+		"title": UiText.t("career.hub.next.stop") if simulating else (
+			UiText.t("career.hub.next.match_day") if today >= match_date else UiText.t("career.hub.next.simulate")),
 		"month": month_label(today),
 		"home_name": club_name if home else opponent_name,
 		"away_name": opponent_name if home else club_name,
 		"home_logo": _club_logo(club) if home else _club_logo(opponent),
 		"away_logo": _club_logo(opponent) if home else _club_logo(club),
 		"opponent_logo": _club_logo(opponent),
-		"meta": "%s · %s · ROUND %d · %s" % [
-			season_label(today), str(club.get("league_name", "")).to_upper(),
-			int(next.get("round", 0)), "HOME" if home else "AWAY",
-		],
+		"meta": UiText.t("career.hub.next.match_meta", {
+			"season": season_label(today),
+			"competition": UiText.ltr_isolate(UiText.upper(str(club.get("league_name", "")))),
+			"round": int(next.get("round", 0)),
+			"venue": UiText.t("common.home") if home else UiText.t("common.away"),
+		}),
 		"form": season.get("form", []),
 		"days": days,
 		"day_offset": day_offset,
@@ -135,8 +162,8 @@ static func next_tile(snapshot: Dictionary, display_date := "", track_start := "
 static func table_tile(snapshot: Dictionary, scorers: Array = []) -> Dictionary:
 	if bool(snapshot.get("unemployed", false)):
 		return {
-			"title": "FREE AGENT",
-			"competition": "UNEMPLOYED · BROWSE JOBS",
+			"title": UiText.t("career.hub.free_agent"),
+			"competition": UiText.t("career.hub.unemployed_browse"),
 			"round": 0,
 			"rows": [],
 			"sections": [],
@@ -244,13 +271,15 @@ static func season_label(date: String) -> String:
 static func month_label(date: String) -> String:
 	if date.length() < 7:
 		return date
-	return "%s %s" % [MONTHS[int(date.substr(5, 2)) - 1], date.substr(0, 4)]
+	var m := int(date.substr(5, 2))
+	return "%s %s" % [UiText.upper(UiText.format_month(m, true)), date.substr(0, 4)]
 
 
 static func short_date(date: String) -> String:
 	if date.length() < 10:
 		return date
-	return "%d %s" % [int(date.substr(8, 2)), MONTHS[int(date.substr(5, 2)) - 1]]
+	var m := int(date.substr(5, 2))
+	return "%d %s" % [int(date.substr(8, 2)), UiText.upper(UiText.format_month(m, true))]
 
 
 static func weekday(date: String) -> String:
@@ -258,7 +287,7 @@ static func weekday(date: String) -> String:
 		return ""
 	var unix := Time.get_unix_time_from_datetime_string(date + "T00:00:00")
 	var parts := Time.get_datetime_dict_from_unix_time(int(unix))
-	return WEEKDAYS[int(parts.get("weekday", 0))]
+	return UiText.upper(UiText.format_weekday(int(parts.get("weekday", 0)), true))
 
 
 static func _int(value, fallback: int) -> int:

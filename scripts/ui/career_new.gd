@@ -55,9 +55,11 @@ var _ranking_index := 0
 var _cta: BentoTile
 var _step_animating := false
 var _recap_panel: Panel
+var _recap_eyebrow: Label
 var _recap_crest: TextureRect
 var _recap_name: Label
 var _recap_meta: Label
+var _recap_labels: Array = []
 var _recap_values: Array = []
 
 var _rows: Array = []
@@ -84,12 +86,45 @@ func _ready() -> void:
 	UiNav.confirmed.connect(_on_nav_confirmed)
 	UiNav.cancelled.connect(_on_nav_cancelled)
 	UiNav.device_changed.connect(_on_device_changed)
+	var loc := get_node_or_null("/root/UiLocale")
+	if loc != null and not loc.locale_changed.is_connected(_apply_locale):
+		loc.locale_changed.connect(_apply_locale)
 	_layout()
 	get_viewport().size_changed.connect(_layout)
 	theme_changed.connect(_layout)
 	resized.connect(_layout)
 	_load_countries()
 	call_deferred("_focus_initial")
+
+
+func _exit_tree() -> void:
+	var loc := get_node_or_null("/root/UiLocale")
+	if loc != null and loc.locale_changed.is_connected(_apply_locale):
+		loc.locale_changed.disconnect(_apply_locale)
+
+
+func _apply_locale(_lang_id := "") -> void:
+	if _tab_club != null:
+		_tab_club.text = UiText.t("career.new.tab.club")
+	if _tab_manager != null:
+		_tab_manager.text = UiText.t("career.new.tab.manager")
+	if _name_row != null:
+		_name_row.field_title = UiText.t("career.new.manager_name")
+		_name_row.field_hint = UiText.t("career.new.enter_to_type")
+		_name_row.set_value(_manager_name)
+	if _recap_eyebrow != null:
+		_recap_eyebrow.text = UiText.t("career.new.your_club")
+	var recap_keys := [
+		"career.new.stat.squad", "career.new.stat.avg_ovr",
+		"career.new.stat.value", "career.new.stat.seed",
+	]
+	for i in range(mini(_recap_labels.size(), recap_keys.size())):
+		(_recap_labels[i] as Label).text = UiText.t(recap_keys[i])
+	hints.setup(_gamepad_hints() if UiNav.using_gamepad() else _keyboard_hints())
+	_refresh_step_tabs()
+	_refresh_club_view()
+	if _info != null and _info.has_method("_apply_locale"):
+		_info.call("_apply_locale")
 
 
 func _build_header() -> void:
@@ -106,8 +141,8 @@ func _build_header() -> void:
 	box.shadow_offset = Vector2(0.0, 18.0)
 	_header_bg.add_theme_stylebox_override(&"panel", box)
 	header.add_child(_header_bg)
-	_tab_club = _header_label("CLUB")
-	_tab_manager = _header_label("MANAGER")
+	_tab_club = _header_label(UiText.t("career.new.tab.club"))
+	_tab_manager = _header_label(UiText.t("career.new.tab.manager"))
 	header.add_child(_tab_club)
 	header.add_child(_tab_manager)
 	_tab_mark = ColorRect.new()
@@ -148,9 +183,9 @@ func _build_manager_step() -> void:
 	_name_row = UiFormRow.new()
 	_name_row.name = "NameRow"
 	_name_row.opaque = true
-	_name_row.field_title = "MANAGER NAME"
+	_name_row.field_title = UiText.t("career.new.manager_name")
 	_name_row.field_value = ""
-	_name_row.field_hint = "Press Enter to type"
+	_name_row.field_hint = UiText.t("career.new.enter_to_type")
 	_name_row.custom_minimum_size.y = 96.0
 	_name_row.pressed.connect(_open_name)
 	_step_manager.add_child(_name_row)
@@ -170,8 +205,8 @@ func _build_manager_step() -> void:
 
 	_cta = BentoTile.new()
 	_cta.name = "StartTile"
-	_cta.title = "START CAREER"
-	_cta.subtitle = "Enter a name and pick a nationality"
+	_cta.title = UiText.t("career.new.start_career")
+	_cta.subtitle = UiText.t("career.new.cta_pending")
 	_cta.meta = ""
 	_cta.glyph_name = "play"
 	_cta.pressed.connect(_create_career)
@@ -186,12 +221,12 @@ func _build_manager_step() -> void:
 	recap.position = Vector2(16, 16)
 	recap.size = Vector2(318, 300)
 	_recap_panel.add_child(recap)
-	var eyebrow := Label.new()
-	eyebrow.text = "YOUR CLUB"
-	eyebrow.add_theme_font_override(&"font", UiTheme.inter(600))
-	eyebrow.add_theme_font_size_override(&"font_size", 15)
-	eyebrow.add_theme_color_override(&"font_color", UiTokens.INK_2)
-	recap.add_child(eyebrow)
+	_recap_eyebrow = Label.new()
+	_recap_eyebrow.text = UiText.t("career.new.your_club")
+	_recap_eyebrow.add_theme_font_override(&"font", UiTheme.inter(600))
+	_recap_eyebrow.add_theme_font_size_override(&"font_size", 15)
+	_recap_eyebrow.add_theme_color_override(&"font_color", UiTokens.INK_2)
+	recap.add_child(_recap_eyebrow)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override(&"separation", 12)
 	recap.add_child(head)
@@ -219,7 +254,7 @@ func _build_manager_step() -> void:
 	stats.add_theme_constant_override(&"h_separation", 8)
 	stats.add_theme_constant_override(&"v_separation", 8)
 	recap.add_child(stats)
-	for title in ["SQUAD", "AVERAGE OVR", "VALUE", "SEED"]:
+	for key in ["career.new.stat.squad", "career.new.stat.avg_ovr", "career.new.stat.value", "career.new.stat.seed"]:
 		var cell := Panel.new()
 		cell.custom_minimum_size = Vector2(150, 64)
 		var style := StyleBoxFlat.new()
@@ -230,11 +265,12 @@ func _build_manager_step() -> void:
 		inner.size = Vector2(130, 52)
 		cell.add_child(inner)
 		var label := Label.new()
-		label.text = title
+		label.text = UiText.t(key)
 		label.add_theme_font_override(&"font", UiTheme.inter(600))
 		label.add_theme_font_size_override(&"font_size", 13)
 		label.add_theme_color_override(&"font_color", UiTokens.INK_2)
 		inner.add_child(label)
+		_recap_labels.append(label)
 		var value := Label.new()
 		value.add_theme_font_override(&"font", UiTheme.barlow(700))
 		value.add_theme_font_size_override(&"font_size", 22)
@@ -331,7 +367,7 @@ func current_step() -> String:
 func _load_countries() -> void:
 	_countries = _catalog.countries()
 	if _countries.is_empty():
-		hints.set_status("Career database has no countries.", true)
+		hints.set_status(UiText.t("career.new.err.no_countries"), true)
 		return
 	_country_index = 0
 	_select_country(0)
@@ -439,8 +475,8 @@ func _refresh_recap() -> void:
 	var team := _catalog.team_by_id(int(club.get("id", 0)))
 	_recap_crest.texture = UiAssets.usable_texture(UiAssets.team_logo(team))
 	_recap_name.text = str(club.get("name", ""))
-	_recap_meta.text = "%s · %s" % [str(club.get("league_name", "")),
-		str(club.get("country_name", ""))]
+	_recap_meta.text = "%s · %s" % [UiText.ltr_isolate(str(club.get("league_name", ""))),
+		UiText.country(str(club.get("country_name", "")))]
 	var overalls: Array = []
 	var total_value := 0
 	for player in _squad:
@@ -452,7 +488,7 @@ func _refresh_recap() -> void:
 	_recap_values[0].text = str(_squad.size())
 	_recap_values[1].text = "%.1f" % average
 	_recap_values[2].text = _format_value(total_value)
-	_recap_values[3].text = "RANDOM" if fixed_seed < 0 else str(fixed_seed)
+	_recap_values[3].text = UiText.t("career.new.seed_random") if fixed_seed < 0 else str(fixed_seed)
 	_refresh_nationality()
 
 
@@ -461,7 +497,8 @@ func _refresh_nationality() -> void:
 		return
 	_nationality_index = posmod(_nationality_index, _countries.size())
 	var country: Dictionary = _countries[_nationality_index]
-	_nat_row.set_content(str(country.get("name", "")), "MANAGER NATIONALITY", "", "", "")
+	_nat_row.set_content(UiText.country(str(country.get("name", ""))),
+		UiText.t("career.new.manager_nationality"), "", "", "")
 	_nat_row.set_lead(UiAssets.country_flag(country))
 	if _nat_prev != null:
 		_nat_prev.visible = _countries.size() > 1
@@ -477,10 +514,12 @@ func _refresh_options() -> void:
 	_ranking_row.visible = uefa
 	if not uefa:
 		return
-	_europe_row.set_content(EUROPE_LABELS[EUROPE_MODES[_europe_index]],
-		"EUROPEAN CUPS", "", "", "")
-	_ranking_row.set_content(COUNTRY_LABELS[COUNTRY_MODES[_ranking_index]],
-		"COUNTRY RANKING", "", "", "")
+	var eur_mode := str(EUROPE_MODES[_europe_index])
+	var rank_mode := str(COUNTRY_MODES[_ranking_index])
+	_europe_row.set_content(UiText.t("career.new.europe." + eur_mode),
+		UiText.t("career.new.european_cups"), "", "", "")
+	_ranking_row.set_content(UiText.t("career.new.ranking." + rank_mode),
+		UiText.t("career.new.country_ranking"), "", "", "")
 
 
 func _country_is_uefa() -> bool:
@@ -502,8 +541,8 @@ func _cycle_ranking(delta: int) -> void:
 func _refresh_cta() -> void:
 	var ready := _can_create()
 	_cta.set_copy(
-		"START CAREER",
-		"Name and nationality set" if ready else "Enter a name and pick a nationality",
+		UiText.t("career.new.start_career"),
+		UiText.t("career.new.cta_ready") if ready else UiText.t("career.new.cta_pending"),
 		"",
 		""
 	)
@@ -731,7 +770,7 @@ func _on_device_changed(_gamepad: bool) -> void:
 
 func _open_name() -> void:
 	osk.apply_on_confirm = true
-	osk.open("MANAGER NAME", _manager_name, NAME_MAX, NetworkValidation.NAME_CHARS,
+	osk.open(UiText.t("career.new.manager_name"), _manager_name, NAME_MAX, NetworkValidation.NAME_CHARS,
 		UiTokens.OSK_ROWS_CAREER)
 
 
@@ -754,13 +793,13 @@ func _create_career() -> void:
 	if _creating or UiTransition.is_busy():
 		return
 	if not _can_create():
-		hints.set_status("Enter a manager name first.", true)
+		hints.set_status(UiText.t("career.new.err.enter_name"), true)
 		return
 	if _clubs.is_empty():
-		hints.set_status("Pick a club first.", true)
+		hints.set_status(UiText.t("career.new.err.pick_club"), true)
 		return
 	_creating = true
-	hints.set_status("Creating career...", false)
+	hints.set_status(UiText.t("career.new.status.creating"), false)
 	var club_id := int(_clubs[_club_index].get("id", 0))
 	var nationality_id := int(_countries[_nationality_index].get("id", 0))
 	var europe_mode := "none"
@@ -806,43 +845,37 @@ func _create_career() -> void:
 func _keyboard_hints() -> Array:
 	if _step == "club":
 		return [
-			{"keys": ["UP", "DOWN"], "label": "move"},
-			{"keys": ["LEFT", "RIGHT"], "label": "change"},
-			{"keys": ["ENTER"], "label": "select club"},
-			{"keys": ["ESC"], "label": "back"},
+			{"keys": ["UP", "DOWN"], "label": UiText.t("hints.move")},
+			{"keys": ["LEFT", "RIGHT"], "label": UiText.t("hints.change")},
+			{"keys": ["ENTER"], "label": UiText.t("career.new.hint.select_club")},
+			{"keys": ["ESC"], "label": UiText.t("hints.back")},
 		]
 	return [
-		{"keys": ["UP", "DOWN"], "label": "move"},
-		{"keys": ["LEFT", "RIGHT"], "label": "change"},
-		{"keys": ["ENTER"], "label": "select"},
-		{"keys": ["ESC"], "label": "back"},
+		{"keys": ["UP", "DOWN"], "label": UiText.t("hints.move")},
+		{"keys": ["LEFT", "RIGHT"], "label": UiText.t("hints.change")},
+		{"keys": ["ENTER"], "label": UiText.t("hints.select")},
+		{"keys": ["ESC"], "label": UiText.t("hints.back")},
 	]
 
 
 func _gamepad_hints() -> Array:
 	if _step == "club":
 		return [
-			{"keys": ["D-PAD"], "label": "move"},
-			{"keys": ["LEFT", "RIGHT"], "label": "change"},
-			{"keys": ["A"], "label": "select club"},
-			{"keys": ["B"], "label": "back"},
+			{"keys": ["D-PAD"], "label": UiText.t("hints.move")},
+			{"keys": ["LEFT", "RIGHT"], "label": UiText.t("hints.change")},
+			{"keys": ["A"], "label": UiText.t("career.new.hint.select_club")},
+			{"keys": ["B"], "label": UiText.t("hints.back")},
 		]
 	return [
-		{"keys": ["D-PAD"], "label": "move"},
-		{"keys": ["LEFT", "RIGHT"], "label": "change"},
-		{"keys": ["A"], "label": "select"},
-		{"keys": ["B"], "label": "back"},
+		{"keys": ["D-PAD"], "label": UiText.t("hints.move")},
+		{"keys": ["LEFT", "RIGHT"], "label": UiText.t("hints.change")},
+		{"keys": ["A"], "label": UiText.t("hints.select")},
+		{"keys": ["B"], "label": UiText.t("hints.back")},
 	]
 
 
 static func _format_value(value: int) -> String:
-	if value >= 1000000000:
-		return "€%.2fB" % (float(value) / 1000000000.0)
-	if value >= 1000000:
-		return "€%.1fM" % (float(value) / 1000000.0)
-	if value >= 1000:
-		return "€%.0fK" % (float(value) / 1000.0)
-	return "€%d" % value
+	return UiText.format_money(value)
 
 
 static func _thousands(value: int) -> String:

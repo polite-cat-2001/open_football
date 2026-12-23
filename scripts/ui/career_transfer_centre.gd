@@ -21,17 +21,31 @@ signal state_changed
 signal scout_requested(player_id: String, scout_id: String)
 
 const TABS := [
-	{"id": "shortlist", "label": "SHORTLIST"},
-	{"id": "sent", "label": "SENT"},
-	{"id": "received", "label": "RECEIVED"},
-	{"id": "listed", "label": "LISTED"},
+	{"id": "shortlist", "label_key": "career.transfer.centre.tab.shortlist"},
+	{"id": "sent", "label_key": "career.transfer.centre.tab.sent"},
+	{"id": "received", "label_key": "career.transfer.centre.tab.received"},
+	{"id": "listed", "label_key": "career.transfer.centre.tab.listed"},
 ]
 const EMPTY := {
-	"shortlist": ["SHORTLIST", "Nothing on the shortlist yet. Open a player from search and add him."],
-	"sent": ["SENT OFFERS", "No offers have been sent yet."],
-	"received": ["RECEIVED OFFERS", "No offers have been received yet."],
-	"listed": ["LISTED FOR TRANSFER", "Nobody is on the transfer list. Open a player's card to set a status."],
+	"shortlist": ["career.transfer.centre.empty.shortlist.title",
+		"career.transfer.centre.empty.shortlist.body"],
+	"sent": ["career.transfer.centre.empty.sent.title",
+		"career.transfer.centre.empty.sent.body"],
+	"received": ["career.transfer.centre.empty.received.title",
+		"career.transfer.centre.empty.received.body"],
+	"listed": ["career.transfer.centre.empty.listed.title",
+		"career.transfer.centre.empty.listed.body"],
 }
+const OFFER_HEAD_KEYS := [
+	"career.transfer.centre.col.status", "", "career.transfer.centre.col.kind",
+	"career.transfer.centre.col.player", "career.transfer.centre.col.pos",
+	"career.transfer.centre.col.date",
+]
+const LISTED_HEAD_KEYS := [
+	"", "career.transfer.centre.col.kind", "career.transfer.centre.col.pos",
+	"career.transfer.centre.col.player", "career.transfer.centre.col.age",
+	"career.transfer.centre.col.date",
+]
 const TABS_H := 52.0
 const GAP := 8.0
 const PAD := 16.0
@@ -112,11 +126,12 @@ class Detail extends ScrollContainer:
 			_box.remove_child(child)
 			child.queue_free()
 		if _row.is_empty():
-			_box.add_child(_label("Pick an offer in the list.", UiTheme.inter(500), 16,
-				UiTokens.INK_2))
+			_box.add_child(_label(UiText.t("career.transfer.centre.detail.pick_offer"),
+				UiTheme.inter(500), 16, UiTokens.INK_2))
 			return
 		var title := Label.new()
-		title.text = "SENT OFFERS" if _mode == "sent" else "TRANSFER OFFERS"
+		title.text = UiText.t("career.transfer.centre.detail.sent_title" if _mode == "sent" \
+			else "career.transfer.centre.detail.received_title")
 		title.add_theme_font_override(&"font", UiTheme.barlow(800))
 		title.add_theme_font_size_override(&"font_size", 20)
 		title.add_theme_color_override(&"font_color", UiTokens.INK)
@@ -171,22 +186,23 @@ class Detail extends ScrollContainer:
 		info.size_flags_vertical = Control.SIZE_SHRINK_END
 		info.add_theme_constant_override(&"separation", 4)
 		head.add_child(info)
-		var name := _label(str(player.get("name", "")).to_upper(), UiTheme.barlow(700),
+		var name := _label(UiText.upper(str(player.get("name", ""))), UiTheme.barlow(700),
 			30, UiTokens.INK, true)
 		name.max_lines_visible = 2
 		name.clip_text = false
 		info.add_child(name)
 		var facts: Array[String] = []
-		facts.append(CareerPlayerCard.position_code(str(player.get("position", "")),
-			str(player.get("position_group", ""))))
-		facts.append("AGE %s" % CareerPlayerCard.age_value(player))
+		facts.append(UiText.pos(CareerPlayerCard.position_code(str(player.get("position", "")),
+			str(player.get("position_group", "")))))
+		facts.append(UiText.t("career.transfer.age_value", {"age": CareerPlayerCard.age_value(player)}))
 		var height := int(player.get("height", 0))
-		facts.append("%d CM" % height if height > 0 else "— CM")
+		facts.append(UiText.t("career.transfer.height_cm",
+			{"cm": str(height) if height > 0 else "—"}))
 		var citizenship = player.get("citizenship")
 		if citizenship is Array and not (citizenship as Array).is_empty():
 			var names: Array[String] = []
 			for entry in citizenship:
-				names.append(str(entry))
+				names.append(UiText.country(str(entry)))
 			facts.append(", ".join(names))
 		info.add_child(_label(" · ".join(facts), UiTheme.inter(500), 15, UiTokens.INK_2))
 		var rating := VBoxContainer.new()
@@ -200,7 +216,7 @@ class Detail extends ScrollContainer:
 		overall.add_theme_font_size_override(&"font_size", 40)
 		overall.add_theme_color_override(&"font_color", UiTokens.INK)
 		rating.add_child(overall)
-		var caption := _label("OVR", UiTheme.inter(600), 15, UiTokens.INK_2)
+		var caption := _label(UiText.t("plan.ovr"), UiTheme.inter(600), 15, UiTokens.INK_2)
 		caption.clip_text = false
 		caption.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -213,12 +229,12 @@ class Detail extends ScrollContainer:
 		var values := HBoxContainer.new()
 		values.add_theme_constant_override(&"separation", 10)
 		var scouted := bool(player.get("scouted", false))
-		values.add_child(_value_block("MARKET VALUE",
-			CareerPlayerPane.money(int(player.get("market_value", 0))) if scouted else "—"))
-		values.add_child(_value_block("WEEKLY WAGE",
-			CareerPlayerPane.money(int(player.get("weekly_wage", 0))) if scouted else "—"))
-		values.add_child(_value_block("RELEASE CLAUSE",
-			CareerPlayerPane.money(int(player.get("release_clause", 0)))))
+		values.add_child(_value_block(UiText.t("plan.finance.market_value"),
+			UiText.format_money(int(player.get("market_value", 0))) if scouted else "—"))
+		values.add_child(_value_block(UiText.t("career.transfer.weekly_wage"),
+			UiText.format_money(int(player.get("weekly_wage", 0))) if scouted else "—"))
+		values.add_child(_value_block(UiText.t("plan.finance.release_clause"),
+			UiText.format_money(int(player.get("release_clause", 0)))))
 		return values
 
 
@@ -254,41 +270,51 @@ class Detail extends ScrollContainer:
 		var offer := _data()
 		var status := str(offer.get("status", ""))
 		if _mode == "received":
-			var club := str(_row.get("club_name", ""))
-			var intro := "New offer from %s." % club if bool(_row.get("unread", false)) \
-				else str(offer.get("message", "Offer from %s." % club))
+			var club := UiText.ltr_isolate(str(_row.get("club_name", "")))
+			var intro := UiText.t("career.transfer.centre.note.new_offer_from", {"club": club}) \
+				if bool(_row.get("unread", false)) \
+				else UiText.resolve_record(offer, "message")
 			if intro.is_empty():
-				intro = "Offer from %s." % club
+				intro = UiText.t("career.transfer.centre.note.offer_from", {"club": club})
 			var expires = offer.get("expires_at")
 			if expires != null and not str(expires).is_empty():
-				intro += " Answer by %s." % CareerHubModel.short_date(str(expires))
+				intro = UiText.t("career.transfer.centre.note.answer_by", {
+					"intro": intro,
+					"date": CareerTransferCentre.short_date(str(expires)),
+				})
 			return intro
 		match status:
 			"pending":
-				var text := "The club has not answered yet."
 				var due = offer.get("due")
 				if due != null and not str(due).is_empty():
-					text += " Answer by %s." % CareerHubModel.short_date(str(due))
-				return text
+					return UiText.t("career.transfer.centre.note.club_not_answered_due", {
+						"date": CareerTransferCentre.short_date(str(due)),
+					})
+				return UiText.t("career.transfer.centre.note.club_not_answered")
 			"counter":
-				return str(offer.get("message", "The club proposes new terms."))
+				var msg := UiText.resolve_record(offer, "message")
+				return msg if not msg.is_empty() else UiText.t("career.transfers.offer.counter")
 			"accepted":
 				if bool(offer.get("signed", false)):
 					var execute_on = offer.get("execute_on")
 					if execute_on != null and not str(execute_on).is_empty():
-						return "Transfer completed. The player joins on %s." \
-							% CareerHubModel.short_date(str(execute_on))
-					return "Transfer completed."
-				return str(offer.get("message", "The club accepted the offer."))
+						return UiText.t("career.transfer.centre.note.transfer_completed_joins", {
+							"date": CareerTransferCentre.short_date(str(execute_on)),
+						})
+					return UiText.t("career.transfer.centre.note.transfer_completed")
+				var accepted_msg := UiText.resolve_record(offer, "message")
+				return accepted_msg if not accepted_msg.is_empty() \
+					else UiText.t("career.transfers.offer.accepted")
 			"refused":
 				var retry = offer.get("retry_after")
 				if retry != null and not str(retry).is_empty():
-					return "The club rejected the offer. You can try again after %s." \
-						% CareerHubModel.short_date(str(retry))
-				return "The club rejected the offer."
+					return UiText.t("career.transfer.centre.note.club_rejected_retry", {
+						"date": CareerTransferCentre.short_date(str(retry)),
+					})
+				return UiText.t("career.transfer.centre.note.club_rejected")
 			"withdrawn":
-				return "The offer has been withdrawn."
-		return str(offer.get("message", ""))
+				return UiText.t("career.transfer.centre.note.withdrawn")
+		return UiText.resolve_record(offer, "message")
 
 
 	func _note_box() -> PanelContainer:
@@ -318,10 +344,11 @@ class Detail extends ScrollContainer:
 		head.add_theme_constant_override(&"separation", 10)
 		table.add_child(head)
 		head.add_child(_column_header("", 46.0))
-		head.add_child(_column_header("TO" if _mode == "sent" else "FROM", 0.0, 1.0))
-		head.add_child(_column_header("OFFER", 0.0, 1.1))
-		head.add_child(_column_header("NEGOTIATION STATUS", 0.0, 1.1))
-		head.add_child(_column_header("OFFER TYPE", 0.0, 0.9))
+		head.add_child(_column_header(UiText.t("career.transfer.centre.col.to" if _mode == "sent" \
+			else "career.transfer.centre.col.from"), 0.0, 1.0))
+		head.add_child(_column_header(UiText.t("career.transfer.centre.col.offer"), 0.0, 1.1))
+		head.add_child(_column_header(UiText.t("career.transfer.centre.col.nego_status"), 0.0, 1.1))
+		head.add_child(_column_header(UiText.t("career.transfer.centre.col.offer_type"), 0.0, 0.9))
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override(&"separation", 10)
 		table.add_child(row)
@@ -339,7 +366,7 @@ class Detail extends ScrollContainer:
 		crest.position = Vector2(0.0, 0.0)
 		cell.add_child(crest)
 		row.add_child(cell)
-		var amount := _label(CareerPlayerPane.money(int(offer.get("amount", 0))),
+		var amount := _label(UiText.format_money(int(offer.get("amount", 0))),
 			UiTheme.barlow(700), 20, UiTokens.INK)
 		amount.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		amount.size_flags_stretch_ratio = 1.0
@@ -393,34 +420,40 @@ class Detail extends ScrollContainer:
 		var kind := str(offer.get("kind", ""))
 		var extras: Array = []
 		if kind == "loan":
-			extras.append(["WAGE SHARE", "%d%%" % int(offer.get("wage_share", 0))])
+			extras.append([UiText.t("career.transfer.centre.extra.wage_share"),
+				"%d%%" % int(offer.get("wage_share", 0))])
 		var counter = offer.get("counter")
 		if counter is Dictionary:
 			var terms: Dictionary = counter
 			var amount := int(terms.get("loan_fee", terms.get("amount", 0))) \
 				if kind == "loan" else int(terms.get("amount", 0))
-			extras.append(["CLUB COUNTER-OFFER", CareerPlayerPane.money(amount)])
+			extras.append([UiText.t("career.transfer.centre.extra.club_counter"),
+				UiText.format_money(amount)])
 			if kind == "loan":
-				extras.append(["COUNTER WAGE SHARE",
+				extras.append([UiText.t("career.transfer.centre.extra.counter_wage_share"),
 					"%d%%" % int(terms.get("wage_share", 0))])
 		if _mode == "received":
 			var expires = offer.get("expires_at")
 			if expires != null and not str(expires).is_empty():
-				extras.append(["EXPIRES", CareerHubModel.short_date(str(expires))])
+				extras.append([UiText.t("career.transfer.centre.extra.expires"),
+					CareerTransferCentre.short_date(str(expires))])
 			return extras
 		var status := str(offer.get("status", ""))
 		var due = offer.get("due")
 		if status == "pending" and due != null and not str(due).is_empty():
-			extras.append(["ANSWER BY", CareerHubModel.short_date(str(due))])
+			extras.append([UiText.t("career.transfer.centre.extra.answer_by"),
+				CareerTransferCentre.short_date(str(due))])
 		var retry = offer.get("retry_after")
 		if status == "refused" and retry != null and not str(retry).is_empty():
-			extras.append(["RETRY AFTER", CareerHubModel.short_date(str(retry))])
+			extras.append([UiText.t("career.transfer.centre.extra.retry_after"),
+				CareerTransferCentre.short_date(str(retry))])
 		var contract := CareerTransfers.contract_status_label(offer.get("contract_status"))
 		if not contract.is_empty():
-			extras.append(["CONTRACT", contract])
+			extras.append([UiText.t("plan.finance.contract"), contract])
 		var execute_on = offer.get("execute_on")
 		if execute_on != null and not str(execute_on).is_empty():
-			extras.append(["TRANSFER", CareerHubModel.short_date(str(execute_on))])
+			extras.append([UiText.t("career.transfer.centre.extra.transfer"),
+				CareerTransferCentre.short_date(str(execute_on))])
 		return extras
 
 
@@ -486,13 +519,14 @@ class ListedRow extends Control:
 		_player_id = str(row.get("player_id", row.get("id", "")))
 		var status := str(row.get("status", ""))
 		_dot.color = Color("a66a00") if status == "loan" else UiTokens.RAIL
-		_kind.text = ("LOAN" if status == "loan" else "TRANSFER")
-		_pos.text = CareerPlayerCard.position_code(str(row.get("position", "")),
-			str(row.get("position_group", "")))
+		_kind.text = UiText.upper(CareerTransfers.kind_label(
+			"loan" if status == "loan" else "transfer"))
+		_pos.text = UiText.pos(CareerPlayerCard.position_code(str(row.get("position", "")),
+			str(row.get("position_group", ""))))
 		_photo.show_texture(CareerPlayerCard.face_texture(row))
-		_name.text = str(row.get("name", "")).to_upper()
+		_name.text = UiText.upper(str(row.get("name", "")))
 		_age.text = str(row.get("age", "—"))
-		_date.text = CareerHubModel.short_date(date)
+		_date.text = CareerTransferCentre.short_date(date)
 		_build_accordion()
 		_sync_height()
 		_apply_state()
@@ -519,13 +553,18 @@ class ListedRow extends Control:
 		_play_close()
 
 
+	func _is_instant() -> bool:
+		var tr := get_node_or_null("/root/UiTransition")
+		return tr != null and bool(tr.get("instant"))
+
+
 	# Fold the panel down and come back when the animation is over, so a host can
 	# run its action only after the accordion is gone.
 	func fold() -> void:
 		if not _open:
 			return
 		set_open(false)
-		if UiTransition.instant or _height_tween == null:
+		if _is_instant() or _height_tween == null:
 			return
 		await _height_tween.finished
 
@@ -658,7 +697,8 @@ class ListedRow extends Control:
 		action.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		action.custom_minimum_size.x = 260.0
 		_acc.add_child(action)
-		action.setup({"id": "remove", "label": "REMOVE FROM LIST"})
+		action.setup({"id": "remove",
+			"label": UiText.t("career.transfer.centre.action.remove_from_list")})
 		action.pressed.connect(func() -> void: action_requested.emit("remove"))
 		_actions.append(action)
 
@@ -711,7 +751,7 @@ class ListedRow extends Control:
 			_acc.visible = false
 		if _height_tween != null and _height_tween.is_valid():
 			_height_tween.kill()
-		if not animate or UiTransition.instant or not is_inside_tree():
+		if not animate or _is_instant() or not is_inside_tree():
 			custom_minimum_size.y = target
 			return
 		_height_tween = create_tween()
@@ -728,7 +768,7 @@ class ListedRow extends Control:
 	# Same unfold as the offer rows: the panel fades in while the list below
 	# reflows, so the row opens instead of popping.
 	func _play_open() -> void:
-		if UiTransition.instant or not is_inside_tree() or _acc == null:
+		if _is_instant() or not is_inside_tree() or _acc == null:
 			return
 		if _tween != null and _tween.is_valid():
 			_tween.kill()
@@ -742,7 +782,7 @@ class ListedRow extends Control:
 	func _play_close() -> void:
 		if _tween != null and _tween.is_valid():
 			_tween.kill()
-		if UiTransition.instant or _acc == null:
+		if _is_instant() or _acc == null:
 			_acc.visible = false
 			return
 		_tween = create_tween()
@@ -854,7 +894,53 @@ func _ready() -> void:
 		nav.cancelled.connect(_on_nav_cancelled)
 		nav.tab_previous.connect(_on_tab_previous)
 		nav.tab_next.connect(_on_tab_next)
+	var locale := get_node_or_null("/root/UiLocale")
+	if locale != null and locale.has_signal("locale_changed"):
+		locale.connect("locale_changed", _on_locale_changed)
 	call_deferred("_layout")
+
+
+func _on_locale_changed(_lang: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if _tab_bar == null:
+		return
+	var labels: Array[String] = []
+	for data in TABS:
+		labels.append(UiText.t(str(data["label_key"])))
+	_tab_bar.setup(labels)
+	for index in _offer_head.size():
+		var key := str(OFFER_HEAD_KEYS[index])
+		_offer_head[index].text = "" if key.is_empty() else UiText.t(key)
+	for index in _listed_head.size():
+		var key := str(LISTED_HEAD_KEYS[index])
+		_listed_head[index].text = "" if key.is_empty() else UiText.t(key)
+	if _short_title != null:
+		_short_title.text = UiText.t("career.transfer.centre.tab.shortlist")
+	if _amount != null and _amount.has_method("_apply_locale"):
+		_amount.call("_apply_locale")
+	if career != null:
+		_refresh()
+	else:
+		_refresh_tabs()
+		_update_visibility()
+	state_changed.emit()
+
+
+static func short_date(iso: String) -> String:
+	if iso.length() < 10:
+		return iso
+	return UiText.upper(UiText.format_date(
+		int(iso.substr(0, 4)), int(iso.substr(5, 2)), int(iso.substr(8, 2)), false))
+
+
+static func month_label(iso: String) -> String:
+	if iso.length() < 7:
+		return iso
+	return "%s %s" % [UiText.upper(UiText.format_month(int(iso.substr(5, 2)), true)),
+		iso.substr(0, 4)]
 
 
 # `payload`: {tab?: "shortlist"|"sent"|"received"|"listed"}. The host may
@@ -944,37 +1030,37 @@ func hints() -> Array:
 	var back := ["B"] if gamepad else ["ESC"]
 	if _actions != null and _actions.is_open():
 		return [
-			{"keys": select, "label": "select"},
-			{"keys": back, "label": "back"},
+			{"keys": select, "label": UiText.t("hints.select")},
+			{"keys": back, "label": UiText.t("hints.back")},
 		]
 	if _zone == "actions" and not _open_id.is_empty():
 		return [
-			{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": "actions"},
-			{"keys": select, "label": "apply"},
-			{"keys": back, "label": "close"},
+			{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": UiText.t("career.transfer.hint.actions")},
+			{"keys": select, "label": UiText.t("career.transfer.hint.apply")},
+			{"keys": back, "label": UiText.t("hints.close")},
 		]
 	if _tab == "shortlist":
 		# Q/E page the player pane's stats here; the tabs stay on LB/RB and the
 		# mouse (or the strip's own arrows).
 		var shortlist_hints: Array = [
-			{"keys": ["D-PAD"] if gamepad else ["↑", "↓", "←", "→"], "label": "players"},
+			{"keys": ["D-PAD"] if gamepad else ["↑", "↓", "←", "→"], "label": UiText.t("career.transfer.hint.players")},
 		]
 		if gamepad:
-			shortlist_hints.append({"keys": ["LB", "RB"], "label": "tabs"})
+			shortlist_hints.append({"keys": ["LB", "RB"], "label": UiText.t("hints.tabs")})
 		shortlist_hints.append_array([
-			{"keys": ["R-STICK"] if gamepad else ["Q", "E"], "label": "stats"},
-			{"keys": select, "label": "actions"},
-			{"keys": back, "label": "back"},
+			{"keys": ["R-STICK"] if gamepad else ["Q", "E"], "label": UiText.t("career.transfer.hint.stats")},
+			{"keys": select, "label": UiText.t("career.transfer.hint.actions")},
+			{"keys": back, "label": UiText.t("hints.back")},
 		])
 		return shortlist_hints
 	var table_hints: Array = [
-		{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": "navigate"},
+		{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": UiText.t("career.transfer.hint.navigate")},
 	]
 	if gamepad:
-		table_hints.append({"keys": ["LB", "RB"], "label": "tabs"})
+		table_hints.append({"keys": ["LB", "RB"], "label": UiText.t("hints.tabs")})
 	table_hints.append_array([
-		{"keys": select, "label": "open"},
-		{"keys": back, "label": "back"},
+		{"keys": select, "label": UiText.t("hints.open")},
+		{"keys": back, "label": UiText.t("hints.back")},
 	])
 	return table_hints
 
@@ -1008,7 +1094,7 @@ func tab_ids() -> Array:
 
 func tab_label(id: String) -> String:
 	var index := _tab_index(id)
-	return "" if index < 0 else str(TABS[index].get("label", ""))
+	return "" if index < 0 else UiText.t(str(TABS[index].get("label_key", "")))
 
 
 func unread_badge() -> int:
@@ -1120,7 +1206,7 @@ func _build() -> void:
 	add_child(_tab_bar)
 	var labels: Array[String] = []
 	for data in TABS:
-		labels.append(str(data["label"]))
+		labels.append(UiText.t(str(data["label_key"])))
 	_tab_bar.setup(labels)
 	_tab_bar.tab_selected.connect(_on_tab_selected)
 
@@ -1136,7 +1222,8 @@ func _build() -> void:
 	left_box.shadow_offset = Vector2(0.0, 24.0)
 	_short_left.add_theme_stylebox_override(&"panel", left_box)
 	_short_box.add_child(_short_left)
-	_short_title = _label(_short_left, "SHORTLIST", UiTheme.barlow(700), 30, UiTokens.INK)
+	_short_title = _label(_short_left, UiText.t("career.transfer.centre.tab.shortlist"),
+		UiTheme.barlow(700), 30, UiTokens.INK)
 	_short_meta = _label(_short_left, "", UiTheme.inter(600), 16, UiTokens.INK_2)
 	_short_meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_short_scroll = ScrollContainer.new()
@@ -1166,7 +1253,8 @@ func _build() -> void:
 	main_box.shadow_offset = Vector2(0.0, 24.0)
 	_offers_main.add_theme_stylebox_override(&"panel", main_box)
 	_offers_box.add_child(_offers_main)
-	for text in ["STATUS", "", "KIND", "PLAYER", "POS", "DATE"]:
+	for key in OFFER_HEAD_KEYS:
+		var text := "" if str(key).is_empty() else UiText.t(str(key))
 		_offer_head.append(_label(_offers_main, text, UiTheme.inter(600), 14, UiTokens.INK_2))
 	_offer_scroll = ScrollContainer.new()
 	_offer_scroll.name = "List"
@@ -1190,7 +1278,8 @@ func _build() -> void:
 	listed_box.shadow_offset = Vector2(0.0, 24.0)
 	_listed_box.add_theme_stylebox_override(&"panel", listed_box)
 	add_child(_listed_box)
-	for text in ["", "KIND", "POS", "PLAYER", "AGE", "DATE"]:
+	for key in LISTED_HEAD_KEYS:
+		var text := "" if str(key).is_empty() else UiText.t(str(key))
 		_listed_head.append(_label(_listed_box, text, UiTheme.inter(600), 14, UiTokens.INK_2))
 	_listed_scroll = ScrollContainer.new()
 	_listed_scroll.name = "List"
@@ -1405,10 +1494,10 @@ func _refresh_shortlist() -> void:
 		card.pressed.connect(_on_card_pressed)
 		card.focus_entered.connect(_on_card_focused.bind(card))
 		_short_cards.append(card)
-	_short_title.text = "SHORTLIST"
+	_short_title.text = UiText.t("career.transfer.centre.tab.shortlist")
 	var parts: Array[String] = [str(_shortlist_data.size())]
 	if career != null and not career.date.is_empty():
-		parts.append(CareerHubModel.month_label(career.date))
+		parts.append(month_label(career.date))
 	_short_meta.text = " · ".join(parts)
 	_refresh_pane()
 
@@ -1477,8 +1566,8 @@ func _update_visibility() -> void:
 	var count := _shortlist_data.size() if _tab == "shortlist" else _row_data.size()
 	var empty := count == 0
 	var pair: Array = EMPTY.get(_tab, ["", ""])
-	_empty_title.text = str(pair[0])
-	_empty_text.text = str(pair[1])
+	_empty_title.text = UiText.t(str(pair[0])) if not str(pair[0]).is_empty() else ""
+	_empty_text.text = UiText.t(str(pair[1])) if not str(pair[1]).is_empty() else ""
 	for box in [_short_box, _offers_box, _listed_box]:
 		(box as Control).visible = false
 	_empty.visible = empty
@@ -1664,7 +1753,7 @@ func _ack(index: int) -> void:
 		return
 	var result := CareerIncomingOffers.ack(career, str(row.get("offer_id", "")), catalog)
 	if not bool(result.get("ok", false)):
-		_set_error(str(result.get("error", "")))
+		_set_error(UiText.resolve_record(result, "error"))
 		return
 	row["unread"] = false
 	_unread = CareerIncomingOffers.unread_count(career)
@@ -1687,7 +1776,7 @@ func _on_row_action_requested(id: String) -> void:
 		_folding = true
 		await node.fold()
 		# A beat after the fold, so the action does not land on a collapsing row.
-		if not UiTransition.instant:
+		if not _instant():
 			await get_tree().create_timer(ACTION_GAP).timeout
 		_folding = false
 		if _open_id != row_id:
@@ -1769,7 +1858,7 @@ func _listed_action(id: String) -> void:
 
 func _after_mutation(result: Dictionary) -> void:
 	if not bool(result.get("ok", false)):
-		_set_error(str(result.get("error", "")))
+		_set_error(UiText.resolve_record(result, "error"))
 		return
 	_set_error("")
 	var keep := _selected_id
@@ -1788,9 +1877,9 @@ func _open_counter(row: Dictionary) -> void:
 	var value := int(demand.get("amount", 0))
 	_amount_row = row
 	_amount.open(value, {
-		"title": "COUNTER-OFFER",
-		"hint": "Must be higher than the current offer.",
-		"confirm_label": "SEND",
+		"title": UiText.t("career.transfer.centre.counter_modal.title"),
+		"hint": UiText.t("career.transfer.centre.counter_modal.hint"),
+		"confirm_label": UiText.t("career.transfer.centre.counter_modal.send"),
 		"min": int(row.get("amount", 0)) + 1,
 		"max": 999999999,
 	})
@@ -1805,7 +1894,7 @@ func _on_amount_applied(value: int) -> void:
 		str(row.get("offer_id", "")), value, catalog)
 	if not bool(result.get("ok", false)):
 		# Keep the pending counter so the open modal can be corrected.
-		_set_error(str(result.get("error", "")))
+		_set_error(UiText.resolve_record(result, "error"))
 		return
 	_amount_row = {}
 	_set_error("")
@@ -1827,7 +1916,7 @@ func _set_error(text: String) -> void:
 	_error = text
 	if _error_label == null:
 		return
-	_error_label.text = text.to_upper()
+	_error_label.text = UiText.upper(text)
 	_layout()
 
 

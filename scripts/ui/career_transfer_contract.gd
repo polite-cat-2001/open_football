@@ -39,11 +39,11 @@ const MARK_LOSS := Color("b23a48")
 const MARK_WARN := Color("a66a00")
 
 const ROLES := [
-	{"id": "key", "label": "KEY PLAYER"},
-	{"id": "first", "label": "FIRST TEAM"},
-	{"id": "rotation", "label": "ROTATION"},
-	{"id": "squad", "label": "SQUAD PLAYER"},
-	{"id": "prospect", "label": "PROSPECT"},
+	{"id": "key", "label_key": "career.transfer.role.key"},
+	{"id": "first", "label_key": "career.transfer.role.first"},
+	{"id": "rotation", "label_key": "career.transfer.role.rotation"},
+	{"id": "squad", "label_key": "career.transfer.role.squad"},
+	{"id": "prospect", "label_key": "career.transfer.role.prospect"},
 ]
 const FIELD_IDS := ["weekly_wage", "years", "squad_role", "release_clause"]
 
@@ -86,13 +86,18 @@ class Terms extends Control:
 
 	func setup(terms: Dictionary, compact: bool) -> void:
 		_compact = compact
-		var captions := ["WAGE / WEEK", "YEARS", "SQUAD ROLE", "RELEASE CLAUSE"]
+		var years := int(terms.get("years", 0))
+		var captions := [
+			UiText.t("career.transfer.contract.term.wage_week"),
+			UiText.t("career.transfer.field.years"),
+			UiText.t("plan.status.squad_role"),
+			UiText.t("plan.finance.release_clause"),
+		]
 		var values := [
-			CareerPlayerPane.money(int(terms.get("weekly_wage", 0))),
-			"%d %s" % [int(terms.get("years", 0)),
-				"YEAR" if int(terms.get("years", 0)) == 1 else "YEARS"],
+			UiText.format_money(int(terms.get("weekly_wage", 0))),
+			UiText.plural("career.transfer.years_upper", years),
 			CareerTransferContractScreen.role_label(str(terms.get("squad_role", ""))),
-			CareerPlayerPane.money(int(terms.get("release_clause", 0))),
+			UiText.format_money(int(terms.get("release_clause", 0))),
 		]
 		for index in _cells.size():
 			var cell: Dictionary = _cells[index]
@@ -175,7 +180,23 @@ func _ready() -> void:
 		nav.moved.connect(_on_nav_moved)
 		nav.confirmed.connect(_on_nav_confirmed)
 		nav.cancelled.connect(_on_nav_cancelled)
+	var locale := get_node_or_null("/root/UiLocale")
+	if locale != null and locale.has_signal("locale_changed"):
+		locale.connect("locale_changed", _on_locale_changed)
 	call_deferred("_layout")
+
+
+func _on_locale_changed(_lang: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if _left == null:
+		return
+	_block_head.text = UiText.t("career.transfer.contract.block_head")
+	if _amount_modal != null and _amount_modal.has_method("_apply_locale"):
+		_amount_modal.call("_apply_locale")
+	_refresh()
 
 
 # Host contract ---------------------------------------------------------------
@@ -202,7 +223,7 @@ func open(career: Career, catalog: TeamCatalog, payload: Dictionary) -> void:
 	_player_id = str(_state.get("player_id", _player_id))
 	_player = CareerSearch.profile(catalog, career, _player_id)
 	if _player_id.is_empty():
-		_error = "player not found"
+		_error = UiText.t("career.err.player_not_found")
 		_state = {}
 	elif str(_state.get("error", "")).is_empty() and _kind.is_empty():
 		_kind = str(_state.get("kind", "transfer"))
@@ -221,13 +242,13 @@ func hints() -> Array:
 	var gamepad := _gamepad()
 	if _field_ids().is_empty():
 		return [
-			{"keys": ["A"] if gamepad else ["ENTER"], "label": "select"},
-			{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+			{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.select")},
+			{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 		]
 	return [
-		{"keys": ["D-PAD"] if gamepad else ["←", "→"], "label": "adjust"},
-		{"keys": ["A"] if gamepad else ["ENTER"], "label": "select"},
-		{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+		{"keys": ["D-PAD"] if gamepad else ["←", "→"], "label": UiText.t("career.transfer.hint.adjust")},
+		{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.select")},
+		{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 	]
 
 
@@ -302,7 +323,7 @@ func _build() -> void:
 	_name.max_lines_visible = 2
 	_sub = _make_label(_left, "Sub", UiTheme.inter(500), 14, UiTokens.INK_2)
 	_block_head = _make_label(_left, "BlockHead", UiTheme.inter(600), 14, UiTokens.INK_2)
-	_block_head.text = "DEAL TERMS"
+	_block_head.text = UiText.t("career.transfer.contract.block_head")
 	for caption in ["FEE", "BUDGET AFTER", "WAGE", "WAGE SHARE", "CLUB"]:
 		_info_rows.append(_make_info(_left, caption))
 	_free_note = _make_label(_left, "FreeNote", UiTheme.inter(500), 13, UiTokens.INK_2)
@@ -470,8 +491,9 @@ func _refresh() -> void:
 	_state = CareerTransferContracts.state(_career, _catalog,
 		_offer_id if not _offer_id.is_empty() else _player_id) \
 		if _career != null and _catalog != null else {}
-	if not str(_state.get("error", "")).is_empty():
-		_error = str(_state.get("error", ""))
+	var state_err := UiText.resolve_record(_state, "error")
+	if not state_err.is_empty():
+		_error = state_err
 	var status := str(_state.get("status", ""))
 	var is_loan := _kind == "loan" or str(_state.get("kind", "")) == "loan"
 	_refresh_player(is_loan)
@@ -483,9 +505,8 @@ func _refresh() -> void:
 	_refresh_actions(status)
 	_refresh_footer(status)
 	var reason := _error
-	if reason.is_empty() and not _state.is_empty() \
-			and not str(_state.get("error", "")).is_empty():
-		reason = str(_state.get("error", ""))
+	if reason.is_empty() and not _state.is_empty() and not state_err.is_empty():
+		reason = state_err
 	_error_label.text = reason
 	_error_label.visible = not reason.is_empty()
 	_focus = clampi(_focus, 0, maxi(0, _focus_ids().size() - 1))
@@ -495,9 +516,10 @@ func _refresh() -> void:
 
 func _refresh_player(is_loan: bool) -> void:
 	_photo.show_texture(CareerPlayerCard.face_texture(_player))
-	_eyebrow.text = "LOAN" if is_loan else ("FREE AGENT"
-		if _offer_id.is_empty() and str(_player.get("club_id", "")).is_empty() else "TRANSFER")
-	_name.text = str(_player.get("name", _state.get("player_name", ""))).to_upper()
+	var kind_key := "loan" if is_loan else ("free_agent" \
+		if _offer_id.is_empty() and str(_player.get("club_id", "")).is_empty() else "transfer")
+	_eyebrow.text = UiText.upper(CareerTransfers.kind_label(kind_key))
+	_name.text = UiText.upper(str(_player.get("name", _state.get("player_name", ""))))
 	var position := str(_player.get("position", ""))
 	var role := str(_player.get("role", ""))
 	var overall := int(roundf(float(_state.get("overall", 0.0))))
@@ -505,11 +527,11 @@ func _refresh_player(is_loan: bool) -> void:
 		overall = int(roundf(float(_player.get("overall", 0.0))))
 	var bits: Array = []
 	if not position.is_empty():
-		bits.append(position)
+		bits.append(CareerTransferFilters.position_label(position))
 	if not role.is_empty():
-		bits.append(role)
+		bits.append(UiText.pos(role))
 	if overall > 0:
-		bits.append("%d OVR" % overall)
+		bits.append(UiText.t("career.transfer.ovr_value", {"ovr": overall}))
 	_sub.text = " · ".join(bits) if not bits.is_empty() else "—"
 
 
@@ -530,21 +552,25 @@ func _refresh_info(is_loan: bool) -> void:
 		balance_after = CareerFinances.transfer_budget(_career) - fee
 	var club_name := str(_player.get("club_name", ""))
 	var rows := [
-		{"caption": "LOAN FEE" if is_loan else "AGREED FEE",
-			"value": CareerPlayerPane.money(fee) if fee > 0 else "No compensation",
+		{"caption": UiText.t("career.transfer.offer.field.loan_fee" if is_loan \
+				else "career.transfer.contract.info.agreed_fee"),
+			"value": UiText.format_money(fee) if fee > 0 \
+				else UiText.t("career.transfer.contract.info.no_compensation"),
 			"visible": true},
-		{"caption": "BUDGET AFTER",
-			"value": CareerPlayerPane.money(int(balance_after)) if balance_after != null
+		{"caption": UiText.t("career.transfer.offer.stat.budget_after"),
+			"value": UiText.format_money(int(balance_after)) if balance_after != null
 				else "—",
 			"visible": true},
-		{"caption": "CURRENT WAGE" if not club_name.is_empty() else "REPORTED WAGE",
-			"value": CareerPlayerPane.money(int(_player.get("weekly_wage", 0)))
+		{"caption": UiText.t("career.transfer.contract.info.current_wage" if not club_name.is_empty() \
+				else "career.transfer.contract.info.reported_wage"),
+			"value": UiText.format_money(int(_player.get("weekly_wage", 0)))
 				if int(_player.get("weekly_wage", 0)) > 0 else "—",
 			"visible": true},
-		{"caption": "WAGE SHARE", "value": "%d%%" % wage_share,
+		{"caption": UiText.t("career.transfer.centre.extra.wage_share"), "value": "%d%%" % wage_share,
 			"visible": is_loan},
-		{"caption": "CLUB",
-			"value": club_name if not club_name.is_empty() else "Free agent",
+		{"caption": UiText.t("career.transfer.contract.info.club"),
+			"value": club_name if not club_name.is_empty() \
+				else UiText.t("career.transfers.kind.free_agent"),
 			"visible": true},
 	]
 	for index in _info_rows.size():
@@ -554,21 +580,21 @@ func _refresh_info(is_loan: bool) -> void:
 		(row["label"] as Label).text = str(data["caption"])
 		(row["value"] as Label).text = str(data["value"])
 	_free_note.visible = club_name.is_empty()
-	_free_note.text = "The wage is the scout report estimate; the player reveals his exact demand in the counter." \
+	_free_note.text = UiText.t("career.transfer.contract.free_note") \
 		if club_name.is_empty() else ""
 
 
 func _refresh_head(status: String) -> void:
 	match status:
 		"pending":
-			_head_eyebrow.text = "AWAITING REPLY"
-			_head_title.text = "THE PLAYER IS THINKING"
+			_head_eyebrow.text = UiText.t("career.transfer.contract.head.pending_eyebrow")
+			_head_title.text = UiText.t("career.transfer.contract.head.pending_title")
 		"accepted":
-			_head_eyebrow.text = "AGREED"
-			_head_title.text = "TERMS ACCEPTED"
+			_head_eyebrow.text = UiText.t("career.transfer.contract.head.agreed_eyebrow")
+			_head_title.text = UiText.t("career.transfer.contract.head.agreed_title")
 		_:
-			_head_eyebrow.text = "PLAYER CONTRACT"
-			_head_title.text = "TERMS"
+			_head_eyebrow.text = UiText.t("career.transfer.contract.head.eyebrow")
+			_head_title.text = UiText.t("career.transfer.contract.head.title")
 
 
 func _refresh_fields() -> void:
@@ -577,23 +603,23 @@ func _refresh_fields() -> void:
 		field["root"].visible = _field_ids().has(id)
 		match id:
 			"weekly_wage":
-				field["label"].text = "WEEKLY WAGE"
-				field["value"].text = CareerPlayerPane.money(int(_draft.get("weekly_wage", 0)))
-				field["hint"].text = "← → step · A exact amount"
+				field["label"].text = UiText.t("career.transfer.weekly_wage")
+				field["value"].text = UiText.format_money(int(_draft.get("weekly_wage", 0)))
+				field["hint"].text = UiText.t("career.transfer.field.amount_hint")
 			"years":
-				field["label"].text = "LENGTH"
+				field["label"].text = UiText.t("career.transfer.field.length")
 				var years := int(_draft.get("years", 1))
-				field["value"].text = "%d %s" % [years, "YEAR" if years == 1 else "YEARS"]
-				field["hint"].text = "← → change length"
+				field["value"].text = UiText.plural("career.transfer.years_upper", years)
+				field["hint"].text = UiText.t("career.transfer.field.length_hint")
 			"squad_role":
-				field["label"].text = "SQUAD ROLE"
+				field["label"].text = UiText.t("plan.status.squad_role")
 				field["value"].text = role_label(str(_draft.get("squad_role", "")))
-				field["hint"].text = "← → choose role"
+				field["hint"].text = UiText.t("career.transfer.field.role_hint")
 			"release_clause":
-				field["label"].text = "RELEASE CLAUSE"
-				field["value"].text = CareerPlayerPane.money(
+				field["label"].text = UiText.t("plan.finance.release_clause")
+				field["value"].text = UiText.format_money(
 					int(_draft.get("release_clause", 0)))
-				field["hint"].text = "← → step · A exact amount"
+				field["hint"].text = UiText.t("career.transfer.field.amount_hint")
 
 
 func _refresh_terms(status: String) -> void:
@@ -605,12 +631,13 @@ func _refresh_terms(status: String) -> void:
 
 func _refresh_reply(status: String) -> void:
 	var counter = _state.get("counter")
-	var message := str(_state.get("message", ""))
+	var message := UiText.resolve_record(_state, "message")
 	var refused := status == "refused"
 	_reply.visible = _field_ids().size() > 0 and (counter is Dictionary or refused)
 	if not _reply.visible:
 		return
-	_reply_eyebrow.text = "REFUSED" if refused else "PLAYER COUNTER"
+	_reply_eyebrow.text = UiText.t("career.transfer.contract.reply.refused" if refused \
+		else "career.transfer.contract.reply.counter")
 	_reply_message.text = message
 	_reply_message.add_theme_color_override(&"font_color",
 		MARK_LOSS if refused else UiTokens.INK_2)
@@ -621,10 +648,11 @@ func _refresh_reply(status: String) -> void:
 
 func _refresh_actions(status: String) -> void:
 	var labels := {
-		"accept_counter": "ACCEPT PLAYER TERMS",
-		"submit": "OFFER AGAIN" if status == "refused" else "SUBMIT TERMS",
-		"sign": "SIGN",
-		"back": "BACK",
+		"accept_counter": UiText.t("career.transfer.contract.action.accept_counter"),
+		"submit": UiText.t("career.transfer.contract.action.offer_again" if status == "refused" \
+			else "career.transfer.contract.action.submit"),
+		"sign": UiText.t("career.transfer.contract.action.sign"),
+		"back": UiText.upper(UiText.t("common.back")),
 	}
 	var shown := {"accept_counter": false, "submit": false, "sign": false, "back": false}
 	var enabled := {"accept_counter": false, "submit": false, "sign": true, "back": true}
@@ -659,15 +687,16 @@ func _refresh_actions(status: String) -> void:
 func _refresh_footer(status: String) -> void:
 	var note := ""
 	if status == "pending":
-		note = str(_state.get("message", ""))
+		note = UiText.resolve_record(_state, "message")
 		var due = _state.get("due")
 		if due != null and not str(due).is_empty():
-			note += "\nReply by %s" % _date(str(due))
+			note += "\n" + UiText.t("career.transfer.contract.footer.reply_by",
+				{"date": _date(str(due))})
 	elif status == "accepted":
-		note = str(_state.get("message", ""))
+		note = UiText.resolve_record(_state, "message")
 		if not bool(_state.get("affordable", true)):
-			note += "\nNot enough money to complete the move."
-		note += "\nThe move goes through now if the window is open, otherwise when it opens."
+			note += "\n" + UiText.t("career.transfer.contract.footer.not_enough_money")
+		note += "\n" + UiText.t("career.transfer.contract.footer.window_note")
 	_footer.text = note
 	_footer.visible = not note.is_empty()
 	_footer.add_theme_color_override(&"font_color",
@@ -685,15 +714,15 @@ func _role_index(id: String) -> int:
 static func role_label(id: String) -> String:
 	for role in ROLES:
 		if str(role["id"]) == id:
-			return str(role["label"])
-	return id.to_upper() if not id.is_empty() else "—"
+			return UiText.t(str(role["label_key"]))
+	return UiText.upper(id) if not id.is_empty() else "—"
 
 
 func _date(iso: String) -> String:
 	if iso.length() < 10:
 		return iso
-	return "%d %s %s" % [int(iso.substr(8, 2)),
-		CareerHubModel.MONTHS[int(iso.substr(5, 2)) - 1], iso.substr(0, 4)]
+	return UiText.upper(UiText.format_date(
+		int(iso.substr(0, 4)), int(iso.substr(5, 2)), int(iso.substr(8, 2)), true))
 
 
 # Layout ---------------------------------------------------------------------
@@ -972,19 +1001,19 @@ func _open_amount(id: String) -> void:
 	if _amount_modal == null:
 		return
 	var value := 0
-	var title := "AMOUNT"
+	var title := UiText.t("career.modal.amount.default_title")
 	match id:
 		"weekly_wage":
 			value = int(_draft.get("weekly_wage", 0))
-			title = "Weekly wage"
+			title = UiText.t("career.transfer.contract.modal.weekly_wage")
 		"release_clause":
 			value = int(_draft.get("release_clause", 0))
-			title = "Release clause"
+			title = UiText.t("career.transfer.contract.modal.release_clause")
 		_:
 			return
 	_amount_modal_field = id
 	_amount_modal.open(value, {"title": title, "min": 0, "max": AMOUNT_MAX,
-		"confirm_label": "DONE"})
+		"confirm_label": UiText.t("career.modal.amount.default_confirm")})
 
 
 func _on_amount_applied(value: int) -> void:
@@ -1016,7 +1045,7 @@ func _activate(id: String) -> void:
 func _accept_counter() -> void:
 	var result := CareerTransferContracts.accept_counter(_career, _catalog, _player_id)
 	if not bool(result.get("ok", false)):
-		_error = str(result.get("error", ""))
+		_error = UiText.resolve_record(result, "error")
 		_refresh()
 		return
 	_error = ""
@@ -1028,7 +1057,7 @@ func _submit() -> void:
 	var result := CareerTransferContracts.submit(_career, _catalog, _player_id, _draft,
 		_offer_id)
 	if not bool(result.get("ok", false)):
-		_error = str(result.get("error", ""))
+		_error = UiText.resolve_record(result, "error")
 		_refresh()
 		return
 	_error = ""
@@ -1039,7 +1068,7 @@ func _submit() -> void:
 func _sign() -> void:
 	var result := CareerTransferContracts.sign(_career, _catalog, _player_id)
 	if not bool(result.get("ok", false)):
-		_error = str(result.get("error", ""))
+		_error = UiText.resolve_record(result, "error")
 		_refresh()
 		return
 	_error = ""

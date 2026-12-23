@@ -17,13 +17,13 @@ const PAD := 14.0
 const CARD_GAP := 8.0
 const COLUMNS := 2
 
-const EMPTY := {
-	"requests": ["NO REQUESTED REPORTS YET",
-		"Open a player card in the search and send a scout."],
-	"all": ["YOUR SCOUTS HAVE NO RECOMMENDATIONS YET",
-		"Set up a network in a country and they will start sending players."],
-	"": ["NOBODY FOR THIS POSITION YET",
-		"Change the filter or wait for the next scout reports."],
+const EMPTY_KEYS := {
+	"requests": ["career.scout.reports.empty.requests.title",
+		"career.scout.reports.empty.requests.body"],
+	"all": ["career.scout.reports.empty.all.title",
+		"career.scout.reports.empty.all.body"],
+	"": ["career.scout.reports.empty.pos.title",
+		"career.scout.reports.empty.pos.body"],
 }
 
 var _entries: Array = []
@@ -43,6 +43,7 @@ var _right: Control
 var _detail_bg: Panel
 var _pane: CareerPlayerPane
 var _cards: Array[CareerPlayerCard] = []
+var _tabs_dirty := true
 
 
 func _ready() -> void:
@@ -50,6 +51,13 @@ func _ready() -> void:
 	_build()
 	resized.connect(_layout)
 	call_deferred("_layout")
+
+
+func _apply_locale() -> void:
+	_tabs_dirty = true
+	if _grid != null and _entries.is_empty():
+		var pair: Array = EMPTY_KEYS.get(_filter, EMPTY_KEYS[""])
+		_empty.text = "%s\n%s" % [UiText.t(str(pair[0])), UiText.t(str(pair[1]))]
 
 
 # `filters`: [{id,label}]. `note` is the scout-filter caption ("" when none).
@@ -173,11 +181,12 @@ func _build() -> void:
 
 
 func _sync_tabs(filters: Array) -> void:
-	if _tabs.get_tab_button(0) == null:
+	if _tabs_dirty or _tabs.get_tab_button(0) == null:
 		var labels: Array[String] = []
 		for tab in filters:
 			labels.append(str((tab as Dictionary).get("label", "")))
 		_tabs.setup(labels)
+		_tabs_dirty = false
 	var index := _index_of_filter(filters)
 	_tabs.select_tab(index, false)
 
@@ -213,8 +222,8 @@ func _rebuild_cards() -> void:
 	_grid.visible = not empty
 	_empty.visible = empty
 	if empty:
-		var copy: Array = EMPTY.get(_filter, EMPTY[""])
-		_empty.text = "%s\n%s" % [copy[0], copy[1]]
+		var copy: Array = EMPTY_KEYS.get(_filter, EMPTY_KEYS[""])
+		_empty.text = "%s\n%s" % [UiText.t(str(copy[0])), UiText.t(str(copy[1]))]
 	if _selected_id.is_empty() and not _cards.is_empty():
 		_selected_id = _cards[0].player_id()
 
@@ -245,8 +254,8 @@ func _entry_for(player_id: String) -> Dictionary:
 static func _date_label(iso: String) -> String:
 	if iso.length() < 10:
 		return iso
-	return "%d %s %s" % [int(iso.substr(8, 2)), CareerHubModel.MONTHS[
-		int(iso.substr(5, 2)) - 1], iso.substr(0, 4)]
+	return UiText.upper(UiText.format_date(
+		int(iso.substr(0, 4)), int(iso.substr(5, 2)), int(iso.substr(8, 2)), true))
 
 
 func _on_tab_selected(index: int) -> void:

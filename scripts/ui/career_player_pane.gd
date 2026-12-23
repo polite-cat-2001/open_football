@@ -79,7 +79,7 @@ class ActionRow extends Button:
 		id = str(row.get("id", ""))
 		key = str(row.get("key", ""))
 		enabled = bool(row.get("enabled", true))
-		_label.text = str(row.get("label", "")).to_upper()
+		_label.text = UiText.upper(str(row.get("label", "")))
 		_apply_state()
 		_layout_content()
 
@@ -140,12 +140,15 @@ var _card_panel: StyleBoxFlat
 var _content: VBoxContainer
 var _photo: CareerPlayerCard.Photo
 var _name: Label
+var _fact_labels: Array[Label] = []
 var _fact_values: Array[Label] = []
 var _club_photo: CareerPlayerCard.Photo
 var _club_name: Label
 var _chips: VBoxContainer
 var _metric_labels: Array[Label] = []
 var _metric_values: Array[Label] = []
+var _stat_labels: Array[Label] = []
+var _stat_label_keys: Array[String] = []
 var _stat_values: Array[Label] = []
 # One page per attribute group (MENTAL / PHYSICAL / TECHNICAL): the full list no
 # longer fits a card without a scrollbar, so Q / E or the right stick page it,
@@ -163,27 +166,20 @@ var _tween: Tween
 # Shared helpers -------------------------------------------------------------
 
 static func money(value: int) -> String:
-	if value >= 1000000000:
-		return "€%.1fB" % (float(value) / 1000000000.0)
-	if value >= 1000000:
-		var millions := float(value) / 1000000.0
-		return "€%.0fM" % millions if value >= 10000000 else "€%.1fM" % millions
-	if value >= 1000:
-		return "€%dK" % int(round(float(value) / 1000.0))
-	return "€%d" % value
+	return UiText.format_money(value)
 
 
 static func status_line(status: String) -> String:
 	match status:
 		"free":
-			return "Free agent"
+			return UiText.t("career.player.status_line.free")
 		"loan":
-			return "On loan"
+			return UiText.t("career.player.status_line.loan")
 		"transfer":
-			return "Transfer listed"
+			return UiText.t("career.player.status_line.transfer")
 		"blocked":
-			return "Blocked"
-	return "At club"
+			return UiText.t("career.player.status_line.blocked")
+	return UiText.t("career.player.status_line.at_club")
 
 
 # Whole months between two YYYY-MM-DD dates, -1 when either is unusable.
@@ -246,6 +242,22 @@ func player() -> Dictionary:
 
 func player_id() -> String:
 	return _player_id
+
+
+func _apply_locale() -> void:
+	if _content == null:
+		return
+	var fact_keys := [
+		"career.player.fact.age",
+		"career.player.fact.height",
+		"career.player.fact.position",
+		"career.player.fact.foot",
+	]
+	for index in mini(_fact_labels.size(), fact_keys.size()):
+		_fact_labels[index].text = UiText.t(fact_keys[index])
+	for index in mini(_stat_labels.size(), _stat_label_keys.size()):
+		_stat_labels[index].text = _stat_label(_stat_label_keys[index])
+	_refresh()
 
 
 func set_action_rows(rows: Array) -> void:
@@ -337,18 +349,25 @@ func _build() -> void:
 	facts.add_theme_constant_override(&"v_separation", 4)
 	facts.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	info.add_child(facts)
-	for key in ["AGE", "HEIGHT", "POSITION", "FOOT"]:
+	var fact_specs := [
+		["AGE", "career.player.fact.age"],
+		["HEIGHT", "career.player.fact.height"],
+		["POSITION", "career.player.fact.position"],
+		["FOOT", "career.player.fact.foot"],
+	]
+	for spec in fact_specs:
 		var fact := VBoxContainer.new()
-		fact.name = key
+		fact.name = spec[0]
 		fact.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		fact.add_theme_constant_override(&"separation", 0)
 		facts.add_child(fact)
 		var label := Label.new()
-		label.text = key
+		label.text = UiText.t(spec[1])
 		label.add_theme_font_override(&"font", UiTheme.inter(600))
 		label.add_theme_font_size_override(&"font_size", 12)
 		label.add_theme_color_override(&"font_color", UiTokens.INK_2)
 		fact.add_child(label)
+		_fact_labels.append(label)
 		var value := Label.new()
 		value.clip_text = true
 		value.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -408,10 +427,16 @@ func _build() -> void:
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		metrics.add_child(box)
 		if column == 0:
-			for label_text in ["OVERALL", "PRICE", "WAGE", "RELEASE CLAUSE"]:
+			var metric_specs := [
+				["OVERALL", "career.player.metric.overall"],
+				["PRICE", "career.player.metric.price"],
+				["WAGE", "plan.finance.wage"],
+				["RELEASE CLAUSE", "plan.finance.release_clause"],
+			]
+			for spec in metric_specs:
 				var value := _make_value_label()
-				var row := _make_block(label_text, label_text, value, 5, 12, METRIC_ROW_H)
-				row.name = label_text
+				var row := _make_block(spec[0], UiText.t(spec[1]), value, 5, 12, METRIC_ROW_H)
+				row.name = spec[0]
 				box.add_child(row)
 				_metric_labels.append(row.get_node("Line").get_child(0) as Label)
 				_metric_values.append(value)
@@ -432,6 +457,8 @@ func _build() -> void:
 				var value := _make_value_label()
 				var row := _make_block(key, _stat_label(str(key)), value, 5, 12, METRIC_ROW_H)
 				page.add_child(row)
+				_stat_labels.append(row.get_node("Line").get_child(0) as Label)
+				_stat_label_keys.append(str(key))
 				_stat_values.append(value)
 		_build_pager()
 		_set_page(0)
@@ -596,7 +623,13 @@ func _owns_input() -> bool:
 
 
 func _stat_label(key: String) -> String:
-	return str(CareerSquad.STAT_LABELS.get(key, key)).to_upper()
+	var locale_key := "plan.stat." + key
+	var txt := UiText._lookup(UiText.locale(), locale_key)
+	if txt.is_empty():
+		txt = UiText._lookup(UiText.FALLBACK, locale_key)
+	if not txt.is_empty():
+		return UiText.upper(txt)
+	return UiText.upper(str(CareerSquad.STAT_LABELS.get(key, key)))
 
 
 # A label/value row on the tinted background (prototype .gf-metric).
@@ -641,12 +674,12 @@ func _refresh() -> void:
 	var revealed := true if is_youth else bool(_player.get("scouted", false))
 	var group := str(_player.get("position_group", ""))
 	_photo.show_texture(CareerPlayerCard.face_texture(_player))
-	_name.text = str(_player.get("name", "")).to_upper()
+	_name.text = UiText.upper(str(_player.get("name", "")))
 	_fact_values[0].text = CareerPlayerCard.age_value(_player)
 	var height := int(_player.get("height", 0))
-	_fact_values[1].text = "%d CM" % height if height > 0 else HIDDEN
-	_fact_values[2].text = CareerPlayerCard.position_code(
-		str(_player.get("position", "")), group)
+	_fact_values[1].text = UiText.t("career.player.height_cm", {"cm": height}) if height > 0 else HIDDEN
+	_fact_values[2].text = UiText.pos(CareerPlayerCard.position_code(
+		str(_player.get("position", "")), group))
 	_fact_values[3].text = _foot_label(str(_player.get("foot", ""))) if revealed else HIDDEN
 	if is_youth:
 		var flag := CareerPlayerCard.flag_texture(_player)
@@ -657,35 +690,52 @@ func _refresh() -> void:
 			var fh := 22.0
 			var fw := clampf(roundf(fh * (fsz.x / maxf(1.0, fsz.y))), 22.0, 40.0)
 			_club_photo.custom_minimum_size = Vector2(fw, fh)
-		var nat := str(_player.get("nationality", ""))
-		if nat.is_empty():
+		var nat_raw := str(_player.get("nationality", ""))
+		if nat_raw.is_empty():
 			var cit = _player.get("citizenship", [])
 			if cit is Array and not (cit as Array).is_empty():
-				nat = str((cit as Array)[0])
+				nat_raw = str((cit as Array)[0])
+		var nat := UiText.country(nat_raw) if not nat_raw.is_empty() else ""
 		if mode == "youth":
-			_club_name.text = nat if not nat.is_empty() else "Youth Academy"
+			_club_name.text = nat if not nat.is_empty() else UiText.t("career.player.youth_academy")
 		else:
 			var cn := str(_player.get("club_name", ""))
 			if str(_player.get("status", "")) == "poached" and not cn.is_empty():
-				_club_name.text = ("%s\nSigned by %s" % [nat, cn]) if not nat.is_empty() \
-					else ("Signed by %s" % cn)
+				var signed_line := UiText.t("career.player.signed_by", {"club": UiText.ltr_isolate(cn)})
+				_club_name.text = ("%s\n%s" % [nat, signed_line]) if not nat.is_empty() else signed_line
 			else:
-				_club_name.text = nat if not nat.is_empty() else (cn if not cn.is_empty() else "Youth Prospect")
+				_club_name.text = nat if not nat.is_empty() else (cn if not cn.is_empty() else UiText.t("career.player.youth_prospect"))
 	else:
 		_club_photo.custom_minimum_size = Vector2(CREST, CREST)
 		var crest := CareerPlayerCard.crest_texture(_player)
 		_club_photo.show_texture(crest)
 		_club_photo.visible = crest != null
 		var club_name := str(_player.get("club_name", ""))
-		_club_name.text = club_name if not club_name.is_empty() else "Free agent"
+		_club_name.text = club_name if not club_name.is_empty() else UiText.t("career.player.status_line.free")
 	_refresh_chips(revealed)
 	if is_youth:
-		var captions := ["OVERALL", "POTENTIAL", "YOUTH WAGE", "ARCHETYPE"]
+		var captions := [
+			UiText.t("career.player.metric.overall"),
+			UiText.t("career.player.metric.potential"),
+			UiText.t("career.player.metric.youth_wage"),
+			UiText.t("career.player.metric.archetype"),
+		]
+		var arch_id := str(_player.get("archetype", ""))
+		var arch_label := str(_player.get("archetype_label", UiText.t("career.youth.archetype.any")))
+		if not arch_id.is_empty():
+			var arch_key := "career.youth.archetype." + arch_id
+			var arch_txt := UiText._lookup(UiText.locale(), arch_key)
+			if arch_txt.is_empty():
+				arch_txt = UiText._lookup(UiText.FALLBACK, arch_key)
+			if not arch_txt.is_empty():
+				arch_label = arch_txt
 		var vals := [
 			str(_player.get("ovr_text", str(int(round(float(_player.get("overall", 0))))))),
 			str(_player.get("pot_text", HIDDEN)),
-			money(int(_player.get("weekly_wage", CareerYouthAcademy.YOUTH_WEEKLY_WAGE))) + " / WEEK",
-			str(_player.get("archetype_label", "ANY")),
+			UiText.t("career.player.wage_per_week", {
+				"amount": money(int(_player.get("weekly_wage", CareerYouthAcademy.YOUTH_WEEKLY_WAGE))),
+			}),
+			arch_label,
 		]
 		for index in _metric_values.size():
 			if index < _metric_labels.size():
@@ -693,7 +743,12 @@ func _refresh() -> void:
 			_metric_values[index].text = vals[index]
 			_metric_values[index].add_theme_color_override(&"font_color", UiTokens.INK)
 	else:
-		var default_captions := ["OVERALL", "PRICE", "WAGE", "RELEASE CLAUSE"]
+		var default_captions := [
+			UiText.t("career.player.metric.overall"),
+			UiText.t("career.player.metric.price"),
+			UiText.t("plan.finance.wage"),
+			UiText.t("plan.finance.release_clause"),
+		]
 		for index in _metric_values.size():
 			if index < _metric_labels.size():
 				_metric_labels[index].text = default_captions[index]
@@ -712,7 +767,7 @@ func _refresh() -> void:
 					var overall := int(round(float(raw)))
 					text = str(overall) if overall > 0 else HIDDEN
 				elif key == "wage":
-					text = money(int(raw)) + " / WEEK"
+					text = UiText.t("career.player.wage_per_week", {"amount": money(int(raw))})
 				else:
 					text = money(int(raw))
 			_metric_values[index].text = text
@@ -751,11 +806,11 @@ func _money_value(raw: Variant, revealed: bool) -> String:
 func _foot_label(foot: String) -> String:
 	match foot.to_lower():
 		"left":
-			return "Left"
+			return UiText.t("career.player.foot.left")
 		"right":
-			return "Right"
+			return UiText.t("career.player.foot.right")
 		"both":
-			return "Both"
+			return UiText.t("career.player.foot.both")
 	return HIDDEN
 
 
@@ -770,14 +825,14 @@ func _refresh_chips(revealed: bool) -> void:
 	else:
 		var status := str(_player.get("status", ""))
 		if bool(_player.get("shortlisted", false)):
-			labels.append("SHORTLIST")
+			labels.append(UiText.t("career.player.chip.shortlist"))
 		if bool(_player.get("listed_for_transfer", false)) \
 				and status != "transfer" and status != "loan":
-			labels.append("LISTED FOR TRANSFER")
+			labels.append(UiText.t("career.player.chip.listed_for_transfer"))
 		if not status.is_empty() and status != "blocked" and status != "contracted":
 			labels.append(CareerPlayerCard.status_label(status))
 		if not revealed:
-			labels.append("NOT SCOUTED")
+			labels.append(UiText.t("career.player.chip.not_scouted"))
 	for child in _chips.get_children():
 		_chips.remove_child(child)
 		child.queue_free()
@@ -813,23 +868,29 @@ func _refresh_status() -> void:
 		var lines: Array = []
 		if mode == "youth":
 			var months := int(_player.get("months_in_academy", 0))
-			lines.append({"text": "In academy: %d mo" % months, "warn": false})
+			lines.append({"text": UiText.t("career.player.youth.in_academy", {"months": months}), "warn": false})
 			if bool(_player.get("wants_promotion", false)):
-				lines.append({"text": "Wants first-team promotion", "warn": true})
+				lines.append({"text": UiText.t("career.player.youth.wants_promotion"), "warn": true})
 			elif bool(_player.get("ready_to_promote", false)):
-				lines.append({"text": "Eligible for first-team promotion", "warn": false})
+				lines.append({"text": UiText.t("career.player.youth.eligible_promotion"), "warn": false})
 			else:
-				lines.append({"text": "Promotion unlocks at age 16", "warn": false})
+				lines.append({"text": UiText.t("career.player.youth.unlocks_16"), "warn": false})
 		else:
 			var scout_name := str(_player.get("scout_name", ""))
 			if not scout_name.is_empty():
-				lines.append({"text": "Scouted by %s (%d mo)" % [
-					scout_name, int(_player.get("months_observed", 1))], "warn": false})
+				lines.append({"text": UiText.t("career.player.youth.scouted_by", {
+					"scout": UiText.ltr_isolate(scout_name),
+					"months": int(_player.get("months_observed", 1)),
+				}), "warn": false})
 			if str(_player.get("status", "")) == "poached":
-				lines.append({"text": "Signed by %s" % str(_player.get("poached_by_club_name", "another club")),
-					"warn": true})
+				var poached_by := str(_player.get("poached_by_club_name", ""))
+				lines.append({"text": UiText.t("career.player.signed_by", {
+					"club": UiText.ltr_isolate(poached_by) if not poached_by.is_empty() else UiText.t("career.player.youth.another_club"),
+				}), "warn": true})
 			else:
-				lines.append({"text": "Available to sign (€500/wk)", "warn": false})
+				lines.append({"text": UiText.t("career.player.youth.available_to_sign", {
+					"wage": UiText.format_money(CareerYouthAcademy.YOUTH_WEEKLY_WAGE, true),
+				}), "warn": false})
 		for item in lines:
 			_status_box.add_child(_make_status_line(str(item["text"]), bool(item["warn"])))
 		return
@@ -839,7 +900,7 @@ func _refresh_status() -> void:
 	lines.append({"text": status_line(status), "warn": status == "blocked"})
 	if status != "free" and status != "blocked":
 		lines.append({
-			"text": "Available for talks" if available else "Unavailable right now",
+			"text": UiText.t("career.player.available_talks") if available else UiText.t("career.player.unavailable_now"),
 			"warn": not available,
 		})
 	var months := int(_player.get("contract_months", -1))
@@ -847,10 +908,8 @@ func _refresh_status() -> void:
 	if months < 0 and not expires.is_empty():
 		months = months_until(expires, str(_options.get("date", "")))
 	if months >= 0 and status != "free":
-		var text := "Contract expires in %d %s" % [
-			months, "month" if months == 1 else "months"]
-		if months <= 0:
-			text = "Contract expires this month"
+		var text := UiText.t("career.player.contract_expires_this_month") if months <= 0 \
+			else UiText.plural("career.player.contract_expires", months)
 		lines.append({"text": text, "warn": months <= 6})
 	for line in lines:
 		_status_box.add_child(_make_status_line(str(line["text"]), bool(line["warn"])))

@@ -33,6 +33,17 @@ const PHOTO_MAX_H := 300.0
 const AMOUNT_MAX := 999999999
 const MARK_LOSS := Color("b23a48")
 
+const FACT_KEYS := [
+	{"name": "AGE", "key": "career.transfer.offer.fact.age"},
+	{"name": "POSITION", "key": "career.transfer.offer.fact.position"},
+	{"name": "HEIGHT", "key": "career.transfer.offer.fact.height"},
+]
+const STAT_KEYS := [
+	{"name": "transfer_budget", "key": "career.transfer.offer.stat.budget"},
+	{"name": "release_clause", "key": "plan.finance.release_clause"},
+	{"name": "budget_after", "key": "career.transfer.offer.stat.budget_after"},
+]
+
 var _career: Career
 var _catalog: TeamCatalog
 var _player: Dictionary = {}
@@ -75,7 +86,26 @@ func _ready() -> void:
 		nav.moved.connect(_on_nav_moved)
 		nav.confirmed.connect(_on_nav_confirmed)
 		nav.cancelled.connect(_on_nav_cancelled)
+	var locale := get_node_or_null("/root/UiLocale")
+	if locale != null and locale.has_signal("locale_changed"):
+		locale.connect("locale_changed", _on_locale_changed)
 	call_deferred("_layout")
+
+
+func _on_locale_changed(_lang: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if _left == null:
+		return
+	for index in _fact_cells.size():
+		(_fact_cells[index]["caption"] as Label).text = UiText.t(str(FACT_KEYS[index]["key"]))
+	for index in _stats.size():
+		(_stats[index]["label"] as Label).text = UiText.t(str(STAT_KEYS[index]["key"]))
+	if _amount_modal != null and _amount_modal.has_method("_apply_locale"):
+		_amount_modal.call("_apply_locale")
+	_refresh()
 
 
 # Host contract ---------------------------------------------------------------
@@ -125,9 +155,9 @@ func close() -> void:
 func hints() -> Array:
 	var gamepad := _gamepad()
 	return [
-		{"keys": ["D-PAD"] if gamepad else ["←", "→"], "label": "adjust"},
-		{"keys": ["A"] if gamepad else ["ENTER"], "label": "select"},
-		{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+		{"keys": ["D-PAD"] if gamepad else ["←", "→"], "label": UiText.t("career.transfer.hint.adjust")},
+		{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.select")},
+		{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 	]
 
 
@@ -194,18 +224,19 @@ func _build() -> void:
 	_left.add_child(_club_photo)
 	_club_name = _make_label(_left, "ClubName", UiTheme.inter(600), 15, UiTokens.INK_2)
 
-	for caption in ["AGE", "POSITION", "HEIGHT"]:
+	for item in FACT_KEYS:
+		var node_tag := str(item["name"])
 		var cell := {
-			"caption": _make_label(_left, "Fact_" + caption, UiTheme.inter(600), 14,
+			"caption": _make_label(_left, "Fact_" + node_tag, UiTheme.inter(600), 14,
 				UiTokens.INK_2),
-			"value": _make_label(_left, "Value_" + caption, UiTheme.barlow(700), 18,
+			"value": _make_label(_left, "Value_" + node_tag, UiTheme.barlow(700), 18,
 				UiTokens.INK),
 		}
-		(cell["caption"] as Label).text = caption
+		(cell["caption"] as Label).text = UiText.t(str(item["key"]))
 		_fact_cells.append(cell)
 
-	for caption in ["TRANSFER BUDGET", "RELEASE CLAUSE", "BUDGET AFTER"]:
-		_stats.append(_make_stat(_left, caption))
+	for item in STAT_KEYS:
+		_stats.append(_make_stat(_left, str(item["name"]), UiText.t(str(item["key"]))))
 
 	for id in ["amount", "buyout", "loan_fee", "wage_share"]:
 		_fields.append(_make_field(_right, id))
@@ -255,8 +286,8 @@ func _make_label(parent: Control, node_name: String, font: Font, font_size: int,
 	return label
 
 
-func _make_stat(parent: Control, caption: String) -> Dictionary:
-	var made := _make_panel(parent, "Stat_" + caption.to_lower().replace(" ", "_"),
+func _make_stat(parent: Control, node_tag: String, caption: String) -> Dictionary:
+	var made := _make_panel(parent, "Stat_" + node_tag,
 		Color(UiTokens.INK, 0.055), 0.0)
 	var panel := made["panel"] as Panel
 	var label := _make_label(panel, "Label", UiTheme.inter(600), 14, UiTokens.INK_2)
@@ -337,46 +368,48 @@ func _refresh() -> void:
 	if _left == null:
 		return
 	_photo.show_texture(CareerPlayerCard.face_texture(_player))
-	_name.text = str(_player.get("name", "")).to_upper()
+	_name.text = UiText.upper(str(_player.get("name", "")))
 	_fact_cells[0]["value"].text = str(_player.get("age", "—"))
-	_fact_cells[1]["value"].text = CareerPlayerCard.position_code(
-		str(_player.get("position", "")), str(_player.get("position_group", "")))
+	_fact_cells[1]["value"].text = UiText.pos(CareerPlayerCard.position_code(
+		str(_player.get("position", "")), str(_player.get("position_group", ""))))
 	var height := int(_player.get("height", 0))
-	_fact_cells[2]["value"].text = "%d CM" % height if height > 0 else "—"
+	_fact_cells[2]["value"].text = UiText.t("career.transfer.height_cm", {"cm": str(height)}) \
+		if height > 0 else "—"
 	var crest := CareerPlayerCard.crest_texture(_player)
 	_club_photo.show_texture(crest)
 	_club_photo.visible = crest != null
 	var club_name := str(_player.get("club_name", ""))
-	_club_name.text = club_name if not club_name.is_empty() else "Free agent"
-	_stats[0]["value"].text = CareerPlayerPane.money(_balance)
-	_stats[1]["value"].text = CareerPlayerPane.money(_release_clause)
-	_stats[2]["value"].text = CareerPlayerPane.money(
+	_club_name.text = club_name if not club_name.is_empty() \
+		else UiText.t("career.transfers.kind.free_agent")
+	_stats[0]["value"].text = UiText.format_money(_balance)
+	_stats[1]["value"].text = UiText.format_money(_release_clause)
+	_stats[2]["value"].text = UiText.format_money(
 		_balance - (_loan_fee if _kind == "loan" else _field_amount()))
 	for field in _fields:
 		var id := str(field["id"])
 		field["root"].visible = _field_ids().has(id)
 		match id:
 			"amount":
-				field["label"].text = "BUYOUT AT RELEASE CLAUSE" if _buyout \
-					else "OFFER AMOUNT"
-				field["value"].text = CareerPlayerPane.money(
+				field["label"].text = UiText.t("career.transfer.offer.field.buyout" if _buyout \
+					else "career.transfer.offer.field.amount")
+				field["value"].text = UiText.format_money(
 					_release_clause if _buyout else _amount)
-				field["hint"].text = "The release clause cannot be changed" if _buyout \
-					else "← → step · A exact amount"
+				field["hint"].text = UiText.t("career.transfer.offer.field.buyout_locked" if _buyout \
+					else "career.transfer.field.amount_hint")
 			"buyout":
-				field["label"].text = "BUYOUT AT RELEASE CLAUSE"
-				field["value"].text = "ON" if _buyout else "OFF"
-				field["hint"].text = "A or ← → toggles"
+				field["label"].text = UiText.t("career.transfer.offer.field.buyout")
+				field["value"].text = UiText.upper(UiText.t("common.on" if _buyout else "common.off"))
+				field["hint"].text = UiText.t("career.transfer.offer.field.buyout_hint")
 			"loan_fee":
-				field["label"].text = "LOAN FEE"
-				field["value"].text = CareerPlayerPane.money(_loan_fee)
-				field["hint"].text = "← → step · A exact amount"
+				field["label"].text = UiText.t("career.transfer.offer.field.loan_fee")
+				field["value"].text = UiText.format_money(_loan_fee)
+				field["hint"].text = UiText.t("career.transfer.field.amount_hint")
 			"wage_share":
-				field["label"].text = "WAGE SHARE"
+				field["label"].text = UiText.t("career.transfer.centre.extra.wage_share")
 				field["value"].text = "%d%%" % _wage_share
-				field["hint"].text = "← → step 5%"
-	_action["label"].text = "SEND OFFER"
-	var reason := str(_proposal.get("reason", ""))
+				field["hint"].text = UiText.t("career.transfer.offer.field.wage_share_hint")
+	_action["label"].text = UiText.t("career.transfer.offer.action.send")
+	var reason := UiText.resolve_record(_proposal, "reason")
 	if not _error.is_empty():
 		_error_label.text = _error
 	elif not bool(_proposal.get("can_submit", true)):
@@ -384,7 +417,7 @@ func _refresh() -> void:
 	else:
 		_error_label.text = ""
 	_error_label.visible = not _error_label.text.is_empty()
-	_note.text = "The club answers in 2–4 days; the reply appears in SENT OFFERS."
+	_note.text = UiText.t("career.transfer.offer.note")
 	_focus = clampi(_focus, 0, _focus_ids().size() - 1)
 	_apply_state()
 	_layout()
@@ -632,21 +665,21 @@ func _open_amount(id: String) -> void:
 	if _amount_modal == null:
 		return
 	var value := 0
-	var title := "AMOUNT"
+	var title := UiText.t("career.modal.amount.default_title")
 	match id:
 		"amount":
 			if _buyout:
 				return
 			value = _amount
-			title = "Offer amount"
+			title = UiText.t("career.transfer.offer.modal.amount")
 		"loan_fee":
 			value = _loan_fee
-			title = "Loan fee"
+			title = UiText.t("career.transfer.offer.modal.loan_fee")
 		_:
 			return
 	_amount_modal_field = id
 	_amount_modal.open(value, {"title": title, "min": 0, "max": AMOUNT_MAX,
-		"confirm_label": "DONE"})
+		"confirm_label": UiText.t("career.modal.amount.default_confirm")})
 
 
 func _on_amount_applied(value: int) -> void:
@@ -677,7 +710,7 @@ func _submit() -> void:
 	if _career == null or _catalog == null:
 		return
 	if not bool(_proposal.get("can_submit", false)):
-		_error = str(_proposal.get("reason", ""))
+		_error = UiText.resolve_record(_proposal, "reason")
 		_refresh()
 		return
 	var result: Dictionary
@@ -688,7 +721,7 @@ func _submit() -> void:
 		result = CareerTransferOffers.submit(_career, _catalog, _player_id, "transfer",
 			_release_clause if _buyout else _amount, null, null, _buyout)
 	if not bool(result.get("ok", false)):
-		_error = str(result.get("error", ""))
+		_error = UiText.resolve_record(result, "error")
 		_refresh()
 		return
 	_error = ""

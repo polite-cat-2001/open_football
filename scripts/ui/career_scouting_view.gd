@@ -13,15 +13,15 @@ signal closed
 signal changed
 signal state_changed
 
-const NETWORK_TABS := ["SCOUTS", "TASKS"]
+const NETWORK_TAB_KEYS := ["career.scout.tab.scouts", "career.scout.tab.tasks"]
 const NETWORK_IDS := ["scouts", "tasks"]
 const REPORT_TABS := [
-	{"id": "all", "label": "ALL"},
-	{"id": "requests", "label": "REQUESTS"},
-	{"id": "GK", "label": "GK"},
-	{"id": "DEF", "label": "DEF"},
-	{"id": "MID", "label": "MID"},
-	{"id": "FWD", "label": "FWD"},
+	{"id": "all", "label_key": "career.scout.report_tab.all"},
+	{"id": "requests", "label_key": "career.scout.report_tab.requests"},
+	{"id": "GK", "label_key": "career.transfer.filter.group.gk"},
+	{"id": "DEF", "label_key": "career.transfer.filter.group.def"},
+	{"id": "MID", "label_key": "career.transfer.filter.group.mid"},
+	{"id": "FWD", "label_key": "career.transfer.filter.group.fwd"},
 ]
 const TASK_ROLES := ["", "GK", "DEF", "MID", "FWD"]
 const COLUMNS := 3
@@ -99,9 +99,39 @@ func _ready() -> void:
 	_connect_nav()
 	_build()
 	resized.connect(_layout)
+	var locale := get_node_or_null("/root/UiLocale")
+	if locale != null and locale.has_signal("locale_changed"):
+		locale.connect("locale_changed", _on_locale_changed)
 	call_deferred("_layout")
 	if _open:
 		_apply_open()
+
+
+func _on_locale_changed(_lang: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if _tabs == null:
+		return
+	var labels: Array[String] = []
+	for key in NETWORK_TAB_KEYS:
+		labels.append(UiText.t(str(key)))
+	_tabs.setup(labels)
+	_tabs.fit_width()
+	if _scout_panel != null and _scout_panel.has_method("_apply_locale"):
+		_scout_panel.call("_apply_locale")
+	if _task_panel != null and _task_panel.has_method("_apply_locale"):
+		_task_panel.call("_apply_locale")
+	if _map != null and _map.has_method("_apply_locale"):
+		_map.call("_apply_locale")
+	if _task_editor != null and _task_editor.has_method("_apply_locale"):
+		_task_editor.call("_apply_locale")
+	if _reports != null and _reports.has_method("_apply_locale"):
+		_reports.call("_apply_locale")
+	if _open:
+		_refresh()
+		state_changed.emit()
 
 
 # Host contract --------------------------------------------------------------
@@ -139,27 +169,29 @@ func hints() -> Array:
 	if nav != null:
 		gamepad = nav.using_gamepad()
 	var move := {"keys": ["D-PAD"] if gamepad else ["↑", "↓", "←", "→"],
-		"label": "navigation"}
-	var select := {"keys": ["A"] if gamepad else ["ENTER"], "label": "select"}
-	var back := {"keys": ["B"] if gamepad else ["ESC"], "label": "back"}
-	var tabs := {"keys": ["LB", "RB"] if gamepad else ["TAB"], "label": "tabs"}
+		"label": UiText.t("career.scout.hint.navigation")}
+	var select := {"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.select")}
+	var back := {"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")}
+	var tabs := {"keys": ["LB", "RB"] if gamepad else ["TAB"], "label": UiText.t("hints.tabs")}
 	if _confirm.is_open():
 		return [
-			{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": "choose"},
-			{"keys": ["A"] if gamepad else ["ENTER"], "label": "confirm"},
-			{"keys": ["B"] if gamepad else ["ESC"], "label": "cancel"},
+			{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": UiText.t("hints.choose")},
+			{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.confirm")},
+			{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.cancel")},
 		]
 	if _report_actions.is_open():
-		return [move, select, {"keys": ["X"], "label": "remove from report"}, back]
+		return [move, select,
+			{"keys": ["X"], "label": UiText.t("career.scout.hint.remove_from_report")}, back]
 	if _scout_actions.is_open() or _hire_modal.is_open():
 		return [move, select, back]
 	if view == "reports":
 		# Q/E page the player card's attributes here; the report tabs stay on
 		# LB/RB (or a mouse click).
-		var stats := {"keys": ["R-STICK"] if gamepad else ["Q", "E"], "label": "stats"}
+		var stats := {"keys": ["R-STICK"] if gamepad else ["Q", "E"],
+			"label": UiText.t("career.transfer.hint.stats")}
 		var report_hints: Array = [move, stats]
 		if gamepad:
-			report_hints.append({"keys": ["LB", "RB"], "label": "tabs"})
+			report_hints.append({"keys": ["LB", "RB"], "label": UiText.t("hints.tabs")})
 		report_hints.append_array([select, back])
 		return report_hints
 	if view == "region" or view == "country":
@@ -167,12 +199,13 @@ func hints() -> Array:
 	if view == "task":
 		if not _task_field.is_empty():
 			return [
-				{"keys": ["←", "→"], "label": "value"},
-				{"keys": ["↑", "↓"], "label": "min / max"},
+				{"keys": ["←", "→"], "label": UiText.t("career.scout.hint.value")},
+				{"keys": ["↑", "↓"], "label": UiText.t("career.scout.hint.min_max")},
 				select, back,
 			]
-		return [move, select, {"keys": ["X"], "label": "default"}, back]
-	return [move, tabs, select, {"keys": ["Y"], "label": "actions"}, back]
+		return [move, select, {"keys": ["X"], "label": UiText.t("career.scout.hint.default")}, back]
+	return [move, tabs, select,
+		{"keys": ["Y"], "label": UiText.t("career.transfer.hint.actions")}, back]
 
 
 func focus_initial() -> void:
@@ -238,8 +271,8 @@ func _build() -> void:
 	_tabs.name = "NetworkTabs"
 	add_child(_tabs)
 	var labels: Array[String] = []
-	for tab in NETWORK_TABS:
-		labels.append(str(tab))
+	for key in NETWORK_TAB_KEYS:
+		labels.append(UiText.t(str(key)))
 	_tabs.setup(labels)
 	_tabs.fit_width()
 	_tabs.tab_selected.connect(_on_network_tab_selected)
@@ -513,18 +546,19 @@ func _show_header() -> void:
 	if _headline.visible:
 		match view:
 			"region":
-				_head_title.text = "SELECT REGION"
+				_head_title.text = UiText.t("career.scout.head.select_region")
 			"country":
-				_head_title.text = "SELECT COUNTRY"
+				_head_title.text = UiText.t("career.scout.head.select_country")
 			_:
-				_head_title.text = "SCOUT TASK"
-		_head_sub.text = "%s · %s" % [_club_name,
+				_head_title.text = UiText.t("career.scout.head.scout_task")
+		_head_sub.text = "%s · %s" % [UiText.ltr_isolate(_club_name),
 			CareerScoutReportsFeed._date_label(career.date if career != null else "")]
 
 
 func _refresh_error() -> void:
 	_error_bar.visible = not _error.is_empty()
-	_error_label.text = "error: %s" % _error if not _error.is_empty() else ""
+	_error_label.text = UiText.t("career.scout.error_prefix", {"error": _error}) \
+		if not _error.is_empty() else ""
 
 
 func _go(next: String) -> void:
@@ -645,10 +679,11 @@ func _refresh_tasks() -> void:
 		var found := ""
 		var days := ""
 		if task is Dictionary:
-			found = "FOUND %d" % int((task as Dictionary).get("found_count", 0))
+			found = UiText.t("career.scout.found_count",
+				{"count": int((task as Dictionary).get("found_count", 0))})
 		if report is Dictionary:
 			var left := int((report as Dictionary).get("days_left", 0))
-			days = "%d %s LEFT" % [left, "DAY" if left == 1 else "DAYS"]
+			days = UiText.plural("career.scout.days_left_upper", left)
 		card.setup(data, _task_title(data), _task_subtitle(data), found, days)
 		card.pressed.connect(_open_task_card)
 		card.focus_entered.connect(_on_task_focused.bind(card))
@@ -758,11 +793,21 @@ func _entries() -> Array:
 	return result
 
 
+func _report_tabs() -> Array:
+	var out: Array = []
+	for tab in REPORT_TABS:
+		out.append({
+			"id": str(tab["id"]),
+			"label": UiText.t(str(tab["label_key"])),
+		})
+	return out
+
+
 func _refresh_reports() -> void:
 	var entries := _entries()
 	if _entry_id.is_empty() and not entries.is_empty():
 		_entry_id = _player_id(entries[0])
-	_reports.setup(entries, REPORT_TABS, report_filter,
+	_reports.setup(entries, _report_tabs(), report_filter,
 		str(_scout(_scout_filter).get("name", "")), career.date)
 	_reports.select(_entry_id)
 	_layout()
@@ -790,11 +835,11 @@ static func _criteria_line(criteria) -> String:
 func _task_title(scout: Dictionary) -> String:
 	var task = scout.get("task")
 	if task is Dictionary:
-		return "NETWORK IN %s" % str(
-			(task as Dictionary).get("country_name", "")).to_upper()
+		var cname := UiText.country(str((task as Dictionary).get("country_name", "")))
+		return UiText.t("career.scout.task_title.network_in", {"country": UiText.upper(cname)})
 	if scout.get("report") is Dictionary:
-		return "REPORT REQUEST"
-	return "ADD A NEW TASK"
+		return UiText.t("career.scout.task_title.report_request")
+	return UiText.t("career.scout.task_title.add_new")
 
 
 func _task_subtitle(scout: Dictionary) -> String:
@@ -803,8 +848,9 @@ func _task_subtitle(scout: Dictionary) -> String:
 		return _criteria_line((task as Dictionary).get("criteria", {}))
 	var report = scout.get("report")
 	if report is Dictionary:
-		return "Watching %s" % str((report as Dictionary).get("player_name", ""))
-	return "Choose a search region"
+		return UiText.t("career.scout.task_sub.watching",
+			{"player": UiText.ltr_isolate(str((report as Dictionary).get("player_name", "")))})
+	return UiText.t("career.scout.task_sub.choose_region")
 
 
 # Focus ----------------------------------------------------------------------
@@ -1391,22 +1437,23 @@ func _on_scout_action(id: String) -> void:
 		"recall":
 			_after_action(CareerScouting.recall(career, _scout_id))
 		"dismiss":
-			_ask("%s will leave your staff. Are you sure?" % str(scout.get("name", "")),
+			_ask(UiText.t("career.scout.confirm.dismiss_body",
+					{"scout": UiText.ltr_isolate(str(scout.get("name", "")))}),
 				func() -> void:
 					_after_action(CareerScouting.dismiss(career, _scout_id)),
-				"DISMISS SCOUT")
+				UiText.t("career.scout.confirm.dismiss_btn"))
 		_:
 			pass
 
 
 func _open_hire() -> void:
 	if _scouts().size() >= int(snapshot.get("max_scouts", 6)):
-		_error = "all scout slots are occupied"
+		_error = UiText.t("career.scout.err.slots_full")
 		_settle()
 		return
 	var candidates = snapshot.get("candidates", [])
 	if not (candidates is Array) or (candidates as Array).is_empty():
-		_error = "no scouts are available"
+		_error = UiText.t("career.scout.err.no_candidates")
 		_settle()
 		return
 	_hire_modal.setup_candidates(candidates, _balance())
@@ -1424,13 +1471,14 @@ func _on_hire_requested(scout_id: String) -> void:
 		return
 	_hire_modal.close()
 	if not bool(candidate.get("affordable", true)):
-		_error = "not enough money to hire this scout"
+		_error = UiText.t("career.scout.err.not_enough_money")
 		_settle()
 		return
-	_ask("%s will become your new scout. Are you sure?" % str(candidate.get("name", "")),
+	_ask(UiText.t("career.scout.confirm.hire_body",
+			{"scout": UiText.ltr_isolate(str(candidate.get("name", "")))}),
 		func() -> void:
 			_after_action(CareerScouting.hire(career, scout_id)),
-		"HIRE SCOUT")
+		UiText.t("career.scout.confirm.hire_btn"))
 
 
 func _balance() -> int:
@@ -1480,11 +1528,12 @@ func _on_map_next() -> void:
 	var country := _country()
 	if country.is_empty():
 		return
-	_ask("Set up a scouting network in %s?" % str(country.get("name", "")),
+	_ask(UiText.t("career.scout.confirm.network_body",
+			{"country": UiText.country(str(country.get("name", "")))}),
 		func() -> void:
 			_after_action(CareerScouting.network(career, catalog, _assign_scout_id,
 				_region_id, str(country.get("id", ""))), "tasks"),
-		"SET UP NETWORK")
+		UiText.t("career.scout.confirm.network_btn"))
 
 
 func _confirm_map(focus: Control) -> void:
@@ -1593,7 +1642,7 @@ func _save_task() -> void:
 		changed.emit()
 		snapshot = _snapshot()
 	else:
-		_error = str(result.get("error", ""))
+		_error = UiText.resolve_record(result, "error")
 		_refresh_error()
 
 
@@ -1684,8 +1733,8 @@ func _open_report_modal(player_id: String) -> void:
 		"show_scout": false,
 		"show_shortlist": false,
 		"extra_rows": [
-			{"id": "remove", "label": "REMOVE FROM REPORT", "key": "X"},
-			{"id": "close", "label": "CLOSE", "key": "B"},
+			{"id": "remove", "label": UiText.t("career.scout.report_modal.remove"), "key": "X"},
+			{"id": "close", "label": UiText.t("career.scout.report_modal.close"), "key": "B"},
 		],
 	})
 	_report_actions.open()
@@ -1712,16 +1761,19 @@ func _remove_entry(player_id: String) -> void:
 
 # The confirmation is the design system's UiModal (the same plate the career
 # load screen uses for "delete career"): a message and two full-width rows.
-func _ask(message: String, action: Callable, confirm_label := "YES") -> void:
+func _ask(message: String, action: Callable, confirm_label := "") -> void:
 	_pending = action
 	var gamepad := false
 	var nav := _ui_nav()
 	if nav != null:
 		gamepad = nav.using_gamepad()
+	var yes_label := confirm_label if not confirm_label.is_empty() \
+		else UiText.upper(UiText.t("common.yes"))
 	UiModalShell.host_overlay(_confirm)
 	_confirm.open(message, [
-		{"id": "yes", "label": confirm_label, "key": "A" if gamepad else "ENTER"},
-		{"id": "cancel", "label": "CANCEL", "key": "B" if gamepad else "ESC"},
+		{"id": "yes", "label": yes_label, "key": "A" if gamepad else "ENTER"},
+		{"id": "cancel", "label": UiText.upper(UiText.t("common.cancel")),
+			"key": "B" if gamepad else "ESC"},
 	])
 	if nav != null:
 		nav.push_modal(_confirm)
@@ -1748,7 +1800,7 @@ func _on_confirm_closed() -> void:
 
 func _after_action(result: Dictionary, next_view := "") -> void:
 	if not bool(result.get("ok", false)):
-		_error = str(result.get("error", ""))
+		_error = UiText.resolve_record(result, "error")
 		_settle()
 		return
 	_error = ""

@@ -35,40 +35,40 @@ const STAGE_HEAD_H := 26.0
 const MATCH_W := 720.0
 const MATCH_H := 220.0
 const TABLE_COLUMNS := [
-	{"key": "position", "width": 40.0, "label": "#", "align": "left"},
+	{"key": "position", "width": 40.0, "label": "#", "label_key": "table.col.rank", "align": "left"},
 	{"key": "crest", "width": 26.0, "label": "", "align": "left"},
-	{"key": "club_name", "width": 0.0, "label": "CLUB", "align": "left"},
-	{"key": "played", "width": 50.0, "label": "P", "align": "right"},
-	{"key": "won", "width": 50.0, "label": "W", "align": "right"},
-	{"key": "drawn", "width": 50.0, "label": "D", "align": "right"},
-	{"key": "lost", "width": 50.0, "label": "L", "align": "right"},
-	{"key": "goals_for", "width": 60.0, "label": "GF", "align": "right"},
-	{"key": "goals_against", "width": 60.0, "label": "GA", "align": "right"},
-	{"key": "goal_difference", "width": 70.0, "label": "GD", "align": "right"},
-	{"key": "points", "width": 60.0, "label": "PTS", "align": "right"},
+	{"key": "club_name", "width": 0.0, "label": "CLUB", "label_key": "table.col.club", "align": "left"},
+	{"key": "played", "width": 50.0, "label": "P", "label_key": "table.col.p", "align": "right"},
+	{"key": "won", "width": 50.0, "label": "W", "label_key": "table.col.w", "align": "right"},
+	{"key": "drawn", "width": 50.0, "label": "D", "label_key": "table.col.d", "align": "right"},
+	{"key": "lost", "width": 50.0, "label": "L", "label_key": "table.col.l", "align": "right"},
+	{"key": "goals_for", "width": 60.0, "label": "GF", "label_key": "table.col.gf", "align": "right"},
+	{"key": "goals_against", "width": 60.0, "label": "GA", "label_key": "table.col.ga", "align": "right"},
+	{"key": "goal_difference", "width": 70.0, "label": "GD", "label_key": "table.col.gd", "align": "right"},
+	{"key": "points", "width": 60.0, "label": "PTS", "label_key": "table.col.pts", "align": "right"},
 ]
 # The two-column split gives a table half the canvas. The number columns give
 # their width back to the club name instead of clipping it.
 const TABLE_COLUMNS_NARROW := [
-	{"key": "position", "width": 30.0, "label": "#", "align": "left"},
+	{"key": "position", "width": 30.0, "label": "#", "label_key": "table.col.rank", "align": "left"},
 	{"key": "crest", "width": 20.0, "label": "", "align": "left"},
-	{"key": "club_name", "width": 0.0, "label": "CLUB", "align": "left"},
-	{"key": "played", "width": 38.0, "label": "P", "align": "right"},
-	{"key": "won", "width": 34.0, "label": "W", "align": "right"},
-	{"key": "drawn", "width": 34.0, "label": "D", "align": "right"},
-	{"key": "lost", "width": 34.0, "label": "L", "align": "right"},
-	{"key": "goals_for", "width": 44.0, "label": "GF", "align": "right"},
-	{"key": "goals_against", "width": 44.0, "label": "GA", "align": "right"},
-	{"key": "goal_difference", "width": 46.0, "label": "GD", "align": "right"},
-	{"key": "points", "width": 44.0, "label": "PTS", "align": "right"},
+	{"key": "club_name", "width": 0.0, "label": "CLUB", "label_key": "table.col.club", "align": "left"},
+	{"key": "played", "width": 38.0, "label": "P", "label_key": "table.col.p", "align": "right"},
+	{"key": "won", "width": 34.0, "label": "W", "label_key": "table.col.w", "align": "right"},
+	{"key": "drawn", "width": 34.0, "label": "D", "label_key": "table.col.d", "align": "right"},
+	{"key": "lost", "width": 34.0, "label": "L", "label_key": "table.col.l", "align": "right"},
+	{"key": "goals_for", "width": 44.0, "label": "GF", "label_key": "table.col.gf", "align": "right"},
+	{"key": "goals_against", "width": 44.0, "label": "GA", "label_key": "table.col.ga", "align": "right"},
+	{"key": "goal_difference", "width": 46.0, "label": "GD", "label_key": "table.col.gd", "align": "right"},
+	{"key": "points", "width": 44.0, "label": "PTS", "label_key": "table.col.pts", "align": "right"},
 ]
 const GROUP_COLUMNS := [
-	{"key": "position", "width": 24.0, "label": "#", "align": "left"},
+	{"key": "position", "width": 24.0, "label": "#", "label_key": "table.col.rank", "align": "left"},
 	{"key": "crest", "width": 16.0, "label": "", "align": "left"},
-	{"key": "club_name", "width": 0.0, "label": "CLUB", "align": "left"},
-	{"key": "played", "width": 30.0, "label": "P", "align": "right"},
-	{"key": "goal_difference", "width": 36.0, "label": "GD", "align": "right"},
-	{"key": "points", "width": 32.0, "label": "PTS", "align": "right"},
+	{"key": "club_name", "width": 0.0, "label": "CLUB", "label_key": "table.col.club", "align": "left"},
+	{"key": "played", "width": 30.0, "label": "P", "label_key": "table.col.p", "align": "right"},
+	{"key": "goal_difference", "width": 36.0, "label": "GD", "label_key": "table.col.gd", "align": "right"},
+	{"key": "points", "width": 32.0, "label": "PTS", "label_key": "table.col.pts", "align": "right"},
 ]
 
 var _card: Panel
@@ -337,6 +337,11 @@ func render() -> void:
 			_body.custom_minimum_size = Vector2(width, y)
 
 
+func _apply_locale() -> void:
+	if not _model.is_empty():
+		render()
+
+
 # --- header ----------------------------------------------------------------
 
 func _update_header() -> void:
@@ -379,7 +384,7 @@ func _build_chips(competitions: Array) -> void:
 		var label := _label(13, UiTheme.inter(600), UiTokens.INK_2)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		label.text = str(competition.get("label", "")).to_upper()
+		label.text = UiText.upper(str(competition.get("label", "")))
 		panel.add_child(label)
 		_card.add_child(panel)
 		_chips.append({"panel": panel, "label": label})
@@ -505,14 +510,14 @@ func _render_table_block(section: Dictionary, table: Dictionary,
 func _render_stage_head(parent: Control, table: Dictionary, y: float,
 		width: float) -> void:
 	var label := _label(13, UiTheme.inter(700), UiTokens.INK)
-	label.text = str(table.get("label", "")).to_upper()
+	label.text = UiText.upper(str(table.get("label", "")))
 	label.clip_text = true
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	label.position = Vector2(4.0, y + 3.0)
 	label.size = Vector2(maxf(80.0, width - 280.0), 20.0)
 	parent.add_child(label)
 	var meta := _label(10, UiTheme.inter(600), UiTokens.INK_2)
-	meta.text = str(table.get("meta", "")).to_upper()
+	meta.text = UiText.upper(str(table.get("meta", "")))
 	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	meta.position = Vector2(width - 204.0, y + 5.0)
 	meta.size = Vector2(200.0, 16.0)
@@ -569,8 +574,11 @@ func _fill_row(row: Dictionary, item: Dictionary, head: bool) -> void:
 			crest.visible = crest.texture != null
 			continue
 		var label: Label = cells[key]
-		label.text = str(column.get("label", "")) if head \
-			else str(item.get(key, ""))
+		if head:
+			var lkey := str(column.get("label_key", ""))
+			label.text = UiText.t(lkey) if not lkey.is_empty() else str(column.get("label", ""))
+		else:
+			label.text = str(item.get(key, ""))
 
 
 func _place_row(row: Dictionary, y: float, height: float, width: float,
@@ -648,7 +656,10 @@ func _zone_rows(markers: Dictionary, count: int) -> Array:
 		var after := _int(value.get("after", 0), 0)
 		if after <= 0 or after >= count:
 			continue
-		if str(value.get("label", "")).to_upper().contains("RELEGATION"):
+		var m_tone := str(value.get("tone", ""))
+		var m_code := str(value.get("code", ""))
+		if m_tone == "down" or m_code.begins_with("relegation") \
+				or str(value.get("label", "")).to_upper().contains("RELEGATION"):
 			bottom.append(value)
 		else:
 			top.append(value)
@@ -673,6 +684,24 @@ func _zone_rows(markers: Dictionary, count: int) -> Array:
 
 
 func _zone_color(marker: Dictionary) -> Color:
+	var code := str(marker.get("code", ""))
+	var tone := str(marker.get("tone", ""))
+	if code == "CL":
+		return ZONE_UCL
+	if code == "EL":
+		return ZONE_UEL
+	if code == "UCOL":
+		return ZONE_UECL
+	if code == "r16" or code == "playoff":
+		if _zone_competition == "EL":
+			return ZONE_UEL
+		if _zone_competition == "UCOL":
+			return ZONE_UECL
+		return ZONE_UCL
+	if code.begins_with("promotion") or tone == "up":
+		return ZONE_UP
+	if code.begins_with("relegation") or tone == "down":
+		return ZONE_DOWN
 	var label := str(marker.get("label", "")).to_upper()
 	if label.begins_with("UCL"):
 		return ZONE_UCL
@@ -699,9 +728,11 @@ func _zone_tint(marker: Dictionary) -> Color:
 	if marker.is_empty():
 		return Color(0.0, 0.0, 0.0, 0.0)
 	var tone := str(marker.get("tone", ""))
+	var code := str(marker.get("code", ""))
 	var label := str(marker.get("label", "")).to_upper()
 	var alpha := 0.16
 	if tone.ends_with("_qual") or tone.ends_with("_playoff") \
+			or code == "playoff" or code.ends_with("_playoff") \
 			or label.contains("PLAY-OFF"):
 		alpha = 0.11
 	return Color(_zone_color(marker), alpha)
@@ -729,7 +760,7 @@ func _render_legend(values: Array, y: float, width: float,
 	for value in items:
 		var marker: Dictionary = value
 		var label := _label(11, UiTheme.inter(600), UiTokens.INK_2)
-		label.text = str(marker.get("label", "")).to_upper()
+		label.text = UiText.upper(str(marker.get("label", "")))
 		var item_w := 14.0 + label.get_combined_minimum_size().x + 18.0
 		if x + item_w > width and x > 4.0:
 			x = 4.0
@@ -807,9 +838,12 @@ func _group_panel(group: Dictionary, x: float, y: float, w: float,
 	var next_label := str(group.get("next_label", ""))
 	if advance > 0:
 		var hint := _label(9, UiTheme.inter(700), ZONE_UP)
-		hint.text = "TOP %d ADVANCE" % advance
+		hint.text = UiText.t("career.tournament.group.top_advance", {"count": advance})
 		if not next_label.is_empty():
-			hint.text = "TOP %d → %s" % [advance, next_label.to_upper()]
+			hint.text = UiText.t("career.tournament.group.top_advance_to", {
+				"count": advance,
+				"next": UiText.upper(next_label),
+			})
 		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		hint.position = Vector2(w - 190.0, 2.0)
 		hint.size = Vector2(182.0, 20.0)
@@ -898,7 +932,7 @@ func _render_bracket(section: Dictionary) -> void:
 		var x := x0 + round_index * (col_w + BRACKET_GAP)
 		var nodes: Dictionary = columns[round_index]
 		var header := _label(11, UiTheme.inter(700), UiTokens.INK_2)
-		header.text = str(round.get("label", "")).to_upper()
+		header.text = UiText.upper(str(round.get("label", "")))
 		header.position = Vector2(x, 0.0)
 		header.size = Vector2(col_w, 20.0)
 		if round_index == current:
@@ -986,7 +1020,7 @@ func _bye_card(tie: Dictionary, x: float, y: float, w: float,
 	name.size = Vector2(w - 64.0, BYE_H)
 	panel.add_child(name)
 	var tag := _label(9, UiTheme.inter(700), Color(UiTokens.INK_2, 0.7))
-	tag.text = "BYE"
+	tag.text = UiText.t("career.tournament.bye")
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	tag.position = Vector2(w - 40.0, 0.0)
 	tag.size = Vector2(34.0, BYE_H)
@@ -1197,7 +1231,7 @@ func _match_club(panel: Panel, club: Dictionary, x: float, y: float, w: float,
 
 func _render_empty(section: Dictionary, width: float) -> float:
 	var label := _label(16, UiTheme.inter(500), UiTokens.INK_2)
-	label.text = "Nothing to show for this competition yet."
+	label.text = UiText.t("career.tournament.empty")
 	label.position = Vector2(4.0, 0.0)
 	label.size = Vector2(width - 8.0, 24.0)
 	_body.add_child(label)

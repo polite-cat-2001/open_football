@@ -25,6 +25,7 @@ var _player: Dictionary = {}
 var _player_id := ""
 var _preview: Dictionary = {}
 var _error := ""
+var _error_record: Dictionary = {}
 var _focus := 0
 
 var _card: Panel
@@ -55,6 +56,7 @@ func open(career: Career, catalog: TeamCatalog, payload: Dictionary) -> void:
 	_career = career
 	_catalog = catalog
 	_error = ""
+	_error_record = {}
 	var next_player := str(payload.get("player_id", ""))
 	if not next_player.is_empty():
 		_player_id = next_player
@@ -74,9 +76,27 @@ func close() -> void:
 func hints() -> Array:
 	var gamepad := _gamepad()
 	return [
-		{"keys": ["A"] if gamepad else ["ENTER"], "label": "select"},
-		{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+		{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.select")},
+		{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 	]
+
+
+func _apply_locale() -> void:
+	if _kicker != null:
+		_kicker.text = UiText.t("career.release.kicker")
+	if _note != null:
+		_note.text = UiText.t("career.release.note")
+	var info_keys := [
+		"plan.finance.market_value",
+		"career.release.weekly_wage",
+		"plan.finance.contract",
+		"career.release.squad_size",
+	]
+	for index in mini(_info_rows.size(), info_keys.size()):
+		(_info_rows[index]["label"] as Label).text = UiText.t(info_keys[index])
+	if not _error_record.is_empty():
+		_error = UiText.resolve_record(_error_record, "error")
+	_refresh()
 
 
 func focus_initial() -> void:
@@ -133,15 +153,21 @@ func _build() -> void:
 	add_child(_card)
 
 	_kicker = _make_label(_card, "Kicker", UiTheme.inter(600), 15, UiTokens.INK_2)
-	_kicker.text = "PLAYER CONTRACT"
+	_kicker.text = UiText.t("career.release.kicker")
 	_title = _make_label(_card, "Title", UiTheme.barlow(700), 44, UiTokens.INK)
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_title.max_lines_visible = 2
 	_note = _make_label(_card, "Note", UiTheme.inter(500), 17, UiTokens.INK_2)
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_note.text = "The player leaves the club and terminates his contract."
-	for caption in ["MARKET VALUE", "WEEKLY WAGE", "CONTRACT", "SQUAD SIZE"]:
-		_info_rows.append(_make_info(_card, caption))
+	_note.text = UiText.t("career.release.note")
+	var info_specs := [
+		["MARKET VALUE", "plan.finance.market_value"],
+		["WEEKLY WAGE", "career.release.weekly_wage"],
+		["CONTRACT", "plan.finance.contract"],
+		["SQUAD SIZE", "career.release.squad_size"],
+	]
+	for spec in info_specs:
+		_info_rows.append(_make_info(_card, spec[0], UiText.t(spec[1])))
 	_reason = _make_label(_card, "Reason", UiTheme.inter(600), 15, MARK_WARN)
 	_reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_error_label = _make_label(_card, "Error", UiTheme.inter(600), 15, MARK_LOSS)
@@ -165,9 +191,9 @@ func _make_label(parent: Control, node_name: String, font: Font, font_size: int,
 	return label
 
 
-func _make_info(parent: Control, caption: String) -> Dictionary:
+func _make_info(parent: Control, node_key: String, caption: String) -> Dictionary:
 	var panel := Panel.new()
-	panel.name = "Info_" + caption.to_lower().replace(" ", "_")
+	panel.name = "Info_" + node_key.to_lower().replace(" ", "_")
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color(UiTokens.INK, 0.055)
@@ -224,27 +250,31 @@ func _refresh() -> void:
 		return
 	var can_release := bool(_preview.get("can_release", false))
 	var name := str(_preview.get("player_name", _player.get("name", "")))
-	_title.text = "RELEASE %s?" % name.to_upper() if not name.is_empty() \
-		else "RELEASE PLAYER?"
+	_title.text = UiText.t("career.release.title_named", {
+		"player": UiText.ltr_isolate(UiText.upper(name)),
+	}) if not name.is_empty() else UiText.t("career.release.title_generic")
 	var years := int(_preview.get("years", 1))
 	var values := [
-		CareerPlayerPane.money(int(_preview.get("market_value", 0))),
-		CareerPlayerPane.money(int(_preview.get("weekly_wage", 0))) + " / WEEK",
-		"%d %s" % [years, "YEAR" if years == 1 else "YEARS"],
+		UiText.format_money(int(_preview.get("market_value", 0))),
+		UiText.t("career.player.wage_per_week", {
+			"amount": UiText.format_money(int(_preview.get("weekly_wage", 0))),
+		}),
+		UiText.plural("career.release.years", years),
 		str(int(_preview.get("squad_size", 0))),
 	]
 	for index in _info_rows.size():
 		var row: Dictionary = _info_rows[index]
 		(row["value"] as Label).text = values[index]
-	var reason := str(_preview.get("reason", ""))
+	var reason := UiText.resolve_record(_preview, "reason")
 	if str(_preview.get("player_id", "")) == "" or name.is_empty():
-		reason = "The player is not in this squad."
+		reason = UiText.t("career.release.not_in_squad")
 	_reason.text = reason
 	_reason.visible = not reason.is_empty()
 	for action in _actions:
 		var id := str(action["id"])
 		action["enabled"] = true if id == "cancel" else can_release
-		(action["label"] as Label).text = "RELEASE PLAYER" if id == "release" else "CANCEL"
+		(action["label"] as Label).text = UiText.t("career.squad.crumb.release") if id == "release" \
+			else UiText.upper(UiText.t("common.cancel"))
 	_error_label.text = _error
 	_error_label.visible = not _error.is_empty()
 	_focus = clampi(_focus, 0, maxi(0, _focus_ids().size() - 1))
@@ -370,10 +400,12 @@ func _set_focus(id: String) -> void:
 func _release() -> void:
 	var result := CareerSquadActions.release_player(_career, _catalog, _player_id)
 	if not bool(result.get("ok", false)):
-		_error = str(result.get("error", ""))
+		_error_record = result
+		_error = UiText.resolve_record(result, "error")
 		_refresh()
 		return
 	_error = ""
+	_error_record = {}
 	changed.emit()
 	closed.emit()
 

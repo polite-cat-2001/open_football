@@ -66,15 +66,15 @@ class HireRow extends Button:
 		enabled = bool(candidate.get("affordable", true))
 		_flag.texture = CareerScoutCard.flag_texture(candidate)
 		_flag.visible = _flag.texture != null
-		_name.text = str(candidate.get("name", "")).to_upper()
-		_country.text = str(candidate.get("nationality", ""))
+		_name.text = UiText.upper(str(candidate.get("name", "")))
+		_country.text = UiText.country(str(candidate.get("nationality", "")))
 		_experience_count = int(candidate.get("experience", 0))
 		_judgement_count = int(candidate.get("judgement", 0))
 		CareerScoutCard.paint_stars(_experience, _experience_count,
 			UiTokens.INK, CareerScoutCard.STAR_OFF)
 		CareerScoutCard.paint_stars(_judgement, _judgement_count,
 			UiTokens.INK, CareerScoutCard.STAR_OFF)
-		_price.text = CareerPlayerPane.money(int(candidate.get("price", 0)))
+		_price.text = UiText.format_money(int(candidate.get("price", 0)))
 		modulate.a = 1.0 if enabled else 0.42
 		_apply_state()
 		_layout_content()
@@ -141,7 +141,8 @@ var _hire_rows: Array[HireRow] = []
 
 
 func setup_candidates(candidates: Array, balance: int,
-		title_text := "Hire a scout") -> void:
+		title_text := "") -> void:
+	var heading := title_text if not title_text.is_empty() else UiText.t("career.scout.hire.title")
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override(&"separation", 1)
 	set_content(column)
@@ -157,14 +158,15 @@ func setup_candidates(candidates: Array, balance: int,
 		_hire_rows.append(row)
 	if _hire_rows.is_empty():
 		var empty := Label.new()
-		empty.text = "No scouts are available."
+		empty.text = UiText.t("career.scout.hire.empty")
 		empty.custom_minimum_size.y = 44.0
 		empty.add_theme_font_override(&"font", UiTheme.inter(500))
 		empty.add_theme_font_size_override(&"font_size", 16)
 		empty.add_theme_color_override(&"font_color", UiTokens.INK_2)
 		column.add_child(empty)
 	set_focusables(_hire_rows)
-	setup(title_text, "Transfer Budget %s" % CareerPlayerPane.money(balance), [])
+	setup(heading, UiText.t("career.scout.hire.budget",
+		{"amount": UiText.format_money(balance)}), [])
 
 
 func candidate_ids() -> Array:

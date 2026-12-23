@@ -40,10 +40,10 @@ func set_club(club: Dictionary, index: int, total: int, crest: Texture2D,
 	_name.text = str(club.get("name", ""))
 	var tier := str(club.get("tier_name", ""))
 	if tier.is_empty():
-		tier = "TIER %d" % int(club.get("tier", 0))
-	_sub.text = "%s · %s · %s" % [tier, str(club.get("league_name", "")),
-		str(club.get("country_name", ""))]
-	_hint.text = "%s · SELECT CLUB" % confirm_key
+		tier = UiText.t("career.spotlight.tier", {"tier": int(club.get("tier", 0))})
+	_sub.text = "%s · %s · %s" % [tier, UiText.ltr_isolate(str(club.get("league_name", ""))),
+		UiText.country(str(club.get("country_name", "")))]
+	_hint.text = UiText.t("career.spotlight.select_club", {"key": confirm_key})
 	_layout_content()
 
 
