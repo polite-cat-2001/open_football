@@ -94,11 +94,13 @@ func _test_hub_play_modal_and_local_prematch_flow() -> void:
 	_check(bool(hub.get("_play_modal_open")), "PLAY opens _play_modal")
 	_check(bool(nav.is_modal()), "PLAY modal pushes itself onto UiNav modal stack")
 
-	# Esc closes modal cleanly and pops UiNav modal stack.
+	# Esc closes modal cleanly, pops UiNav modal stack, and restores focus to PLAY tile.
 	nav.cancelled.emit()
 	await _frames(4)
 	_check(not bool(hub.get("_play_modal_open")), "Esc closes _play_modal")
 	_check(not bool(nav.is_modal()), "closing _play_modal pops UiNav modal stack")
+	_check(hub.get_viewport().gui_get_focus_owner() == play_tile,
+		"Esc from _play_modal keeps focus on PLAY tile")
 
 	# Open modal again and choose LOCAL MATCH -> controller_select.tscn.
 	play_tile.grab_focus()
@@ -159,6 +161,9 @@ func _test_hub_play_modal_and_local_prematch_flow() -> void:
 		_check(CareerSession.pending_match.is_empty(), "prematch EXIT clears pending_match")
 		_check(bool(current_scene.get("_dirty")),
 			"CareerHub absorbs CareerSession.options_dirty into _dirty on return")
+		var returned_play: Control = current_scene.get_node_or_null("Design/PanelWrap/Body/Grid/PlayTile")
+		_check(returned_play != null and current_scene.get_viewport().gui_get_focus_owner() == returned_play,
+			"returning to CareerHub restores focus to PLAY tile")
 
 
 func _test_hud_aggregate_plate_and_choice_needed() -> void:
