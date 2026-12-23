@@ -20,17 +20,17 @@ const PICKER_SCENE_PATH := "res://scenes/ui/language_picker.tscn"
 const OVERLAY_LAYER := 9
 const SCRIM_COLOR := Color(0.015686, 0.035294, 0.078431, 0.72)
 
-const FLAG_CANVAS_W := 540.0
-const FLAG_CANVAS_H := 360.0
-const FLAG_PAD := 48.0
-const FLAG_BOX_W := FLAG_CANVAS_W + FLAG_PAD * 2.0 # 636
-const FLAG_BOX_H := FLAG_CANVAS_H + FLAG_PAD * 2.0 # 456
-const ARROW_GAP := 56.0
-const ARROW_W := 84.0
-const ARROW_H := 120.0
+const FLAG_CANVAS_W := 270.0
+const FLAG_CANVAS_H := 180.0
+const FLAG_PAD := 24.0
+const FLAG_BOX_W := FLAG_CANVAS_W + FLAG_PAD * 2.0 # 318
+const FLAG_BOX_H := FLAG_CANVAS_H + FLAG_PAD * 2.0 # 228
+const ARROW_GAP := 36.0
+const ARROW_W := 64.0
+const ARROW_H := 96.0
 const ARROW_PULSE_PX := 8.0
 const ARROW_PULSE_TIME := 0.12
-const FLAG_SLIDE_PX := 42.0
+const FLAG_SLIDE_PX := 32.0
 const FLAG_SLIDE_TIME := 0.18
 
 var _mode: int = Mode.FIRST_RUN
@@ -252,8 +252,6 @@ func close_overlay() -> void:
 		_overlay_tween.tween_property(_center_root, "modulate:a", 0.0, UiTokens.SCREEN_OUT)
 		_overlay_tween.tween_property(_center_root, "scale", Vector2(0.96, 0.96),
 			UiTokens.SCREEN_OUT).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	if _hints != null:
-		_overlay_tween.tween_property(_hints, "modulate:a", 0.0, UiTokens.SCREEN_OUT)
 	_overlay_tween.chain().tween_callback(close_immediate)
 
 
@@ -305,7 +303,7 @@ func _ensure_built() -> void:
 	add_child(_center_root)
 
 	var cx := UiTokens.DESIGN_SIZE.x * 0.5 # 960
-	var flag_cy := 468.0
+	var flag_cy := 448.0
 	var flag_box_pos := Vector2(cx - FLAG_BOX_W * 0.5, flag_cy - FLAG_BOX_H * 0.5)
 
 	_flag_holder = Control.new()
@@ -340,16 +338,16 @@ func _ensure_built() -> void:
 	_center_root.add_child(_right_btn)
 
 	var flag_canvas_bottom := flag_cy + FLAG_CANVAS_H * 0.5
-	var name_y := flag_canvas_bottom + 28.0
+	var name_y := flag_canvas_bottom + 24.0
 
 	_name_label = Label.new()
 	_name_label.name = "EndonymLabel"
 	_name_label.position = Vector2(cx - 460.0, name_y)
-	_name_label.size = Vector2(920.0, 82.0)
+	_name_label.size = Vector2(920.0, 64.0)
 	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_name_label.add_theme_font_override(&"font", UiTheme.barlow(800))
-	_name_label.add_theme_font_size_override(&"font_size", 56)
+	_name_label.add_theme_font_size_override(&"font_size", 46)
 	_name_label.add_theme_color_override(&"font_color", UiTokens.FOCUS_INK)
 	_name_label.add_theme_color_override(&"font_shadow_color", Color(0.0, 0.0, 0.0, 0.45))
 	_name_label.add_theme_constant_override(&"shadow_offset_x", 0)
@@ -361,24 +359,25 @@ func _ensure_built() -> void:
 
 	_counter_label = Label.new()
 	_counter_label.name = "CounterLabel"
-	_counter_label.position = Vector2(cx - 200.0, name_y + 82.0 + 8.0)
-	_counter_label.size = Vector2(400.0, 32.0)
+	_counter_label.position = Vector2(cx - 200.0, name_y + 64.0 + 4.0)
+	_counter_label.size = Vector2(400.0, 28.0)
 	_counter_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_counter_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_counter_label.add_theme_font_override(&"font", UiTheme.inter(600))
-	_counter_label.add_theme_font_size_override(&"font_size", 20)
+	_counter_label.add_theme_font_size_override(&"font_size", 18)
 	_counter_label.add_theme_color_override(&"font_color", UiTokens.FOCUS_INK_2)
 	_counter_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_center_root.add_child(_counter_label)
 
 	_hints = HINTS_SCENE.instantiate() as UiHintsBar
 	_hints.name = "Hints"
-	var hints_x := (UiTokens.DESIGN_SIZE.x - UiTokens.PANEL_W) * 0.5
-	_hints.position = Vector2(hints_x, UiTokens.DESIGN_SIZE.y - 96.0)
-	_hints.size = Vector2(UiTokens.PANEL_W, 48.0)
+	var hints_y := name_y + 64.0 + 4.0 + 28.0 + 36.0
+	_hints.position = Vector2(0.0, hints_y)
+	_hints.size = Vector2(UiTokens.DESIGN_SIZE.x, 40.0)
 	_hints.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_hints)
+	_center_root.add_child(_hints)
 	_hints.set_status_visible(false)
+	_hints.legend.alignment = BoxContainer.ALIGNMENT_CENTER
 
 
 func _make_arrow_button(node_name: String, glyph: String, pos: Vector2,
@@ -392,7 +391,7 @@ func _make_arrow_button(node_name: String, glyph: String, pos: Vector2,
 	btn.size = Vector2(ARROW_W, ARROW_H)
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn.add_theme_font_override(&"font", UiTheme.barlow(700))
-	btn.add_theme_font_size_override(&"font_size", 84)
+	btn.add_theme_font_size_override(&"font_size", 64)
 	btn.add_theme_color_override(&"font_color", UiTokens.FOCUS_INK)
 	btn.add_theme_color_override(&"font_hover_color", UiTokens.FOCUS_MARK)
 	btn.add_theme_color_override(&"font_pressed_color", UiTokens.FOCUS_MARK)
@@ -438,6 +437,8 @@ func _refresh_hints(lang_id: String) -> void:
 		if _mode == Mode.SETTINGS_OVERLAY:
 			items.append({"keys": ["ESC"], "label": UiText.t_for(lang_id, "hints.cancel")})
 	_hints.setup(items)
+	if _hints.legend != null:
+		_hints.legend.alignment = BoxContainer.ALIGNMENT_CENTER
 
 
 func _animate_flag_swap(direction: int) -> void:
@@ -478,8 +479,6 @@ func _play_overlay_in() -> void:
 	if _center_root != null:
 		_center_root.modulate.a = 0.0
 		_center_root.scale = Vector2(0.96, 0.96)
-	if _hints != null:
-		_hints.modulate.a = 0.0
 	_overlay_tween = create_tween().set_parallel(true)
 	if _overlay_scrim != null:
 		_overlay_tween.tween_property(_overlay_scrim, "color:a", SCRIM_COLOR.a,
@@ -488,9 +487,6 @@ func _play_overlay_in() -> void:
 		_overlay_tween.tween_property(_center_root, "modulate:a", 1.0,
 			UiTokens.SCREEN_IN).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		_overlay_tween.tween_property(_center_root, "scale", Vector2.ONE,
-			UiTokens.SCREEN_IN).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	if _hints != null:
-		_overlay_tween.tween_property(_hints, "modulate:a", 1.0,
 			UiTokens.SCREEN_IN).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
@@ -542,16 +538,14 @@ func _disconnect_device_signal() -> void:
 			nav.device_changed.disconnect(_on_device_changed)
 
 
-func _on_device_changed(_device: String) -> void:
+func _on_device_changed(_gamepad: bool) -> void:
 	_refresh_hints(selected_lang_id())
 
 
 func _is_gamepad_active() -> bool:
 	var nav := get_node_or_null("/root/UiNav")
-	if nav != null:
-		var dev = nav.get("last_device")
-		if dev != null and str(dev) == "gamepad":
-			return true
+	if nav != null and nav.has_method("using_gamepad"):
+		return bool(nav.call("using_gamepad"))
 	return false
 
 

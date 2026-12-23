@@ -7,6 +7,8 @@ extends RefCounted
 
 const THEME_PATH := "res://assets/ui/theme/ui_theme.tres"
 
+const DISPLAY_FONT_PATH := "res://assets/ui/fonts/SofiaSansCondensed-Variable.ttf"
+
 const BARLOW_PATHS := {
 	600: "res://assets/ui/fonts/BarlowCondensed-SemiBold.ttf",
 	700: "res://assets/ui/fonts/BarlowCondensed-Bold.ttf",
@@ -77,11 +79,13 @@ static func _make_barlow(weight: int, include_cjk: bool) -> FontVariation:
 	var key := "b%d_%d" % [weight, 1 if include_cjk else 0]
 	if _fonts.has(key):
 		return _fonts[key]
-	var base := load(String(BARLOW_PATHS[weight])) as FontFile
+	var base := load(DISPLAY_FONT_PATH) as FontFile
 	var variation := FontVariation.new()
 	variation.base_font = base
+	variation.variation_opentype = {"wght": weight}
+	var vi_fallback := load(String(BARLOW_PATHS.get(weight, BARLOW_PATHS[700]))) as FontFile
 	var fallbacks: Array[Font] = [
-		_variable_fallback(UiTokens.FONT_CYRILLIC_CONDENSED, weight),
+		vi_fallback,
 		_variable_fallback(UiTokens.FONT_ARABIC, weight),
 		_variable_fallback(UiTokens.FONT_DEVANAGARI, weight),
 		_variable_fallback(UiTokens.FONT_BENGALI, weight),
