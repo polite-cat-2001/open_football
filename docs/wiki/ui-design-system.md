@@ -30,14 +30,24 @@
 - Остальной шелл (`squad`) и in-match UI пока живут по-старому.
 - **Тема не глобальная**: `ui_theme.tres` назначается на корень экрана, а не через
   `gui/theme/custom`. Поэтому HUD, пауза и серия пенальти не меняются, пока их не переведут отдельно.
-- UI меню — **английский**; русские строки in-match остаются на дефолтном шрифте.
+- Весь UI оболочки, матча и карьеры локализован на **18 языков** через `UiLocale`/`UiText`
+  с живым переключением без перезапуска (см. [[localization]]). В `UiTheme` подключён
+  шрифтовой fallback (`SofiaSansCondensed`, `NotoSansArabicUI`, `NotoSansDevanagari`,
+  `NotoSansBengali` + рантаймовый CJK `SystemFont` вне `.tres`).
 
 ## Файлы
 
 ```
 scripts/ui/ui_tokens.gd      — все цвета/размеры/шрифты/тайминги (1920×1080)
-scripts/ui/ui_theme.gd       — сборка Theme из токенов; источник .tres
-assets/ui/theme/ui_theme.tres — сгенерированный артефакт (не править руками)
+scripts/ui/ui_theme.gd       — сборка Theme из токенов + _attach_cjk_fallbacks() для CJK
+assets/ui/theme/ui_theme.tres — сгенерированный артефакт без SystemFont (не править руками)
+scripts/ui/ui_locale.gd      — autoload UiLocale: 18 языков, живое переключение, LTR-фиксация для ar
+scripts/data/locale_registry.gd — реестр 18 языков, match_os_locale, текстуры флагов
+scripts/data/ui_text.gd      — t/plural/pos/country/upper/formatters/resolve_record
+scripts/ui/language_picker.gd — LanguagePickerView (FIRST_RUN + SETTINGS_OVERLAY, CanvasLayer 9)
+scenes/ui/language_picker.tscn — сцена выбора языка с развевающимся флагом (3×6)
+scenes/language_first_run.tscn — первый запуск выбора языка из BootScreen
+shaders/ui_waving_flag.gdshader — 2-гармонический шейдер развевающегося флага
 scripts/ui/ui_nav.gd         — autoload UiNav: единый роутер ввода шелл-UI
 scripts/ui/ui_transition.gd  — autoload UiTransition: fade/scale между сценами
 scripts/ui/ui_stage.gd       — общий фон: Photo + Scrim + Overlay
@@ -121,7 +131,10 @@ shaders/ui_hatch.gdshader    — диагональная штриховка her
 
 `BentoGrid` принимает `columns`/`rows` (по умолчанию 4×2; пауза матча — 2×3), а `BentoTile`
 умеет менять страницу слота (`set_page`, `set_pages` + точки-индикатор), заголовок
-(`set_heading`) и нижнюю meta-строку (`set_note`).
+(`set_heading`), нижнюю meta-строку (`set_note`) и флаг 3:2 (`set_flag`, рамка `114×76` с
+адаптивной обводкой и тенью); при длинных переводах `_layout_content()` мягко ужимает размер
+заголовка до 75% базового перед ellipsis. `UiTabBar.set_labels()` обновляет подписи табов при
+смене языка.
 
 ## Theme
 
@@ -145,10 +158,11 @@ StyleBox-варианты: `KbdBox`, `SoonChip`, `PanelNoteBox`, `SideHead`. Ф�
 - `Play`: hero `QuickMatchTile` 2×2 (Controller Select), `ContinueCareerTile` 2×1 (последнее
   сохранение карьеры, disabled без сейвов), `CareerTile` 1×1 (Career Start), `NetworkTile` 1×1
   (NetworkMenu). Disabled-тайлы приглушены, `focus_mode = NONE`, мышь их игнорирует.
-- `Settings`: 6 плиток 2×1 (2 ряда × 3 колонки) — GAMEPLAY, CONTROLS, GRAPHICS, AUDIO, CAMERA,
-  MATCH OPTIONS. Каждая сразу открывает свою страницу общего `SettingsScreen`; SIDE SELECTION
-  в меню нет (он про конкретный матч), старых `Breadcrumb`/`MenuPanel` и `SECTION IN PROGRESS`
-  тоже нет.
+- `Settings`: 7 плиток 1×1 в сетке 4×2 (`wide=false`, 8-й слот свободен под `DATAPACKS`) —
+  GAMEPLAY, CONTROLS, GRAPHICS, AUDIO, CAMERA, MATCH OPTIONS и `LANGUAGE` (с флагом текущей
+  локали). Первые 6 сразу открывают свою страницу общего `SettingsScreen`, `LANGUAGE` открывает
+  оверлей `LanguagePickerView` поверх меню; SIDE SELECTION в меню нет (он про конкретный матч),
+  старых `Breadcrumb`/`MenuPanel` и `SECTION IN PROGRESS` тоже нет.
 - Экран настроек открывается с fade/scale, `B/Esc` закрывает его и возвращает фокус на
   тайл-источник; на подстранице Controls → Keyboard Esc сначала возвращает на Controls.
 - Навигация по сетке геометрическая (`ui_focus_grid.gd`): сосед берётся по реальным
