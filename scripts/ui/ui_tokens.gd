@@ -317,6 +317,7 @@ const HINTS_STATUS_GAP := 12.0
 const HINTS_LEGEND_H := 24.0
 
 # Typography ----------------------------------------------------------------
+const FONT_DISPLAY := "res://assets/ui/fonts/RobotoCondensed-Variable.ttf"
 const FONT_BARLOW_600 := "res://assets/ui/fonts/BarlowCondensed-SemiBold.ttf"
 const FONT_BARLOW_700 := "res://assets/ui/fonts/BarlowCondensed-Bold.ttf"
 const FONT_BARLOW_800 := "res://assets/ui/fonts/BarlowCondensed-ExtraBold.ttf"

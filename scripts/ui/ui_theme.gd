@@ -7,13 +7,9 @@ extends RefCounted
 
 const THEME_PATH := "res://assets/ui/theme/ui_theme.tres"
 
-const DISPLAY_FONT_PATH := "res://assets/ui/fonts/SofiaSansCondensed-Variable.ttf"
-
-const BARLOW_PATHS := {
-	600: "res://assets/ui/fonts/BarlowCondensed-SemiBold.ttf",
-	700: "res://assets/ui/fonts/BarlowCondensed-Bold.ttf",
-	800: "res://assets/ui/fonts/BarlowCondensed-ExtraBold.ttf",
-}
+# OpenType 'wght' tag as integer FourCC (TextServer.name_to_tag("wght") == 0x77676874).
+# Godot 4 FontVariation.variation_opentype ignores string keys like "wght" and requires int tags.
+const WGHT_TAG := 2003265652
 
 const CJK_FONT_NAMES := [
 	"Microsoft YaHei UI",
@@ -70,7 +66,7 @@ static func _variable_fallback(path: String, weight: int) -> FontVariation:
 	var base := load(path) as FontFile
 	var variation := FontVariation.new()
 	variation.base_font = base
-	variation.variation_opentype = {"wght": weight}
+	variation.variation_opentype = {WGHT_TAG: weight}
 	_fallback_fonts[key] = variation
 	return variation
 
@@ -79,13 +75,12 @@ static func _make_barlow(weight: int, include_cjk: bool) -> FontVariation:
 	var key := "b%d_%d" % [weight, 1 if include_cjk else 0]
 	if _fonts.has(key):
 		return _fonts[key]
-	var base := load(DISPLAY_FONT_PATH) as FontFile
+	var base := load(UiTokens.FONT_DISPLAY) as FontFile
 	var variation := FontVariation.new()
 	variation.base_font = base
-	variation.variation_opentype = {"wght": weight}
-	var vi_fallback := load(String(BARLOW_PATHS.get(weight, BARLOW_PATHS[700]))) as FontFile
+	variation.variation_opentype = {WGHT_TAG: weight}
 	var fallbacks: Array[Font] = [
-		vi_fallback,
+		_variable_fallback(UiTokens.FONT_INTER, weight),
 		_variable_fallback(UiTokens.FONT_ARABIC, weight),
 		_variable_fallback(UiTokens.FONT_DEVANAGARI, weight),
 		_variable_fallback(UiTokens.FONT_BENGALI, weight),
@@ -104,7 +99,7 @@ static func _make_inter(weight: int, include_cjk: bool) -> FontVariation:
 	var base := load(UiTokens.FONT_INTER) as FontFile
 	var variation := FontVariation.new()
 	variation.base_font = base
-	variation.variation_opentype = {"wght": weight}
+	variation.variation_opentype = {WGHT_TAG: weight}
 	var fallbacks: Array[Font] = [
 		_variable_fallback(UiTokens.FONT_ARABIC, weight),
 		_variable_fallback(UiTokens.FONT_DEVANAGARI, weight),
@@ -161,12 +156,16 @@ static func _attach_cjk_fallbacks(theme: Theme) -> void:
 
 static func _detect_variation_weight(fv: FontVariation) -> int:
 	var ot: Dictionary = fv.variation_opentype
+	if ot.has(WGHT_TAG):
+		var wi := int(ot[WGHT_TAG])
+		if wi > 0:
+			return wi
 	if ot.has("wght"):
 		var w := int(ot["wght"])
 		if w > 0:
 			return w
 	for k in ot.keys():
-		if str(k) == "wght":
+		if str(k) == "wght" or (k is int and int(k) == WGHT_TAG):
 			var w := int(ot[k])
 			if w > 0:
 				return w
