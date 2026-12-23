@@ -32,6 +32,7 @@ var _back_label := "back"
 var _body_height := 0.0
 var _teams: Dictionary = {}
 var _team_boxes: Dictionary = {}
+var _team_header_layer: Control
 
 
 func _ready() -> void:
@@ -79,15 +80,24 @@ func setup(new_rows: Array, options: Dictionary = {}) -> void:
 
 func set_teams(teams: Dictionary) -> void:
 	_teams = teams.duplicate(true)
-	if body == null:
+	if panel_wrap == null or head == null:
 		return
 	var has_teams := (_teams.get("home") is Dictionary) and (_teams.get("away") is Dictionary)
 	if not has_teams:
+		if _team_header_layer != null:
+			_team_header_layer.visible = false
 		for key in _team_boxes:
 			var box: Control = _team_boxes[key]["root"]
 			if box != null:
 				box.visible = false
 		return
+	if _team_header_layer == null:
+		_team_header_layer = Control.new()
+		_team_header_layer.name = "TeamHeaderLayer"
+		_team_header_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_team_header_layer.z_index = 1
+		panel_wrap.add_child(_team_header_layer)
+	_team_header_layer.visible = true
 	if _team_boxes.is_empty():
 		_team_boxes["home"] = _create_team_box(true)
 		_team_boxes["away"] = _create_team_box(false)
@@ -102,7 +112,13 @@ func set_teams(teams: Dictionary) -> void:
 		var club_name := str(info.get("name", ""))
 		if club_name.is_empty():
 			club_name = str(info.get("short_name", ""))
-		(nodes["name"] as Label).text = club_name
+		var name_lbl: Label = nodes["name"]
+		name_lbl.text = club_name.to_upper()
+		var font := UiTheme.barlow(700)
+		var text_w := font.get_string_size(name_lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+		var max_name_w := 380.0
+		name_lbl.clip_text = text_w > max_name_w
+		name_lbl.custom_minimum_size = Vector2(max_name_w, 0.0) if text_w > max_name_w else Vector2.ZERO
 		(nodes["chip"] as Control).visible = bool(info.get("own", false))
 	_layout_team_boxes()
 
@@ -435,57 +451,54 @@ func _create_team_box(is_home: bool) -> Dictionary:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_theme_constant_override(&"separation", 12)
 	root.alignment = BoxContainer.ALIGNMENT_BEGIN if is_home else BoxContainer.ALIGNMENT_END
-	body.add_child(root)
+	_team_header_layer.add_child(root)
 
 	var crest := TextureRect.new()
 	crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	crest.custom_minimum_size = Vector2(44.0, 44.0)
+	crest.custom_minimum_size = Vector2(36.0, 36.0)
 	crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-
-	var text_col := VBoxContainer.new()
-	text_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	text_col.add_theme_constant_override(&"separation", 2)
-	text_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	crest.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 	var name_lbl := Label.new()
 	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_lbl.add_theme_font_override(&"font", UiTheme.barlow(700))
 	name_lbl.add_theme_font_size_override(&"font_size", 22)
-	name_lbl.add_theme_color_override(&"font_color", UiTokens.INK)
+	name_lbl.add_theme_color_override(&"font_color", Color(1.0, 1.0, 1.0, 0.96))
 	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if is_home else HORIZONTAL_ALIGNMENT_RIGHT
-	name_lbl.clip_text = true
-	name_lbl.custom_minimum_size = Vector2(260.0, 26.0)
-	text_col.add_child(name_lbl)
+	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
-	var chip_row := HBoxContainer.new()
-	chip_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chip_row.alignment = BoxContainer.ALIGNMENT_BEGIN if is_home else BoxContainer.ALIGNMENT_END
 	var chip_panel := PanelContainer.new()
 	chip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var chip_style := StyleBoxFlat.new()
-	chip_style.bg_color = UiTokens.FOCUS_FILL
+	chip_style.bg_color = UiTokens.FOCUS_MARK
 	chip_style.content_margin_left = 8
 	chip_style.content_margin_right = 8
-	chip_style.content_margin_top = 1
-	chip_style.content_margin_bottom = 1
+	chip_style.content_margin_top = 2
+	chip_style.content_margin_bottom = 2
+	chip_style.corner_radius_top_left = 3
+	chip_style.corner_radius_top_right = 3
+	chip_style.corner_radius_bottom_right = 3
+	chip_style.corner_radius_bottom_left = 3
 	chip_panel.add_theme_stylebox_override(&"panel", chip_style)
 	var chip_lbl := Label.new()
 	chip_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chip_lbl.text = "YOUR CLUB"
-	chip_lbl.add_theme_font_override(&"font", UiTheme.inter(700))
-	chip_lbl.add_theme_font_size_override(&"font_size", 11)
-	chip_lbl.add_theme_color_override(&"font_color", UiTokens.FOCUS_MARK)
+	chip_lbl.add_theme_font_override(&"font", UiTheme.barlow(700))
+	chip_lbl.add_theme_font_size_override(&"font_size", 12)
+	chip_lbl.add_theme_color_override(&"font_color", UiTokens.FOCUS_FILL)
 	chip_panel.add_child(chip_lbl)
 	chip_panel.visible = false
-	chip_row.add_child(chip_panel)
-	text_col.add_child(chip_row)
 
 	if is_home:
 		root.add_child(crest)
-		root.add_child(text_col)
+		root.add_child(name_lbl)
+		root.add_child(chip_panel)
 	else:
-		root.add_child(text_col)
+		root.add_child(chip_panel)
+		root.add_child(name_lbl)
 		root.add_child(crest)
 
 	return {
@@ -497,16 +510,19 @@ func _create_team_box(is_home: bool) -> Dictionary:
 
 
 func _layout_team_boxes() -> void:
-	if _team_boxes.is_empty() or body == null:
+	if _team_boxes.is_empty() or _team_header_layer == null or head == null:
 		return
-	var margin_x := UiTokens.SIDE_LABEL_OFFSET + UiTokens.SIDE_LABEL_BOX + 20.0
-	var box_w := maxf(240.0, (body.size.x - margin_x * 2.0 - 40.0) * 0.5)
-	var box_h := 52.0
+	_team_header_layer.position = head.position
+	_team_header_layer.size = head.size
+	var pad_x := 20.0
+	var center_reserve := 320.0
+	var box_w := maxf(240.0, (head.size.x - pad_x * 2.0 - center_reserve) * 0.5)
+	var box_h := head.size.y
 	var home_root: Control = _team_boxes["home"]["root"]
-	home_root.position = Vector2(margin_x, 16.0)
+	home_root.position = Vector2(pad_x, 0.0)
 	home_root.size = Vector2(box_w, box_h)
 	var away_root: Control = _team_boxes["away"]["root"]
-	away_root.position = Vector2(body.size.x - margin_x - box_w, 16.0)
+	away_root.position = Vector2(head.size.x - pad_x - box_w, 0.0)
 	away_root.size = Vector2(box_w, box_h)
 
 
