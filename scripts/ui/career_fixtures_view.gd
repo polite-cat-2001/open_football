@@ -12,7 +12,11 @@ signal state_changed
 signal tournament_requested(competition_id: String)
 
 const MODE_TABS: Array[String] = ["BY ROUND", "MY CLUB"]
+const MODE_TAB_KEYS: Array[String] = ["career.fixtures.mode.by_round", "career.fixtures.mode.my_club"]
 const STATUS_FILTERS: Array[String] = ["ALL", "PLAYED", "UPCOMING"]
+const STATUS_FILTER_KEYS: Array[String] = [
+	"common.all", "career.fixtures.filter.played", "career.fixtures.filter.upcoming",
+]
 const COL_WIN := Color("1f7a44")
 const COL_DRAW := Color("b07a12")
 const COL_LOSS := Color("b23a48")
@@ -128,6 +132,34 @@ func refresh() -> void:
 	_rebuild_list(false)
 
 
+func _apply_locale() -> void:
+	if _tab_bar != null:
+		_tab_bar.set_labels(_mode_tab_labels())
+	if _prev_round_btn != null:
+		_prev_round_btn.text = UiText.t("career.fixtures.prev_round")
+	if _next_round_btn != null:
+		_next_round_btn.text = UiText.t("career.fixtures.next_round")
+	if _open:
+		var saved_round := _round_idx
+		var saved_focus := _focus_idx
+		_rebuild_comp_chips()
+		_rebuild_filter_chips()
+		_rebuild_list(false)
+		_round_idx = clampi(saved_round, 0, maxi(0, _rounds.size() - 1))
+		_focus_idx = clampi(saved_focus, 0, maxi(0, _row_nodes.size() - 1))
+		_populate_rows()
+		_layout()
+	if _report_modal != null and _report_modal.has_method("_apply_locale"):
+		_report_modal.call("_apply_locale")
+
+
+func _mode_tab_labels() -> Array[String]:
+	var out: Array[String] = []
+	for k in MODE_TAB_KEYS:
+		out.append(UiText.t(k))
+	return out
+
+
 func focus_initial() -> void:
 	if not _open or not is_inside_tree():
 		return
@@ -141,14 +173,14 @@ func hints() -> Array:
 	var gp: bool = nav != null and bool(nav.call("using_gamepad"))
 	var out: Array = []
 	if not _embedded:
-		out.append({"keys": ["LB", "RB"] if gp else ["Q", "E"], "label": "mode"})
+		out.append({"keys": ["LB", "RB"] if gp else ["Q", "E"], "label": UiText.t("career.fixtures.hint.mode")})
 	if _mode == 0:
-		out.append({"keys": ["←", "→"], "label": "round"})
-	out.append({"keys": ["A"] if gp else ["ENTER"], "label": "match report"})
+		out.append({"keys": ["←", "→"], "label": UiText.t("career.fixtures.hint.round")})
+	out.append({"keys": ["A"] if gp else ["ENTER"], "label": UiText.t("career.fixtures.hint.report")})
 	if not _embedded and not _comp_id.is_empty() and _comp_id != "ALL":
-		out.append({"keys": ["Y"] if gp else ["T"], "label": "standings"})
+		out.append({"keys": ["Y"] if gp else ["T"], "label": UiText.t("career.fixtures.hint.standings")})
 	if not _embedded:
-		out.append({"keys": ["B"] if gp else ["ESC"], "label": "back"})
+		out.append({"keys": ["B"] if gp else ["ESC"], "label": UiText.t("career.hint.back")})
 	return out
 
 
@@ -240,44 +272,50 @@ static func format_round_header(fixtures: Array, comp_id: String, is_cup: bool) 
 
 	if is_cup or stage in ["knockout", "playoff", "final", "semi_final", "quarter_final", "round_of_16", "round_of_32"]:
 		if not stage_label.is_empty():
-			return stage_label.to_upper()
+			return UiText.upper(stage_label)
 		if stage == "final":
-			return "FINAL"
+			return UiText.upper(UiText.t("career.intro.round.final"))
 		if stage == "semi_final" or stage == "semi_finals":
-			return "SEMI-FINALS"
+			return UiText.upper(UiText.t("career.intro.round.semi_finals"))
 		if stage == "quarter_final" or stage == "quarter_finals":
-			return "QUARTER-FINALS"
+			return UiText.upper(UiText.t("career.intro.round.quarter_finals"))
 		if stage == "round_of_16":
-			return "ROUND OF 16"
+			return UiText.upper(UiText.t("career.intro.round.round_of_16"))
 		if stage == "round_of_32":
-			return "ROUND OF 32"
+			return UiText.upper(UiText.t("career.intro.round.round_of_32"))
 		# Infer knockout stage name from match count in round for domestic cups
 		if is_cup:
 			var n := fixtures.size()
 			if n == 1:
-				return "FINAL"
+				return UiText.upper(UiText.t("career.intro.round.final"))
 			if n == 2:
-				return "SEMI-FINALS"
+				return UiText.upper(UiText.t("career.intro.round.semi_finals"))
 			if n == 4:
-				return "QUARTER-FINALS"
+				return UiText.upper(UiText.t("career.intro.round.quarter_finals"))
 			if n == 8:
-				return "ROUND OF 16"
+				return UiText.upper(UiText.t("career.intro.round.round_of_16"))
 			if n == 16:
-				return "ROUND OF 32"
-			return "ROUND %d" % round_no
+				return UiText.upper(UiText.t("career.intro.round.round_of_32"))
+			return UiText.t("career.match.round_num", {"round": round_no})
 
 	if not stage.is_empty() and stage != "regular" and stage != "league":
 		var pretty := stage_label if not stage_label.is_empty() \
-			else stage.replace("_", " ").to_upper()
+			else stage.replace("_", " ")
 		if stage_round > 0:
-			return "%s · ROUND %d" % [pretty.to_upper(), stage_round]
+			return UiText.t("career.fixtures.stage_round", {
+				"stage": UiText.upper(pretty),
+				"round": stage_round,
+			})
 		if round_no > 0:
-			return "%s · ROUND %d" % [pretty.to_upper(), round_no]
-		return pretty.to_upper()
+			return UiText.t("career.fixtures.stage_round", {
+				"stage": UiText.upper(pretty),
+				"round": round_no,
+			})
+		return UiText.upper(pretty)
 
 	if round_no > 0:
-		return "ROUND %d" % round_no
-	return comp_id.to_upper()
+		return UiText.t("career.match.round_num", {"round": round_no})
+	return UiText.upper(comp_id)
 
 
 # Build ----------------------------------------------------------------------
@@ -287,7 +325,7 @@ func _build() -> void:
 	_tab_bar.name = "ModeTabBar"
 	_tab_bar.solid_style = true
 	_tab_bar.external_focus = true
-	_tab_bar.setup(MODE_TABS)
+	_tab_bar.setup(_mode_tab_labels())
 	_tab_bar.tab_selected.connect(func(idx: int) -> void: set_mode(idx))
 	add_child(_tab_bar)
 
@@ -308,8 +346,8 @@ func _build() -> void:
 	_round_bar.add_theme_stylebox_override(&"panel", rbox)
 	add_child(_round_bar)
 
-	_prev_round_btn = _round_nav_btn("< PREV", func() -> void: step_round(-1))
-	_next_round_btn = _round_nav_btn("NEXT >", func() -> void: step_round(1))
+	_prev_round_btn = _round_nav_btn(UiText.t("career.fixtures.prev_round"), func() -> void: step_round(-1))
+	_next_round_btn = _round_nav_btn(UiText.t("career.fixtures.next_round"), func() -> void: step_round(1))
 	_round_title = _label(20, UiTheme.barlow(700), UiTokens.FOCUS_MARK)
 	_round_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_round_bar.add_child(_prev_round_btn)
@@ -446,12 +484,12 @@ func _rebuild_comp_chips() -> void:
 		return
 	var items: Array = []
 	if _mode == 1:
-		items.append({"id": "ALL", "label": "ALL COMPETITIONS"})
+		items.append({"id": "ALL", "label": UiText.t("career.fixtures.all_competitions")})
 	for comp in _competitions:
 		items.append(comp)
 	for it in items:
 		var cid := str((it as Dictionary).get("id", ""))
-		var lbl := str((it as Dictionary).get("label", cid)).to_upper()
+		var lbl := UiText.upper(str((it as Dictionary).get("label", cid)))
 		var active := cid == _comp_id
 		var btn := _chip_btn(lbl, func() -> void: select_competition_chip(cid), active)
 		_comp_strip.add_child(btn)
@@ -462,9 +500,9 @@ func _rebuild_filter_chips() -> void:
 		c.queue_free()
 	if _embedded or _mode != 1:
 		return
-	for i in range(STATUS_FILTERS.size()):
+	for i in range(STATUS_FILTER_KEYS.size()):
 		var idx := i
-		var btn := _chip_btn(STATUS_FILTERS[i], func() -> void:
+		var btn := _chip_btn(UiText.upper(UiText.t(STATUS_FILTER_KEYS[i])), func() -> void:
 			_status_filter = idx
 			_rebuild_filter_chips()
 			_rebuild_list(false)
@@ -568,8 +606,8 @@ func _populate_rows() -> void:
 	var fixtures: Array = []
 	if _mode == 0:
 		if _rounds.is_empty():
-			_round_title.text = "NO FIXTURES"
-			_empty_label.text = "No fixtures scheduled for this competition."
+			_round_title.text = UiText.t("career.fixtures.no_fixtures_title")
+			_empty_label.text = UiText.t("career.fixtures.empty_comp")
 			_empty_label.visible = true
 			return
 		var grp: Dictionary = _rounds[_round_idx]
@@ -597,7 +635,7 @@ func _populate_rows() -> void:
 			return str(a.get("date", "")) < str(b.get("date", "")))
 
 	if fixtures.is_empty():
-		_empty_label.text = "No fixtures match the selected filter."
+		_empty_label.text = UiText.t("career.fixtures.empty_filter")
 		_empty_label.visible = true
 		return
 	_empty_label.visible = false
@@ -827,16 +865,16 @@ class _FixtureRow extends Button:
 		if _away_logo != null:
 			_away_logo.texture = _logo(_away_logo_path)
 		if sc.is_empty():
-			_score_txt = "VS"
+			_score_txt = UiText.t("common.vs")
 			_wdl = ""
 		else:
 			var hg := int(sc.get("home", 0))
 			var ag := int(sc.get("away", 0))
 			var suffix := ""
 			if sc.get("pens") is Dictionary:
-				suffix = " P"
+				suffix = " " + UiText.t("career.fixtures.pens_short")
 			elif sc.get("et") is Dictionary:
-				suffix = " AET"
+				suffix = " " + UiText.t("career.fixtures.aet_short")
 			_score_txt = "%d – %d%s" % [hg, ag, suffix]
 			if show_wdl and _own:
 				var is_h := h_id == own_club_id
@@ -881,9 +919,10 @@ class _FixtureRow extends Button:
 
 		if not _wdl.is_empty():
 			var pcol := COL_WIN if _wdl == "W" else (COL_DRAW if _wdl == "D" else COL_LOSS)
+			var wdl_lbl := UiText.t("table.col.w" if _wdl == "W" else ("table.col.d" if _wdl == "D" else "table.col.l"))
 			var pr := Rect2(size.x - 42.0, (size.y - 22.0) * 0.5, 28.0, 22.0)
 			draw_rect(pr, pcol, true)
-			draw_string(f700, Vector2(pr.position.x, pr.position.y + 15.0), _wdl,
+			draw_string(f700, Vector2(pr.position.x, pr.position.y + 15.0), wdl_lbl,
 				HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 12, Color.WHITE)
 
 	func _tex() -> TextureRect:

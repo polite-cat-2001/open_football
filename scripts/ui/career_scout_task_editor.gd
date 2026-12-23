@@ -15,11 +15,11 @@ const GAP := 10.0
 const PAD := 16.0
 const CELL_H := 210.0
 const CELL_IDS := ["role", "traits", "contract", "age"]
-const HINTS := {
-	"role": "A — CHOOSE ROLE",
-	"traits": "NOT EDITABLE YET",
-	"contract": "YEARS",
-	"age": "AGE",
+const HINT_KEYS := {
+	"role": "career.scout.editor.hint.role",
+	"traits": "career.scout.editor.hint.traits",
+	"contract": "career.transfer.field.years",
+	"age": "career.transfer.filter.tile.age",
 }
 
 
@@ -146,6 +146,7 @@ var _region_value: Label
 var _country_value: Label
 var _criteria: Label
 var _action: CareerScoutTaskPanel.ActionButton
+var _locale_labels: Array = []
 
 
 func _ready() -> void:
@@ -155,6 +156,15 @@ func _ready() -> void:
 	call_deferred("_layout")
 
 
+func _apply_locale() -> void:
+	for entry in _locale_labels:
+		var lbl := entry["label"] as Label
+		if lbl != null:
+			lbl.text = UiText.t(str(entry["key"]))
+	if _action != null:
+		_action.set_copy(UiText.t("career.scout.task.open_reports"))
+
+
 func setup(draft: Dictionary, field: String, range_row: String,
 		scout_name: String, task: Dictionary, criteria_line: String) -> void:
 	_draft = draft
@@ -162,22 +172,24 @@ func setup(draft: Dictionary, field: String, range_row: String,
 	_range_row = range_row
 	if _grid == null:
 		return
-	var contract_hint := HINTS["contract"]
-	var age_hint := HINTS["age"]
+	var contract_hint := UiText.t(HINT_KEYS["contract"])
+	var age_hint := UiText.t(HINT_KEYS["age"])
 	if field == "contract":
 		contract_hint = _editing_hint()
 	elif field == "age":
 		age_hint = _editing_hint()
-	_cells[0].setup("role", "ROLE", CareerScoutTaskPanel.role_label(
-		str(draft.get("role", ""))),
-		"A — CHOOSE ROLE" if _field != "role" else _editing_hint())
+	_cells[0].setup("role", UiText.t("career.scout.editor.cell.role"),
+		CareerScoutTaskPanel.role_label(str(draft.get("role", ""))),
+		UiText.t(HINT_KEYS["role"]) if _field != "role" else _editing_hint())
 	_cells[0].editing = _field == "role"
-	_cells[1].setup("traits", "TRAITS", "NONE", HINTS["traits"], true)
-	_cells[2].setup("contract", "CONTRACT", CareerScoutTaskPanel.range_label(
-		draft.get("contract_min"), draft.get("contract_max")), contract_hint)
+	_cells[1].setup("traits", UiText.t("career.scout.editor.cell.traits"),
+		UiText.upper(UiText.t("common.none")), UiText.t(HINT_KEYS["traits"]), true)
+	_cells[2].setup("contract", UiText.t("plan.finance.contract"),
+		CareerScoutTaskPanel.range_label(draft.get("contract_min"), draft.get("contract_max")),
+		contract_hint)
 	_cells[2].editing = _field == "contract"
-	_cells[3].setup("age", "AGE", CareerScoutTaskPanel.range_label(
-		draft.get("age_min"), draft.get("age_max")), age_hint)
+	_cells[3].setup("age", UiText.t("career.transfer.filter.tile.age"),
+		CareerScoutTaskPanel.range_label(draft.get("age_min"), draft.get("age_max")), age_hint)
 	_cells[3].editing = _field == "age"
 	for cell in _cells:
 		cell._apply_state()
@@ -187,12 +199,12 @@ func setup(draft: Dictionary, field: String, range_row: String,
 	_pitch.zone = CareerScoutTaskPanel.pitch_zone(str(draft.get("role", "")))
 	_pitch.queue_redraw()
 	_scout_value.text = scout_name if not scout_name.is_empty() else "—"
-	_region_value.text = str(task.get("region_name", ""))
-	_country_value.text = str(task.get("country_name", ""))
-	if _region_value.text.is_empty():
-		_region_value.text = "—"
-	if _country_value.text.is_empty():
-		_country_value.text = "—"
+	var region_id := str(task.get("region_id", ""))
+	var region_name := str(task.get("region_name", ""))
+	_region_value.text = CareerScoutMapPanel.region_label(region_id, region_name) \
+		if not region_id.is_empty() or not region_name.is_empty() else "—"
+	var country_name := str(task.get("country_name", ""))
+	_country_value.text = UiText.country(country_name) if not country_name.is_empty() else "—"
 	_criteria.text = criteria_line
 	_criteria.visible = not criteria_line.is_empty()
 
@@ -213,7 +225,10 @@ func focusables() -> Array[Control]:
 
 
 func _editing_hint() -> String:
-	return "← → VALUE · ↑ ↓ %s" % ("MIN" if _range_row == "min" else "MAX")
+	return UiText.t("career.scout.editor.editing_hint", {
+		"bound": UiText.t("career.scout.editor.min" if _range_row == "min" \
+			else "career.scout.editor.max"),
+	})
 
 
 func _build() -> void:
@@ -242,13 +257,14 @@ func _build() -> void:
 	add_child(_panel)
 
 	_title = _label(UiTheme.barlow(700), 24)
-	_title.text = "SCOUTING NETWORK"
+	_title.text = UiText.t("career.scout.task.network_title")
+	_locale_labels.append({"label": _title, "key": "career.scout.task.network_title"})
 	_panel.add_child(_title)
 	var stats := HBoxContainer.new()
 	_panel.add_child(stats)
 	stats.add_theme_constant_override(&"separation", 16)
-	_found = _stat_pair(stats, "PLAYERS FOUND")
-	_days = _stat_pair(stats, "DAYS SCOUTING")
+	_found = _stat_pair(stats, "career.scout.panel.players_found")
+	_days = _stat_pair(stats, "career.scout.task.days_scouting")
 
 	_pitch = CareerScoutTaskPanel.Pitch.new()
 	_pitch.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -257,9 +273,9 @@ func _build() -> void:
 	_rows = VBoxContainer.new()
 	_rows.add_theme_constant_override(&"separation", 2)
 	_panel.add_child(_rows)
-	_scout_value = _row("SCOUT")
-	_region_value = _row("REGION")
-	_country_value = _row("COUNTRY")
+	_scout_value = _row("career.scout.task.row.scout")
+	_region_value = _row("career.scout.task.row.region")
+	_country_value = _row("career.scout.task.row.country")
 	_criteria = _label(UiTheme.inter(400), 16)
 	_criteria.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_criteria.max_lines_visible = 3
@@ -283,30 +299,32 @@ func _label(font: Font, font_size: int) -> Label:
 	return label
 
 
-func _stat_pair(parent: Control, title: String) -> Label:
+func _stat_pair(parent: Control, title_key: String) -> Label:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override(&"separation", 0)
 	parent.add_child(column)
 	var label := _label(UiTheme.inter(500), 16)
-	label.text = title
+	label.text = UiText.t(title_key)
 	label.add_theme_color_override(&"font_color", UiTokens.INK_2)
 	column.add_child(label)
+	_locale_labels.append({"label": label, "key": title_key})
 	var value := _label(UiTheme.barlow(700), 22)
 	value.text = "0"
 	column.add_child(value)
 	return value
 
 
-func _row(title: String) -> Label:
+func _row(title_key: String) -> Label:
 	var row := HBoxContainer.new()
 	row.custom_minimum_size.y = 26.0
 	row.add_theme_constant_override(&"separation", 12)
 	_rows.add_child(row)
 	var label := _label(UiTheme.inter(500), 16)
-	label.text = title
+	label.text = UiText.t(title_key)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.add_theme_color_override(&"font_color", UiTokens.INK_2)
 	row.add_child(label)
+	_locale_labels.append({"label": label, "key": title_key})
 	var value := _label(UiTheme.inter(600), 16)
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(value)

@@ -103,21 +103,38 @@ func focus_initial() -> void:
 	state_changed.emit()
 
 
+func _sort_label(mode: String) -> String:
+	var k := "career.youth.sort." + mode
+	var txt := UiText._lookup(UiText.locale(), k)
+	if txt.is_empty():
+		txt = UiText._lookup(UiText.FALLBACK, k)
+	return txt if not txt.is_empty() else str(SORT_LABELS.get(mode, "OVR"))
+
+
+func _apply_locale() -> void:
+	if _empty != null:
+		_empty.text = UiText.t("career.youth.roster.empty")
+	if _pane != null and _pane.has_method("_apply_locale"):
+		_pane.call("_apply_locale")
+	if _open:
+		_refresh()
+
+
 func hints() -> Array:
 	var nav := _ui_nav()
 	var gamepad: bool = nav != null and bool(nav.call("using_gamepad"))
 	if _modal_open():
 		return [
-			{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": "choose"},
-			{"keys": ["A"] if gamepad else ["ENTER"], "label": "confirm"},
-			{"keys": ["B"] if gamepad else ["ESC"], "label": "cancel"},
+			{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": UiText.t("hints.choose")},
+			{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.confirm")},
+			{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.cancel")},
 		]
 	return [
-		{"keys": ["D-PAD"] if gamepad else ["↑", "↓", "←", "→"], "label": "players"},
-		{"keys": ["R-STICK"] if gamepad else ["Q", "E"], "label": "stats"},
-		{"keys": ["Y"] if gamepad else ["S"], "label": "sort"},
-		{"keys": ["A"] if gamepad else ["ENTER"], "label": "actions"},
-		{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+		{"keys": ["D-PAD"] if gamepad else ["↑", "↓", "←", "→"], "label": UiText.t("career.youth.hint.players")},
+		{"keys": ["R-STICK"] if gamepad else ["Q", "E"], "label": UiText.t("career.youth.hint.stats")},
+		{"keys": ["Y"] if gamepad else ["S"], "label": UiText.t("career.youth.hint.sort")},
+		{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("career.youth.hint.actions")},
+		{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 	]
 
 
@@ -207,7 +224,7 @@ func _build() -> void:
 	_scroll.add_child(_grid)
 
 	_empty = Label.new()
-	_empty.text = "NO PLAYERS IN YOUTH ACADEMY\nSend youth scouts to discover and sign prospects."
+	_empty.text = UiText.t("career.youth.roster.empty")
 	_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -273,10 +290,11 @@ func _refresh() -> void:
 	_players = (snap.get("players", []) as Array).duplicate()
 	_players.sort_custom(_compare_players)
 
-	_head_title.text = "YOUTH ACADEMY · %d / %d" % [
-		int(snap.get("count", 0)), int(snap.get("max", CareerYouthAcademy.MAX_ACADEMY_PLAYERS)),
-	]
-	_sort_btn.text = "SORT: %s" % str(SORT_LABELS.get(_sort, "OVR"))
+	_head_title.text = UiText.t("career.youth.roster.header", {
+		"count": int(snap.get("count", 0)),
+		"max": int(snap.get("max", CareerYouthAcademy.MAX_ACADEMY_PLAYERS)),
+	})
+	_sort_btn.text = UiText.t("career.youth.roster.sort_btn", {"mode": _sort_label(_sort)})
 
 	for card in _cards:
 		_grid.remove_child(card)
@@ -295,9 +313,9 @@ func _refresh() -> void:
 		_grid.add_child(card)
 		var chips: Array = []
 		if bool(p.get("wants_promotion", false)):
-			chips.append("WANTS PROMOTION")
+			chips.append(UiText.t("career.youth.chip.wants_promotion"))
 		elif bool(p.get("ready_to_promote", false)):
-			chips.append("16+ READY")
+			chips.append(UiText.t("career.youth.chip.ready_16"))
 		card.setup(p, {
 			"rail": bool(p.get("wants_promotion", false)),
 			"ovr_text": str(p.get("ovr_text", "")),
@@ -326,9 +344,9 @@ func _refresh_detail() -> void:
 	_pane.visible = true
 	var chips: Array = []
 	if bool(player.get("wants_promotion", false)):
-		chips.append("WANTS PROMOTION")
+		chips.append(UiText.t("career.youth.chip.wants_promotion"))
 	elif bool(player.get("ready_to_promote", false)):
-		chips.append("16+ READY")
+		chips.append(UiText.t("career.youth.chip.ready_16"))
 	_pane.setup(player, {
 		"mode": "youth",
 		"custom_chips": chips,
@@ -383,33 +401,37 @@ func _open_action_modal() -> void:
 	var ok_key := "A" if gamepad else "ENTER"
 	var back_key := "B" if gamepad else "ESC"
 	var can_prom := bool(player.get("can_promote", false))
-	var prom_reason := str(player.get("promote_reason", ""))
-	var pos := CareerPlayerCard.position_code(
-		str(player.get("position", "")), str(player.get("position_group", "")))
-	var nat := str(player.get("nationality", ""))
-	var subtitle := ("%s · %s · %d y.o. · OVR %s · POT %s" % [
-		pos, nat, int(player.get("age", 0)),
-		str(player.get("ovr_text", "?")), str(player.get("pot_text", "?")),
-	]) if not nat.is_empty() else ("%s · %d y.o. · OVR %s · POT %s" % [
-		pos, int(player.get("age", 0)),
-		str(player.get("ovr_text", "?")), str(player.get("pot_text", "?")),
-	])
-	_action_modal.setup(str(player.get("name", "YOUTH PLAYER")), subtitle, [
+	var prom_reason := UiText.resolve_record(player, "promote_reason")
+	var pos := UiText.pos(CareerPlayerCard.position_code(
+		str(player.get("position", "")), str(player.get("position_group", ""))))
+	var nat_raw := str(player.get("nationality", ""))
+	var nat := UiText.country(nat_raw) if not nat_raw.is_empty() else ""
+	var subtitle := UiText.t("career.youth.modal_sub_nat", {
+		"pos": pos, "nat": nat, "age": int(player.get("age", 0)),
+		"ovr": str(player.get("ovr_text", "?")), "pot": str(player.get("pot_text", "?")),
+	}) if not nat.is_empty() else UiText.t("career.youth.modal_sub", {
+		"pos": pos, "age": int(player.get("age", 0)),
+		"ovr": str(player.get("ovr_text", "?")), "pot": str(player.get("pot_text", "?")),
+	})
+	var p_name := str(player.get("name", ""))
+	if p_name.is_empty():
+		p_name = UiText.t("career.youth.fallback_player")
+	_action_modal.setup(p_name, subtitle, [
 		{
 			"id": "promote",
-			"label": "Promote to first team",
+			"label": UiText.t("career.youth.action.promote"),
 			"ticket": ok_key if can_prom else prom_reason,
 			"enabled": can_prom,
 		},
 		{
 			"id": "release",
-			"label": "Release player",
+			"label": UiText.t("career.youth.action.release"),
 			"ticket": ok_key,
 			"enabled": true,
 		},
 		{
 			"id": "cancel",
-			"label": "Cancel",
+			"label": UiText.t("common.cancel"),
 			"ticket": back_key,
 			"enabled": true,
 		},
@@ -436,9 +458,10 @@ func _on_action_chosen(action_id: String) -> void:
 			_action_modal.close()
 		var res := CareerYouthAcademy.promote_to_first_team(career, catalog, _selected_id)
 		if not bool(res.get("ok", false)):
-			_set_status(str(res.get("error", "Cannot promote player.")), true)
+			var err := UiText.resolve_record(res, "error")
+			_set_status(err if not err.is_empty() else UiText.t("career.youth.err.promote_failed"), true)
 			return
-		_set_status("Player promoted to the first team.", false)
+		_set_status(UiText.t("career.youth.status.promoted"), false)
 		_selected_id = ""
 		_refresh()
 		focus_initial()
@@ -454,11 +477,14 @@ func _on_action_chosen(action_id: String) -> void:
 		var nav := _ui_nav()
 		var gp: bool = nav != null and bool(nav.call("using_gamepad"))
 		_confirm_armed = false
+		var p_name := str(p.get("name", ""))
+		if p_name.is_empty():
+			p_name = UiText.t("career.youth.this_player")
 		_confirm.open(
-			"Release %s from the Youth Academy?\nHe will leave the club permanently." % str(p.get("name", "this player")),
+			UiText.t("career.youth.release_confirm", {"player": UiText.ltr_isolate(p_name)}),
 			[
-				{"id": "confirm", "label": "RELEASE PLAYER", "key": "A" if gp else "ENTER"},
-				{"id": "cancel", "label": "CANCEL", "key": "B" if gp else "ESC"},
+				{"id": "confirm", "label": UiText.t("career.squad.crumb.release"), "key": "A" if gp else "ENTER"},
+				{"id": "cancel", "label": UiText.upper(UiText.t("common.cancel")), "key": "B" if gp else "ESC"},
 			])
 		if nav != null:
 			nav.push_modal(_confirm)
@@ -473,9 +499,10 @@ func _on_confirm_action(id: String) -> void:
 	if id == "confirm" and not target_id.is_empty():
 		var res := CareerYouthAcademy.release_from_academy(career, target_id)
 		if not bool(res.get("ok", false)):
-			_set_status(str(res.get("error", "Cannot release player.")), true)
+			var err := UiText.resolve_record(res, "error")
+			_set_status(err if not err.is_empty() else UiText.t("career.youth.err.release_failed"), true)
 		else:
-			_set_status("Player released from the Youth Academy.", false)
+			_set_status(UiText.t("career.youth.status.released"), false)
 			_selected_id = ""
 			_refresh()
 			changed.emit()

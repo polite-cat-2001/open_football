@@ -143,7 +143,7 @@ func _ready() -> void:
 	hints.z_index = 20
 	hints.visible = true
 	hints.set_status_visible(false)
-	tab_bar.setup(CareerHubModel.TABS)
+	tab_bar.setup(CareerHubModel.tab_labels())
 	tab_bar.tab_selected.connect(_on_tab_selected)
 	tab_bar.bar_focused.connect(_on_bar_focused)
 	grid.add_cell(next_tile, 1, 1, 2, 1)
@@ -154,6 +154,7 @@ func _ready() -> void:
 	grid.add_cell(news_tile, 2, 2, 2, 1)
 	grid.add_cell(training_tile, 4, 2)
 	training_tile.focus_mode = Control.FOCUS_NONE
+	_refresh_training_tile()
 	news_tile.pressed.connect(_open_inbox)
 	news_tile.focus_entered.connect(_on_tile_focused)
 	_inbox_view = CareerInboxView.new()
@@ -247,6 +248,9 @@ func _ready() -> void:
 	UiNav.tab_previous.connect(_on_nav_tab_previous)
 	UiNav.tab_next.connect(_on_nav_tab_next)
 	UiNav.device_changed.connect(_on_device_changed)
+	var loc := get_node_or_null("/root/UiLocale")
+	if loc != null and not loc.locale_changed.is_connected(_apply_locale):
+		loc.locale_changed.connect(_apply_locale)
 
 	if _career.hub_tab == "academy":
 		_career.hub_tab = "office"
@@ -267,6 +271,9 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	var loc := get_node_or_null("/root/UiLocale")
+	if loc != null and loc.locale_changed.is_connected(_apply_locale):
+		loc.locale_changed.disconnect(_apply_locale)
 	var tr := get_node_or_null("/root/UiTransition")
 	if tr != null and tr.has_method("cancel_owner"):
 		tr.call("cancel_owner", self)
@@ -274,6 +281,74 @@ func _exit_tree() -> void:
 			tr.call("cancel_owner", tab_bar)
 		if hints != null:
 			tr.call("cancel_owner", hints)
+
+
+func _refresh_training_tile() -> void:
+	if training_tile == null:
+		return
+	training_tile.set_copy(
+		UiText.t("career.hub.training.title"),
+		UiText.t("career.hub.training.sub"),
+		""
+	)
+	training_tile.chip = UiText.t("common.soon")
+	if training_tile.get("_chip_label") != null:
+		(training_tile.get("_chip_label") as Label).text = UiText.t("common.soon")
+
+
+func _apply_locale(_lang_id := "") -> void:
+	if _career == null:
+		return
+	if tab_bar != null:
+		tab_bar.set_labels(CareerHubModel.tab_labels())
+		tab_bar.fit_width()
+	_refresh_training_tile()
+	_apply_snapshot()
+	if header_bar != null:
+		header_bar._apply_locale()
+	if placeholder != null and placeholder.visible and CareerJobs.is_unemployed(_career):
+		placeholder.setup(UiText.t("career.hub.unemployed.locked_title"), [
+			{"title": UiText.t("career.hub.unemployed.open_jobs"),
+				"sub": UiText.t("career.hub.unemployed.open_jobs_sub")},
+		])
+	for sub in [squad_view, transfers_view, office_view, season_view, _inbox_view,
+			_squad_screen, _intro, _plan, _settings_screen]:
+		if sub != null and sub.has_method("_apply_locale"):
+			sub.call("_apply_locale")
+	if _inbox_open:
+		breadcrumb.set_items([UiText.t("menu.career"), UiText.t("career.hub.inbox.title")])
+	elif _transfer_centre_open:
+		breadcrumb.set_items(transfers_view.breadcrumb())
+	elif _squad_screen != null:
+		breadcrumb.set_items([
+			UiText.t("menu.career"),
+			UiText.t("career.hub.tab.squad"),
+			_squad_crumb_label(_squad_screen_kind),
+		])
+	elif _transfers_overlay():
+		breadcrumb.set_items(transfers_view.breadcrumb())
+	elif _office_overlay():
+		breadcrumb.set_items(office_view.breadcrumb())
+	elif _season_overlay():
+		breadcrumb.set_items(season_view.breadcrumb())
+	if overlay != null and overlay.is_open():
+		var cur_comp := overlay.current_id()
+		overlay.setup(CareerTournamentModel.screen(_snapshot, _career, CareerSession.catalog))
+		if not cur_comp.is_empty():
+			overlay.select_competition(cur_comp)
+		hints.setup(_overlay_hints())
+	elif _match_overlay != null and _match_overlay.is_open():
+		_render_match_overlay()
+	else:
+		_update_hints()
+
+
+func _squad_crumb_label(action: String) -> String:
+	match action:
+		"renew": return UiText.t("career.squad.crumb.renew")
+		"number": return UiText.t("career.squad.crumb.number")
+		"release": return UiText.t("career.squad.crumb.release")
+	return UiText.upper(action)
 
 
 func _end_scene_loader_now() -> void:
@@ -343,13 +418,20 @@ func _refresh_transfer_tile() -> void:
 		var jobs_snap := CareerJobs.snapshot(_career, CareerSession.catalog)
 		var off_n := int(jobs_snap.get("offers_count", 0))
 		var app_n := int(jobs_snap.get("applications_count", 0))
-		transfer_tile.set_copy("BROWSE JOBS", "View offers & apply to clubs.",
-			"%d offers · %d pending" % [off_n, app_n])
-		transfer_tile.set_badge("" if off_n == 0 else "%d OFFERS" % off_n)
+		transfer_tile.set_copy(
+			UiText.t("career.hub.jobs.title"),
+			UiText.t("career.hub.jobs.sub"),
+			UiText.t("career.hub.jobs.meta", {"offers": off_n, "pending": app_n})
+		)
+		transfer_tile.set_badge("" if off_n == 0 else UiText.t("career.hub.jobs.badge", {"count": off_n}))
 	else:
 		var unread := CareerIncomingOffers.unread_count(_career)
-		transfer_tile.set_copy("TRANSFER CENTRE", "Offers, talks and signings.", "")
-		transfer_tile.set_badge("" if unread == 0 else "%d NEW" % unread)
+		transfer_tile.set_copy(
+			UiText.t("career.hub.transfers.title"),
+			UiText.t("career.hub.transfers.sub"),
+			""
+		)
+		transfer_tile.set_badge("" if unread == 0 else UiText.t("career.hub.badge.new", {"count": unread}))
 
 
 func _refresh_inbox_tile() -> void:
@@ -358,15 +440,16 @@ func _refresh_inbox_tile() -> void:
 	var inbox_counts := CareerInbox.unread_counts(_career)
 	var inbox_unread := int(inbox_counts.get("total", 0))
 	var latest := CareerInbox.latest_preview(_career)
-	var inbox_sub := str(latest.get("subject", "")) if not latest.is_empty() else "No messages"
+	var inbox_sub := UiText.resolve_record(latest, "subject") if not latest.is_empty() \
+		else UiText.t("career.hub.inbox.empty")
 	var inbox_meta := ""
 	if not latest.is_empty():
 		inbox_meta = "%s · %s" % [
-			str(latest.get("sender", "")),
+			UiText.resolve_record(latest, "sender"),
 			CareerInboxView.date_label(str(latest.get("date", ""))),
 		]
-	news_tile.set_copy("INBOX", inbox_sub, inbox_meta)
-	news_tile.set_badge("" if inbox_unread == 0 else "%d NEW" % inbox_unread)
+	news_tile.set_copy(UiText.t("career.hub.inbox.title"), inbox_sub, inbox_meta)
+	news_tile.set_badge("" if inbox_unread == 0 else UiText.t("career.hub.badge.new", {"count": inbox_unread}))
 
 
 func _tab_id(index := _tab) -> String:
@@ -400,13 +483,22 @@ func _setup_match_actions(model: Dictionary) -> void:
 	if not (next is Dictionary):
 		return
 	var opponent: Dictionary = next.get("opponent", {})
-	var meta := "ROUND %d · %s · %s" % [
-		int(next.get("round", 0)),
-		CareerHubModel.short_date(str(next.get("date", ""))),
-		"HOME" if bool(next.get("home", true)) else "AWAY",
-	]
-	play_tile.set_copy("PLAY", "vs %s" % str(opponent.get("name", "")), meta, "MATCH")
-	simulation_tile.set_copy("SIMULATION", "Watch the match unfold", meta, "MATCH")
+	var meta := UiText.t("career.hub.match.action_meta", {
+		"round": int(next.get("round", 0)),
+		"date": CareerHubModel.short_date(str(next.get("date", ""))),
+		"venue": UiText.t("common.home") if bool(next.get("home", true)) else UiText.t("common.away"),
+	})
+	var match_tag := UiText.t("career.hub.next.match")
+	play_tile.set_copy(
+		UiText.t("career.hub.match.play"),
+		UiText.t("career.hub.match.vs_opponent", {"club": UiText.ltr_isolate(str(opponent.get("name", "")))}),
+		meta, match_tag
+	)
+	simulation_tile.set_copy(
+		UiText.t("career.hub.match.simulation"),
+		UiText.t("career.hub.match.simulation_sub"),
+		meta, match_tag
+	)
 	play_tile.set_art(_logo(str(model.get("opponent_logo", ""))))
 	simulation_tile.set_art(null)
 
@@ -500,8 +592,9 @@ func _apply_tab() -> void:
 		transfers_view.close()
 		office_view.close()
 		season_view.close()
-		placeholder.setup("JOIN A CLUB TO ACCESS THIS SECTION", [
-			{"title": "OPEN BROWSE JOBS", "sub": "Review job offers or apply to a club worldwide."},
+		placeholder.setup(UiText.t("career.hub.unemployed.locked_title"), [
+			{"title": UiText.t("career.hub.unemployed.open_jobs"),
+				"sub": UiText.t("career.hub.unemployed.open_jobs_sub")},
 		])
 	else:
 		squad_view.close()
@@ -950,7 +1043,7 @@ func _open_inbox(focus_msg_id := "") -> void:
 		leaving = null
 	if leaving == grid:
 		_freeze_grid_tiles(true)
-	breadcrumb.set_items(["CAREER", "INBOX"])
+	breadcrumb.set_items([UiText.t("menu.career"), UiText.t("career.hub.inbox.title")])
 	breadcrumb.position = Vector2.ZERO
 	var content_top := UiTokens.TAB_H + UiTokens.GAP
 	_inbox_view.position = Vector2(0.0, content_top)
@@ -1157,8 +1250,11 @@ func _open_squad_screen(action: String, player_id: String) -> void:
 	if not UiTransition.instant:
 		screen.modulate.a = 0.0
 		screen.scale = Vector2.ONE * UiTokens.CROSS_SCALE_FROM
-	breadcrumb.set_items(["CAREER", "SQUAD",
-		str(SQUAD_CRUMBS.get(action, action.to_upper()))])
+	breadcrumb.set_items([
+		UiText.t("menu.career"),
+		UiText.t("career.hub.tab.squad"),
+		_squad_crumb_label(action),
+	])
 	breadcrumb.position = Vector2.ZERO
 	_busy = true
 	var leaving := squad_view if squad_view.visible else null
@@ -1768,30 +1864,33 @@ func _on_retention_requested(ctx: Dictionary) -> void:
 	var confirm_key := "A" if gp else "ENTER"
 	if kind == "resign" and not bool(ctx.get("needs_retention", false)):
 		var mid := bool(ctx.get("mid_season", false))
-		var penalty_text := "Leaving mid-season will reduce your Career Authority by 3 points and you will become a Free Agent." \
-			if mid else "You will leave your current club with no Authority penalty and become a Free Agent."
+		var penalty_text := UiText.t("career.hub.resign.penalty_mid") if mid \
+			else UiText.t("career.hub.resign.penalty_none")
 		_office_modal.open(
-			"RESIGN FROM CLUB\n\nAre you sure you want to resign? %s" % penalty_text,
+			UiText.t("career.hub.resign.prompt", {"detail": penalty_text}),
 			[
-				{"id": "confirm_resign", "label": "CONFIRM RESIGNATION", "key": confirm_key},
-				{"id": "cancel", "label": "CANCEL", "key": "B" if gp else "ESC"},
+				{"id": "confirm_resign", "label": UiText.t("career.hub.resign.confirm"), "key": confirm_key},
+				{"id": "cancel", "label": UiText.upper(UiText.t("common.cancel")), "key": "B" if gp else "ESC"},
 			]
 		)
 		return
 	var ret: Dictionary = ctx.get("retention", {})
-	var new_sal := CareerFinancesView._money(int(ret.get("new_salary", 0)))
-	var bud_bonus := CareerFinancesView._money(int(ret.get("budget_bonus", 0)))
+	var new_sal := UiText.format_money(int(ret.get("new_salary", 0)), true)
+	var bud_bonus := UiText.format_money(int(ret.get("budget_bonus", 0)))
 	var target_name := str(ctx.get("club_name", ""))
-	var headline := "BOARD COUNTER-OFFER"
-	var reason_line := "The Board is desperate to keep you after your strong results."
+	var reason_line := UiText.t("career.hub.retention.reason_results")
 	if not target_name.is_empty():
-		reason_line = "The Board heard of %s's approach and wants you to stay." % target_name
-	var msg := "%s\n\n%s\nNew Salary: %s/wk (+25%%)\nExtra Transfer Funds: +%s (+15%%)" % [
-		headline, reason_line, new_sal, bud_bonus,
-	]
+		reason_line = UiText.t("career.hub.retention.reason_approach", {
+			"club": UiText.ltr_isolate(target_name),
+		})
+	var msg := UiText.t("career.hub.retention.prompt", {
+		"reason": reason_line,
+		"salary": new_sal,
+		"bonus": bud_bonus,
+	})
 	_office_modal.open(msg, [
-		{"id": "stay", "label": "STAY & ACCEPT TERMS", "key": confirm_key},
-		{"id": "leave", "label": "LEAVE ANYWAY", "key": confirm_key},
+		{"id": "stay", "label": UiText.t("career.hub.retention.stay"), "key": confirm_key},
+		{"id": "leave", "label": UiText.t("career.hub.retention.leave"), "key": confirm_key},
 	])
 
 
@@ -1932,7 +2031,7 @@ func _show_tick_event(events: Array) -> void:
 		return
 	var last = events[-1]
 	if last is Dictionary:
-		hints.set_status(str(last.get("message", "")))
+		hints.set_status(UiText.resolve_record(last, "message"))
 
 
 func _on_device_changed(_gamepad: bool) -> void:
@@ -2074,7 +2173,7 @@ func _on_next_pressed() -> void:
 		return
 	var match_date := str(next.get("date", ""))
 	if _career.date >= match_date:
-		hints.set_status("Match day · the match screen arrives in the next build.")
+		hints.set_status(UiText.t("career.hub.status.match_day_pending"))
 		return
 	_sim_start = _career.date
 	_sim_date = _career.date
@@ -2339,9 +2438,10 @@ func _finish_advance(final_date: String, events: Array = []) -> void:
 	_show_tick_event(events)
 	var next = _snapshot.get("season", {}).get("next")
 	var round_no := int(next.get("round", 0)) if next is Dictionary else 0
-	hints.set_status("Advanced to %s · round %d" % [
-		CareerHubModel.short_date(final_date), round_no,
-	])
+	hints.set_status(UiText.t("career.hub.status.advanced", {
+		"date": CareerHubModel.short_date(final_date),
+		"round": round_no,
+	}))
 
 
 func _open_season_review() -> void:
@@ -2350,7 +2450,7 @@ func _open_season_review() -> void:
 	_review_transition = CareerSeason.transition(CareerSession.catalog, _career)
 	if _review_transition.is_empty():
 		hints.set_status(CareerSeason.last_error if not CareerSeason.last_error.is_empty()
-			else "The season is complete.", true)
+			else UiText.t("career.hub.err.season_complete"), true)
 		return
 	_review = _review_transition.get("review", {})
 	_review_step = 0
@@ -2432,10 +2532,10 @@ func _commit_next_season() -> void:
 	_busy = false
 	if not saved:
 		return
-	hints.set_status("Season %s begins · %s" % [
-		CareerHubModel.season_label(_career.season_start),
-		CareerHubModel.short_date(_career.season_start),
-	])
+	hints.set_status(UiText.t("career.hub.status.season_begins", {
+		"season": CareerHubModel.season_label(_career.season_start),
+		"date": CareerHubModel.short_date(_career.season_start),
+	}))
 
 
 func _show_review_step(step: int) -> void:
@@ -2685,13 +2785,13 @@ func _run_match_clock(token: int) -> void:
 func _play_current_match() -> bool:
 	var fixture := CareerSeason.next_fixture(_career)
 	if fixture.is_empty():
-		hints.set_status("The season is complete.", true)
+		hints.set_status(UiText.t("career.hub.err.season_complete"), true)
 		return false
 	if _career.date < str(fixture.get("date", "")):
-		hints.set_status("Advance to the match day first.", true)
+		hints.set_status(UiText.t("career.hub.err.advance_first"), true)
 		return false
 	if _match_setup.is_empty():
-		hints.set_status("The lineup is not ready.", true)
+		hints.set_status(UiText.t("career.hub.err.lineup_not_ready"), true)
 		return false
 	var match_date := str(fixture.get("date", _career.date))
 	_last_played_fixture = fixture.duplicate(true)
@@ -2703,7 +2803,7 @@ func _play_current_match() -> bool:
 	var fid := str(fixture.get("id", ""))
 	var score = _career.results.get(fid)
 	if not (score is Dictionary):
-		hints.set_status("The match produced no result.", true)
+		hints.set_status(UiText.t("career.hub.err.no_result"), true)
 		return false
 	_match_result = CareerMatch.build_match_simulation(
 		_career.seed, fixture, _match_setup, score)
@@ -2733,13 +2833,13 @@ func _play_current_match() -> bool:
 func _play_current_match_async() -> bool:
 	var fixture := CareerSeason.next_fixture(_career)
 	if fixture.is_empty():
-		hints.set_status("The season is complete.", true)
+		hints.set_status(UiText.t("career.hub.err.season_complete"), true)
 		return false
 	if _career.date < str(fixture.get("date", "")):
-		hints.set_status("Advance to the match day first.", true)
+		hints.set_status(UiText.t("career.hub.err.advance_first"), true)
 		return false
 	if _match_setup.is_empty():
-		hints.set_status("The lineup is not ready.", true)
+		hints.set_status(UiText.t("career.hub.err.lineup_not_ready"), true)
 		return false
 	var match_date := str(fixture.get("date", _career.date))
 	_last_played_fixture = fixture.duplicate(true)
@@ -2761,7 +2861,7 @@ func _play_current_match_async() -> bool:
 	var fid := str(fixture.get("id", ""))
 	var score = _career.results.get(fid)
 	if not (score is Dictionary):
-		hints.set_status("The match produced no result.", true)
+		hints.set_status(UiText.t("career.hub.err.no_result"), true)
 		return false
 	_match_result = CareerMatch.build_match_simulation(
 		_career.seed, fixture, _match_setup, score)
@@ -2791,10 +2891,10 @@ func _play_current_match_async() -> bool:
 func _build_match_setup() -> Dictionary:
 	var fixture := CareerSeason.next_fixture(_career)
 	if fixture.is_empty():
-		hints.set_status("The season is complete.", true)
+		hints.set_status(UiText.t("career.hub.err.season_complete"), true)
 		return {}
 	if _career.date < str(fixture.get("date", "")):
-		hints.set_status("Advance to the match day first.", true)
+		hints.set_status(UiText.t("career.hub.err.advance_first"), true)
 		return {}
 	var catalog := CareerSession.catalog
 	var clubs := {}
@@ -2802,7 +2902,7 @@ func _build_match_setup() -> Dictionary:
 		clubs[club_id] = catalog.career_club(int(club_id))
 	var our_players := CareerSquad.roster(catalog, _career, _career.club_id, false)
 	if our_players.is_empty():
-		hints.set_status("The career squad is missing from the database.", true)
+		hints.set_status(UiText.t("career.hub.err.squad_missing"), true)
 		return {}
 	var our_ids: Array = []
 	for player in our_players:
@@ -2905,27 +3005,30 @@ func _league_name() -> String:
 func _match_note() -> String:
 	match _match_phase:
 		"setup":
-			return "Simulation · lineups"
+			return UiText.t("career.hub.match.note_setup")
 		"live":
-			return "Simulation · 1 minute per second"
+			return UiText.t("career.hub.match.note_live")
 		"done":
-			return "Match finished"
+			return UiText.t("career.hub.match.note_done")
 		"matchday_results":
-			return "Results of the day"
+			return UiText.t("career.hub.match.note_results")
 		"matchday_table":
-			return "Table after the round"
+			return UiText.t("career.hub.match.note_table")
 		"season_review":
 			return _season_review_note()
 	return ""
 
 
 func _season_review_note() -> String:
-	return "Season review" if _review_step == 0 else "New season"
+	return UiText.t("career.hub.review.note_review") if _review_step == 0 \
+		else UiText.t("career.hub.review.note_new_season")
 
 
 func _season_review_hints() -> Array:
-	var next_label := "next" if _review_step == 0 else "start season"
-	var back_label := "close" if _review_step == 0 else "table"
+	var next_label := UiText.t("career.hub.hint.next") if _review_step == 0 \
+		else UiText.t("career.hub.hint.start_season")
+	var back_label := UiText.t("hints.close") if _review_step == 0 \
+		else UiText.t("career.hub.hint.table")
 	if UiNav.using_gamepad():
 		return [
 			{"keys": ["A"], "label": next_label},
@@ -2942,28 +3045,28 @@ func _match_hints() -> Array:
 	match _match_phase:
 		"setup":
 			return [
-				{"keys": ["A"] if gamepad else ["ENTER"], "label": "start"},
-				{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+				{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("career.hub.hint.start")},
+				{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 			]
 		"live":
-			return [{"keys": ["Y"] if gamepad else ["R"], "label": "skip"}]
+			return [{"keys": ["Y"] if gamepad else ["R"], "label": UiText.t("career.hub.hint.skip")}]
 		"done":
-			return [{"keys": ["A"] if gamepad else ["ENTER"], "label": "continue"}]
+			return [{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("career.hub.hint.continue")}]
 		"matchday_results":
 			var has_table := not (_matchday.get("standings", []) as Array).is_empty()
 			if has_table:
 				return [
-					{"keys": ["A"] if gamepad else ["ENTER"], "label": "table"},
-					{"keys": ["B"] if gamepad else ["ESC"], "label": "hub"},
+					{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("career.hub.hint.table")},
+					{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("career.hub.hint.hub")},
 				]
 			return [
-				{"keys": ["A"] if gamepad else ["ENTER"], "label": "hub"},
+				{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("career.hub.hint.hub")},
 			]
 		"matchday_table":
 			return [
-				{"keys": ["L-STICK"] if gamepad else ["↑", "↓"], "label": "scroll"},
-				{"keys": ["A"] if gamepad else ["ENTER"], "label": "hub"},
-				{"keys": ["B"] if gamepad else ["ESC"], "label": "results"},
+				{"keys": ["L-STICK"] if gamepad else ["↑", "↓"], "label": UiText.t("hints.scroll")},
+				{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("career.hub.hint.hub")},
+				{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("career.hub.hint.results")},
 			]
 	return []
 
@@ -3136,7 +3239,7 @@ func _save() -> bool:
 		return false
 	CareerSession.store = store
 	_dirty = false
-	hints.set_status("Career saved · %s" % _timestamp(_career.updated_at))
+	hints.set_status(UiText.t("career.hub.status.saved", {"time": _timestamp(_career.updated_at)}))
 	return true
 
 
@@ -3285,11 +3388,11 @@ func _open_exit_modal() -> void:
 	var confirm_key := "A" if gp else "ENTER"
 	var cancel_key := "B" if gp else "ESC"
 	_exit_modal.open(
-		"UNSAVED CHANGES\n\nAutosave is off. Save your career before leaving?",
+		UiText.t("career.hub.exit.prompt"),
 		[
-			{"id": "save_exit", "label": "SAVE & EXIT", "key": confirm_key},
-			{"id": "exit_discard", "label": "EXIT WITHOUT SAVING", "key": confirm_key},
-			{"id": "cancel", "label": "CANCEL", "key": cancel_key},
+			{"id": "save_exit", "label": UiText.t("career.hub.exit.save_exit"), "key": confirm_key},
+			{"id": "exit_discard", "label": UiText.t("career.hub.exit.discard"), "key": confirm_key},
+			{"id": "cancel", "label": UiText.upper(UiText.t("common.cancel")), "key": cancel_key},
 		]
 	)
 
@@ -3367,42 +3470,42 @@ func _update_hints() -> void:
 		base = base.duplicate()
 		base.insert(1, {
 			"keys": ["RS"] if UiNav.using_gamepad() else ["Z", "X"],
-			"label": "section",
+			"label": UiText.t("career.hub.hint.section"),
 		})
 	hints.setup(base)
 
 
 func _keyboard_hints() -> Array:
 	return [
-		{"keys": ["Q", "E"], "label": "tabs"},
-		{"keys": ["ENTER"], "label": "select"},
-		{"keys": ["ESC"], "label": "menu" if _tab_id() == "centre" else "centre"},
-		{"keys": ["S"], "label": "save"},
+		{"keys": ["Q", "E"], "label": UiText.t("hints.tabs")},
+		{"keys": ["ENTER"], "label": UiText.t("hints.select")},
+		{"keys": ["ESC"], "label": UiText.t("career.hub.hint.menu") if _tab_id() == "centre" else UiText.t("career.hub.hint.centre")},
+		{"keys": ["S"], "label": UiText.t("career.hub.hint.save")},
 	]
 
 
 func _gamepad_hints() -> Array:
 	return [
-		{"keys": ["LB", "RB"], "label": "tabs"},
-		{"keys": ["A"], "label": "select"},
-		{"keys": ["B"], "label": "menu" if _tab_id() == "centre" else "centre"},
-		{"keys": ["START"], "label": "save"},
+		{"keys": ["LB", "RB"], "label": UiText.t("hints.tabs")},
+		{"keys": ["A"], "label": UiText.t("hints.select")},
+		{"keys": ["B"], "label": UiText.t("career.hub.hint.menu") if _tab_id() == "centre" else UiText.t("career.hub.hint.centre")},
+		{"keys": ["START"], "label": UiText.t("career.hub.hint.save")},
 	]
 
 
 func _overlay_hints() -> Array:
 	if UiNav.using_gamepad():
 		return [
-			{"keys": ["L-STICK"], "label": "scroll"},
-			{"keys": ["L1", "R1"], "label": "competition"},
-			{"keys": ["Y"], "label": "rules"},
-			{"keys": ["B"], "label": "back"},
+			{"keys": ["L-STICK"], "label": UiText.t("hints.scroll")},
+			{"keys": ["L1", "R1"], "label": UiText.t("career.hub.hint.competition")},
+			{"keys": ["Y"], "label": UiText.t("career.hub.hint.rules")},
+			{"keys": ["B"], "label": UiText.t("hints.back")},
 		]
 	return [
-		{"keys": ["↑", "↓"], "label": "scroll"},
-		{"keys": ["Q", "E"], "label": "competition"},
-		{"keys": ["R"], "label": "rules"},
-		{"keys": ["ESC"], "label": "back"},
+		{"keys": ["↑", "↓"], "label": UiText.t("hints.scroll")},
+		{"keys": ["Q", "E"], "label": UiText.t("career.hub.hint.competition")},
+		{"keys": ["R"], "label": UiText.t("career.hub.hint.rules")},
+		{"keys": ["ESC"], "label": UiText.t("hints.back")},
 	]
 
 

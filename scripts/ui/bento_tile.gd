@@ -574,7 +574,7 @@ func _apply_state(animate: bool) -> void:
 	_tags_label.add_theme_color_override(&"font_color", sub_color)
 	_glyph_rect.modulate = glyph_color
 	_art_rect.modulate = Color.WHITE
-	if _flag_frame != null:
+	if _flag_frame != null and _flag_box_normal != null and _flag_box_focus != null:
 		_flag_frame.add_theme_stylebox_override(&"panel",
 			_flag_box_focus if _selected else _flag_box_normal)
 		_flag_rect.modulate = Color.WHITE

@@ -140,11 +140,46 @@ func focus_initial() -> void:
 		active.call("focus_initial")
 
 
+func _crumb_label(view: String) -> String:
+	match view:
+		"board":
+			return UiText.t("career.office.board.title")
+		"finances":
+			return UiText.t("career.office.finances.title")
+		"youth_roster":
+			return UiText.t("career.office.youth_academy.title")
+		"youth_scouts":
+			return UiText.t("career.office.youth_scouts.title")
+		"summary":
+			return UiText.t("career.office.my_career.title")
+		"jobs":
+			return UiText.t("career.hub.jobs.title")
+	return str(CRUMBS.get(view, UiText.upper(view)))
+
+
+func _obj_status_label(st: String) -> String:
+	var k := "career.board.status." + st
+	var txt := UiText._lookup(UiText.locale(), k)
+	if txt.is_empty():
+		txt = UiText._lookup(UiText.FALLBACK, k)
+	return txt if not txt.is_empty() else UiText.upper(st.replace("_", " "))
+
+
+func _apply_locale() -> void:
+	_refresh_landing()
+	for node in _all_screens():
+		if node != null and node != _landing and node.has_method("_apply_locale"):
+			node.call("_apply_locale")
+	if _placeholder != null and _placeholder.visible:
+		_placeholder.setup(_crumb_label(_current), [])
+	view_changed.emit()
+
+
 func breadcrumb(view := _current) -> Array[String]:
 	var norm := _normalize_view(view)
 	if norm == "hub":
 		return []
-	return ["CAREER", "OFFICE", str(CRUMBS.get(norm, norm.to_upper()))]
+	return [UiText.t("menu.career"), UiText.t("career.hub.tab.office"), _crumb_label(norm)]
 
 
 func hints() -> Array:
@@ -154,12 +189,12 @@ func hints() -> Array:
 	var nav := _ui_nav()
 	var gamepad: bool = nav != null and bool(nav.call("using_gamepad"))
 	var out: Array = [
-		{"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": "tabs"},
-		{"keys": ["A"] if gamepad else ["ENTER"], "label": "open"},
+		{"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": UiText.t("hints.tabs")},
+		{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.open")},
 	]
 	if get_viewport() != null and get_viewport().gui_get_focus_owner() == _youth_tile:
-		out.append({"keys": ["RS"] if gamepad else ["Z", "X"], "label": "switch youth"})
-	out.append({"keys": ["B"] if gamepad else ["ESC"], "label": "centre"})
+		out.append({"keys": ["RS"] if gamepad else ["Z", "X"], "label": UiText.t("career.office.hint.switch_youth")})
+	out.append({"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("career.hub.hint.centre")})
 	return out
 
 
@@ -239,8 +274,8 @@ func _build() -> void:
 
 	_board_tile = BentoTile.new()
 	_board_tile.name = "BoardTile"
-	_board_tile.title = "BOARD EXPECTATIONS"
-	_board_tile.subtitle = "Club objectives & confidence"
+	_board_tile.title = UiText.t("career.office.board.title")
+	_board_tile.subtitle = UiText.t("career.office.board.sub")
 	_board_tile.glyph_name = "tactics"
 	_board_tile.hero = true
 	_board_tile.wide = true
@@ -250,8 +285,8 @@ func _build() -> void:
 
 	_finances_tile = BentoTile.new()
 	_finances_tile.name = "FinancesTile"
-	_finances_tile.title = "FINANCES"
-	_finances_tile.subtitle = "Budgets, revenue & expenses"
+	_finances_tile.title = UiText.t("career.office.finances.title")
+	_finances_tile.subtitle = UiText.t("career.office.finances.sub")
 	_finances_tile.glyph_name = "sliders"
 	_finances_tile.wide = true
 	_finances_tile.pressed.connect(func() -> void: _show("finances", {}))
@@ -260,8 +295,8 @@ func _build() -> void:
 
 	_youth_tile = BentoTile.new()
 	_youth_tile.name = "YouthTile"
-	_youth_tile.title = "YOUTH ACADEMY"
-	_youth_tile.subtitle = "Signed youth prospects"
+	_youth_tile.title = UiText.t("career.office.youth_academy.title")
+	_youth_tile.subtitle = UiText.t("career.office.youth_academy.sub")
 	_youth_tile.glyph_name = "layers"
 	_youth_tile.pressed.connect(_open_active_youth_mode)
 	_youth_tile.focus_entered.connect(_on_tile_focused)
@@ -275,8 +310,8 @@ func _build() -> void:
 
 	_summary_tile = BentoTile.new()
 	_summary_tile.name = "MyCareerTile"
-	_summary_tile.title = "MY CAREER"
-	_summary_tile.subtitle = "Honours, records & history"
+	_summary_tile.title = UiText.t("career.office.my_career.title")
+	_summary_tile.subtitle = UiText.t("career.office.my_career.sub")
 	_summary_tile.glyph_name = "trophy"
 	_summary_tile.pressed.connect(func() -> void: _show("summary", {}))
 	_summary_tile.focus_entered.connect(_on_tile_focused)
@@ -284,8 +319,8 @@ func _build() -> void:
 
 	_jobs_tile = BentoTile.new()
 	_jobs_tile.name = "BrowseJobsTile"
-	_jobs_tile.title = "BROWSE JOBS"
-	_jobs_tile.subtitle = "Offers, applications & resign"
+	_jobs_tile.title = UiText.t("career.hub.jobs.title")
+	_jobs_tile.subtitle = UiText.t("career.office.jobs.sub")
 	_jobs_tile.glyph_name = "globe"
 	_jobs_tile.pressed.connect(func() -> void: _show("jobs", {}))
 	_jobs_tile.focus_entered.connect(_on_tile_focused)
@@ -421,30 +456,34 @@ func _refresh_landing() -> void:
 
 	# 1. Board Expectations tile
 	if unemployed:
-		_board_tile.set_copy("BOARD EXPECTATIONS", "UNAVAILABLE WHILE UNEMPLOYED",
-			"Join a club to receive seasonal expectations")
+		_board_tile.set_copy(UiText.t("career.office.board.title"),
+			UiText.t("career.office.unemployed_unavailable"),
+			UiText.t("career.office.board.unemployed_meta"))
 		_board_tile.set_badge("")
 		_board_tile.set_tile_disabled(true)
 	else:
 		_board_tile.set_tile_disabled(false)
 		var bsnap := CareerBoard.snapshot(_career, _catalog)
 		var t := int(bsnap.get("trust", 75))
-		var verdict := str(bsnap.get("verdict", "ON TRACK"))
+		var verdict := UiText.resolve_record(bsnap, "verdict")
+		if verdict.is_empty():
+			verdict = UiText.t("career.board.verdict.on_track")
 		var featured: Array = bsnap.get("featured_objectives", [])
 		var lines: Array[String] = []
 		for i in range(mini(2, featured.size())):
 			var obj: Dictionary = featured[i]
-			lines.append("%s [%s]" % [str(obj.get("title", "")),
-				str(obj.get("status", "on_track")).replace("_", " ").to_upper()])
-		_board_tile.set_copy("BOARD EXPECTATIONS",
-			"TRUST %d · %s" % [t, verdict],
-			"  ·  ".join(lines) if not lines.is_empty() else "Review seasonal targets")
+			lines.append("%s [%s]" % [UiText.resolve_record(obj, "title"),
+				_obj_status_label(str(obj.get("status", "on_track")))])
+		_board_tile.set_copy(UiText.t("career.office.board.title"),
+			UiText.t("career.office.board.trust_verdict", {"trust": t, "verdict": verdict}),
+			"  ·  ".join(lines) if not lines.is_empty() else UiText.t("career.office.board.review_targets"))
 		_board_tile.set_badge(verdict)
 
 	# 2. Finances tile
 	if unemployed:
-		_finances_tile.set_copy("FINANCES", "UNAVAILABLE WHILE UNEMPLOYED",
-			"Join a club to manage transfer & wage budgets")
+		_finances_tile.set_copy(UiText.t("career.office.finances.title"),
+			UiText.t("career.office.unemployed_unavailable"),
+			UiText.t("career.office.finances.unemployed_meta"))
 		_finances_tile.set_badge("")
 		_finances_tile.set_tile_disabled(true)
 	else:
@@ -454,10 +493,14 @@ func _refresh_landing() -> void:
 		var arrow := "▲" if profit >= 0 else "▼"
 		var tb := int(fsnap.get("transfer_budget", 0))
 		var wb := int(fsnap.get("wage_budget", 0))
-		_finances_tile.set_copy("FINANCES",
-			"PROFIT %s %s" % [arrow, _money(abs(profit))],
-			"TRANSFER %s  ·  WAGE %s/wk" % [_money(tb), _money(wb)])
-		_finances_tile.set_badge("PROFIT" if profit >= 0 else "DEFICIT")
+		_finances_tile.set_copy(UiText.t("career.office.finances.title"),
+			UiText.t("career.office.finances.profit_line", {"arrow": arrow, "amount": _money(abs(profit))}),
+			UiText.t("career.office.finances.budget_line", {
+				"transfer": _money(tb),
+				"wage": UiText.format_money(wb, true),
+			}))
+		_finances_tile.set_badge(UiText.t("career.office.finances.badge_profit") if profit >= 0 \
+			else UiText.t("career.office.finances.badge_deficit"))
 
 	# 3. Youth toggle tile
 	_refresh_youth_tile()
@@ -465,11 +508,17 @@ func _refresh_landing() -> void:
 	# 4. My Career tile (always active)
 	var ov := CareerSummary.overall_view(_career, _catalog)
 	var sal := int(ov.get("manager_salary", 0))
-	var sal_text := "%s/wk" % _money(sal) if sal > 0 else "FREE AGENT"
+	var sal_text := UiText.format_money(sal, true) if sal > 0 else UiText.t("career.hub.free_agent")
 	_summary_tile.set_tile_disabled(false)
-	_summary_tile.set_copy("MY CAREER",
-		"%d CLUBS · %d TROPHIES" % [int(ov.get("clubs_count", 0)), int(ov.get("total_trophies", 0))],
-		"SALARY %s  ·  AUTH %d" % [sal_text, int(ov.get("authority", 50))])
+	_summary_tile.set_copy(UiText.t("career.office.my_career.title"),
+		UiText.t("career.office.my_career.clubs_trophies", {
+			"clubs": int(ov.get("clubs_count", 0)),
+			"trophies": int(ov.get("total_trophies", 0)),
+		}),
+		UiText.t("career.office.my_career.salary_auth", {
+			"salary": sal_text,
+			"auth": int(ov.get("authority", 50)),
+		}))
 	_summary_tile.set_badge("")
 
 	# 5. Browse Jobs tile (always active)
@@ -477,12 +526,13 @@ func _refresh_landing() -> void:
 	var off_cnt := int(jsnap.get("offers_count", 0))
 	var app_cnt := int(jsnap.get("applications_count", 0))
 	_jobs_tile.set_tile_disabled(false)
-	var j_sub := "%d INCOMING OFFER%s" % [off_cnt, "" if off_cnt == 1 else "S"] if off_cnt > 0 \
-		else ("FREE AGENT · APPLY WORLDWIDE" if unemployed else "APPLY TO ANY CLUB WORLDWIDE")
-	var j_meta := "%d PENDING APPLICATION%s" % [app_cnt, "" if app_cnt == 1 else "S"] if app_cnt > 0 \
-		else ("Next offers %s" % str(jsnap.get("next_window_date", "")) if unemployed else "No active applications")
-	_jobs_tile.set_copy("BROWSE JOBS", j_sub, j_meta)
-	_jobs_tile.set_badge("%d OFFERS" % off_cnt if off_cnt > 0 else ("%d PENDING" % app_cnt if app_cnt > 0 else ""))
+	var j_sub := UiText.plural("career.office.jobs.incoming_offers", off_cnt) if off_cnt > 0 \
+		else (UiText.t("career.office.jobs.free_agent_apply") if unemployed else UiText.t("career.office.jobs.apply_worldwide"))
+	var j_meta := UiText.plural("career.office.jobs.pending_apps", app_cnt) if app_cnt > 0 \
+		else (UiText.t("career.office.jobs.next_offers", {"date": str(jsnap.get("next_window_date", ""))}) if unemployed else UiText.t("career.office.jobs.no_apps"))
+	_jobs_tile.set_copy(UiText.t("career.hub.jobs.title"), j_sub, j_meta)
+	_jobs_tile.set_badge(UiText.t("career.hub.jobs.badge", {"count": off_cnt}) if off_cnt > 0 \
+		else (UiText.t("career.office.jobs.badge_pending", {"count": app_cnt}) if app_cnt > 0 else ""))
 
 
 func _refresh_youth_tile() -> void:
@@ -490,8 +540,9 @@ func _refresh_youth_tile() -> void:
 		return
 	var unemployed := CareerJobs.is_unemployed(_career)
 	if unemployed:
-		_youth_tile.set_copy("YOUTH ACADEMY", "UNAVAILABLE WHILE UNEMPLOYED",
-			"Join a club to manage academy & youth scouts")
+		_youth_tile.set_copy(UiText.t("career.office.youth_academy.title"),
+			UiText.t("career.office.unemployed_unavailable"),
+			UiText.t("career.office.youth.unemployed_meta"))
 		_youth_tile.set_badge("")
 		_youth_tile.set_tile_disabled(true)
 		if _youth_switcher != null:
@@ -506,18 +557,26 @@ func _refresh_youth_tile() -> void:
 	if _youth_mode == 0:
 		var ya := CareerYouthAcademy.summary(_career, _catalog)
 		var ready := int(ya.get("ready", 0))
-		_youth_tile.set_copy("YOUTH ACADEMY",
-			"%d / %d PLAYERS" % [int(ya.get("count", 0)), int(ya.get("max", 16))],
-			"%d READY TO PROMOTE (16+)" % ready if ready > 0 else "Promote prospects at age 16")
-		_youth_tile.set_badge("ULTIMATUM" if bool(ya.get("has_ultimatum", false)) else "")
+		_youth_tile.set_copy(UiText.t("career.office.youth_academy.title"),
+			UiText.t("career.office.youth.players_count", {
+				"count": int(ya.get("count", 0)),
+				"max": int(ya.get("max", 16)),
+			}),
+			UiText.t("career.office.youth.ready_promote", {"count": ready}) if ready > 0 \
+				else UiText.t("career.office.youth.promote_at_16"))
+		_youth_tile.set_badge(UiText.t("career.office.youth.ultimatum") if bool(ya.get("has_ultimatum", false)) else "")
 	else:
 		var ys := CareerYouthScouting.summary(_career)
 		var active := int(ys.get("active_missions", 0))
 		var unread := int(ys.get("unread", 0))
-		_youth_tile.set_copy("YOUTH SCOUTS",
-			"%d / %d SCOUTS" % [int(ys.get("scouts", 0)), int(ys.get("max_scouts", 3))],
-			"%d ACTIVE MISSION%s" % [active, "" if active == 1 else "S"] if active > 0 else "Send scouts worldwide")
-		_youth_tile.set_badge("%d NEW" % unread if unread > 0 else "")
+		_youth_tile.set_copy(UiText.t("career.office.youth_scouts.title"),
+			UiText.t("career.office.youth.scouts_count", {
+				"count": int(ys.get("scouts", 0)),
+				"max": int(ys.get("max_scouts", 3)),
+			}),
+			UiText.plural("career.office.youth.active_missions", active) if active > 0 \
+				else UiText.t("career.office.youth.send_worldwide"))
+		_youth_tile.set_badge(UiText.t("career.hub.badge.new", {"count": unread}) if unread > 0 else "")
 
 
 func _open_active_youth_mode() -> void:
@@ -730,7 +789,7 @@ func _open_screen(target: String, node: Control, payload: Dictionary) -> void:
 			_refresh_landing()
 		return
 	if node == _placeholder:
-		_placeholder.setup(str(CRUMBS.get(target, target.to_upper())), [])
+		_placeholder.setup(_crumb_label(target), [])
 		return
 	if node != null and node.has_method("open"):
 		node.call("open", _career, _catalog, payload)
@@ -875,14 +934,7 @@ func _ui_nav() -> Node:
 
 
 static func _money(amount: int) -> String:
-	if amount >= 1_000_000_000:
-		return "€%.1fB" % (float(amount) / 1_000_000_000.0)
-	if amount >= 1_000_000:
-		var m := float(amount) / 1_000_000.0
-		return "€%.1fM" % m if absf(m - roundf(m)) >= 0.05 else "€%dM" % int(roundf(m))
-	if amount >= 1_000:
-		return "€%dK" % int(round(float(amount) / 1_000.0))
-	return "€%d" % amount
+	return UiText.format_money(amount)
 
 
 class _YouthModeBar extends Control:

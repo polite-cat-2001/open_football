@@ -31,14 +31,14 @@ const PARENT := {
 	"history": "hub", "network": "hub",
 	"offer": "results", "contract": "centre",
 }
-const CRUMBS := {
-	"filters": "SEARCH",
-	"results": "SEARCH RESULTS",
-	"centre": "TRANSFER CENTRE",
-	"offer": "TRANSFER OFFER",
-	"contract": "CONTRACT TALKS",
-	"history": "TRANSFER HISTORY",
-	"network": "WORLD NETWORK",
+const CRUMB_KEYS := {
+	"filters": "career.transfer.crumb.filters",
+	"results": "career.transfer.crumb.results",
+	"centre": "career.transfer.crumb.centre",
+	"offer": "career.transfer.crumb.offer",
+	"contract": "career.transfer.crumb.contract",
+	"history": "career.transfer.crumb.history",
+	"network": "career.transfer.crumb.network",
 }
 
 var _career: Career
@@ -56,6 +56,25 @@ var _fade_token := 0
 # Result of the last scout assignment; the host shows it in its hints bar.
 var _notice := ""
 var _notice_error := false
+
+
+func _ready() -> void:
+	var locale := get_node_or_null("/root/UiLocale")
+	if locale != null and locale.has_signal("locale_changed"):
+		locale.connect("locale_changed", _on_locale_changed)
+
+
+func _on_locale_changed(_lang: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	for s in _screens.values():
+		var scr := s as Control
+		if scr != null and scr.has_method("_apply_locale"):
+			scr.call("_apply_locale")
+	if _open:
+		view_changed.emit()
 
 
 func open(career: Career, catalog: TeamCatalog, start := "hub",
@@ -149,14 +168,30 @@ func hints() -> Array:
 	return []
 
 
+func _crumb_label(view: String) -> String:
+	var key := str(CRUMB_KEYS.get(view, ""))
+	return UiText.t(key) if not key.is_empty() else UiText.upper(view)
+
+
 func breadcrumb(view := _current) -> Array[String]:
 	if view == "hub":
 		return []
 	if str(_return_route.get("tab", "")) == "centre":
 		if view == "centre":
-			return ["CAREER", "TRANSFER CENTRE"]
-		return ["CAREER", "TRANSFER CENTRE", str(CRUMBS.get(view, str(view).to_upper()))]
-	return ["CAREER", "TRANSFERS", str(CRUMBS.get(view, str(view).to_upper()))]
+			return [
+				UiText.t("career.transfer.crumb.career"),
+				UiText.t("career.transfer.crumb.centre"),
+			]
+		return [
+			UiText.t("career.transfer.crumb.career"),
+			UiText.t("career.transfer.crumb.centre"),
+			_crumb_label(view),
+		]
+	return [
+		UiText.t("career.transfer.crumb.career"),
+		UiText.t("career.transfer.crumb.transfers"),
+		_crumb_label(view),
+	]
 
 
 func status() -> String:
@@ -454,7 +489,8 @@ func _on_scout_requested(player_id: String, scout_id: String) -> void:
 		return
 	var result := CareerScouting.assign(_career, _catalog, scout_id, player_id)
 	if not bool(result.get("ok", false)):
-		_notice = str(result.get("error", "the scout could not be assigned"))
+		var msg := UiText.resolve_record(result, "error")
+		_notice = msg if not msg.is_empty() else UiText.t("career.transfer.err.scout_assign_failed")
 		_notice_error = true
 		view_changed.emit()
 		return

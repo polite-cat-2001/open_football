@@ -38,12 +38,12 @@ var _pills: Array = []
 func _ready() -> void:
 	super._ready()
 	_eyebrow = _label(16, UiTheme.inter(600), UiTokens.INK_2)
-	_eyebrow.text = "CALENDAR"
+	_eyebrow.text = UiText.t("career.hub.next.calendar")
 	_headline = _label(52, UiTheme.barlow(800), UiTokens.INK)
 	_month = _label(16, UiTheme.inter(600), UiTokens.INK_2)
 	_month.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_season_title = _label(28, UiTheme.barlow(700), UiTokens.INK)
-	_season_title.text = "SEASON COMPLETE"
+	_season_title.text = UiText.t("career.hub.next.season_complete")
 	_season_meta = _label(16, UiTheme.inter(500), UiTokens.INK_2)
 	_season_meta.clip_text = true
 	_days = Control.new()
@@ -84,14 +84,22 @@ func _ready() -> void:
 	_layout_content()
 
 
+func _apply_locale() -> void:
+	if _season_title != null and not _season_title.visible:
+		_season_title.text = UiText.t("career.hub.next.season_complete")
+	if _vs != null and _vs.visible:
+		_vs.text = UiText.t("common.vs")
+	queue_redraw()
+
+
 func setup(model: Dictionary) -> void:
 	if _eyebrow == null:
 		return
 	_eyebrow.text = str(model.get("eyebrow", ""))
 	_headline.text = str(model.get("title", ""))
 	_month.text = str(model.get("month", ""))
-	_home_name.text = str(model.get("home_name", "")).to_upper()
-	_away_name.text = str(model.get("away_name", "")).to_upper()
+	_home_name.text = UiText.upper(str(model.get("home_name", "")))
+	_away_name.text = UiText.upper(str(model.get("away_name", "")))
 	_home_crest.texture = _logo(str(model.get("home_logo", "")))
 	_away_crest.texture = _logo(str(model.get("away_logo", "")))
 	_match_crest = _logo(str(model.get("opponent_logo", "")))
@@ -105,7 +113,7 @@ func setup(model: Dictionary) -> void:
 	_season_meta.visible = complete and not transition
 	_meta.visible = not (complete and not transition)
 	if complete and not transition:
-		_season_title.text = str(model.get("season_title", "SEASON COMPLETE"))
+		_season_title.text = str(model.get("season_title", UiText.t("career.hub.next.season_complete")))
 		_season_meta.text = _meta.text
 	_day_offset = int(model.get("day_offset", 0))
 	var changed := _build_days(model.get("days", []))
@@ -127,6 +135,7 @@ func _build_days(days: Array) -> bool:
 		for index in range(mini(_day_cells.size(), days.size())):
 			_day_cells[index]["today"] = bool(days[index].get("today", false))
 			_day_cells[index]["match"] = bool(days[index].get("match", false))
+			(_day_cells[index]["week"] as Label).text = str(days[index].get("weekday", ""))
 		return false
 	for cell in _day_cells:
 		cell["panel"].queue_free()

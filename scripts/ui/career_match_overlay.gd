@@ -135,6 +135,11 @@ func scroll_step(direction: int) -> void:
 		_table_scroll.scroll_vertical + int(signf(direction)) * int(TABLE_ROW))
 
 
+func _apply_locale() -> void:
+	if not _mode.is_empty():
+		_render()
+
+
 # Event marker drawn in code, the prototype's EventGlyph (ball, card, sub arrow,
 # injury cross). Goals and penalties draw a filled high-contrast Telstar ball
 # slightly larger than cards/arrows so scorers read at a glance.
@@ -310,9 +315,9 @@ func _board(data: Dictionary, events: Array) -> Control:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override(&"separation", 16)
 	var competition := _label(16, UiTheme.inter(600), UiTokens.FOCUS_INK_2)
-	competition.text = "%s · ROUND %d" % [
-		str(data.get("competition", "")).to_upper(),
-		int(data.get("round", 0)),
+	competition.text = "%s · %s" % [
+		UiText.ltr_isolate(UiText.upper(str(data.get("competition", "")))),
+		UiText.t("career.match.round_num", {"round": int(data.get("round", 0))}),
 	]
 	competition.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	competition.clip_text = true
@@ -354,7 +359,7 @@ func _board_club(team: Dictionary, away: bool) -> Control:
 	crest.custom_minimum_size = Vector2(54.0, 54.0)
 	crest.texture = _logo(str(team.get("logo", "")))
 	var name := _label(28, UiTheme.barlow(700), UiTokens.FOCUS_INK)
-	name.text = str(team.get("name", "")).to_upper()
+	name.text = UiText.upper(str(team.get("name", "")))
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if away \
 		else HORIZONTAL_ALIGNMENT_RIGHT
 	if away:
@@ -368,20 +373,20 @@ func _board_club(team: Dictionary, away: bool) -> Control:
 
 func _score_label(events: Array) -> String:
 	if _phase == "setup":
-		return "VS"
+		return UiText.t("common.vs")
 	var goals := {"home": 0, "away": 0}
 	for event in events:
 		if str(event.get("type", "")) in ["goal", "penalty"]:
 			goals[str(event.get("team", ""))] += 1
-	return "%d : %d" % [goals["home"], goals["away"]]
+	return UiText.ltr_isolate("%d : %d" % [goals["home"], goals["away"]])
 
 
 func _minute_label() -> String:
 	if _phase == "setup":
-		return "Match not started"
+		return UiText.t("career.match.not_started")
 	if _phase == "done":
-		return "90 min."
-	return "%d min." % _minute
+		return UiText.t("career.match.minute_short", {"minute": 90})
+	return UiText.t("career.match.minute_short", {"minute": _minute})
 
 
 func _team_tile(side: String, team: Dictionary, lineup: Dictionary,
@@ -394,7 +399,7 @@ func _team_tile(side: String, team: Dictionary, lineup: Dictionary,
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override(&"separation", 12)
 	var team_label := _label(18, UiTheme.barlow(700), _ink)
-	team_label.text = str(team.get("name", "")).to_upper()
+	team_label.text = UiText.upper(str(team.get("name", "")))
 	team_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	team_label.clip_text = true
 	team_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -493,7 +498,7 @@ func _side_tile(data: Dictionary, events: Array) -> Control:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override(&"separation", 12)
 	var head_label := _label(16, UiTheme.inter(600), _ink_2)
-	head_label.text = "MATCH FEED"
+	head_label.text = UiText.t("career.match.feed")
 	head_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var count := _label(16, UiTheme.inter(600), _ink_2)
 	count.text = str(events.size())
@@ -515,7 +520,7 @@ func _clock_box() -> Control:
 	box.add_theme_constant_override(&"separation", 4)
 	if not setup:
 		var label := _label(16, UiTheme.inter(600), UiTokens.FOCUS_INK_2)
-		label.text = "LIVE" if _phase == "live" else "FINAL"
+		label.text = UiText.t("career.match.live" if _phase == "live" else "career.match.final")
 		box.add_child(label)
 	var value := _label(28 if setup else 40, UiTheme.barlow(700),
 		UiTokens.FOCUS_INK if setup else UiTokens.FOCUS_MARK)
@@ -565,7 +570,7 @@ func _feed_empty() -> Control:
 	dot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(dot)
 	var text := _label(16, UiTheme.inter(500), _ink_2)
-	text.text = "Events appear as the match unfolds."
+	text.text = UiText.t("career.match.feed_empty")
 	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -577,23 +582,23 @@ func _setup_panel(data: Dictionary) -> Control:
 	var panel := VBoxContainer.new()
 	panel.add_theme_constant_override(&"separation", 10)
 	var eyebrow := _label(16, UiTheme.inter(600), _ink_2)
-	eyebrow.text = "BEFORE THE MATCH"
+	eyebrow.text = UiText.t("career.match.before_match")
 	panel.add_child(eyebrow)
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override(&"separation", 0)
 	var home := _dict(data.get("home_lineup"))
 	var away := _dict(data.get("away_lineup"))
-	rows.add_child(_info_row("Competition", str(data.get("competition", ""))))
-	rows.add_child(_info_row("Round", str(int(data.get("round", 0)))))
-	rows.add_child(_info_row("Formations", "%s — %s" % [
+	rows.add_child(_info_row(UiText.t("career.match.info.competition"), str(data.get("competition", ""))))
+	rows.add_child(_info_row(UiText.t("career.match.info.round"), str(int(data.get("round", 0)))))
+	rows.add_child(_info_row(UiText.t("career.match.info.formations"), "%s — %s" % [
 		str(home.get("formation_label", home.get("formation", ""))),
 		str(away.get("formation_label", away.get("formation", ""))),
 	]))
-	rows.add_child(_info_row("Venue", "Home" if bool(data.get("home", false))
-		else "Away"))
+	rows.add_child(_info_row(UiText.t("career.match.info.venue"),
+		UiText.t("career.match.venue.home" if bool(data.get("home", false)) else "career.match.venue.away")))
 	panel.add_child(rows)
 	var hint := _label(16, UiTheme.inter(500), _ink_2)
-	hint.text = "Events appear after kick-off."
+	hint.text = UiText.t("career.match.feed_after_kickoff")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(hint)
 	return panel
@@ -670,20 +675,20 @@ func _event_text(event: Dictionary) -> String:
 	var player := _display_name(_dict(event.get("player")))
 	match str(event.get("type", "")):
 		"sub":
-			return "%s → %s" % [player, _display_name(_dict(event.get("player_out")))]
+			return "%s → %s" % [UiText.ltr_isolate(player), UiText.ltr_isolate(_display_name(_dict(event.get("player_out"))))]
 		"penalty":
-			return "Penalty · %s" % player
+			return UiText.t("career.match.event.penalty", {"player": UiText.ltr_isolate(player)})
 		"injury":
-			return "Injury · %s" % player
+			return UiText.t("career.match.event.injury", {"player": UiText.ltr_isolate(player)})
 	return player
 func _render_matchday(root: VBoxContainer) -> void:
 	var header := HBoxContainer.new()
 	var eyebrow := _label(16, UiTheme.inter(600), _ink_2)
 	var round_lbl := str(_matchday.get("round_label", ""))
 	var round_txt := round_lbl if not round_lbl.is_empty() \
-		else ("ROUND %d" % int(_matchday.get("round", 0)))
+		else UiText.t("career.match.round_num", {"round": int(_matchday.get("round", 0))})
 	eyebrow.text = "%s · %s · %s" % [
-		str(_matchday.get("competition", "")).to_upper(),
+		UiText.ltr_isolate(UiText.upper(str(_matchday.get("competition", "")))),
 		round_txt,
 		_long_date(str(_matchday.get("date", ""))),
 	]
@@ -699,7 +704,7 @@ func _render_matchday(root: VBoxContainer) -> void:
 	root.add_child(header)
 	if _step == "results":
 		var title := _label(34, UiTheme.barlow(800), _ink)
-		title.text = "RESULTS OF THE DAY"
+		title.text = UiText.t("career.match.results_of_day")
 		root.add_child(title)
 		var scroll := ScrollContainer.new()
 		scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -797,9 +802,11 @@ func _standings_table() -> Control:
 
 func _table_head() -> Control:
 	return _table_line({
-		"position": "#", "club_name": "CLUB", "played": "P", "won": "W",
-		"drawn": "D", "lost": "L", "goals_for": "GF", "goals_against": "GA",
-		"goal_difference": "GD", "points": "PTS",
+		"position": UiText.t("table.col.rank"), "club_name": UiText.t("table.col.club"),
+		"played": UiText.t("table.col.p"), "won": UiText.t("table.col.w"),
+		"drawn": UiText.t("table.col.d"), "lost": UiText.t("table.col.l"),
+		"goals_for": UiText.t("table.col.gf"), "goals_against": UiText.t("table.col.ga"),
+		"goal_difference": UiText.t("table.col.gd"), "points": UiText.t("table.col.pts"),
 	}, true, false)
 
 
@@ -830,7 +837,7 @@ func _table_line(item: Dictionary, head: bool, own: bool) -> Control:
 	var weight := UiTheme.inter(600) if head else UiTheme.inter(500)
 	var size := 15 if head else 16
 	var pos := _label(size, weight, _ink_2)
-	pos.text = str(item.get("position", "")) if not head else "#"
+	pos.text = str(item.get("position", "")) if not head else UiText.t("table.col.rank")
 	pos.custom_minimum_size.x = 40.0
 	row.add_child(pos)
 	var crest := _crest_rect()
@@ -840,19 +847,19 @@ func _table_line(item: Dictionary, head: bool, own: bool) -> Control:
 		crest.texture = _logo(str(item.get("club_logo", "")))
 	row.add_child(crest)
 	var name := _label(size, weight, _ink_2)
-	name.text = str(item.get("club_name", "")) if not head else "CLUB"
+	name.text = str(item.get("club_name", "")) if not head else UiText.t("table.col.club")
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name.clip_text = true
 	row.add_child(name)
 	var columns := {
-		"played": {"label": "P", "width": 50.0},
-		"won": {"label": "W", "width": 50.0},
-		"drawn": {"label": "D", "width": 50.0},
-		"lost": {"label": "L", "width": 50.0},
-		"goals_for": {"label": "GF", "width": 60.0},
-		"goals_against": {"label": "GA", "width": 60.0},
-		"goal_difference": {"label": "GD", "width": 70.0},
-		"points": {"label": "PTS", "width": 60.0},
+		"played": {"label": UiText.t("table.col.p"), "width": 50.0},
+		"won": {"label": UiText.t("table.col.w"), "width": 50.0},
+		"drawn": {"label": UiText.t("table.col.d"), "width": 50.0},
+		"lost": {"label": UiText.t("table.col.l"), "width": 50.0},
+		"goals_for": {"label": UiText.t("table.col.gf"), "width": 60.0},
+		"goals_against": {"label": UiText.t("table.col.ga"), "width": 60.0},
+		"goal_difference": {"label": UiText.t("table.col.gd"), "width": 70.0},
+		"points": {"label": UiText.t("table.col.pts"), "width": 60.0},
 	}
 	for key in columns:
 		var column: Dictionary = columns[key]
@@ -878,9 +885,9 @@ func _render_review(root: VBoxContainer) -> void:
 	top.add_theme_constant_override(&"separation", 20)
 	var eyebrow := _label(16, UiTheme.inter(600), _ink_2)
 	if _review_step == 0:
-		eyebrow.text = "SEASON REVIEW · %s" % _review_season_start.substr(0, 4)
+		eyebrow.text = UiText.t("career.review.eyebrow", {"year": _review_season_start.substr(0, 4)})
 	else:
-		eyebrow.text = "NEW SEASON"
+		eyebrow.text = UiText.t("career.review.new_season")
 	eyebrow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(eyebrow)
 	var right := _label(16, UiTheme.inter(600), _ink_2)
@@ -888,9 +895,10 @@ func _render_review(root: VBoxContainer) -> void:
 	if _review_step == 0:
 		var own := _own_review_row()
 		if not own.is_empty():
-			right.text = "%d%s · %d PTS" % [int(own.get("position", 0)),
-				CareerHubModel._ordinal(int(own.get("position", 0))),
-				int(own.get("points", 0))]
+			right.text = UiText.t("career.review.own_summary", {
+				"pos": "%d%s" % [int(own.get("position", 0)), CareerHubModel._ordinal(int(own.get("position", 0)))],
+				"pts": int(own.get("points", 0)),
+			})
 	else:
 		right.text = _next_season_label()
 	top.add_child(right)
@@ -898,9 +906,9 @@ func _render_review(root: VBoxContainer) -> void:
 	var title := _label(34, UiTheme.barlow(800), _ink)
 	var next_league := _dict(_dict(review.get("next")).get("league", {}))
 	if _review_step == 0:
-		title.text = str(league.get("name", "")).to_upper()
+		title.text = UiText.upper(str(league.get("name", "")))
 	else:
-		title.text = str(next_league.get("name", "")).to_upper()
+		title.text = UiText.upper(str(next_league.get("name", "")))
 	head.add_child(title)
 	head.add_child(_rule(0.15))
 	root.add_child(head)
@@ -978,7 +986,7 @@ func _review_line(row: Dictionary, head: bool, up: bool, down: bool,
 	line.add_theme_constant_override(&"separation", 10)
 	var weight := UiTheme.inter(600) if head else UiTheme.inter(500)
 	var pos := _label(16, weight, _ink_2 if not own else _ink)
-	pos.text = str(row.get("position", "")) if not head else "#"
+	pos.text = str(row.get("position", "")) if not head else UiText.t("table.col.rank")
 	pos.custom_minimum_size.x = 26.0
 	line.add_child(pos)
 	if not head:
@@ -992,14 +1000,14 @@ func _review_line(row: Dictionary, head: bool, up: bool, down: bool,
 		spacer.custom_minimum_size.x = 24.0
 		line.add_child(spacer)
 	var name := _label(16, weight, _ink if not own else _ink)
-	name.text = str(row.get("club_name", "")) if not head else "CLUB"
+	name.text = str(row.get("club_name", "")) if not head else UiText.t("table.col.club")
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name.clip_text = true
 	line.add_child(name)
 	for column in [
-		{"key": "played", "label": "P", "width": 52.0},
-		{"key": "goal_difference", "label": "GD", "width": 60.0},
-		{"key": "points", "label": "PTS", "width": 56.0},
+		{"key": "played", "label": UiText.t("table.col.p"), "width": 52.0},
+		{"key": "goal_difference", "label": UiText.t("table.col.gd"), "width": 60.0},
+		{"key": "points", "label": UiText.t("table.col.pts"), "width": 56.0},
 	]:
 		var value := _label(16, UiTheme.inter(700) if not head else weight, _ink_2)
 		if head:
@@ -1021,11 +1029,13 @@ func _review_zones() -> Control:
 	var promoted: Array = _review.get("promoted", [])
 	var relegated: Array = _review.get("relegated", [])
 	if not promoted.is_empty():
-		zones.add_child(_review_zone("PROMOTED TO %s" % _league_name(_review.get("promoted_to")),
-			promoted, MARK_WIN))
+		zones.add_child(_review_zone(UiText.t("career.review.promoted_to", {
+			"league": UiText.ltr_isolate(_league_name(_review.get("promoted_to"))),
+		}), promoted, MARK_WIN))
 	if not relegated.is_empty():
-		zones.add_child(_review_zone("RELEGATED TO %s" % _league_name(_review.get("relegated_to")),
-			relegated, MARK_LOSS))
+		zones.add_child(_review_zone(UiText.t("career.review.relegated_to", {
+			"league": UiText.ltr_isolate(_league_name(_review.get("relegated_to"))),
+		}), relegated, MARK_LOSS))
 	if promoted.is_empty() != relegated.is_empty():
 		# A lone zone keeps the left half; the right half stays empty.
 		var spacer := Control.new()
@@ -1132,16 +1142,16 @@ func _review_transition() -> Control:
 	var copy := VBoxContainer.new()
 	copy.add_theme_constant_override(&"separation", 6)
 	var name := _label(40, UiTheme.barlow(700), _ink)
-	name.text = str(_review_club.get("name", "")).to_upper()
+	name.text = UiText.upper(str(_review_club.get("name", "")))
 	copy.add_child(name)
 	var line := _label(18, UiTheme.inter(600), mark)
-	var league := _league_name(_dict(_review.get("next")).get("league"))
+	var league := UiText.ltr_isolate(_league_name(_dict(_review.get("next")).get("league")))
 	if movement == "up":
-		line.text = "PROMOTED TO %s" % league
+		line.text = UiText.t("career.review.promoted_to", {"league": league})
 	elif movement == "down":
-		line.text = "RELEGATED TO %s" % league
+		line.text = UiText.t("career.review.relegated_to", {"league": league})
 	else:
-		line.text = "STAYED IN %s" % league
+		line.text = UiText.t("career.review.stayed_in", {"league": league})
 	copy.add_child(line)
 	row.add_child(copy)
 	panel.add_child(row)
@@ -1156,12 +1166,14 @@ func _review_next_grid() -> Control:
 	var from_below: Array = next_block.get("from_below", [])
 	var columns := 0
 	if not from_above.is_empty():
-		grid.add_child(_review_next_column("FROM %s" % _league_name(next_block.get("above")),
-			from_above))
+		grid.add_child(_review_next_column(UiText.t("career.review.from_league", {
+			"league": UiText.ltr_isolate(_league_name(next_block.get("above"))),
+		}), from_above))
 		columns += 1
 	if not from_below.is_empty():
-		grid.add_child(_review_next_column("FROM %s" % _league_name(next_block.get("below")),
-			from_below))
+		grid.add_child(_review_next_column(UiText.t("career.review.from_league", {
+			"league": UiText.ltr_isolate(_league_name(next_block.get("below"))),
+		}), from_below))
 		columns += 1
 	if columns == 1:
 		# One column keeps the same half-width slot as the two-column case.

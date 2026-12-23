@@ -10,16 +10,16 @@ signal applied(sort: String, direction: String)
 signal closed
 
 const FIELDS := [
-	{"value": "overall", "label": "OVR"},
-	{"value": "age", "label": "AGE"},
-	{"value": "height", "label": "HEIGHT"},
-	{"value": "value", "label": "VALUE"},
-	{"value": "wage", "label": "WAGE"},
-	{"value": "position", "label": "POSITION"},
+	{"value": "overall", "label_key": "career.sort.field.overall"},
+	{"value": "age", "label_key": "career.sort.field.age"},
+	{"value": "height", "label_key": "career.sort.field.height"},
+	{"value": "value", "label_key": "career.sort.field.value"},
+	{"value": "wage", "label_key": "career.sort.field.wage"},
+	{"value": "position", "label_key": "career.sort.field.position"},
 ]
 const DIRECTIONS := [
-	{"value": "asc", "label": "ASCENDING"},
-	{"value": "desc", "label": "DESCENDING"},
+	{"value": "asc", "label_key": "career.sort.dir.asc"},
+	{"value": "desc", "label_key": "career.sort.dir.desc"},
 ]
 const CARD_W := 480.0
 const PAD := 24.0
@@ -34,7 +34,8 @@ var _open := false
 # The caller picks the field list and the heading (player search, history…);
 # the search's own list is the default.
 var _fields: Array = FIELDS
-var _title := "SORT PLAYERS"
+var _title := ""
+var _custom_title := false
 
 var _scrim: ColorRect
 var _card: PanelContainer
@@ -52,15 +53,35 @@ func _ready() -> void:
 	_build()
 	resized.connect(_layout)
 	_connect_nav()
+	var locale := get_node_or_null("/root/UiLocale")
+	if locale != null and locale.has_signal("locale_changed"):
+		locale.connect("locale_changed", _on_locale_changed)
 	call_deferred("_layout")
 
 
+func _on_locale_changed(_lang: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if _rows.is_empty():
+		return
+	if not _custom_title:
+		_title = UiText.t("career.sort.title_players")
+	(_rows[0]["label"] as Label).text = UiText.t("career.sort.sort_by")
+	(_rows[1]["label"] as Label).text = UiText.t("career.sort.order")
+	if _confirm_label != null:
+		_confirm_label.text = UiText.t("career.sort.confirm")
+	_refresh()
+
+
 func open(sort: String, direction: String, fields: Array = [],
-		title := "SORT PLAYERS") -> void:
+		title := "") -> void:
 	if _open:
 		return
 	_fields = FIELDS if fields.is_empty() else fields
-	_title = title
+	_custom_title = not title.is_empty()
+	_title = title if _custom_title else UiText.t("career.sort.title_players")
 	_sort = _option_value(_fields, sort, str(_fields[0]["value"]))
 	_direction = _option_value(DIRECTIONS, direction, "asc")
 	_focus = 0
@@ -147,14 +168,14 @@ func _build() -> void:
 	var title := Label.new()
 	title.name = "Title"
 	_title_label = title
-	title.text = "SORT PLAYERS"
+	title.text = UiText.t("career.sort.title_players")
 	title.add_theme_font_override(&"font", UiTheme.barlow(700))
 	title.add_theme_font_size_override(&"font_size", 26)
 	title.add_theme_color_override(&"font_color", UiTokens.INK)
 	column.add_child(title)
 
-	_rows.append(_make_toggle("SORT BY", 0))
-	_rows.append(_make_toggle("ORDER", 1))
+	_rows.append(_make_toggle(UiText.t("career.sort.sort_by"), 0))
+	_rows.append(_make_toggle(UiText.t("career.sort.order"), 1))
 	for row in _rows:
 		column.add_child(row["panel"])
 
@@ -166,7 +187,7 @@ func _build() -> void:
 	_confirm_panel.mouse_entered.connect(_focus_row.bind(CONFIRM))
 	column.add_child(_confirm_panel)
 	_confirm_label = Label.new()
-	_confirm_label.text = "CONFIRM"
+	_confirm_label.text = UiText.t("career.sort.confirm")
 	_confirm_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_confirm_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_confirm_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -224,10 +245,10 @@ func _make_arrow(text: String) -> Label:
 func _refresh() -> void:
 	if _rows.is_empty():
 		return
-	_title_label.text = _title
+	_title_label.text = _title if not _title.is_empty() else UiText.t("career.sort.title_players")
 	var values := [
-		_option_label(_fields, _sort, "OVR"),
-		_option_label(DIRECTIONS, _direction, "ASCENDING"),
+		_option_label(_fields, _sort, UiText.t("career.sort.field.overall")),
+		_option_label(DIRECTIONS, _direction, UiText.t("career.sort.dir.asc")),
 	]
 	for index in _rows.size():
 		var row: Dictionary = _rows[index]
@@ -283,7 +304,10 @@ func _option_value(options: Array, value: String, fallback: String) -> String:
 func _option_label(options: Array, value: String, fallback: String) -> String:
 	for option in options:
 		if str(option["value"]) == value:
-			return str(option["label"])
+			var label_key := str(option.get("label_key", ""))
+			if not label_key.is_empty():
+				return UiText.t(label_key)
+			return str(option.get("label", fallback))
 	return fallback
 
 

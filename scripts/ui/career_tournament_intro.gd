@@ -14,6 +14,12 @@ const KINDS := {
 	"league": "LEAGUE", "cup": "CUP", "super_cup": "SUPER CUP",
 	"continental": "CONTINENTAL",
 }
+const KIND_KEYS := {
+	"league": "career.tournament.kind.league",
+	"cup": "career.tournament.kind.cup",
+	"super_cup": "career.tournament.kind.super_cup",
+	"continental": "career.tournament.kind.continental",
+}
 
 var _backdrop: ColorRect
 var _card: Panel
@@ -26,6 +32,7 @@ var _hint: Label
 var _open := false
 var _area := Rect2()
 var _card_rect := Rect2()
+var _last_facts: Dictionary = {}
 
 
 func _ready() -> void:
@@ -59,7 +66,16 @@ func _ready() -> void:
 	_card.add_child(_title)
 	_hint = _label(16, UiTheme.inter(600), UiTokens.INK_2)
 	_card.add_child(_hint)
-	_hint.text = "A / ENTER: continue"
+	_hint.text = UiText.t("career.tournament.intro_hint")
+
+
+func _apply_locale() -> void:
+	if _hint != null:
+		_hint.text = UiText.t("career.tournament.intro_hint")
+	if not _last_facts.is_empty():
+		var was_open := _open
+		setup(_last_facts)
+		_open = was_open
 
 
 func _label(size: int, font: Font, color: Color) -> Label:
@@ -72,14 +88,16 @@ func _label(size: int, font: Font, color: Color) -> Label:
 
 
 func setup(facts: Dictionary) -> void:
+	_last_facts = facts.duplicate(true)
 	_open = false
 	var competition := str(facts.get("competition", ""))
 	_title.text = str(facts.get("label", competition))
 	var parts: Array = []
 	var country := str(facts.get("country", ""))
 	if not country.is_empty():
-		parts.append(country.to_upper())
-	parts.append(str(KINDS.get(str(facts.get("kind", "")), "TOURNAMENT")))
+		parts.append(UiText.upper(UiText.country(country)))
+	var kind_key := str(KIND_KEYS.get(str(facts.get("kind", "")), "career.tournament.kind.default"))
+	parts.append(UiText.t(kind_key))
 	_eyebrow.text = " · ".join(parts)
 	var texture := UiAssets.tournament_logo(competition)
 	if str(facts.get("logo_type", "")) == "league":

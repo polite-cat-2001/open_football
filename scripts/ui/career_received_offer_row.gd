@@ -90,13 +90,18 @@ func set_open(value: bool) -> void:
 	_play_close()
 
 
+func _is_instant() -> bool:
+	var tr := get_node_or_null("/root/UiTransition")
+	return tr != null and bool(tr.get("instant"))
+
+
 # Fold the panel down and come back when the animation is over, so a host can
 # run its action only after the accordion is gone.
 func fold() -> void:
 	if not _open:
 		return
 	set_open(false)
-	if UiTransition.instant or _height_tween == null:
+	if _is_instant() or _height_tween == null:
 		return
 	await _height_tween.finished
 
@@ -272,13 +277,15 @@ func _refresh() -> void:
 	_crest.texture = null if path.is_empty() else UiAssets.usable_texture(
 		UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
 	_crest.visible = _crest.texture != null
-	_kind.text = str(row.get("kind_label", "")).to_upper()
+	var kind_val := str(row.get("kind", ""))
+	_kind.text = UiText.upper(CareerTransfers.kind_label(kind_val) if not kind_val.is_empty() \
+		else str(row.get("kind_label", "")))
 	_photo.show_texture(CareerPlayerCard.face_texture(_player))
-	_name.text = str(_player.get("name", "")).to_upper()
-	_pos.text = CareerPlayerCard.position_code(str(_player.get("position", "")),
-		str(_player.get("position_group", "")))
+	_name.text = UiText.upper(str(_player.get("name", "")))
+	_pos.text = UiText.pos(CareerPlayerCard.position_code(str(_player.get("position", "")),
+		str(_player.get("position_group", ""))))
 	var created = row.get("created_at")
-	_date.text = CareerHubModel.short_date("" if created == null else str(created))
+	_date.text = _short_date("" if created == null else str(created))
 	_apply_state()
 	_layout()
 
@@ -297,20 +304,21 @@ func _build_accordion() -> void:
 		_acc.visible = false
 		return
 	_acc.visible = true
-	_left.add_child(_acc_title("NEGOTIATIONS"))
+	_left.add_child(_acc_title(UiText.t("career.transfer.row.negotiations")))
 	_actions_box = VBoxContainer.new()
 	_actions_box.add_theme_constant_override(&"separation", 2)
 	_left.add_child(_actions_box)
 	var accept_enabled := bool(row.get("can_accept", false))
 	var specs: Array = [
 		{"id": "accept", "enabled": accept_enabled,
-			"label": "ACCEPT OFFER" if accept_enabled else "CAN'T SELL — FEWER THAN 11",
-			"ticket": "" if accept_enabled else "NOT ENOUGH PLAYERS"},
+			"label": UiText.t("career.transfer.row.accept_offer" if accept_enabled \
+				else "career.transfer.row.cant_sell_min"),
+			"ticket": "" if accept_enabled else UiText.t("career.transfer.row.not_enough_players")},
 		{"id": "refuse", "enabled": bool(row.get("can_refuse", false)),
-			"label": "REFUSE OFFER"},
+			"label": UiText.t("career.transfer.row.refuse_offer")},
 	]
 	if bool(row.get("can_counter", false)):
-		specs.append({"id": "counter", "label": "COUNTER OFFER"})
+		specs.append({"id": "counter", "label": UiText.t("career.transfer.row.counter_offer")})
 	for spec in specs:
 		var action := CareerAccordionAction.new()
 		_actions_box.add_child(action)
@@ -321,14 +329,14 @@ func _build_accordion() -> void:
 	_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_note.clip_text = true
 	_note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_note.text = str(row.get("message", "")).to_upper()
+	_note.text = UiText.upper(UiText.resolve_record(row, "message"))
 	_note.add_theme_font_override(&"font", UiTheme.inter(500))
 	_note.add_theme_font_size_override(&"font_size", 16)
 	_note.add_theme_color_override(&"font_color", UiTokens.FOCUS_INK_2)
 	_note.visible = not _note.text.is_empty()
 	_left.add_child(_note)
 
-	_right.add_child(_acc_title("TRANSFER TALKS"))
+	_right.add_child(_acc_title(UiText.t("career.transfer.row.transfer_talks")))
 	var club := HBoxContainer.new()
 	club.add_theme_constant_override(&"separation", 12)
 	_right.add_child(club)
@@ -344,13 +352,14 @@ func _build_accordion() -> void:
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	club.add_child(info)
 	var club_name := _label(info, UiTheme.inter(600), 16, UiTokens.FOCUS_INK)
-	club_name.text = str(row.get("club_name", "")).to_upper()
+	club_name.text = UiText.upper(str(row.get("club_name", "")))
 	var club_label := _label(info, UiTheme.inter(500), 16, UiTokens.FOCUS_INK_2)
-	club_label.text = "LOAN FEE" if str(row.get("kind", "")) == "loan" else "OFFER"
+	club_label.text = UiText.t("career.transfer.offer.field.loan_fee" \
+		if str(row.get("kind", "")) == "loan" else "career.transfer.centre.col.offer")
 	var amount := _label(info, UiTheme.barlow(700), 28, UiTokens.FOCUS_INK)
 	var value := int(row.get("loan_fee", 0)) if str(row.get("kind", "")) == "loan" \
 		else int(row.get("amount", 0))
-	amount.text = CareerPlayerPane.money(value)
+	amount.text = UiText.format_money(value)
 
 
 func _acc_title(text: String) -> Label:
@@ -421,7 +430,7 @@ func _sync_height(animate := false) -> void:
 		_acc.visible = false
 	if _height_tween != null and _height_tween.is_valid():
 		_height_tween.kill()
-	if not animate or UiTransition.instant or not is_inside_tree():
+	if not animate or _is_instant() or not is_inside_tree():
 		custom_minimum_size.y = target
 		return
 	_height_tween = create_tween()
@@ -501,6 +510,13 @@ func _on_action_pressed(id: String) -> void:
 		if action.id == id and not action.enabled:
 			return
 	action_requested.emit(id)
+
+
+static func _short_date(iso: String) -> String:
+	if iso.length() < 10:
+		return iso
+	return UiText.upper(UiText.format_date(
+		int(iso.substr(0, 4)), int(iso.substr(5, 2)), int(iso.substr(8, 2)), false))
 
 
 func _gui_input(event: InputEvent) -> void:

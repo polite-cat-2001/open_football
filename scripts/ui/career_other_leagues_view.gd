@@ -22,6 +22,11 @@ const TOP_LEAGUES: Array[String] = [
 	"GB1", "ES1", "IT1", "L1", "FR1", "NL1", "PO1", "BRA1", "ARGC", "RU1",
 ]
 const TABS: Array[String] = ["STANDINGS", "FIXTURES", "TOP SCORERS"]
+const TAB_KEYS: Array[String] = [
+	"career.other_leagues.tab.standings",
+	"career.other_leagues.tab.fixtures",
+	"career.other_leagues.tab.top_scorers",
+]
 const ARCHIVE_FIXTURES_NOTE := "Match-by-match schedule is archived for completed seasons"
 const FLAG_BUDGET_MS := 4.0
 
@@ -184,6 +189,56 @@ func refresh() -> void:
 	select_league(_selected_league_id, _selected_season_key)
 
 
+func _apply_locale() -> void:
+	if _tab_bar != null:
+		_tab_bar.set_labels(_tab_labels())
+	if _nav_box != null:
+		var my_hdr := _nav_box.get_node_or_null("MyCountryHeader") as Label
+		if my_hdr != null:
+			var my_cn := _my_country_name()
+			my_hdr.text = UiText.t("career.other_leagues.my_country", {
+				"country": UiText.upper(_country_display(my_cn)),
+			})
+		var top_hdr := _nav_box.get_node_or_null("TopLeaguesHeader") as Label
+		if top_hdr != null:
+			top_hdr.text = UiText.t("career.other_leagues.top_leagues")
+		var all_hdr := _nav_box.get_node_or_null("AllCountriesHeader") as Label
+		if all_hdr != null:
+			all_hdr.text = UiText.t("career.other_leagues.all_countries")
+	for cname in _country_nodes:
+		var entry: Dictionary = _country_nodes[cname]
+		var cbtn: Button = entry.get("btn")
+		if cbtn != null:
+			var expanded := bool(_expanded_countries.get(cname, false))
+			var txt := "%s %s" % ["▾" if expanded else "▸", _country_display(str(cname))]
+			var clbl: Label = cbtn.get_meta("label", null)
+			if clbl != null:
+				clbl.text = txt
+			else:
+				cbtn.text = txt
+	if _open and not _selected_league_id.is_empty():
+		_populate_header()
+		_rendered_tabs.clear()
+		_render_tab(_tab)
+	if _fixtures_view != null and _fixtures_view.has_method("_apply_locale"):
+		_fixtures_view.call("_apply_locale")
+	if _scorers_view != null and _scorers_view.has_method("_apply_locale"):
+		_scorers_view.call("_apply_locale")
+
+
+func _tab_labels() -> Array[String]:
+	var out: Array[String] = []
+	for k in TAB_KEYS:
+		out.append(UiText.t(k))
+	return out
+
+
+func _country_display(cname: String) -> String:
+	if cname == "Other":
+		return UiText.t("career.other_leagues.country_other")
+	return UiText.country(cname)
+
+
 func focus_initial() -> void:
 	if not _open or not is_inside_tree():
 		return
@@ -203,23 +258,23 @@ func hints() -> Array:
 	var gp: bool = nav != null and bool(nav.call("using_gamepad"))
 	var out: Array = []
 	if _focus_zone == "nav":
-		out.append({"keys": ["↑", "↓"], "label": "leagues"})
-		out.append({"keys": ["A"] if gp else ["ENTER"], "label": "open"})
-		out.append({"keys": ["B"] if gp else ["ESC"], "label": "back"})
+		out.append({"keys": ["↑", "↓"], "label": UiText.t("career.other_leagues.hint.leagues")})
+		out.append({"keys": ["A"] if gp else ["ENTER"], "label": UiText.t("career.hint.open")})
+		out.append({"keys": ["B"] if gp else ["ESC"], "label": UiText.t("career.hint.back")})
 		return out
-	out.append({"keys": ["LB", "RB"] if gp else ["Q", "E"], "label": "tab"})
+	out.append({"keys": ["LB", "RB"] if gp else ["Q", "E"], "label": UiText.t("career.other_leagues.hint.tab")})
 	if _tab == 0 and _tournament_view != null and _tournament_view.has_phase_chips():
-		out.append({"keys": ["RS"] if gp else ["Z", "X"], "label": "phase"})
+		out.append({"keys": ["RS"] if gp else ["Z", "X"], "label": UiText.t("career.other_leagues.hint.phase")})
 	if _tab == 0:
-		out.append({"keys": ["↑", "↓"], "label": "scroll"})
+		out.append({"keys": ["↑", "↓"], "label": UiText.t("career.hint.scroll")})
 	elif _tab == 1:
-		out.append({"keys": ["←", "→"], "label": "round"})
-		out.append({"keys": ["A"] if gp else ["ENTER"], "label": "report"})
+		out.append({"keys": ["←", "→"], "label": UiText.t("career.fixtures.hint.round")})
+		out.append({"keys": ["A"] if gp else ["ENTER"], "label": UiText.t("career.other_leagues.hint.report")})
 	elif _tab == 2:
-		out.append({"keys": ["←", "→"], "label": "category"})
+		out.append({"keys": ["←", "→"], "label": UiText.t("career.player_stats.hint.category")})
 		if _selected_season_key.is_empty():
-			out.append({"keys": ["A"] if gp else ["ENTER"], "label": "player"})
-	out.append({"keys": ["B"] if gp else ["ESC"], "label": "leagues"})
+			out.append({"keys": ["A"] if gp else ["ENTER"], "label": UiText.t("career.player_stats.hint.player")})
+	out.append({"keys": ["B"] if gp else ["ESC"], "label": UiText.t("career.other_leagues.hint.leagues")})
 	return out
 
 
@@ -309,11 +364,12 @@ func toggle_country(country_name: String) -> void:
 	var entry = _country_nodes.get(country_name)
 	if entry is Dictionary:
 		var cbtn: Button = entry["btn"]
+		var disp := _country_display(country_name)
 		var clbl: Label = cbtn.get_meta("label", null)
 		if clbl != null:
-			clbl.text = "%s %s" % ["▾" if expanded else "▸", country_name]
+			clbl.text = "%s %s" % ["▾" if expanded else "▸", disp]
 		else:
-			cbtn.text = "%s %s" % ["▾" if expanded else "▸", country_name]
+			cbtn.text = "%s %s" % ["▾" if expanded else "▸", disp]
 		if expanded and not bool(entry["built"]):
 			_ensure_country_clip(entry, true)
 			var cbox: VBoxContainer = entry["box"]
@@ -517,7 +573,7 @@ func _build() -> void:
 	_tab_bar.name = "OtherLeaguesTabBar"
 	_tab_bar.solid_style = true
 	_tab_bar.external_focus = true
-	_tab_bar.setup(TABS)
+	_tab_bar.setup(_tab_labels())
 	_tab_bar.tab_selected.connect(func(idx: int) -> void: set_tab(idx))
 	_main_area.add_child(_tab_bar)
 
@@ -680,7 +736,9 @@ func _rebuild_navigator() -> void:
 	# 1. MY COUNTRY
 	var my_cn := _my_country_name()
 	if not my_cn.is_empty() and _by_country.has(my_cn):
-		var hdr := _nav_section_header("MY COUNTRY · %s" % my_cn.to_upper(), "MyCountryHeader")
+		var hdr := _nav_section_header(UiText.t("career.other_leagues.my_country", {
+			"country": UiText.upper(_country_display(my_cn)),
+		}), "MyCountryHeader")
 		_nav_box.add_child(hdr)
 		for lg in _by_country[my_cn]:
 			var pair := _create_league_nav_button(lg as Dictionary, false)
@@ -689,7 +747,7 @@ func _rebuild_navigator() -> void:
 			_top_section_meta.append(pair["meta"])
 
 	# 2. TOP LEAGUES (all 10)
-	_nav_box.add_child(_nav_section_header("TOP LEAGUES", "TopLeaguesHeader"))
+	_nav_box.add_child(_nav_section_header(UiText.t("career.other_leagues.top_leagues"), "TopLeaguesHeader"))
 	for lid in TOP_LEAGUES:
 		if by_id.has(lid):
 			var pair := _create_league_nav_button(by_id[lid] as Dictionary, false)
@@ -698,7 +756,7 @@ func _rebuild_navigator() -> void:
 			_top_section_meta.append(pair["meta"])
 
 	# 3. ALL COUNTRIES (lazy per-country league list)
-	_nav_box.add_child(_nav_section_header("ALL COUNTRIES", "AllCountriesHeader"))
+	_nav_box.add_child(_nav_section_header(UiText.t("career.other_leagues.all_countries"), "AllCountriesHeader"))
 	var countries: Array = _by_country.keys()
 	countries.sort()
 	var country_by_name := {}
@@ -891,7 +949,7 @@ func _country_nav_button(country_name: String, country_dict: Dictionary, expande
 	flag_frame.add_child(flag_rect)
 
 	var lbl := Label.new()
-	lbl.text = "%s %s" % ["▾" if expanded else "▸", country_name]
+	lbl.text = "%s %s" % ["▾" if expanded else "▸", _country_display(country_name)]
 	lbl.anchor_left = 0.0
 	lbl.anchor_top = 0.0
 	lbl.anchor_right = 1.0
@@ -1190,13 +1248,20 @@ func _busy_end() -> void:
 
 func _populate_header() -> void:
 	var lg := _catalog.league_by_id(_selected_league_id) if _catalog != null else {}
-	_league_title.text = str(lg.get("name", _selected_league_id)).to_upper()
+	_league_title.text = UiText.upper(str(lg.get("name", _selected_league_id)))
 	var cn := _league_country_name(lg, _country_name_map())
 	var tier := int(lg.get("tier", 1))
-	var date_txt := "ARCHIVE · %s" % CareerHubModel.season_label(_selected_season_key) \
-		if not _selected_season_key.is_empty() \
-		else "AS OF %s" % CareerMatchReportModal._date_long(_career.date)
-	_league_meta.text = "%s  ·  TIER %d  ·  %s" % [cn.to_upper(), tier, date_txt]
+	var date_txt := UiText.t("career.other_leagues.meta_archive", {
+		"season": CareerHubModel.season_label(_selected_season_key),
+	}) if not _selected_season_key.is_empty() \
+		else UiText.t("career.other_leagues.meta_as_of", {
+			"date": CareerMatchReportModal._date_long(_career.date),
+		})
+	_league_meta.text = UiText.t("career.other_leagues.meta_line", {
+		"country": UiText.upper(_country_display(cn)),
+		"tier": tier,
+		"date": date_txt,
+	})
 	_league_logo.texture = UiAssets.usable_texture(UiAssets.league_logo(lg))
 
 	for c in _season_strip.get_children():
@@ -1239,7 +1304,7 @@ func _render_tab(tab_idx: int) -> void:
 				_tournament_view.setup(tmodel)
 			1:
 				_fixtures_view.render_external_league(_career, _catalog, [], {}, {},
-					_selected_league_id, ARCHIVE_FIXTURES_NOTE)
+					_selected_league_id, UiText.t("career.other_leagues.archive_fixtures_note"))
 			2:
 				_scorers_view.render_archive_leaders(_career, _catalog,
 					_archive_entry, _selected_league_id)

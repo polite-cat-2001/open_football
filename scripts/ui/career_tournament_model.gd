@@ -9,6 +9,12 @@ const KIND_LABELS := {
 	"league": "LEAGUE", "cup": "CUP", "super_cup": "SUPER CUP",
 	"continental": "CONTINENTAL",
 }
+const KIND_KEYS := {
+	"league": "career.tournament.kind.league",
+	"cup": "career.tournament.kind.cup",
+	"super_cup": "career.tournament.kind.super_cup",
+	"continental": "career.tournament.kind.continental",
+}
 const ZONE_LABELS := {
 	"CL": "UCL", "EL": "UEL", "UCOL": "UECL",
 	"CLI": "LIBERTADORES", "CS": "SUDAMERICANA",
@@ -143,9 +149,13 @@ static func for_archived_league(archive_entry: Dictionary, league_id: String,
 			var wname := _club_name_for_archive(catalog, winner)
 			if not loser.is_empty():
 				var lname := _club_name_for_archive(catalog, loser)
-				decided_lines.append("%s: %s def. %s" % [st_label, wname, lname])
+				decided_lines.append(UiText.t("career.tournament.archive_def", {
+					"stage": st_label,
+					"winner": UiText.ltr_isolate(wname),
+					"loser": UiText.ltr_isolate(lname),
+				}))
 			else:
-				decided_lines.append("%s: %s" % [st_label, wname])
+				decided_lines.append("%s: %s" % [st_label, UiText.ltr_isolate(wname)])
 	var note_text := "  ·  ".join(decided_lines)
 
 	var stages := _as_dict(archive_entry.get("stages", {}))
@@ -159,7 +169,10 @@ static func for_archived_league(archive_entry: Dictionary, league_id: String,
 				continue
 			var st_lbl := str(stage_id).replace("_", " ").capitalize()
 			if st_tables.size() > 1:
-				st_lbl = "%s · Group %s" % [st_lbl, char(65 + idx)]
+				st_lbl = UiText.t("career.tournament.stage_group", {
+					"stage": st_lbl,
+					"group": char(65 + idx),
+				})
 			tables_blocks.append({
 				"label": st_lbl,
 				"rows": _enrich_archive_rows(raw_rows, catalog),
@@ -168,9 +181,11 @@ static func for_archived_league(archive_entry: Dictionary, league_id: String,
 			})
 
 	var section := header.duplicate(true)
-	section["eyebrow"] = ("%s · ARCHIVE" % country_name.to_upper()) if not country_name.is_empty() else "ARCHIVE"
+	section["eyebrow"] = UiText.t("career.tournament.archive_eyebrow_country", {
+		"country": UiText.upper(UiText.country(country_name)),
+	}) if not country_name.is_empty() else UiText.t("career.tournament.archive_eyebrow")
 	section["logo"] = league_id
-	section["meta"] = "COMPLETED SEASON"
+	section["meta"] = UiText.t("career.tournament.completed_season")
 	section["started"] = true
 	section["note"] = note_text
 
@@ -268,7 +283,7 @@ static func _competitions(snapshot: Dictionary, career: Career,
 		if not _as_array(format.get("aggregate", [])).is_empty():
 			var season: Dictionary = league_header.duplicate(true)
 			season["id"] = league_id + ":aggregate"
-			season["label"] = "Season"
+			season["label"] = UiText.t("career.tournament.phase_season")
 			season["base_id"] = league_id
 			season["phase"] = "@aggregate"
 			result.append(season)
@@ -370,8 +385,9 @@ static func _section(competition: Dictionary, snapshot: Dictionary,
 	var kind := str(competition.get("kind", ""))
 	var parts: Array = []
 	if not country.is_empty():
-		parts.append(country.to_upper())
-	parts.append(str(KIND_LABELS.get(kind, kind.to_upper())))
+		parts.append(UiText.upper(UiText.country(country)))
+	var kind_key := str(KIND_KEYS.get(kind, ""))
+	parts.append(UiText.t(kind_key) if not kind_key.is_empty() else UiText.upper(kind))
 	section["eyebrow"] = " · ".join(parts)
 	section["logo"] = str(competition.get("id", ""))
 	if kind == "league":
@@ -438,16 +454,15 @@ static func _phase_link_note(format: Dictionary) -> String:
 	var champion := str(format.get("champion", ""))
 	var note := ""
 	if champion == "aggregate":
-		note = "The season champion is decided by the aggregate of both tournaments."
+		note = UiText.t("career.tournament.note.champion_aggregate")
 	elif champion == "none":
-		note = "Each tournament has its own champion; there is no single season champion."
+		note = UiText.t("career.tournament.note.champion_none")
 	elif champion.begins_with("stage:"):
 		var label := _stage_label(format, champion.substr(6))
-		note = "The phase winners meet in the %s." % label
+		note = UiText.t("career.tournament.note.champion_stage", {"stage": label})
 	for value in _as_array(format.get("relegation", [])):
 		if str((value as Dictionary).get("from", "")) == "aggregate":
-			note = _join(note,
-				"The aggregate of both tournaments decides relegation.")
+			note = _join(note, UiText.t("career.tournament.note.relegation_aggregate"))
 			break
 	return note
 
@@ -484,7 +499,7 @@ static func _league_section(section: Dictionary, snapshot: Dictionary,
 	var played := _int(season.get("played_round"), 0)
 	var start_date := str(season.get("season_start", ""))
 	if played <= 0 and not start_date.is_empty():
-		notes.append("Season starts %s." % start_date)
+		notes.append(UiText.t("career.tournament.note.season_starts", {"date": start_date}))
 	section["view"] = "table"
 	section["rows"] = rows
 	section["markers"] = _as_array(zones.get("markers", []))
@@ -492,11 +507,12 @@ static func _league_section(section: Dictionary, snapshot: Dictionary,
 	section["round"] = played
 	section["started"] = played > 0
 	section["start_date"] = start_date
-	section["stage"] = str(table.get("label", "League"))
-	var meta := "MATCHDAY %d" % played if played > 0 else "NOT STARTED"
+	var default_league := UiText.t("career.tournament.stage.league")
+	section["stage"] = str(table.get("label", default_league))
+	var meta := UiText.t("career.season.matchday", {"round": played}) if played > 0 else UiText.t("career.tournament.meta.not_started")
 	var stage_label := str(table.get("label", ""))
-	if not stage_label.is_empty() and stage_label != "League":
-		meta = stage_label.to_upper() + " · " + meta
+	if not stage_label.is_empty() and stage_label != "League" and stage_label != default_league:
+		meta = UiText.upper(stage_label) + " · " + meta
 	section["meta"] = meta
 	return section
 
@@ -514,15 +530,15 @@ static func _split_section(section: Dictionary, tables: Array,
 		section["round"] = played
 		section["started"] = false
 		section["start_date"] = start_date
-		section["stage"] = str(section.get("label", "League"))
-		section["meta"] = "NOT STARTED"
+		section["stage"] = str(section.get("label", UiText.t("career.tournament.stage.league")))
+		section["meta"] = UiText.t("career.tournament.meta.not_started")
 		section["current"] = false
 		return section
 	var notes: Array = []
 	var continental := _continental_zones(career, [], snapshot)
 	notes.append_array(_as_array(continental.get("notes", [])))
 	if played <= 0 and not start_date.is_empty():
-		notes.append("Season starts %s." % start_date)
+		notes.append(UiText.t("career.tournament.note.season_starts", {"date": start_date}))
 	section["view"] = "tables"
 	section["tables"] = tables
 	section["rows"] = []
@@ -536,28 +552,30 @@ static func _split_section(section: Dictionary, tables: Array,
 		if bool((value as Dictionary).get("current", false)):
 			current.append(value)
 	var first: Dictionary = _as_dict((current if not current.is_empty() else tables)[0])
-	section["stage"] = str(first.get("label", "League"))
+	section["stage"] = str(first.get("label", UiText.t("career.tournament.stage.league")))
 	section["current"] = not current.is_empty()
 	if str(section.get("phase", "")) == "@aggregate":
-		section["meta"] = "SEASON TOTAL" if bool(first.get("complete", true)) \
-			else "SEASON · IN PROGRESS"
+		section["meta"] = UiText.t("career.tournament.meta.season_total") if bool(first.get("complete", true)) \
+			else UiText.t("career.tournament.meta.season_in_progress")
 		section["current"] = false
 	elif current.is_empty():
 		var phase := str(section.get("phase", ""))
 		var all_done := true
 		for value in tables:
-			var meta := str((value as Dictionary).get("meta", ""))
-			if meta.begins_with("MATCHDAY") or meta == "NOT STARTED":
+			var status_code := str((value as Dictionary).get("meta_state", ""))
+			if status_code == "in_progress" or status_code == "not_started":
 				all_done = false
 				break
 		if not phase.is_empty():
-			section["meta"] = "FINAL" if all_done else "NOT STARTED"
+			section["meta"] = UiText.t("career.tournament.meta.final") if all_done else UiText.t("career.tournament.meta.not_started")
 		else:
-			section["meta"] = "SEASON COMPLETE" if all_done \
-				else "NOT STARTED"
+			section["meta"] = UiText.t("career.tournament.meta.season_complete") if all_done \
+				else UiText.t("career.tournament.meta.not_started")
 	elif current.size() > 2:
-		section["meta"] = "%d TABLES · %s" % [current.size(),
-			str(first.get("meta", ""))]
+		section["meta"] = UiText.t("career.tournament.meta.tables_count", {
+			"count": current.size(),
+			"meta": str(first.get("meta", "")),
+		})
 	else:
 		var labels: Array = []
 		for value in current:
@@ -565,7 +583,7 @@ static func _split_section(section: Dictionary, tables: Array,
 				(value as Dictionary).get("label", "")))
 			if not label.is_empty() and not labels.has(label):
 				labels.append(label)
-		section["meta"] = " + ".join(labels).to_upper()
+		section["meta"] = UiText.upper(" + ".join(labels))
 		var stage_meta := str(first.get("meta", ""))
 		if not stage_meta.is_empty():
 			section["meta"] += " · " + stage_meta
@@ -586,10 +604,10 @@ static func _split_tables(career: Career, catalog: TeamCatalog, format: Dictiona
 		if rows.is_empty():
 			return []
 		var complete := _aggregate_ready(career, format)
-		var entry := _split_table_entry(career, format, {"label": "Season"},
+		var entry := _split_table_entry(career, format, {"label": UiText.t("career.tournament.phase_season")},
 			"aggregate", -1, rows, [], false, 0, ranking_id, snapshot)
 		entry["complete"] = complete
-		entry["meta"] = "SEASON TOTAL" if complete else "IN PROGRESS"
+		entry["meta"] = UiText.t("career.tournament.meta.season_total") if complete else UiText.t("career.tournament.meta.in_progress")
 		return [entry]
 	var current: Array = []
 	var past: Array = []
@@ -663,7 +681,7 @@ static func _split_tables(career: Career, catalog: TeamCatalog, format: Dictiona
 		var rows := CareerFactory._aggregate_table(career, clubs, format)
 		if not rows.is_empty():
 			tables.append(_split_table_entry(career, format,
-				{"label": "Aggregate"}, "aggregate", -1, rows, [], false, 0,
+				{"label": UiText.t("career.tournament.stage.aggregate")}, "aggregate", -1, rows, [], false, 0,
 				ranking_id, snapshot))
 	return tables
 
@@ -709,31 +727,36 @@ static func _split_table_entry(career: Career, format: Dictionary,
 			group_done = false
 	var label := str(stage.get("label", table_id))
 	if group_index >= 0:
-		label += " · GROUP " + _letter(group_index)
-	var meta := "NOT STARTED"
+		label += " · " + UiText.t("career.tournament.group_letter", {"letter": _letter(group_index)})
+	var meta := UiText.t("career.tournament.meta.not_started")
+	var meta_state := "not_started"
 	if table_id == "aggregate":
-		meta = "SEASON TOTAL"
+		meta = UiText.t("career.tournament.meta.season_total")
+		meta_state = "done"
 	elif group_done and played > 0:
-		meta = "FINAL"
+		meta = UiText.t("career.tournament.meta.final")
+		meta_state = "done"
 		if rounds > 0 and played == rounds:
 			meta += " · %d / %d" % [played, rounds]
 	elif played > 0:
-		meta = "MATCHDAY %d" % played
+		meta = UiText.t("career.season.matchday", {"round": played})
+		meta_state = "in_progress"
 		if rounds > 0:
 			meta += " / %d" % rounds
 	return {
 		"id": table_id, "group": group, "kind": kind, "label": label,
 		"stage_label": str(stage.get("label", table_id)),
 		"rows": rows, "markers": markers, "note": "",
-		"current": current, "meta": meta,
+		"current": current, "meta": meta, "meta_state": meta_state,
 	}
 
 
 static func _league_table_stage(career: Career, record: Dictionary,
 		rows: Array, catalog: TeamCatalog) -> Dictionary:
+	var default_league := UiText.t("career.tournament.stage.league")
 	var format_value = record.get("format")
 	if not (format_value is Dictionary):
-		return {"id": "", "label": "League", "kind": "league"}
+		return {"id": "", "label": default_league, "kind": "league"}
 	var format: Dictionary = format_value
 	var clubs := _clubs_from_rows(rows)
 	var champion := str(format.get("champion", ""))
@@ -749,7 +772,7 @@ static func _league_table_stage(career: Career, record: Dictionary,
 	if _as_array(format.get("aggregate", [])).size() > 0:
 		var aggregate := CareerFactory._aggregate_table(career, clubs, format)
 		if not aggregate.is_empty():
-			return {"id": "aggregate", "label": "Aggregate", "kind": "aggregate"}
+			return {"id": "aggregate", "label": UiText.t("career.tournament.stage.aggregate"), "kind": "aggregate"}
 	for stage_value in CareerStages.stages(format):
 		var stage: Dictionary = _as_dict(stage_value)
 		if str(stage.get("kind", "")) != "league":
@@ -758,10 +781,10 @@ static func _league_table_stage(career: Career, record: Dictionary,
 		var table := CareerFactory.stage_table(career, clubs, stage_id)
 		if not table.is_empty():
 			return {
-				"id": stage_id, "label": str(stage.get("label", "League")),
+				"id": stage_id, "label": str(stage.get("label", default_league)),
 				"kind": "league",
 			}
-	return {"id": "", "label": "League", "kind": "combined"}
+	return {"id": "", "label": default_league, "kind": "combined"}
 
 
 static func _stage_label(format: Dictionary, stage_id: String) -> String:
@@ -816,25 +839,24 @@ static func _format_zones(format: Dictionary, table: Dictionary,
 			var slots := _int(rule.get("slots"), 0)
 			var from := str(rule.get("from", ""))
 			if slots <= 0:
-				notes.append("The number of relegation places is not stated.")
+				notes.append(UiText.t("career.tournament.note.releg_not_stated"))
 				continue
 			if bool(rule.get("per_group", false)):
-				notes.append("Relegation is decided inside each zone; see the format.")
+				notes.append(UiText.t("career.tournament.note.releg_per_group"))
 				continue
 			if not _stage_matches(table, from):
-				notes.append("Relegation is decided by %s; see the format."
-					% _source_label(from))
+				notes.append(UiText.t("career.tournament.note.releg_by_source", {"source": _source_label(from)}))
 				continue
-			markers.append({"after": count - slots, "label": "Relegation",
-				"tone": "down"})
+			markers.append({"after": count - slots, "label": UiText.t("career.tournament.zone.relegation"),
+				"tone": "down", "code": "relegation"})
 			continue
 		if kind == "average":
-			notes.append("One relegation place is decided by the multi-season average.")
+			notes.append(UiText.t("career.tournament.note.releg_average"))
 			continue
 		if kind == "unknown":
-			notes.append("The relegation rule is not modelled.")
+			notes.append(UiText.t("career.tournament.note.releg_unknown"))
 			continue
-		notes.append("The relegation rule is not shown.")
+		notes.append(UiText.t("career.tournament.note.releg_hidden"))
 	for value in _as_array(format.get("promotion", [])):
 		var rule: Dictionary = _as_dict(value)
 		var kind := str(rule.get("rule", ""))
@@ -844,18 +866,18 @@ static func _format_zones(format: Dictionary, table: Dictionary,
 			var slots := _int(rule.get("slots"), 0)
 			var from := str(rule.get("from", ""))
 			if slots <= 0:
-				notes.append("The number of promotion places is not stated.")
+				notes.append(UiText.t("career.tournament.note.promo_not_stated"))
 				continue
 			if not _stage_matches(table, from):
-				notes.append("Promotion is decided by %s; see the format."
-					% _source_label(from))
+				notes.append(UiText.t("career.tournament.note.promo_by_source", {"source": _source_label(from)}))
 				continue
-			markers.append({"after": slots, "label": "Promotion", "tone": "up"})
+			markers.append({"after": slots, "label": UiText.t("career.tournament.zone.promotion"),
+				"tone": "up", "code": "promotion"})
 			continue
 		if kind == "winner" or kind == "losers":
-			notes.append("Promotion is decided by a play-off; see the format.")
+			notes.append(UiText.t("career.tournament.note.promo_playoff"))
 			continue
-		notes.append("The promotion rule is not shown.")
+		notes.append(UiText.t("career.tournament.note.promo_hidden"))
 	return {"markers": markers, "notes": notes}
 
 
@@ -867,11 +889,13 @@ static func _pyramid_zones(league_id: String, count: int) -> Dictionary:
 	var up_playoff := CareerPyramids.playoff_places(league_id, true)
 	var down_playoff := CareerPyramids.playoff_places(league_id, false)
 	if up > 0:
-		var label := "Promotion" if up_playoff == 0 else "Promotion / play-off"
-		markers.append({"after": up, "label": label, "tone": "up"})
+		var label := UiText.t("career.tournament.zone.promotion" if up_playoff == 0 else "career.tournament.zone.promotion_playoff")
+		markers.append({"after": up, "label": label, "tone": "up",
+			"code": "promotion" if up_playoff == 0 else "promotion_playoff"})
 	if down > 0:
-		var label := "Relegation" if down_playoff == 0 else "Relegation / play-off"
-		markers.append({"after": count - down, "label": label, "tone": "down"})
+		var label := UiText.t("career.tournament.zone.relegation" if down_playoff == 0 else "career.tournament.zone.relegation_playoff")
+		markers.append({"after": count - down, "label": label, "tone": "down",
+			"code": "relegation" if down_playoff == 0 else "relegation_playoff"})
 	return {"markers": markers, "notes": notes}
 
 
@@ -906,7 +930,7 @@ static func _continental_zones(career: Career, rows: Array,
 			else "continental_qual"
 		markers.append({
 			"after": _int(group.get("max"), 0), "label": _zone_label(slot),
-			"tone": tone,
+			"tone": tone, "code": str(slot.get("competition", "")),
 		})
 	var seen := {}
 	for value in _as_array(map.get("cups", [])):
@@ -915,7 +939,7 @@ static func _continental_zones(career: Career, rows: Array,
 		if seen.has(label):
 			continue
 		seen[label] = true
-		notes.append("Cup winner → %s." % label)
+		notes.append(UiText.t("career.tournament.note.cup_winner", {"label": label}))
 	return {"markers": markers, "notes": notes}
 
 
@@ -948,7 +972,7 @@ static func _stage_matches(table: Dictionary, from: String) -> bool:
 
 
 static func _source_label(from: String) -> String:
-	return from.replace("_", " ") if not from.is_empty() else "another stage"
+	return from.replace("_", " ") if not from.is_empty() else UiText.t("career.tournament.another_stage")
 
 
 # --- cup / super cup -------------------------------------------------------
@@ -1049,15 +1073,15 @@ static func _fixtures_by_stage(career: Career, stage: String) -> Dictionary:
 static func _bracket_meta(bracket: Dictionary, entry: Dictionary) -> String:
 	var rounds: Array = _as_array(bracket.get("rounds", []))
 	if not bool(bracket.get("started", false)):
-		return "NOT STARTED"
+		return UiText.t("career.tournament.meta.not_started")
 	if not _text(entry.get("winner", "")).is_empty():
-		return "COMPLETE"
+		return UiText.t("career.tournament.meta.complete")
 	var current := _int(bracket.get("current"), -1)
 	if current >= 0 and current < rounds.size():
-		return "ROUND %d / %d" % [current + 1, rounds.size()]
+		return UiText.t("career.tournament.meta.round_of", {"current": current + 1, "total": rounds.size()})
 	if not rounds.is_empty():
-		return "FINAL"
-	return "NOT STARTED"
+		return UiText.t("career.tournament.meta.final")
+	return UiText.t("career.tournament.meta.not_started")
 
 
 static func _bracket_note(bracket: Dictionary, champion := "", started := true,
@@ -1065,26 +1089,26 @@ static func _bracket_note(bracket: Dictionary, champion := "", started := true,
 	var notes: Array = []
 	var byes := _int(bracket.get("byes"), 0)
 	if byes > 0:
-		notes.append("%d clubs received a bye to the next round." % byes)
+		notes.append(UiText.plural("career.tournament.note.byes", byes))
 	var legs := false
 	for value in _as_array(bracket.get("rounds", [])):
 		if _int((value as Dictionary).get("legs", 1), 1) > 1:
 			legs = true
 			break
 	if legs:
-		notes.append("Two-legged ties are decided on aggregate.")
+		notes.append(UiText.t("career.tournament.note.two_legged"))
 	if not champion.is_empty():
-		notes.append("Champion: %s." % champion)
+		notes.append(UiText.t("career.tournament.note.champion", {"club": UiText.ltr_isolate(champion)}))
 	if not started and not start_date.is_empty():
-		notes.append("Starts %s." % start_date)
+		notes.append(UiText.t("career.tournament.note.starts", {"date": start_date}))
 	return " ".join(notes)
 
 
 static func _match_meta(tie: Dictionary) -> String:
 	if bool(tie.get("played", false)):
-		return "FINAL · %s" % str(tie.get("score", ""))
+		return UiText.t("career.tournament.meta.final_value", {"value": UiText.ltr_isolate(str(tie.get("score", "")))})
 	var date := str(tie.get("date", ""))
-	return "FINAL · %s" % date if not date.is_empty() else "NOT STARTED"
+	return UiText.t("career.tournament.meta.final_value", {"value": date}) if not date.is_empty() else UiText.t("career.tournament.meta.not_started")
 
 
 static func _bracket(career: Career, rounds_spec: Array, entrants: Array,
@@ -1151,8 +1175,10 @@ static func _bracket(career: Career, rounds_spec: Array, entrants: Array,
 				next_entrants[tie_index] = str(first)
 			elif winner.is_empty():
 				var placeholder := "@%d:%d" % [round_index, tie_index]
-				placeholders[placeholder] = "Winner %s %d" % [
-					_round_short(name), tie_index + 1]
+				placeholders[placeholder] = UiText.t("career.tournament.winner_placeholder", {
+					"round": _round_short(name),
+					"num": tie_index + 1,
+				})
 				next_entrants[tie_index] = placeholder
 			else:
 				next_entrants[tie_index] = winner
@@ -1281,19 +1307,19 @@ static func _round_short(name: String) -> String:
 static func _round_label(name: String) -> String:
 	var text := name.replace("_", " ").strip_edges().to_lower()
 	match text:
-		"r256": return "Round of 256"
-		"r128": return "Round of 128"
-		"r64": return "Round of 64"
-		"r32": return "Round of 32"
-		"r16", "round of 16", "round_of_16": return "Round of 16"
-		"qf", "quarter-final", "quarter-finals", "quarter final": return "Quarter-finals"
-		"semi", "semi-final", "semi-finals", "sf", "semi final": return "Semi-finals"
-		"final": return "Final"
-		"playoff", "play-off", "play off": return "Play-off"
-		"group stage", "group_stage": return "Group stage"
-		"first stage", "first_stage": return "First stage"
-		"second stage", "second_stage": return "Second stage"
-		"third stage", "third_stage": return "Third stage"
+		"r256": return UiText.t("career.tournament.round.r256")
+		"r128": return UiText.t("career.tournament.round.r128")
+		"r64": return UiText.t("career.tournament.round.r64")
+		"r32": return UiText.t("career.tournament.round.r32")
+		"r16", "round of 16", "round_of_16": return UiText.t("career.tournament.round.r16")
+		"qf", "quarter-final", "quarter-finals", "quarter final": return UiText.t("career.tournament.round.qf")
+		"semi", "semi-final", "semi-finals", "sf", "semi final": return UiText.t("career.tournament.round.sf")
+		"final": return UiText.t("career.tournament.round.final")
+		"playoff", "play-off", "play off": return UiText.t("career.tournament.round.playoff")
+		"group stage", "group_stage": return UiText.t("career.tournament.round.group_stage")
+		"first stage", "first_stage": return UiText.t("career.tournament.round.first_stage")
+		"second stage", "second_stage": return UiText.t("career.tournament.round.second_stage")
+		"third stage", "third_stage": return UiText.t("career.tournament.round.third_stage")
 	return text.capitalize()
 
 
@@ -1307,8 +1333,8 @@ static func _continental_section(section: Dictionary, career: Career,
 		section["view"] = "table"
 		section["rows"] = []
 		section["markers"] = []
-		section["note"] = "No fixtures yet."
-		section["meta"] = "NOT STARTED"
+		section["note"] = UiText.t("career.tournament.note.no_fixtures")
+		section["meta"] = UiText.t("career.tournament.meta.not_started")
 		section["started"] = false
 		section["start_date"] = _first_date(career, id)
 		return section
@@ -1381,11 +1407,11 @@ static func _uefa_table(section: Dictionary, career: Career,
 	var direct := int(CareerIntro.LEAGUE_PHASE_DIRECT)
 	var playoff := direct + int(CareerIntro.LEAGUE_PHASE_PLAYOFF)
 	if rows.size() > direct:
-		markers.append({"after": direct, "label": "Round of 16",
-			"tone": "continental"})
+		markers.append({"after": direct, "label": UiText.t("career.tournament.round.r16"),
+			"tone": "continental", "code": "r16"})
 	if rows.size() > playoff:
-		markers.append({"after": playoff, "label": "Play-off",
-			"tone": "continental_qual"})
+		markers.append({"after": playoff, "label": UiText.t("career.tournament.round.playoff"),
+			"tone": "continental_qual", "code": "playoff"})
 	var played := 0
 	for value in rows:
 		if value is Dictionary:
@@ -1394,9 +1420,9 @@ static func _uefa_table(section: Dictionary, career: Career,
 	section["view"] = "table"
 	section["rows"] = rows
 	section["markers"] = markers
-	section["note"] = "Top 8 go to the round of 16; 9–24 to the play-off. The play-off losers are eliminated."
-	section["meta"] = "MATCHDAY %d / %d" % [played, total] if played > 0 \
-		else "NOT STARTED"
+	section["note"] = UiText.t("career.tournament.note.league_phase_rules")
+	section["meta"] = UiText.t("career.tournament.meta.matchday_of", {"played": played, "total": total}) if played > 0 \
+		else UiText.t("career.tournament.meta.not_started")
 	section["started"] = played > 0
 	section["start_date"] = _first_date(career, id)
 	return section
@@ -1409,8 +1435,8 @@ static func _confederation_section(section: Dictionary, career: Career,
 	if rounds.is_empty():
 		section["view"] = "groups"
 		section["groups"] = []
-		section["note"] = "No fixtures yet."
-		section["meta"] = "NOT STARTED"
+		section["note"] = UiText.t("career.tournament.note.no_fixtures")
+		section["meta"] = UiText.t("career.tournament.meta.not_started")
 		section["started"] = false
 		section["start_date"] = _first_date(career, id)
 		return section
@@ -1427,8 +1453,8 @@ static func _confederation_section(section: Dictionary, career: Career,
 	if first_knockout < 0 or first_knockout >= rounds.size():
 		section["view"] = "groups"
 		section["groups"] = []
-		section["note"] = "No fixtures yet."
-		section["meta"] = "NOT STARTED"
+		section["note"] = UiText.t("career.tournament.note.no_fixtures")
+		section["meta"] = UiText.t("career.tournament.meta.not_started")
 		section["started"] = false
 		section["start_date"] = _first_date(career, id)
 		return section
@@ -1440,12 +1466,12 @@ static func _confederation_section(section: Dictionary, career: Career,
 			var group_section := _confederation_groups(section, career, catalog,
 				state, rounds, group_index)
 			group_section["note"] = _join(group_section.get("note", ""),
-				"Knockout draw pending.")
+				UiText.t("career.tournament.note.knockout_pending"))
 			return group_section
 		section["view"] = "groups"
 		section["groups"] = []
-		section["note"] = "No fixtures yet."
-		section["meta"] = "NOT STARTED"
+		section["note"] = UiText.t("career.tournament.note.no_fixtures")
+		section["meta"] = UiText.t("career.tournament.meta.not_started")
 		section["started"] = false
 		section["start_date"] = _first_date(career, id)
 		return section
@@ -1561,7 +1587,7 @@ static func _confederation_groups(section: Dictionary, career: Career,
 			if value is Dictionary:
 				(value as Dictionary)["own"] = \
 					str((value as Dictionary).get("club_id", "")) == str(career.club_id)
-		groups.append({"name": "GROUP " + _letter(group_index), "rows": rows,
+		groups.append({"name": UiText.t("career.tournament.group_letter", {"letter": _letter(group_index)}), "rows": rows,
 			"advance": advance, "next_label": next_label})
 	var any_played := not stored.is_empty()
 	if not any_played:
@@ -1576,17 +1602,19 @@ static func _confederation_groups(section: Dictionary, career: Career,
 	section["started"] = any_played
 	section["start_date"] = start_date
 	section["round"] = index + 1
-	section["meta"] = _round_label(name).to_upper() if any_played \
-		else "NOT STARTED"
+	section["meta"] = UiText.upper(_round_label(name)) if any_played \
+		else UiText.t("career.tournament.meta.not_started")
 	var note := ""
 	if advance > 0:
-		note = "Top %d advance." % advance
+		note = UiText.t("career.tournament.note.top_advance", {"count": advance})
 		if not next_label.is_empty():
-			note = "Top %d advance to the %s." % [advance,
-				next_label.to_lower()]
+			note = UiText.t("career.tournament.note.top_advance_to", {
+				"count": advance,
+				"next": next_label.to_lower(),
+			})
 	section["note"] = note
 	if not any_played and not start_date.is_empty():
-		section["note"] = _join(note, "Starts %s." % start_date)
+		section["note"] = _join(note, UiText.t("career.tournament.note.starts", {"date": start_date}))
 	return section
 
 

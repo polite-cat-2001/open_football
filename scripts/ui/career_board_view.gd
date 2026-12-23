@@ -53,13 +53,49 @@ func refresh() -> void:
 	if _career == null:
 		return
 	_snap = CareerBoard.snapshot(_career, _catalog)
-	_items = [{"id": "overview", "label": "OVERVIEW", "priority": "", "priority_label": "SUMMARY",
-		"status": str(_snap.get("verdict", "ON TRACK"))}]
+	var verdict := UiText.resolve_record(_snap, "verdict")
+	if verdict.is_empty():
+		verdict = UiText.t("career.board.verdict.on_track")
+	_items = [{"id": "overview", "label": UiText.t("career.board.overview"), "priority": "",
+		"priority_label": UiText.t("career.board.summary"), "status": verdict, "_is_overview": true}]
 	for cat in _snap.get("categories", []):
 		if cat is Dictionary:
 			_items.append(cat)
 	_selected = clampi(_selected, 0, maxi(0, _items.size() - 1))
 	queue_redraw()
+
+
+func _apply_locale() -> void:
+	if _career != null:
+		refresh()
+	else:
+		queue_redraw()
+
+
+static func _try_t(k: String, fallback: String) -> String:
+	var txt := UiText._lookup(UiText.locale(), k)
+	if txt.is_empty():
+		txt = UiText._lookup(UiText.FALLBACK, k)
+	return txt if not txt.is_empty() else fallback
+
+
+func _status_label(st: String) -> String:
+	return _try_t("career.board.status." + st, UiText.upper(st.replace("_", " ")))
+
+
+func _priority_label(prio: String, fallback: String) -> String:
+	if prio.is_empty():
+		return fallback
+	return _try_t("career.board.priority." + prio.to_lower(), fallback)
+
+
+func _category_label(cat: Dictionary) -> String:
+	if bool(cat.get("_is_overview", false)):
+		return UiText.t("career.board.overview")
+	var resolved := UiText.resolve_record(cat, "label")
+	if not resolved.is_empty():
+		return resolved
+	return _try_t("career.board.cat." + str(cat.get("id", "")), str(cat.get("label", "")))
 
 
 func focus_initial() -> void:
@@ -102,8 +138,8 @@ func hints() -> Array:
 	var nav := _ui_nav()
 	var gp: bool = nav != null and bool(nav.call("using_gamepad"))
 	return [
-		{"keys": ["↑", "↓"], "label": "category"},
-		{"keys": ["B"] if gp else ["ESC"], "label": "office"},
+		{"keys": ["↑", "↓"], "label": UiText.t("career.board.hint.category")},
+		{"keys": ["B"] if gp else ["ESC"], "label": UiText.t("career.board.hint.office")},
 	]
 
 
@@ -176,9 +212,10 @@ func _draw() -> void:
 		var ink := UiTokens.FOCUS_MARK if sel else UiTokens.INK
 		var sub := UiTokens.FOCUS_INK_2 if sel else UiTokens.INK_2
 		draw_string(UiTheme.barlow(700), Vector2(r.position.x + 20.0, r.position.y + 38.0),
-			str(item.get("label", "")), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 150.0, 22, ink)
+			_category_label(item), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 150.0, 22, ink)
 		# Priority chip — restrained design-system pill
-		var chip_text := str(item.get("priority_label", ""))
+		var chip_text := UiText.t("career.board.summary") if bool(item.get("_is_overview", false)) \
+			else _priority_label(prio, str(item.get("priority_label", "")))
 		if not chip_text.is_empty():
 			var chip_r := Rect2(r.end.x - 128.0, r.position.y + 16.0, 114.0, 26.0)
 			var chip_bg := Color(1.0, 1.0, 1.0, 0.12) if sel else (
@@ -188,7 +225,8 @@ func _draw() -> void:
 			draw_rect(chip_r, chip_bg, true)
 			draw_string(UiTheme.inter(700), Vector2(chip_r.position.x, chip_r.position.y + 19.0),
 				chip_text, HORIZONTAL_ALIGNMENT_CENTER, chip_r.size.x, 14, chip_ink)
-		var st_text := str(item.get("status", "")).replace("_", " ").to_upper()
+		var st_text := str(item.get("status", "")) if bool(item.get("_is_overview", false)) \
+			else _status_label(str(item.get("status", "")))
 		draw_string(UiTheme.inter(600), Vector2(r.position.x + 20.0, r.end.y - 18.0),
 			st_text, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 40.0, 14, sub)
 
@@ -205,7 +243,9 @@ func _draw_overview_detail(rect: Rect2) -> void:
 	var trust_val := int(_snap.get("trust", 75))
 	var auth_val := int(_snap.get("authority", 50))
 	var prestige_val := int(_snap.get("club_prestige", 60))
-	var verdict := str(_snap.get("verdict", "ON TRACK"))
+	var verdict := UiText.resolve_record(_snap, "verdict")
+	if verdict.is_empty():
+		verdict = UiText.t("career.board.verdict.on_track")
 	var t_col := COL_NEG if trust_val < 50 else UiTokens.FOCUS_FILL
 
 	var pad := 30.0
@@ -215,13 +255,15 @@ func _draw_overview_detail(rect: Rect2) -> void:
 	var kpi_h := 144.0
 
 	_draw_metric_box(Rect2(rect.position.x + pad, kpi_y, card_w, kpi_h),
-		"BOARD TRUST", "%d / 100" % trust_val, verdict,
+		UiText.t("career.board.kpi.trust"), "%d / 100" % trust_val, verdict,
 		COL_NEG if trust_val < 50 else UiTokens.INK_2)
 	_draw_metric_box(Rect2(rect.position.x + pad + card_w + GAP, kpi_y, card_w, kpi_h),
-		"CAREER AUTHORITY", "%d / 100" % auth_val, "PERSISTENT REPUTATION", UiTokens.INK_2)
+		UiText.t("career.board.kpi.authority"), "%d / 100" % auth_val,
+		UiText.t("career.board.kpi.authority_sub"), UiTokens.INK_2)
 	_draw_metric_box(Rect2(rect.position.x + pad + (card_w + GAP) * 2.0, kpi_y,
 		inner_w - (card_w + GAP) * 2.0, kpi_h),
-		"CLUB PRESTIGE", "%d / 100" % prestige_val, "BOARD EXPECTATION TIER", UiTokens.INK_2)
+		UiText.t("career.board.kpi.prestige"), "%d / 100" % prestige_val,
+		UiText.t("career.board.kpi.prestige_sub"), UiTokens.INK_2)
 
 	# Trust progress bar
 	var bar_y := kpi_y + kpi_h + 22.0
@@ -233,7 +275,7 @@ func _draw_overview_detail(rect: Rect2) -> void:
 	# Top featured objectives
 	var obj_y := bar_y + 44.0
 	draw_string(UiTheme.inter(700), Vector2(rect.position.x + pad, obj_y),
-		"KEY SEASONAL OBJECTIVES", HORIZONTAL_ALIGNMENT_LEFT, inner_w, 15, UiTokens.INK_2)
+		UiText.t("career.board.key_objectives"), HORIZONTAL_ALIGNMENT_LEFT, inner_w, 15, UiTokens.INK_2)
 	obj_y += 20.0
 	var featured: Array = _snap.get("featured_objectives", [])
 	for obj in featured:
@@ -250,10 +292,12 @@ func _draw_category_detail(rect: Rect2, cat: Dictionary) -> void:
 	var accent := _priority_color(prio)
 
 	draw_string(UiTheme.inter(700), Vector2(rect.position.x + pad, rect.position.y + 38.0),
-		"PRIORITY: %s" % str(cat.get("priority_label", prio.to_upper())),
+		UiText.t("career.board.priority_line", {
+			"priority": _priority_label(prio, str(cat.get("priority_label", UiText.upper(prio)))),
+		}),
 		HORIZONTAL_ALIGNMENT_LEFT, inner_w, 15, accent)
 	draw_string(UiTheme.barlow(700), Vector2(rect.position.x + pad, rect.position.y + 78.0),
-		str(cat.get("label", "")), HORIZONTAL_ALIGNMENT_LEFT, inner_w, 34, UiTokens.INK)
+		_category_label(cat), HORIZONTAL_ALIGNMENT_LEFT, inner_w, 34, UiTokens.INK)
 
 	var y := rect.position.y + 106.0
 	var objs: Array = cat.get("objectives", [])
@@ -270,8 +314,8 @@ func _draw_objective_row(r: Rect2, obj: Dictionary) -> void:
 	var st_col := _status_color(st)
 	draw_rect(Rect2(r.position.x, r.position.y, 4.0, r.size.y), st_col, true)
 	draw_string(UiTheme.barlow(700), Vector2(r.position.x + 18.0, r.position.y + 30.0),
-		str(obj.get("title", "")), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 160.0, 22, UiTokens.INK)
-	var badge := st.replace("_", " ").to_upper()
+		UiText.resolve_record(obj, "title"), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 160.0, 22, UiTokens.INK)
+	var badge := _status_label(st)
 	draw_string(UiTheme.inter(700), Vector2(r.end.x - 140.0, r.position.y + 28.0),
 		badge, HORIZONTAL_ALIGNMENT_RIGHT, 124.0, 14, st_col)
 
@@ -302,17 +346,23 @@ func _objective_progress_text(obj: Dictionary) -> String:
 	var t := int(obj.get("target", 1))
 	match kind:
 		"win_league", "top_four", "top_half", "avoid_relegation", "gain_promotion":
-			return ("Current league position: #%d  ·  Target: Top %d" % [p, t]) if p > 0 \
-				else "League season underway · Target: Top %d" % t
+			return UiText.t("career.board.prog.league_pos", {"pos": p, "target": t}) if p > 0 \
+				else UiText.t("career.board.prog.league_underway", {"target": t})
 		"finish_profit":
-			return "Current profit: %s  ·  Target: %s" % [
-				CareerFinancesView._money(p), CareerFinancesView._money(t)]
+			return UiText.t("career.board.prog.profit", {
+				"current": UiText.format_money(p),
+				"target": UiText.format_money(t),
+			})
 		"wage_growth_cap":
-			return "Current wage bill growth: %+d%%  ·  Cap: +%d%%" % [p, t]
+			return UiText.t("career.board.prog.wage_growth", {
+				"current": "%+d" % p,
+				"cap": t,
+			})
 		"sign_star":
-			return "Completed (Marquee player signed)" if p > 0 else "Target: Sign player with OVR %d+" % t
+			return UiText.t("career.board.prog.star_done") if p > 0 \
+				else UiText.t("career.board.prog.star_target", {"ovr": t})
 		_:
-			return "Progress: %d / %d" % [p, t]
+			return UiText.t("career.board.prog.generic", {"current": p, "target": t})
 
 
 func _objective_progress_frac(obj: Dictionary) -> float:
