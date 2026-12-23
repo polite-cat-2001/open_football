@@ -52,6 +52,7 @@ var _play_modal: UiModal
 var _play_modal_open := false
 var _match_scenes_preloaded := false
 var _prepared_play_ctx: Dictionary = {}
+var _initial_focus_tile := ""
 var _squad_screen: Control
 var _squad_screen_kind := ""
 var _inbox_view: CareerInboxView
@@ -276,6 +277,8 @@ func _ready() -> void:
 	if CareerSession.options_dirty:
 		_dirty = true
 		CareerSession.options_dirty = false
+	_initial_focus_tile = CareerSession.return_focus_tile
+	CareerSession.return_focus_tile = ""
 	if not CareerSession.post_match_result.is_empty():
 		var pm: Dictionary = CareerSession.post_match_result.duplicate(true)
 		CareerSession.post_match_result = {}
@@ -507,6 +510,13 @@ func _layout() -> void:
 
 
 func _focus_initial() -> void:
+	if _initial_focus_tile == "play" and _tab_id() == "centre" and _match_day \
+			and play_tile != null and play_tile.visible:
+		play_tile.grab_focus()
+		_snap_grid_tiles()
+		_zone = Zone.GRID
+		_update_hints()
+		return
 	_focus_tabs()
 
 
@@ -2599,6 +2609,7 @@ func _on_play_modal_action(action_id: String) -> void:
 		if scrim != null:
 			scrim.add_to_group(&"ui_transition_target")
 	CareerSession.pending_match = ctx
+	CareerSession.return_focus_tile = "play"
 	_leave(CONTROLLER_SELECT_SCENE if mode == "local" else NETWORK_HOST_SCENE)
 
 
@@ -2607,6 +2618,12 @@ func _on_play_modal_closed() -> void:
 	_prepared_play_ctx = {}
 	if _play_modal != null:
 		UiNav.pop_modal(_play_modal)
+	if is_inside_tree() and _tab_id() == "centre" and _match_day \
+			and play_tile != null and play_tile.visible:
+		play_tile.grab_focus()
+		_snap_grid_tiles()
+		_zone = Zone.GRID
+		_update_hints()
 
 
 func _on_simulation_pressed() -> void:

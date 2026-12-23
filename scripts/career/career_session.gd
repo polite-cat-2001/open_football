@@ -9,6 +9,7 @@ static var store: CareerSaveStore = null
 static var pending_match: Dictionary = {}
 static var post_match_result: Dictionary = {}
 static var options_dirty: bool = false
+static var return_focus_tile: String = ""
 
 
 static func clear_pending_match() -> void:
@@ -22,3 +23,4 @@ static func clear() -> void:
 	pending_match = {}
 	post_match_result = {}
 	options_dirty = false
+	return_focus_tile = ""
