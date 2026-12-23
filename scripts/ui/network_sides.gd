@@ -64,17 +64,24 @@ func _ready() -> void:
 	view.row_confirm_requested.connect(_on_row_confirm)
 	view.row_cancel_requested.connect(_on_row_cancel)
 	view.back_requested.connect(_on_back)
-	# A client landing here waits for MatchSetup: put the curtain up at once so the
-	# pre-match side select cannot flash before the match takes over (a peer that
-	# joins a running match gets its setup within a frame or two).
-	if not resume_mode and bool(NET_SHELL.lobby(get_tree()).get("is_client", false)):
+	var init_info := NET_SHELL.lobby(get_tree())
+	var init_lobby: Dictionary = init_info.get("lobby", {})
+	# A client joining an already-running match (side_select == true) waits for
+	# MatchSetup: put the curtain up at once so the pre-match side select cannot
+	# flash before the match takes over. For a normal pre-match lobby, skip the
+	# curtain so the scene crossfade is not interrupted by a 1-frame dark flash.
+	if not resume_mode and bool(init_info.get("is_client", false)) \
+			and bool(init_lobby.get("side_select", false)):
 		_show_connecting()
+	var endpoint := NET_SHELL.lobby_endpoint(get_tree())
+	if not endpoint.is_empty():
+		view.set_lobby_endpoint(endpoint)
 	_poll_lobby()
 	if not resume_mode and DisplayServer.get_name() != "headless":
-		var init_lobby: Dictionary = NET_SHELL.lobby(get_tree()).get("lobby", {})
 		var next_lobby_scene := KIT_SCENE if bool(init_lobby.get("career_mode", false)) \
 			or not CareerSession.pending_match.is_empty() else LOBBY_SCENE
-		ResourceLoader.load_threaded_request(next_lobby_scene, "PackedScene")
+		for path in [next_lobby_scene, NETWORK_MENU_SCENE]:
+			ResourceLoader.load_threaded_request(path, "PackedScene")
 	set_process(true)
 
 
@@ -94,7 +101,7 @@ func _hide_connecting() -> void:
 
 func _exit_tree() -> void:
 	_hide_connecting()
-	for path in [KIT_SCENE, LOBBY_SCENE]:
+	for path in [KIT_SCENE, LOBBY_SCENE, NETWORK_MENU_SCENE]:
 		if ResourceLoader.load_threaded_get_status(path) \
 				== ResourceLoader.THREAD_LOAD_LOADED:
 			ResourceLoader.load_threaded_get(path)
@@ -165,12 +172,14 @@ func _poll_lobby() -> void:
 
 	var phase := int(lobby.get("phase", -1))
 	if career_mode and phase == 2:
+		_leaving = true
 		_hide_connecting()
-		UiTransition.change_scene(KIT_SCENE)
+		UiTransition.change_scene_when_ready(KIT_SCENE)
 		return
 	if not career_mode and phase == 1:
+		_leaving = true
 		_hide_connecting()
-		UiTransition.change_scene(LOBBY_SCENE)
+		UiTransition.change_scene_when_ready(LOBBY_SCENE)
 		return
 
 	if bool(info.get("is_client", false)):
@@ -290,14 +299,13 @@ func _refresh_status() -> void:
 
 func _cancel_resume() -> void:
 	# NetworkSideSelectBackend::Cancel: the host applies the sides and stays
-	# paused; a client asks the host and waits for the mirrored flag to clear
-	# (the page stays up until then, like the original).
+	# paused (returning to the pause menu so it can quit or resume against AI);
+	# a client asks the host and waits for the mirrored flag to clear.
 	if _closing or _cancel_requested:
 		return
-	if _missing_peer:
-		# The freed side is AI-only until the peer returns; leaving here closed
-		# the page onto a paused match that did not respond. Wait for the rejoin
-		# or READY up to confirm the current roster and continue.
+	var info := NET_SHELL.lobby(get_tree())
+	var is_host := bool(info.get("is_host", false))
+	if _missing_peer and not is_host:
 		_set_status("rival disconnected  -  wait or READY to continue", RESUME_STATUS_SECONDS)
 		return
 	_cancel_requested = true
@@ -474,9 +482,9 @@ func _leave() -> void:
 		NET_SHELL.leave(get_tree())
 	if not CareerSession.pending_match.is_empty():
 		CareerSession.clear_pending_match()
-		UiTransition.change_scene_loading(CAREER_HUB_SCENE)
+		UiTransition.change_scene_loading_when_ready(CAREER_HUB_SCENE)
 		return
-	UiTransition.change_scene(NETWORK_MENU_SCENE)
+	UiTransition.change_scene_when_ready(NETWORK_MENU_SCENE)
 
 
 func _sync_career_teams(lobby: Dictionary) -> void:

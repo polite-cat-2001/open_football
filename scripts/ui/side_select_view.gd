@@ -33,6 +33,16 @@ var _body_height := 0.0
 var _teams: Dictionary = {}
 var _team_boxes: Dictionary = {}
 var _team_header_layer: Control
+var _lobby_endpoint := ""
+var _endpoint_bar: Button
+var _endpoint_bg: StyleBoxFlat
+var _endpoint_bg_hover: StyleBoxFlat
+var _endpoint_label: Label
+var _endpoint_chip: PanelContainer
+var _endpoint_chip_style: StyleBoxFlat
+var _endpoint_chip_label: Label
+var _endpoint_copied_until_ms := 0
+var _endpoint_hovered := false
 
 
 func _ready() -> void:
@@ -74,8 +84,202 @@ func setup(new_rows: Array, options: Dictionary = {}) -> void:
 		else _keyboard_hints()
 	)
 	set_teams(options.get("teams", {}) if options.get("teams") is Dictionary else {})
+	if options.has("endpoint"):
+		set_lobby_endpoint(str(options.get("endpoint", "")))
 	apply_rows(new_rows)
 	_layout()
+
+
+func set_lobby_endpoint(endpoint: String) -> void:
+	_lobby_endpoint = endpoint.strip_edges()
+	if panel_wrap == null:
+		return
+	if _lobby_endpoint.is_empty():
+		if _endpoint_bar != null:
+			_endpoint_bar.visible = false
+		_refresh_hints()
+		return
+	if _endpoint_bar == null:
+		_create_endpoint_bar()
+	_endpoint_bar.visible = true
+	_endpoint_label.text = _lobby_endpoint
+	_update_endpoint_visual()
+	_layout_endpoint_bar()
+	_refresh_hints()
+
+
+func lobby_endpoint() -> String:
+	return _lobby_endpoint
+
+
+func copy_lobby_endpoint() -> String:
+	if _lobby_endpoint.is_empty():
+		return ""
+	DisplayServer.clipboard_set(_lobby_endpoint)
+	_endpoint_copied_until_ms = Time.get_ticks_msec() + 2000
+	_update_endpoint_visual()
+	set_status("COPIED %s" % _lobby_endpoint, false)
+	set_process(true)
+	return _lobby_endpoint
+
+
+func _process(_delta: float) -> void:
+	if _endpoint_copied_until_ms == 0:
+		set_process(false)
+		return
+	if Time.get_ticks_msec() >= _endpoint_copied_until_ms:
+		_endpoint_copied_until_ms = 0
+		_update_endpoint_visual()
+		if status_label != null and status_label.text.begins_with("COPIED "):
+			set_status("", false)
+		set_process(false)
+
+
+func _input(event: InputEvent) -> void:
+	if _lobby_endpoint.is_empty() or not is_visible_in_tree():
+		return
+	if not InputSetup.window_focused(self):
+		return
+	if _ui_nav != null and (_ui_nav.is_modal() or _ui_nav.event_was_modal()):
+		return
+	if event is InputEventKey:
+		var key := event as InputEventKey
+		var code := key.physical_keycode if key.physical_keycode != 0 else key.keycode
+		if key.pressed and not key.echo and code == KEY_C:
+			copy_lobby_endpoint()
+			get_viewport().set_input_as_handled()
+	elif event is InputEventJoypadButton:
+		var joy := event as InputEventJoypadButton
+		if joy.pressed and int(joy.button_index) == JOY_BUTTON_X:
+			copy_lobby_endpoint()
+			get_viewport().set_input_as_handled()
+
+
+func _create_endpoint_bar() -> void:
+	_endpoint_bar = Button.new()
+	_endpoint_bar.name = "LobbyEndpointButton"
+	_endpoint_bar.flat = true
+	_endpoint_bar.text = ""
+	_endpoint_bar.focus_mode = Control.FOCUS_NONE
+	_endpoint_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_endpoint_bar.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_endpoint_bar.z_index = 4
+	for state in [&"normal", &"hover", &"pressed", &"focus", &"disabled"]:
+		_endpoint_bar.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	_endpoint_bar.pressed.connect(copy_lobby_endpoint)
+	_endpoint_bar.mouse_entered.connect(func() -> void:
+		_endpoint_hovered = true
+		_update_endpoint_visual()
+	)
+	_endpoint_bar.mouse_exited.connect(func() -> void:
+		_endpoint_hovered = false
+		_update_endpoint_visual()
+	)
+	panel_wrap.add_child(_endpoint_bar)
+
+	var plate := PanelContainer.new()
+	plate.name = "Plate"
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_endpoint_bg = StyleBoxFlat.new()
+	_endpoint_bg.bg_color = Color(UiTokens.FOCUS_FILL.r, UiTokens.FOCUS_FILL.g, UiTokens.FOCUS_FILL.b, 0.86)
+	_endpoint_bg.border_color = Color(1.0, 1.0, 1.0, 0.16)
+	_endpoint_bg.set_border_width_all(1)
+	_endpoint_bg.set_corner_radius_all(4)
+	_endpoint_bg.content_margin_left = 12
+	_endpoint_bg.content_margin_right = 8
+	_endpoint_bg.content_margin_top = 4
+	_endpoint_bg.content_margin_bottom = 4
+
+	_endpoint_bg_hover = _endpoint_bg.duplicate() as StyleBoxFlat
+	_endpoint_bg_hover.bg_color = Color(UiTokens.FOCUS_FILL.r, UiTokens.FOCUS_FILL.g, UiTokens.FOCUS_FILL.b, 0.98)
+	_endpoint_bg_hover.border_color = UiTokens.FOCUS_MARK
+	plate.add_theme_stylebox_override(&"panel", _endpoint_bg)
+	_endpoint_bar.add_child(plate)
+
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override(&"separation", 10)
+	plate.add_child(row)
+
+	var tag := Label.new()
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tag.text = "IP"
+	tag.add_theme_font_override(&"font", UiTheme.barlow(700))
+	tag.add_theme_font_size_override(&"font_size", 14)
+	tag.add_theme_color_override(&"font_color", UiTokens.FOCUS_INK_2)
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(tag)
+
+	_endpoint_label = Label.new()
+	_endpoint_label.name = "Address"
+	_endpoint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_endpoint_label.add_theme_font_override(&"font", UiTheme.inter(600))
+	_endpoint_label.add_theme_font_size_override(&"font_size", 15)
+	_endpoint_label.add_theme_color_override(&"font_color", UiTokens.FOCUS_INK)
+	_endpoint_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_endpoint_label)
+
+	_endpoint_chip = PanelContainer.new()
+	_endpoint_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_endpoint_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_endpoint_chip_style = StyleBoxFlat.new()
+	_endpoint_chip_style.bg_color = Color(1.0, 1.0, 1.0, 0.14)
+	_endpoint_chip_style.set_corner_radius_all(3)
+	_endpoint_chip_style.content_margin_left = 8
+	_endpoint_chip_style.content_margin_right = 8
+	_endpoint_chip_style.content_margin_top = 2
+	_endpoint_chip_style.content_margin_bottom = 2
+	_endpoint_chip.add_theme_stylebox_override(&"panel", _endpoint_chip_style)
+	row.add_child(_endpoint_chip)
+
+	_endpoint_chip_label = Label.new()
+	_endpoint_chip_label.name = "CopyLabel"
+	_endpoint_chip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_endpoint_chip_label.add_theme_font_override(&"font", UiTheme.barlow(700))
+	_endpoint_chip_label.add_theme_font_size_override(&"font_size", 13)
+	_endpoint_chip.add_child(_endpoint_chip_label)
+
+
+func _update_endpoint_visual() -> void:
+	if _endpoint_bar == null:
+		return
+	var plate := _endpoint_bar.get_node_or_null("Plate") as PanelContainer
+	var copied := _endpoint_copied_until_ms > 0 and Time.get_ticks_msec() < _endpoint_copied_until_ms
+	if plate != null:
+		plate.add_theme_stylebox_override(&"panel", _endpoint_bg_hover if (_endpoint_hovered or copied) else _endpoint_bg)
+	if copied:
+		_endpoint_chip_style.bg_color = UiTokens.FOCUS_MARK
+		_endpoint_chip_label.text = "COPIED!"
+		_endpoint_chip_label.add_theme_color_override(&"font_color", UiTokens.FOCUS_FILL)
+	else:
+		var use_pad := _ui_nav != null and bool(_ui_nav.using_gamepad())
+		_endpoint_chip_style.bg_color = UiTokens.FOCUS_MARK if _endpoint_hovered else Color(1.0, 1.0, 1.0, 0.14)
+		_endpoint_chip_label.text = "COPY [X]" if use_pad else "COPY [C]"
+		_endpoint_chip_label.add_theme_color_override(&"font_color",
+			UiTokens.FOCUS_FILL if _endpoint_hovered else UiTokens.FOCUS_INK)
+	_layout_endpoint_bar()
+
+
+func _layout_endpoint_bar() -> void:
+	if _endpoint_bar == null or not _endpoint_bar.visible or hints == null:
+		return
+	var plate := _endpoint_bar.get_node_or_null("Plate") as PanelContainer
+	var bar_size := plate.get_combined_minimum_size() if plate != null else Vector2(240.0, 32.0)
+	bar_size.y = maxf(bar_size.y, 32.0)
+	_endpoint_bar.size = bar_size
+	var legend_y := hints.position.y + hints.height() - UiTokens.HINTS_LEGEND_H
+	_endpoint_bar.position = Vector2(
+		UiTokens.PANEL_W - bar_size.x,
+		legend_y + (UiTokens.HINTS_LEGEND_H - bar_size.y) * 0.5
+	)
+
+
+func _refresh_hints() -> void:
+	if hints == null:
+		return
+	var gamepad := _ui_nav != null and bool(_ui_nav.using_gamepad())
+	hints.setup(_gamepad_hints() if gamepad else _keyboard_hints())
 
 
 func set_teams(teams: Dictionary) -> void:
@@ -200,6 +404,7 @@ func apply_rows(new_rows: Array) -> void:
 
 	_update_row_geometry()
 	_layout_team_boxes()
+	_layout_endpoint_bar()
 	for i in _rows.size():
 		var id := str(_rows[i].get("id", "row:%d" % i))
 		var node: Dictionary = _row_nodes.get(id, {})
@@ -376,6 +581,7 @@ func _layout() -> void:
 
 	_update_row_geometry()
 	_layout_team_boxes()
+	_layout_endpoint_bar()
 	for i in _rows.size():
 		var id := str(_rows[i].get("id", "row:%d" % i))
 		var node: Dictionary = _row_nodes.get(id, {})
@@ -701,22 +907,29 @@ func _on_nav_cancelled() -> void:
 
 func _on_device_changed(gamepad: bool) -> void:
 	hints.setup(_gamepad_hints() if gamepad else _keyboard_hints())
+	_update_endpoint_visual()
 
 
 func _keyboard_hints() -> Array:
-	return [
+	var result := [
 		{"keys": ["←", "→"], "label": "move"},
 		{"keys": ["ENTER"], "label": "ready"},
 		{"keys": ["ESC"], "label": _back_label},
 	]
+	if not _lobby_endpoint.is_empty():
+		result.append({"keys": ["C"], "label": "copy ip"})
+	return result
 
 
 func _gamepad_hints() -> Array:
-	return [
+	var result := [
 		{"keys": ["D-PAD"], "label": "move"},
 		{"keys": ["A"], "label": "ready"},
 		{"keys": ["B"], "label": _back_label},
 	]
+	if not _lobby_endpoint.is_empty():
+		result.append({"keys": ["X"], "label": "copy ip"})
+	return result
 
 
 

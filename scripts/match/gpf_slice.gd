@@ -44,10 +44,11 @@ var _net_notice_ready_ms := 0
 var side_select_overlay: Control
 var _side_select_layer: CanvasLayer
 var _net_status_layer: CanvasLayer
-var _net_status_label: Label
+var _net_status_modal: UiModal
 var _net_last_player_ids: Array = []
 var _host_lost := false
 var _side_select_closing := false
+var _side_select_from_settings := false
 
 const SET_PIECE_KEYS := {
 	KEY_P: 6,
@@ -743,7 +744,14 @@ func _input(event: InputEvent) -> void:
 		if event is InputEventKey:
 			var lost_key := event as InputEventKey
 			if lost_key.pressed and not lost_key.echo \
-					and lost_key.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE]:
+					and lost_key.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE]:
+				_return_to_main_menu()
+				if get_viewport() != null:
+					get_viewport().set_input_as_handled()
+		elif event is InputEventJoypadButton:
+			var lost_joy := event as InputEventJoypadButton
+			if lost_joy.pressed and int(lost_joy.button_index) in [
+					JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_START]:
 				_return_to_main_menu()
 				if get_viewport() != null:
 					get_viewport().set_input_as_handled()
@@ -1260,6 +1268,8 @@ func _update_network_pause(snap: Dictionary) -> void:
 			shootout_order.close_now()
 		if pause_menu.is_open():
 			pause_menu.dismiss()
+		if side_select_overlay == null:
+			_side_select_from_settings = false
 		_ensure_side_select_overlay(roster_status, missing_peer)
 		return
 
@@ -1347,6 +1357,7 @@ func _open_side_select() -> void:
 		pause_menu.open()
 		pause_menu.set_hint("side selection unavailable")
 		return
+	_side_select_from_settings = true
 	_ensure_side_select_overlay()
 
 
@@ -1399,13 +1410,21 @@ func _close_side_select_overlay(reopen_pause: bool) -> void:
 	_side_select_closing = false
 	if not reopen_pause or _host_lost:
 		return
-	# A commit resumed the match (nothing to show); a cancel stayed paused, so
-	# the settings screen that opened side select comes back. At the 90:00 draw
-	# the choice screen already owns the pause, so do not stack Settings on it.
+	var from_settings := _side_select_from_settings
+	_side_select_from_settings = false
+	# A commit resumed the match (nothing to show); a cancel stayed paused.
+	# Return to the settings page if opened from Settings, or straight to the
+	# pause root if opened by a peer disconnect/join so the host can quit or
+	# resume against AI.
 	var snap: Dictionary = runtime.get_snapshot()
 	if bool(snap.get("paused", false)) \
 			and not (match_over != null and match_over.is_choice()):
-		pause_menu.open_settings_page()
+		_ensure_pause_menu()
+		if from_settings:
+			pause_menu.open_settings_page()
+		else:
+			pause_menu.set_team(_pause_team(-1))
+			pause_menu.open()
 
 
 func _fade_screen(target: Control, show: bool) -> void:
@@ -1465,6 +1484,13 @@ func _net_connection_lost(snap: Dictionary) -> bool:
 func _show_host_disconnected() -> void:
 	_close_side_select_overlay(false)
 	pause_menu.dismiss()
+	if game_plan != null and game_plan.is_open():
+		game_plan.close_plan()
+		hud.set_visible(true)
+	if shootout_order != null and shootout_order.is_open():
+		shootout_order.close_now()
+	if hud != null and hud.is_taker_menu_open():
+		hud.close_taker_menu(false)
 	# The match is already over and the host left the lobby: there is nothing left
 	# to show here, so leave with him instead of a dead-end "host disconnected"
 	# note over the result screen (whose buttons the note also blocks).
@@ -1476,21 +1502,22 @@ func _show_host_disconnected() -> void:
 		_net_status_layer.name = "NetStatus"
 		_net_status_layer.layer = 9
 		add_child(_net_status_layer)
-		var backdrop := ColorRect.new()
-		backdrop.color = Color(0.02, 0.03, 0.06, 0.78)
-		backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-		backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_net_status_layer.add_child(backdrop)
-		var center := CenterContainer.new()
-		center.set_anchors_preset(Control.PRESET_FULL_RECT)
-		_net_status_layer.add_child(center)
-		_net_status_label = Label.new()
-		_net_status_label.text = "HOST DISCONNECTED\n\nEnter / Esc: main menu"
-		_net_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_net_status_label.add_theme_font_size_override("font_size", 28)
-		_net_status_label.add_theme_color_override("font_color", Color(1.0, 0.55, 0.30))
-		center.add_child(_net_status_label)
+		_net_status_modal = UiModal.new()
+		_net_status_modal.name = "HostDisconnectedModal"
+		_net_status_modal.theme = UiTheme.load_or_build()
+		_net_status_layer.add_child(_net_status_modal)
+		_net_status_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_net_status_modal.action_chosen.connect(func(_id: String) -> void:
+			_return_to_main_menu()
+		)
+		_net_status_modal.closed.connect(_return_to_main_menu)
 	_net_status_layer.visible = true
+	var nav := get_node_or_null("/root/UiNav")
+	var gp := nav != null and bool(nav.using_gamepad())
+	_net_status_modal.open(
+		"HOST DISCONNECTED\n\nThe host has left the match.",
+		[{"id": "menu", "label": "MAIN MENU", "key": "A" if gp else "↵"}]
+	)
 
 
 func _handle_gamepad_button(event: InputEventJoypadButton) -> void:
@@ -1853,9 +1880,7 @@ func _finish_career_match(is_forfeit: bool) -> void:
 	CareerSession.clear_pending_match()
 	var transition := get_node_or_null("/root/UiTransition")
 	if transition != null:
-		if not transition.change_scene_loading(CAREER_HUB_SCENE):
-			if busy != null:
-				busy.call("end_named", &"scene_load")
+		transition.change_scene_loading_when_ready(CAREER_HUB_SCENE)
 	else:
 		if busy != null:
 			busy.call("end_named", &"scene_load")
@@ -1874,15 +1899,14 @@ func _return_to_main_menu() -> void:
 		match_over.dismiss()
 		if match_over.is_open():
 			await match_over.closed
-	# UiTransition ignores a scene change that arrives while its own hide is still
-	# running (its busy flag clears after the close callback), so yield a frame.
-	await get_tree().process_frame
+	elif pause_menu != null and pause_menu.is_open():
+		pause_menu.dismiss()
 	# Leaving a LAN match tears the session down before the menu appears.
 	if runtime != null and is_instance_valid(runtime) and bool(runtime.is_net_active()):
 		runtime.net_leave()
 	var transition := get_node_or_null("/root/UiTransition")
 	if transition != null:
-		transition.change_scene(MAIN_MENU_SCENE)
+		transition.change_scene_when_ready(MAIN_MENU_SCENE)
 	else:
 		get_tree().change_scene_to_file(MAIN_MENU_SCENE)
 

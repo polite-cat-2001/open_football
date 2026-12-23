@@ -45,7 +45,17 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_layout)
 	theme_changed.connect(_layout)
 	resized.connect(_layout)
+	if DisplayServer.get_name() != "headless":
+		for path in [SIDES_SCENE, NETWORK_MENU_SCENE]:
+			ResourceLoader.load_threaded_request(path, "PackedScene")
 	call_deferred("_focus_initial")
+
+
+func _exit_tree() -> void:
+	for path in [SIDES_SCENE, NETWORK_MENU_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
 
 
 func _load_values() -> void:
@@ -225,6 +235,7 @@ func _connect() -> void:
 		_set_status(runtime.get_last_error(), true)
 		return
 	NetworkSettings.save_join(address, port, name)
+	NetShell.set_join_endpoint(address, port)
 	_connecting = true
 	_set_status("CONNECTING TO %s:%d..." % [address, port], false)
 

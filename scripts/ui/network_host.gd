@@ -43,14 +43,16 @@ func _ready() -> void:
 	theme_changed.connect(_layout)
 	resized.connect(_layout)
 	if DisplayServer.get_name() != "headless":
-		ResourceLoader.load_threaded_request(SIDES_SCENE, "PackedScene")
+		for path in [SIDES_SCENE, NETWORK_MENU_SCENE]:
+			ResourceLoader.load_threaded_request(path, "PackedScene")
 	call_deferred("_focus_initial")
 
 
 func _exit_tree() -> void:
-	if ResourceLoader.load_threaded_get_status(SIDES_SCENE) \
-			== ResourceLoader.THREAD_LOAD_LOADED:
-		ResourceLoader.load_threaded_get(SIDES_SCENE)
+	for path in [SIDES_SCENE, NETWORK_MENU_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
 
 
 func _load_values() -> void:
@@ -225,6 +227,7 @@ func _open_lobby() -> void:
 			_focus_index = 0
 			return
 	NetworkSettings.save_host(port, name)
+	NetShell.set_host_port(port)
 	UiTransition.change_scene(SIDES_SCENE)
 
 

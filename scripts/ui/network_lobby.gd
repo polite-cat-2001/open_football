@@ -49,7 +49,17 @@ func _ready() -> void:
 	_setup_back_vote()
 	_load_catalog()
 	_poll_lobby()
+	if DisplayServer.get_name() != "headless":
+		for path in [KIT_SCENE, SIDES_SCENE, NETWORK_MENU_SCENE]:
+			ResourceLoader.load_threaded_request(path, "PackedScene")
 	set_process(true)
+
+
+func _exit_tree() -> void:
+	for path in [KIT_SCENE, SIDES_SCENE, NETWORK_MENU_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
 
 
 func _setup_back_vote() -> void:
@@ -269,7 +279,7 @@ func _poll_lobby() -> void:
 	var phase := int(lobby.get("phase", -1))
 	if phase == 0:
 		_leaving = true
-		UiTransition.change_scene(SIDES_SCENE)
+		UiTransition.change_scene_when_ready(SIDES_SCENE)
 		return
 	if phase == 2:
 		_enter_kits(lobby)
@@ -622,7 +632,7 @@ func _enter_kits(lobby: Dictionary) -> void:
 	if _leaving:
 		return
 	_leaving = true
-	UiTransition.change_scene(KIT_SCENE)
+	UiTransition.change_scene_when_ready(KIT_SCENE)
 
 
 func _set_status(text: String, error := false) -> void:
@@ -662,7 +672,7 @@ func _leave_session() -> void:
 		back_vote.withdraw()
 	if NET_SHELL.is_active(get_tree()):
 		NET_SHELL.leave(get_tree())
-	UiTransition.change_scene(NETWORK_MENU_SCENE)
+	UiTransition.change_scene_when_ready(NETWORK_MENU_SCENE)
 
 
 func _process(_delta: float) -> void:
