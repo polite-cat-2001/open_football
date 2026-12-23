@@ -182,15 +182,20 @@ func _run(package: Dictionary) -> void:
 		"Enter readies and closes the local side select")
 	_check(menu.screen.is_settings_page(), "local side select returns to settings")
 	_check(menu.screen.settings_screen.visible, "the settings screen comes back")
-	# Esc closes the overlay too.
-	menu.handle_key(_key(KEY_DOWN))
-	menu.handle_key(_key(KEY_RIGHT))
-	menu.handle_key(_key(KEY_RIGHT))
+	# Esc closes the overlay too (focus stays on Side Selection after returning).
 	menu.handle_key(_key(KEY_ENTER))
 	_check(menu.screen.has_local_side_select(), "Side Selection reopens")
 	await _tap_key(KEY_ESCAPE)
 	_check(not menu.screen.has_local_side_select(), "Esc closes the local side select")
 	_check(menu.screen.is_settings_page(), "Esc returns to settings")
+	# Language tile (slot 7) opens the waving-flag overlay inside pause and Esc cancels it.
+	menu.handle_key(_key(KEY_RIGHT))
+	menu.handle_key(_key(KEY_ENTER))
+	_check(menu.screen.settings_screen.get_node_or_null("LanguageOverlayLayer") != null,
+		"Language tile opens overlay from pause settings")
+	menu.handle_key(_key(KEY_ESCAPE))
+	_check(menu.screen.settings_screen.get_node_or_null("LanguageOverlayLayer") == null,
+		"Esc closes language overlay back to pause settings")
 	menu.handle_key(_key(KEY_ESCAPE))
 	_check(not menu.screen.is_settings_page(), "Esc closes settings to the pause page")
 	menu.handle_key(_key(KEY_ESCAPE))

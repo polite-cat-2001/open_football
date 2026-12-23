@@ -134,14 +134,20 @@ func _check_navigation() -> void:
 		"Design/PanelWrap/SettingsGrid/CameraTile") as BentoTile
 	var options := screen.get_node(
 		"Design/PanelWrap/SettingsGrid/MatchOptionsTile") as BentoTile
+	var language := screen.get_node(
+		"Design/PanelWrap/SettingsGrid/LanguageTile") as BentoTile
 
 	_check(tab.get_active_tab() == 0, "starts on the Play tab")
 	_joy(JOY_BUTTON_RIGHT_SHOULDER)
 	await _frames(4)
 	_check(tab.get_active_tab() == 1, "RB switches to Settings")
 	_check(settings_grid.visible, "Settings grid is shown")
-	_check(screen.get_node("Design/PanelWrap/SettingsGrid").get("columns") == 6,
-		"six settings tiles use a 6-column grid")
+	_check(screen.get_node("Design/PanelWrap/SettingsGrid").get("columns") == 4,
+		"seven settings tiles use a 4-column grid")
+	_check(not language.wide, "Language tile uses 1x1 cell (wide == false)")
+	_check_vec(language.size, Vector2(362.5, 308.2), "language tile size")
+	_check(language.get("_flag_frame") != null and language.get("_flag_frame").visible,
+		"Language tile shows full-colour flag frame")
 
 	# Down from the tab bar must land on the first tile, not skip to the bottom row.
 	tab.focus_tab(1)
@@ -155,12 +161,12 @@ func _check_navigation() -> void:
 	ui_nav.moved.emit(Vector2i.DOWN)
 	await _frames(2)
 
-	audio.grab_focus()
+	camera.grab_focus()
 	await _frames(2)
 	ui_nav.moved.emit(Vector2i.UP)
 	await _frames(2)
 	_check(viewport.gui_get_focus_owner() == gameplay,
-		"UP from Audio focuses Gameplay")
+		"UP from Camera focuses Gameplay")
 	ui_nav.moved.emit(Vector2i.UP)
 	await _frames(2)
 	_check(viewport.gui_get_focus_owner() == tab.get_tab_button(1),
@@ -200,6 +206,25 @@ func _check_navigation() -> void:
 		"Match Options tile opens the options page")
 	_joy(JOY_BUTTON_B)
 	await _frames(3)
+
+	# Language tile opens the waving-flag overlay above PanelWrap and blocks Q/E.
+	language.grab_focus()
+	await _frames(2)
+	language.pressed.emit()
+	await _frames(3)
+	var lang_layer := screen.get_node_or_null("LanguageOverlayLayer") as CanvasLayer
+	_check(lang_layer != null and lang_layer.layer == 9,
+		"Language tile opens overlay on CanvasLayer layer 9")
+	_check(panel_wrap.visible, "PanelWrap stays visible behind language scrim")
+	_nav_key(screen, KEY_Q)
+	await _frames(2)
+	_check(tab.get_active_tab() == 1, "Q is blocked while language overlay is open")
+	ui_nav.cancelled.emit()
+	await _frames(3)
+	_check(screen.get_node_or_null("LanguageOverlayLayer") == null,
+		"Cancel closes language overlay")
+	_check(viewport.gui_get_focus_owner() == language,
+		"focus returns to LanguageTile after closing overlay")
 
 	_joy(JOY_BUTTON_LEFT_SHOULDER)
 	await _frames(4)
