@@ -22,6 +22,7 @@ config/features=PackedStringArray("4.7")
 [autoload]
 
 FootballConstants="*res://scripts/data/football_constants.gd"
+UiLocale="*res://scripts/ui/ui_locale.gd"
 UiNav="*res://scripts/ui/ui_nav.gd"
 UiTransition="*res://scripts/ui/ui_transition.gd"
 UiSfx="*res://scripts/ui/ui_sfx.gd"

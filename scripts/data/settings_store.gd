@@ -88,6 +88,7 @@ const MATCH_DEFAULTS := {"difficulty": 0.8, "duration": MatchPackage.DEFAULT_DUR
 
 static var config_path := CONFIG_PATH
 static var _config: ConfigFile = null
+static var _language := ""
 static var _gameplay: Dictionary = {}
 static var _camera: Dictionary = {}
 static var _audio := AUDIO_DEFAULT
@@ -107,6 +108,9 @@ static func ensure_loaded() -> void:
 		return
 	_config = ConfigFile.new()
 	_config.load(config_path)
+
+	var raw_lang := str(_config.get_value("general", "language", "")).strip_edges()
+	_language = raw_lang if LocaleRegistry.has(raw_lang) else ""
 
 	_gameplay = GAMEPLAY_DEFAULTS.duplicate(true)
 	for key in GAMEPLAY_DEFAULTS:
@@ -168,6 +172,7 @@ static func ensure_loaded() -> void:
 
 static func reset_for_tests() -> void:
 	_config = null
+	_language = ""
 	_gameplay = {}
 	_camera = {}
 	_graphics = {}
@@ -187,6 +192,8 @@ static func save() -> void:
 	# Headless checks must not overwrite the player's real settings.
 	if DisplayServer.get_name() == "headless" and config_path == CONFIG_PATH:
 		return
+	if not _language.is_empty():
+		_config.set_value("general", "language", _language)
 	for key in _gameplay:
 		_config.set_value("gameplay", key, _gameplay[key])
 	for key in _camera:
@@ -204,6 +211,28 @@ static func save() -> void:
 	for i in _gp_functions.size():
 		_config.set_value("gamepad", "function%d" % i, _gp_functions[i])
 	_config.save(config_path)
+
+
+# General / language -----------------------------------------------------
+
+static func has_saved_language() -> bool:
+	ensure_loaded()
+	return not _language.is_empty() and LocaleRegistry.has(_language)
+
+
+static func language() -> String:
+	ensure_loaded()
+	return _language
+
+
+static func language_or_default() -> String:
+	ensure_loaded()
+	return _language if has_saved_language() else LocaleRegistry.DEFAULT_ID
+
+
+static func set_language(lang_id: String) -> void:
+	ensure_loaded()
+	_language = lang_id if LocaleRegistry.has(lang_id) else LocaleRegistry.DEFAULT_ID
 
 
 # Gameplay ---------------------------------------------------------------
