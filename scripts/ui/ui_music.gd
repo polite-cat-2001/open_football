@@ -79,7 +79,7 @@ func _autostart_if_not_boot() -> void:
 
 
 func start_if_needed() -> void:
-	if _started or _tracks.is_empty() or instant:
+	if _started or _match_active or _tracks.is_empty() or instant:
 		return
 	_started = true
 	_order.reset(_tracks.size(), _rng)

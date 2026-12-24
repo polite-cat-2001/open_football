@@ -66,6 +66,14 @@ bool HIDKeyboard::GetPreviousButtonState(e_ButtonFunction buttonFunction) {
 }
 
 Vector3 HIDKeyboard::GetDirection() {
+  {
+    std::unique_lock<std::mutex> blah(mutex);
+    if (directionOverrideEnabled) {
+      Vector3 out = directionOverride;
+      out.Normalize(0);
+      return out;
+    }
+  }
   Vector3 inputDirection;
   if (GetButton(e_ButtonFunction_Left))  inputDirection.coords[0] -= 1;
   if (GetButton(e_ButtonFunction_Right)) inputDirection.coords[0] += 1;

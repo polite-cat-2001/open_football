@@ -1,0 +1,2495 @@
+extends Node3D
+# Interactive 3D Goalkeeper v2 Sandbox (scenes/lab/keeper_v2_lab.tscn).
+# Prototypes the ground-up Keeper v2 architecture across 4 scenario suites:
+#   0: Пенальти (click anywhere in the goal to shoot, or zone presets / auto-series)
+#   1: Удары с игры (bisector-arc sidestepping, close foot-block, collapse, long top-corner, lob)
+#   2: Навесы (aerial cross-claim run-out & jump vs staying on line)
+#   3: Арена 1v1 (FIFA-style playable striker dribbling vs rushing/smothering Keeper v2)
+# Runs at deterministic 100 Hz (10 ms fixed step) ready for 1:1 C++ porting into gpf_core.
+
+const _Hands := preload("res://scripts/match/gpf_hands.gd")
+const _Clips := preload("res://scripts/keeper_v2/keeper_v2_clips.gd")
+const _Brain := preload("res://scripts/keeper_v2/keeper_v2_brain.gd")
+const _Motor := preload("res://scripts/keeper_v2/keeper_v2_motor.gd")
+const _Ik := preload("res://scripts/keeper_v2/keeper_v2_ik.gd")
+const _Contact := preload("res://scripts/keeper_v2/keeper_v2_contact.gd")
+const RUNTIME_SCENE := preload("res://scenes/gpf_runtime.tscn")
+const MATCH_FIXTURE := preload("res://tests/match_package_fixture.gd")
+const BODY_SCENE := "res://assets/models/gpf_fullbody.glb"
+const BALL_SCENE := "res://assets/models/gpf_ball.glb"
+const BALL_TEXTURE := "res://assets/gpf/media/objects/balls/ball.jpg"
+const GOALIE_KIT := "res://assets/models/players/goalie_kit.png"
+const OUTFIELD_KIT := "res://assets/models/gpf_fullbody_gpf_kit.png"
+const SKIN_TEX := "res://assets/models/players/skin01.png"
+const SKIN_OUTFIELD_TEX := "res://assets/models/players/skin02.png"
+const HAIR_TEX := "res://assets/models/players/hair/darkblonde.png"
+
+const MATCH_GOAL_X := 55.0
+const MATCH_TO_LAB_ROT := Quaternion(Vector3(0.0, 0.0, 1.0), PI * 0.5)
+const LAB_TO_MATCH_ROT := Quaternion(Vector3(0.0, 0.0, 1.0), -PI * 0.5)
+
+# Raw GPF -> Godot world basis (+X left -> -X, -Y forward -> -Z, +Z up -> +Y).
+const RAW_TO_WORLD := Basis(
+	Vector3(-1.0, 0.0, 0.0),
+	Vector3(0.0, 0.0, 1.0),
+	Vector3(0.0, 1.0, 0.0)
+)
+
+const GOAL_LINE_Y := _Brain.GOAL_LINE_Y
+const GOAL_HALF_W := _Brain.GOAL_HALF_W
+const GOAL_HEIGHT := _Brain.GOAL_HEIGHT
+const GOAL_DEPTH := 2.4
+const BALL_RADIUS := _Brain.BALL_RADIUS
+const SIM_DT := 0.01
+
+const ZONE_LABELS := {
+	-2: "По мячу (реакция)",
+	-1: "Угадайка ИИ",
+	0: "Низ-Л",
+	1: "Сред-Л",
+	2: "Верх-Л",
+	3: "Низ-П",
+	4: "Сред-П",
+	5: "Верх-П",
+	6: "Центр",
+}
+
+const CAM_PRESETS := [
+	{"name": "Бьющий",     "pivot": Vector3(0.0, 1.25, 0.4),  "yaw": 0.0,   "pitch": 0.16, "dist": 13.8},
+	{"name": "Спереди",    "pivot": Vector3(0.0, 1.15, 0.2),  "yaw": 0.0,   "pitch": 0.12, "dist": 7.4},
+	{"name": "Сбоку",      "pivot": Vector3(0.0, 1.10, 0.1),  "yaw": 1.52,  "pitch": 0.08, "dist": 8.4},
+	{"name": "За воротами","pivot": Vector3(0.0, 1.25, -0.4), "yaw": 3.14,  "pitch": 0.20, "dist": 6.4},
+]
+
+# Keeper v2 core modules
+var clips := _Clips.new()
+var motor := _Motor.new()
+var ik := _Ik.new()
+var initialized: bool = false
+
+# Simulation state (raw GPF coordinates)
+var sim_time_scale: float = 1.0
+var paused: bool = false
+var _accum: float = 0.0
+
+var mode_tab: int = 3 # 0 = Penalties, 1 = Open Play, 2 = Crosses, 3 = Arena 1v1
+enum OpenPlayStage {
+	PLACE_BALL = 0,
+	SHOT_ACTIVE = 1,
+}
+var open_play_stage: int = OpenPlayStage.PLACE_BALL
+var _open_play_ball_origin: Vector3 = Vector3(5.5, -14.5, BALL_RADIUS)
+
+# Arena 1v1 (REAL C++ GpfRuntimeNode footballer vs Keeper v2!)
+var _arena_runtime: Node = null
+var _arena_human_id: int = -1
+var _arena_input_slots: Dictionary = {}
+var _arena_held_dirs := {0: false, 1: false, 2: false, 3: false}
+var _arena_kb_actions: Dictionary = {} # fn (4..15) -> bool
+var _arena_test_direct_cpp_input: bool = false
+var _arena_last_snap: Dictionary = {}
+var _prev_arena_snap: Dictionary = {}
+var _arena_cpp_pose: Dictionary = {}
+var _prev_arena_cpp_pose: Dictionary = {}
+var _prev_arena_att_pos: Vector3 = Vector3(0.0, -21.5, 0.0)
+var _prev_ball_pos: Vector3 = Vector3(0.0, -10.45, BALL_RADIUS)
+var _prev_ball_rot: Quaternion = Quaternion.IDENTITY
+var _prev_keeper_pose: Dictionary = {}
+var _arena_cam_look_w: Vector3 = Vector3.ZERO
+var _arena_cam_look_ready: bool = false
+var _arena_cpp_anim: String = ""
+var _arena_cpp_func: int = 0
+var _arena_last_touch_tick: int = -1
+var _arena_shot_active: bool = false
+var _arena_contact_cooldown: float = 0.0
+var _arena_rush_grace_timer: float = 0.0
+var _arena_charge_ratio: float = 0.0
+var _arena_last_shot_speed: float = 0.0
+var _arena_stick_raw := Vector2.ZERO
+var _arena_stick_slot: int = -1
+var _arena_event_sticks: Dictionary = {} # dev -> Vector2(sx, sy)
+var _arena_last_dir_match := Vector2.ZERO
+var _arena_last_screen_v := Vector2.ZERO
+
+var arena_att_pos: Vector3 = Vector3(0.0, -21.5, 0.0)
+var arena_att_vel: Vector3 = Vector3.ZERO
+var arena_att_yaw: float = PI
+var arena_has_ball: bool = true
+var arena_auto_rush: bool = true
+var arena_rush_dist: float = 11.5
+var arena_auto_reset: bool = true
+var arena_reset_timer: float = 0.0
+var arena_cam_mode: int = 0 # 0 = FIFA Arena behind player, 1 = Match Broadcast (exact main game!), 2 = Fixed (1-4)
+var arena_cam_follow: bool = true
+var arena_cam_dist: float = 8.8
+var arena_cam_yaw_offset: float = 0.0
+var arena_cam_pitch: float = 0.24
+var arena_force_rush_override: bool = false
+var _ball_roll_rot: Quaternion = Quaternion.IDENTITY
+var ball_pos: Vector3 = Vector3(0.0, -10.45, BALL_RADIUS)
+var ball_vel: Vector3 = Vector3.ZERO
+var ball_spin_z: float = 0.0
+var ball_in_flight: bool = false
+var ball_held: bool = false
+var shot_resolved: bool = false
+var shot_outcome_text: String = "Готов (кликни в ворота для удара)"
+var shot_counter: int = 0
+var _last_shot_spec: Dictionary = {}
+var _shot_history: Array[String] = []
+var _auto_series: bool = false
+var _auto_cooldown: float = 0.0
+var _orbit_ball_demo: bool = false
+var _orbit_angle: float = 0.0
+var _pending_shot_delay: float = 0.0
+var _pending_shot_data: Dictionary = {}
+
+# Tunables
+var gk_skill: float = 0.80
+var shot_speed_mps: float = 25.5
+var shot_curl_rad_s: float = 0.0    # Magnus spin around +Z (-38..+38 rad/s) for curled shots!
+var shot_lob_mode: bool = false     # When true, LMB clicks fire a high arcing lob/chip shot!
+var penalty_zone_mode: int = -2 # -2 = auto read, -1 = realistic AI guess, 0..6 = forced zone
+var use_gpf_high_dive: bool = false
+var allow_foot_block: bool = true
+var show_debug_3d: bool = true
+var reset_keeper_before_shot: bool = false
+var _deferred_plan_pending: bool = false
+var _keeper_touched_shot: bool = false
+var _stand_watch_recheck_t: float = 0.0
+
+# Last frame diagnostics
+var _last_ik_out: Dictionary = {}
+var _last_contact: Dictionary = {}
+var _ball_preview_pts: PackedVector3Array = PackedVector3Array()
+
+# Scene nodes
+var _stage: Node3D
+var _camera: Camera3D
+var _body_root: Node3D
+var _skeleton: Skeleton3D
+var _bone_indices: Dictionary = {}
+var _attacker_root: Node3D
+var _attacker_skeleton: Skeleton3D
+var _att_bone_indices: Dictionary = {}
+var _attacker_ring: MeshInstance3D
+var _ball_node: Node3D
+var _static_net_nodes: Array[MeshInstance3D] = []
+var _dyn_goal_net: MeshInstance3D = null
+var _dyn_net_uvs: PackedVector2Array = PackedVector2Array()
+var _dyn_net_indices: PackedInt32Array = PackedInt32Array()
+var _dyn_net_last_pts: PackedVector3Array = PackedVector3Array()
+var _ball_curve_mesh: ImmediateMesh
+var _ball_curve_mat: StandardMaterial3D
+var _parabola_mesh: ImmediateMesh
+var _parabola_mat: StandardMaterial3D
+var _dot_intercept: MeshInstance3D
+var _dot_contact: MeshInstance3D
+var _dot_l_palm: MeshInstance3D
+var _dot_r_palm: MeshInstance3D
+var _dot_l_boot: MeshInstance3D
+var _dot_r_boot: MeshInstance3D
+var _debug_root: Node3D
+
+# Camera orbit state (Godot world space)
+var _cam_pivot: Vector3 = Vector3(0.0, 1.25, 0.4)
+var _cam_yaw: float = 0.0
+var _cam_pitch: float = 0.16
+var _cam_dist: float = 13.8
+var _dragging_orbit: bool = false
+
+# UI refs
+var _ui_layer: CanvasLayer
+var _tab_containers: Array[Control] = []
+var _tab_buttons: Array[Button] = []
+var _btn_pause: Button
+var _lbl_banner: Label
+var _lbl_telemetry: Label
+var _lbl_history: Label
+var _lbl_skill: Label
+var _lbl_speed: Label
+var _lbl_curl: Label
+var _lbl_fric: Label
+var _lbl_pen_zone: Label
+var _lbl_open_stage: Label
+var _lbl_arena_info: Label
+var _lbl_rush_dist: Label
+var _chk_auto: CheckBox
+var _chk_orbit_demo: CheckBox
+var _chk_arena_cam: CheckBox
+var _charge_bar_bg: ColorRect
+var _charge_bar_fill: ColorRect
+var _charge_bar_lbl: Label
+
+
+func _ready() -> void:
+	var music := get_node_or_null("/root/UiMusic")
+	if music != null and music.has_method("set_match_active"):
+		music.set_match_active(true)
+
+	if not clips.load_all():
+		push_error("KeeperV2Lab: failed to load keeper animation clips")
+		return
+	motor.setup(clips)
+
+	_build_environment()
+	_build_pitch_and_goal()
+	_build_keeper_rig()
+	_build_attacker_rig()
+	_build_ball_and_debug()
+	_build_ui()
+
+	_apply_cam_preset(0)
+	_select_mode_tab(3)
+	initialized = true
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.window_move_to_foreground()
+
+
+func _exit_tree() -> void:
+	if _arena_runtime != null and is_instance_valid(_arena_runtime):
+		if _arena_runtime.has_method("set_solo_arena_mode"):
+			_arena_runtime.set_solo_arena_mode(false, -1)
+		if _arena_runtime.has_method("stop_match"):
+			_arena_runtime.stop_match()
+
+
+func _process(delta: float) -> void:
+	if not initialized:
+		return
+	_handle_open_play_ball_arrows(delta)
+	if not paused:
+		_accum += minf(delta, 0.05) * sim_time_scale
+		var steps := 0
+		while _accum >= SIM_DT and steps < 12:
+			step_sim(SIM_DT)
+			_accum -= SIM_DT
+			steps += 1
+	var render_alpha := clampf(_accum / SIM_DT, 0.0, 1.0) if not paused else 1.0
+	if mode_tab == 3 and arena_cam_mode != 2:
+		_update_arena_camera(delta, false, render_alpha)
+	_render_frame(render_alpha)
+	_update_ui()
+
+
+func _handle_open_play_ball_arrows(delta: float) -> void:
+	if mode_tab != 1 or _camera == null:
+		return
+	var move_r := (1.0 if Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) else 0.0)
+	var move_f := (1.0 if Input.is_key_pressed(KEY_UP) else 0.0) - (1.0 if Input.is_key_pressed(KEY_DOWN) else 0.0)
+	if absf(move_r) < 0.01 and absf(move_f) < 0.01:
+		return
+	# Pressing any arrow returns cleanly to Stage 1 (ball placement) without teleporting the keeper!
+	if open_play_stage != OpenPlayStage.PLACE_BALL or ball_in_flight or ball_held:
+		enter_open_play_place_stage(false)
+	if _orbit_ball_demo:
+		_orbit_ball_demo = false
+		if _chk_orbit_demo != null:
+			_chk_orbit_demo.button_pressed = false
+
+	# Project screen-relative Right/Forward onto the grass plane in raw GPF coordinates
+	var cam_b := _camera.global_transform.basis
+	var fwd_w := Vector3(-cam_b.z.x, 0.0, -cam_b.z.z)
+	if fwd_w.length_squared() < 1e-4:
+		fwd_w = Vector3(0.0, 0.0, 1.0)
+	else:
+		fwd_w = fwd_w.normalized()
+	var right_w := Vector3(cam_b.x.x, 0.0, cam_b.x.z)
+	if right_w.length_squared() < 1e-4:
+		right_w = Vector3(1.0, 0.0, 0.0)
+	else:
+		right_w = right_w.normalized()
+	var inv_b := RAW_TO_WORLD.inverse()
+	var fwd_g := inv_b * fwd_w
+	var right_g := inv_b * right_w
+	var dir_g := Vector3(right_g.x * move_r + fwd_g.x * move_f, right_g.y * move_r + fwd_g.y * move_f, 0.0)
+	if dir_g.length_squared() > 1e-4:
+		dir_g = dir_g.normalized()
+	var move_spd := 17.5 if Input.is_key_pressed(KEY_SHIFT) else 10.0
+	var next_p := _open_play_ball_origin + dir_g * (move_spd * delta)
+	next_p.x = clampf(next_p.x, -26.0, 26.0)
+	next_p.y = clampf(next_p.y, -34.0, -3.5)
+	next_p.z = BALL_RADIUS
+	_open_play_ball_origin = next_p
+	ball_pos = next_p
+	var d_goal := Vector2(ball_pos.x, ball_pos.y - GOAL_LINE_Y).length()
+	shot_outcome_text = "Этап 1/2 — Выставление мяча (дист %.1fм, x=%+.1fм) | ←↑↓→ двигать, ЛКМ в ворота — удар" % [d_goal, ball_pos.x]
+
+
+func enter_open_play_place_stage(reset_pos: bool = false) -> void:
+	open_play_stage = OpenPlayStage.PLACE_BALL
+	ball_in_flight = false
+	ball_held = false
+	shot_resolved = false
+	_pending_shot_delay = 0.0
+	_pending_shot_data.clear()
+	_ball_preview_pts.clear()
+	if motor.state == _Motor.State.HOLDING_BALL:
+		motor.state = _Motor.State.SET_STANCE
+		motor.state_time = 0.0
+	if reset_pos:
+		_open_play_ball_origin = Vector3(5.5, -14.5, BALL_RADIUS)
+	ball_pos = _open_play_ball_origin
+	ball_vel = Vector3.ZERO
+	var d_goal := Vector2(ball_pos.x, ball_pos.y - GOAL_LINE_Y).length()
+	shot_outcome_text = "Этап 1/2 — Выставление мяча (дист %.1fм, x=%+.1fм) | ←↑↓→ двигать, ЛКМ в ворота — удар" % [d_goal, ball_pos.x]
+
+
+func step_sim(dt: float) -> void:
+	# Snapshot pre-tick visual state for smooth sub-tick alpha interpolation (eliminates 100 Hz beat jitter!)
+	_prev_ball_pos = ball_pos
+	_prev_ball_rot = _ball_roll_rot
+	if not _last_ik_out.is_empty() and _last_ik_out.has("pose"):
+		_prev_keeper_pose = _last_ik_out["pose"]
+
+	# Pending delayed shot (used in open-play flank presets so keeper shuffles first!)
+	if _pending_shot_delay > 0.0:
+		_pending_shot_delay -= dt
+		if _pending_shot_delay <= 0.0 and not _pending_shot_data.is_empty():
+			var sd := _pending_shot_data.duplicate()
+			_pending_shot_data.clear()
+			_launch_ball(sd["start"], sd["vel"], sd["label"], float(sd.get("spin_z", 0.0)))
+
+	# Live open-play positioning demo (orbits & shifts depth so keeper exercises 8-way jog + sidestep!)
+	if mode_tab == 1 and _orbit_ball_demo and not ball_in_flight and not ball_held and not motor.is_action_active():
+		_orbit_angle += dt * 0.85
+		var bx := sin(_orbit_angle) * 13.0
+		var by := -13.5 - cos(_orbit_angle * 1.5) * 6.5
+		ball_pos = Vector3(bx, by, BALL_RADIUS)
+
+	# Auto-series loop in Penalty tab
+	if mode_tab == 0 and _auto_series and not ball_in_flight and _pending_shot_delay <= 0.0:
+		if not motor.is_action_active() or _auto_cooldown > 0.0:
+			_auto_cooldown -= dt
+			if _auto_cooldown <= 0.0 and not motor.is_action_active():
+				fire_random_penalty()
+
+	# Arena 1v1: step REAL C++ GameplayFootball player & ball in exact 100 Hz lockstep with Keeper v2!
+	if mode_tab == 3:
+		_step_arena_cpp_tick(dt)
+		return
+
+	# 1. Step ball kinematics & check goal / woodwork / out-of-bounds
+	var prev_ball := ball_pos
+	if ball_held:
+		if not _last_ik_out.is_empty():
+			var fk_h: Dictionary = _last_ik_out["fk"]
+			var lp: Vector3 = (fk_h["left_palm"] as Transform3D).origin
+			var rp: Vector3 = (fk_h["right_palm"] as Transform3D).origin
+			ball_pos = (lp + rp) * 0.5
+			ball_pos.z = maxf(BALL_RADIUS, ball_pos.z)
+		ball_vel = Vector3.ZERO
+	elif ball_in_flight:
+		var bs := _Brain.step_ball(ball_pos, ball_vel, dt, ball_spin_z)
+		ball_pos = bs["pos"]
+		ball_vel = bs["vel"]
+		ball_spin_z = float(bs.get("spin_z", 0.0))
+		_check_woodwork(prev_ball)
+
+	# Visual ball spin/roll
+	var b_step := ball_pos - prev_ball
+	var b_hdist := Vector2(b_step.x, b_step.y).length()
+	if b_hdist > 0.001:
+		var roll_axis := Vector3(-b_step.y, b_step.x, 0.0).normalized()
+		_ball_roll_rot = (Quaternion(roll_axis, b_hdist / BALL_RADIUS) * _ball_roll_rot).normalized()
+
+	# 2. Step Keeper v2 Motor (FSM + 8-Way Locomotion + Apex-Timed Approach + Ballistic Parabola + Skid + Recovery)
+	var is_pen := (mode_tab == 0)
+	var stance_t := _Brain.compute_stance_target(ball_pos, is_pen)
+	var raw_pose := motor.step(dt, stance_t, ball_pos, ball_vel, ball_spin_z)
+
+	# If a new shot arrived while keeper was still getting up, re-plan the moment he reaches his feet!
+	if _deferred_plan_pending:
+		if not ball_in_flight or shot_resolved:
+			_deferred_plan_pending = false
+			motor.urgent_recover = false
+		elif motor.can_commit_now():
+			_deferred_plan_pending = false
+			motor.urgent_recover = false
+			_plan_for_live_ball()
+	elif ball_in_flight and not shot_resolved and not ball_held:
+		_maybe_recheck_curving_stand_watch(dt)
+
+	# 3. Solve Full-Body IK (Head Look + 3-Zone Arms + Wrists + Mid-Air/Standing Foot IK)
+	_last_ik_out = ik.solve(raw_pose, motor, ball_pos, ball_vel, ball_held)
+
+	# 4. Exact Post-IK Swept Bone-Capsule Contact!
+	if ball_in_flight and not shot_resolved and not ball_held and not _keeper_touched_shot:
+		var contact := _Contact.check_and_resolve(
+			prev_ball, ball_pos, ball_vel, _last_ik_out["fk"], _last_ik_out, gk_skill
+		)
+		if bool(contact.get("hit", false)):
+			_last_contact = contact
+			_keeper_touched_shot = true
+			if bool(contact.get("caught", false)):
+				ball_held = true
+				ball_in_flight = false
+				ball_vel = Vector3.ZERO
+				shot_resolved = true
+				motor.enter_holding_ball()
+				_record_outcome("СЕЙВ: %s" % String(contact["part_name"]))
+			else:
+				ball_vel = contact["new_vel"]
+				# Slightly separate ball outside capsule along new velocity so it won't re-hit next tick
+				ball_pos += ball_vel.normalized() * 0.14
+				# If shot powered through fingertips and is STILL heading into goal, let goal-line check decide!
+				if bool(contact.get("powered_through", false)) and ball_vel.y > 2.0:
+					shot_outcome_text = "КАСАНИЕ (%s)..." % String(contact["part_name"])
+				else:
+					shot_resolved = true
+					_record_outcome("СЕЙВ: %s" % String(contact["part_name"]))
+
+	# 5. Check Goal / Miss / End of flight
+	if ball_in_flight:
+		if not shot_resolved and prev_ball.y < GOAL_LINE_Y and ball_pos.y >= GOAL_LINE_Y:
+			if absf(ball_pos.x) <= GOAL_HALF_W and ball_pos.z <= GOAL_HEIGHT:
+				shot_resolved = true
+				_record_outcome("ГОЛ (пробил перчатку!)" if _keeper_touched_shot else "ГОЛ!")
+			else:
+				shot_resolved = true
+				_record_outcome("СЕЙВ: перевёл мимо!" if _keeper_touched_shot else "МИМО СТВОРА")
+		# Stop ball neatly inside goal net or far out
+		if ball_pos.y > GOAL_LINE_Y + GOAL_DEPTH - BALL_RADIUS and absf(ball_pos.x) <= GOAL_HALF_W:
+			ball_pos.y = GOAL_LINE_Y + GOAL_DEPTH - BALL_RADIUS
+			ball_vel.y = -absf(ball_vel.y) * 0.18
+			ball_vel.x *= 0.45
+		if ball_pos.length() > 48.0 or (ball_vel.length() < 0.25 and ball_pos.z <= BALL_RADIUS + 0.02):
+			ball_in_flight = false
+			if not shot_resolved:
+				shot_resolved = true
+				_record_outcome("МИМО / ОСТАНОВЛЕН")
+			if _auto_series:
+				_auto_cooldown = 1.0
+
+
+func _check_woodwork(prev_ball: Vector3) -> void:
+	# Crossbar (Z = GOAL_HEIGHT) & Posts (X = +-GOAL_HALF_W) at Y = GOAL_LINE_Y
+	if (prev_ball.y - GOAL_LINE_Y) * (ball_pos.y - GOAL_LINE_Y) > 0.0:
+		return
+	var post_r := 0.08 + BALL_RADIUS
+	if ball_pos.z <= GOAL_HEIGHT + post_r:
+		for sx in [-1.0, 1.0]:
+			var px: float = float(sx) * GOAL_HALF_W
+			if Vector2(ball_pos.x - px, ball_pos.y - GOAL_LINE_Y).length() <= post_r:
+				ball_vel.y = -absf(ball_vel.y) * 0.65
+				ball_vel.x += float(sx) * 3.2
+				if not shot_resolved:
+					_record_outcome("ШТАНГА!")
+				return
+	if absf(ball_pos.x) <= GOAL_HALF_W + post_r and absf(ball_pos.z - GOAL_HEIGHT) <= post_r:
+		ball_vel.y = -absf(ball_vel.y) * 0.55
+		ball_vel.z = absf(ball_vel.z) * 0.45 + 2.5
+		if not shot_resolved:
+			_record_outcome("ПЕРЕКЛАДИНА!")
+
+
+func _record_outcome(txt: String) -> void:
+	shot_outcome_text = txt
+	var arch_s := String(motor.plan.get("archetype_name", "—"))
+	var line := "#%d | %-18s | %-18s | v=%.1fм/с d=%.2fм" % [
+		shot_counter, txt.left(18), arch_s.left(18), motor.peak_horiz_speed, motor.total_dive_dist
+	]
+	_shot_history.push_front(line)
+	if _shot_history.size() > 6:
+		_shot_history.resize(6)
+	if _auto_series:
+		_auto_cooldown = 1.2
+
+
+# ---------------------------------------------------------------------------
+# Public Shot / Scenario API (also used by headless tests!)
+# ---------------------------------------------------------------------------
+
+func fire_shot_to_target(
+	origin: Vector3,
+	target_on_goal: Vector3,
+	speed: float,
+	label: String = "Удар",
+	pre_shuffle_delay: float = 0.0,
+	spin_z: float = 0.0,
+	lob_apex_z: float = 0.0
+) -> void:
+	_last_shot_spec = {
+		"origin": origin, "target": target_on_goal, "speed": speed,
+		"label": label, "delay": pre_shuffle_delay, "spin_z": spin_z, "lob_apex_z": lob_apex_z,
+	}
+	if mode_tab == 1:
+		_open_play_ball_origin = Vector3(origin.x, origin.y, BALL_RADIUS)
+		open_play_stage = OpenPlayStage.SHOT_ACTIVE
+	ball_held = false
+	ball_in_flight = false
+	shot_resolved = false
+	_last_contact = {}
+	_ball_preview_pts.clear()
+	ball_pos = origin
+	ball_vel = Vector3.ZERO
+	ball_spin_z = spin_z
+	_pending_shot_data.clear()
+	_pending_shot_delay = 0.0
+
+	if reset_keeper_before_shot:
+		if mode_tab == 0:
+			motor.reset_at(Vector3(0.0, GOAL_LINE_Y - 0.14, 0.0), 0.0)
+		elif pre_shuffle_delay <= 0.001:
+			var st := _Brain.compute_stance_target(origin, false)
+			motor.reset_at(st["pos"], float(st["yaw"]))
+		else:
+			motor.reset_at(Vector3(0.0, GOAL_LINE_Y - 1.2, 0.0), 0.0)
+	elif pre_shuffle_delay > 0.001 and motor.can_commit_now():
+		# Flank sidestep preset starts from center if keeper is currently standing ready
+		motor.reset_at(Vector3(0.0, GOAL_LINE_Y - 1.2, 0.0), 0.0)
+
+	var v0 := _solve_lob_shot_velocity(origin, target_on_goal, lob_apex_z, spin_z) if lob_apex_z > 0.5 else _solve_ballistic_shot_velocity(origin, target_on_goal, speed, spin_z)
+	if pre_shuffle_delay > 0.01:
+		_pending_shot_delay = pre_shuffle_delay
+		_pending_shot_data = {"start": origin, "vel": v0, "label": label, "spin_z": spin_z}
+		shot_outcome_text = "%s — смещение вратаря..." % label
+	else:
+		_launch_ball(origin, v0, label, spin_z)
+
+
+func fire_cross(origin: Vector3, landing_target: Vector3, apex_z: float, label: String = "Навес") -> void:
+	_last_shot_spec = {"cross": true, "origin": origin, "target": landing_target, "apex_z": apex_z, "label": label}
+	ball_held = false
+	ball_in_flight = false
+	shot_resolved = false
+	_last_contact = {}
+	ball_pos = origin
+	if reset_keeper_before_shot or motor.can_commit_now():
+		var st := _Brain.compute_stance_target(origin, false)
+		if reset_keeper_before_shot:
+			motor.reset_at(st["pos"], float(st["yaw"]))
+
+	# Solve lofted arc reaching apex_z and arriving near landing_target
+	var vz := sqrt(maxf(1.0, 2.0 * _Brain.GRAVITY * maxf(0.5, apex_z - origin.z)))
+	var t_up := vz / _Brain.GRAVITY
+	var t_down := sqrt(maxf(0.05, 2.0 * maxf(0.1, apex_z - landing_target.z) / _Brain.GRAVITY))
+	var t_tot := maxf(0.65, t_up + t_down)
+	# Compensate slightly for air drag (~1.16x)
+	var vx := (landing_target.x - origin.x) / t_tot * 1.18
+	var vy := (landing_target.y - origin.y) / t_tot * 1.18
+	_launch_ball(origin, Vector3(vx, vy, vz * 1.07), label)
+
+
+func fire_penalty_zone_target(target_x: float, target_z: float, label: String) -> void:
+	_select_mode_tab(0)
+	fire_shot_to_target(Vector3(0.0, -10.45, BALL_RADIUS), Vector3(target_x, GOAL_LINE_Y, target_z), shot_speed_mps, label)
+
+
+func fire_random_penalty() -> void:
+	var rx := randf_range(-3.25, 3.25)
+	var rz := randf_range(0.20, 2.15)
+	var sp := randf_range(21.0, 29.5)
+	fire_shot_to_target(Vector3(0.0, -10.45, BALL_RADIUS), Vector3(rx, GOAL_LINE_Y, rz), sp, "Пенальти (авто)")
+
+
+func _launch_ball(origin: Vector3, v0: Vector3, label: String, spin_z: float = 0.0) -> void:
+	shot_counter += 1
+	ball_pos = origin
+	ball_vel = v0
+	ball_spin_z = spin_z
+	ball_in_flight = true
+	shot_resolved = false
+	_keeper_touched_shot = false
+	shot_outcome_text = label
+
+	# Preview trajectory for 3D curve (includes full Magnus bend!)
+	var traj := _Brain.predict_ball(origin, v0, 2.5, spin_z)
+	_ball_preview_pts.clear()
+	for i in range(0, traj.size(), 2):
+		_ball_preview_pts.append(traj[i]["pos"])
+
+	# Only commit dive immediately if keeper is on his feet; if mid-dive / getting up, finish
+	# getting up quickly (no mid-air teleport!) and react the moment his feet touch down!
+	if motor.can_commit_now():
+		_deferred_plan_pending = false
+		_plan_for_live_ball()
+	else:
+		_deferred_plan_pending = true
+		motor.urgent_recover = true
+
+
+func _plan_for_live_ball(in_flight_recheck: bool = false) -> void:
+	# Resolve penalty zone choice (-2 = auto read, -1 = realistic AI guess, 0..6 = forced)
+	var p_zone := -1
+	if mode_tab == 0:
+		if penalty_zone_mode == -2:
+			p_zone = -1 # auto read real ball
+		elif penalty_zone_mode == -1:
+			p_zone = randi() % 7
+		else:
+			p_zone = penalty_zone_mode
+
+	var cfg := {
+		"gk_skill": gk_skill,
+		"is_penalty": (mode_tab == 0),
+		"penalty_zone": p_zone,
+		"use_gpf_high_dive": use_gpf_high_dive,
+		"allow_foot_block": allow_foot_block,
+		"reaction_scale": 1.0,
+		"ball_spin_z": ball_spin_z,
+		"in_flight_recheck": in_flight_recheck,
+		"keeper_vel": motor.vel,
+	}
+	var plan := _Brain.plan_save(motor.pos, motor.yaw, ball_pos, ball_vel, cfg)
+	if bool(plan.get("valid", false)):
+		if in_flight_recheck and int(plan.get("archetype", _Brain.Archetype.NONE)) == _Brain.Archetype.STAND_WATCH:
+			return
+		motor.commit_plan(plan)
+
+
+func _maybe_recheck_curving_stand_watch(dt: float) -> void:
+	# If keeper dismissed a wide-aimed curled shot as STAND_WATCH off the boot, keep watching its flight:
+	# the instant Magnus bends it back inside the threat corridor, commit to the save instead of freezing!
+	var cur_arch := int(motor.plan.get("archetype", _Brain.Archetype.NONE))
+	var needs_check := (cur_arch == _Brain.Archetype.STAND_WATCH or cur_arch == _Brain.Archetype.NONE)
+	if not needs_check or not motor.can_commit_now():
+		_stand_watch_recheck_t = 0.0
+		return
+	if ball_pos.y >= GOAL_LINE_Y - 0.55 or ball_vel.y <= 1.2:
+		return
+	_stand_watch_recheck_t += dt
+	if _stand_watch_recheck_t >= 0.14:
+		_stand_watch_recheck_t = 0.0
+		_plan_for_live_ball(true)
+
+
+static func _solve_ballistic_shot_velocity(origin: Vector3, target: Vector3, speed: float, spin_z: float = 0.0) -> Vector3:
+	# Iteratively compensate for drag, gravity, AND Magnus curl so the ball bends right into target!
+	var diff := target - origin
+	var dist := maxf(0.5, diff.length())
+	var t_est := dist / maxf(8.0, speed) * 1.08
+	var aim := target + Vector3(0.0, 0.0, 0.5 * _Brain.GRAVITY * t_est * t_est)
+	var v := (aim - origin).normalized() * speed
+	for _it in 4:
+		var traj := _Brain.predict_ball(origin, v, t_est + 0.6, spin_z)
+		var best_p := target
+		var best_dy := 999.0
+		for pt in traj:
+			var p: Vector3 = pt["pos"]
+			var dy := absf(p.y - target.y)
+			if dy < best_dy:
+				best_dy = dy
+				best_p = p
+		var err := target - best_p
+		aim += Vector3(err.x * 0.92, 0.0, err.z * 0.95)
+		v = (aim - origin).normalized() * speed
+	return v
+
+
+static func _solve_lob_shot_velocity(origin: Vector3, target: Vector3, apex_z: float, spin_z: float = 0.0) -> Vector3:
+	# High-arcing chip / lob reaching apex_z and dipping cleanly under the bar at target!
+	var vz := sqrt(maxf(2.0, 2.0 * _Brain.GRAVITY * maxf(1.2, apex_z - origin.z))) * 1.06
+	var t_up := vz / _Brain.GRAVITY
+	var t_down := sqrt(maxf(0.05, 2.0 * maxf(0.2, apex_z - target.z) / _Brain.GRAVITY))
+	var t_tot := maxf(0.65, t_up + t_down)
+	var vx := (target.x - origin.x) / t_tot * 1.09
+	var vy := (target.y - origin.y) / t_tot * 1.09
+	var v := Vector3(vx, vy, vz)
+	for _it in 3:
+		var traj := _Brain.predict_ball(origin, v, t_tot + 0.7, spin_z)
+		var best_p := target
+		var best_dy := 999.0
+		for pt in traj:
+			var p: Vector3 = pt["pos"]
+			var dy := absf(p.y - target.y)
+			if dy < best_dy:
+				best_dy = dy
+				best_p = p
+		var err := target - best_p
+		v.x += err.x / maxf(0.4, t_tot) * 0.90
+		v.z += err.z / maxf(0.4, t_tot) * 0.95
+	return v
+
+
+# ---------------------------------------------------------------------------
+# Input (Click in Goal to shoot, RMB Orbit, Wheel Zoom, Hotkeys)
+# ---------------------------------------------------------------------------
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not initialized:
+		return
+	if event is InputEventJoypadButton and mode_tab == 3 and _arena_runtime != null:
+		var jb := event as InputEventJoypadButton
+		if jb.pressed and jb.button_index == JOY_BUTTON_BACK:
+			reset_arena_run(Vector3(0.0, -21.5, 0.0))
+		return
+	if event is InputEventJoypadMotion and mode_tab == 3 and _arena_runtime != null:
+		var jm := event as InputEventJoypadMotion
+		if jm.axis == JOY_AXIS_LEFT_X or jm.axis == JOY_AXIS_LEFT_Y:
+			var cur: Vector2 = _arena_event_sticks.get(jm.device, Vector2.ZERO)
+			if jm.axis == JOY_AXIS_LEFT_X:
+				cur.x = jm.axis_value
+			else:
+				cur.y = jm.axis_value
+			_arena_event_sticks[jm.device] = cur
+		return
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			_dragging_orbit = mb.pressed
+			return
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			if mode_tab == 3 and arena_cam_mode == 0:
+				arena_cam_dist = clampf(arena_cam_dist * 0.88, 4.5, 28.0)
+			else:
+				_cam_dist = clampf(_cam_dist * 0.86, 3.0, 65.0)
+				_update_camera()
+			return
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			if mode_tab == 3 and arena_cam_mode == 0:
+				arena_cam_dist = clampf(arena_cam_dist * 1.14, 4.5, 28.0)
+			else:
+				_cam_dist = clampf(_cam_dist * 1.16, 3.0, 65.0)
+				_update_camera()
+			return
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			if mode_tab != 3:
+				_try_click_shoot_in_goal(mb.position)
+			return
+	elif event is InputEventMouseMotion and _dragging_orbit:
+		var mm := event as InputEventMouseMotion
+		if mode_tab == 3 and arena_cam_mode == 0:
+			arena_cam_yaw_offset = clampf(arena_cam_yaw_offset - mm.relative.x * 0.006, -1.35, 1.35)
+			arena_cam_pitch = clampf(arena_cam_pitch + mm.relative.y * 0.005, 0.06, 0.72)
+		else:
+			_cam_yaw -= mm.relative.x * 0.007
+			_cam_pitch = clampf(_cam_pitch + mm.relative.y * 0.007, -0.15, 1.35)
+			_update_camera()
+		return
+	elif event is InputEventKey:
+		var k := event as InputEventKey
+		if k.echo:
+			return
+		# In Arena 1v1 mode, route ALL real gameplay keys (SettingsStore bindings + Shift sprint)
+		# straight into the real C++ HumanController so dribbling, shot charge, Q+D chip & C+D curl
+		# behave 100% identically to the main game!
+		if mode_tab == 3 and _arena_runtime != null:
+			var phys := k.physical_keycode if k.physical_keycode != 0 else k.keycode
+			var handled_cpp := _route_arena_key_to_cpp(phys, k.pressed)
+			if handled_cpp:
+				get_viewport().set_input_as_handled()
+				return
+		if not k.pressed:
+			return
+		var phys_hot := k.physical_keycode if k.physical_keycode != 0 else k.keycode
+		match phys_hot:
+			KEY_SPACE:
+				_toggle_pause()
+			KEY_F9:
+				if not paused: _toggle_pause()
+				step_sim(SIM_DT)
+			KEY_R:
+				if mode_tab == 3:
+					reset_arena_run(Vector3(0.0, -21.5, 0.0))
+				else:
+					_repeat_last_shot()
+			KEY_C:
+				if mode_tab != 3:
+					_reset_for_mode()
+			KEY_1:
+				arena_cam_mode = 2
+				arena_cam_follow = false
+				if _chk_arena_cam != null: _chk_arena_cam.button_pressed = false
+				_apply_cam_preset(0)
+			KEY_2:
+				arena_cam_mode = 2
+				arena_cam_follow = false
+				if _chk_arena_cam != null: _chk_arena_cam.button_pressed = false
+				_apply_cam_preset(1)
+			KEY_3:
+				arena_cam_mode = 2
+				arena_cam_follow = false
+				if _chk_arena_cam != null: _chk_arena_cam.button_pressed = false
+				_apply_cam_preset(2)
+			KEY_4:
+				arena_cam_mode = 2
+				arena_cam_follow = false
+				if _chk_arena_cam != null: _chk_arena_cam.button_pressed = false
+				_apply_cam_preset(3)
+			KEY_5:
+				if mode_tab == 3:
+					_set_arena_cam_mode(0)
+			KEY_6:
+				if mode_tab == 3:
+					_set_arena_cam_mode(1)
+
+
+func _try_click_shoot_in_goal(screen_pos: Vector2) -> void:
+	if _camera == null:
+		return
+	var ray_o_w := _camera.project_ray_origin(screen_pos)
+	var ray_d_w := _camera.project_ray_normal(screen_pos)
+	var inv_b := RAW_TO_WORLD.inverse()
+	var ray_o := inv_b * ray_o_w
+	var ray_d := (inv_b * ray_d_w).normalized()
+	if absf(ray_d.y) < 1e-4:
+		return
+	var t := (GOAL_LINE_Y - ray_o.y) / ray_d.y
+	if t <= 0.0:
+		return
+	var hit := ray_o + ray_d * t
+	if absf(hit.x) <= GOAL_HALF_W + 1.5 and hit.z >= -0.2 and hit.z <= GOAL_HEIGHT + 1.2:
+		var tgt := Vector3(clampf(hit.x, -GOAL_HALF_W - 0.8, GOAL_HALF_W + 0.8), GOAL_LINE_Y, clampf(hit.z, BALL_RADIUS, GOAL_HEIGHT + 0.6))
+		var origin := Vector3(0.0, -10.45, BALL_RADIUS) if mode_tab == 0 else Vector3(_open_play_ball_origin.x, minf(-3.5, _open_play_ball_origin.y), BALL_RADIUS)
+		var lob_h := (4.1 if (mode_tab == 1 and shot_lob_mode) else 0.0)
+		var tag := "Парашютик" if lob_h > 0.5 else ("Кручёный" if absf(shot_curl_rad_s) > 3.0 else "Удар")
+		fire_shot_to_target(origin, tgt, shot_speed_mps, "%s (x=%+.1f z=%.1f)" % [tag, tgt.x, tgt.z], 0.0, shot_curl_rad_s, lob_h)
+
+
+func _repeat_last_shot() -> void:
+	if _last_shot_spec.is_empty():
+		fire_random_penalty()
+		return
+	if bool(_last_shot_spec.get("cross", false)):
+		fire_cross(_last_shot_spec["origin"], _last_shot_spec["target"], float(_last_shot_spec["apex_z"]), String(_last_shot_spec["label"]))
+	else:
+		fire_shot_to_target(
+			_last_shot_spec["origin"], _last_shot_spec["target"],
+			float(_last_shot_spec["speed"]), String(_last_shot_spec["label"]),
+			float(_last_shot_spec.get("delay", 0.0)),
+			float(_last_shot_spec.get("spin_z", 0.0)),
+			float(_last_shot_spec.get("lob_apex_z", 0.0))
+		)
+
+
+func _toggle_pause() -> void:
+	paused = not paused
+	if _btn_pause != null:
+		_btn_pause.text = "Пуск (Space)" if paused else "Пауза (Space)"
+
+
+func _reset_for_mode() -> void:
+	ball_in_flight = false
+	ball_held = false
+	shot_resolved = false
+	_pending_shot_delay = 0.0
+	_pending_shot_data.clear()
+	_ball_preview_pts.clear()
+	if _attacker_root != null:
+		_attacker_root.visible = (mode_tab == 3)
+	if _attacker_ring != null:
+		_attacker_ring.visible = (mode_tab == 3)
+	if mode_tab == 0:
+		ball_pos = Vector3(0.0, -10.45, BALL_RADIUS)
+		motor.reset_at(Vector3(0.0, GOAL_LINE_Y - 0.14, 0.0), 0.0)
+		shot_outcome_text = "Пенальти: кликни мышкой в любую точку ворот!"
+	elif mode_tab == 1:
+		enter_open_play_place_stage(true)
+		var st := _Brain.compute_stance_target(ball_pos, false)
+		motor.reset_at(st["pos"], float(st["yaw"]))
+	elif mode_tab == 2:
+		ball_pos = Vector3(13.5, -6.5, BALL_RADIUS)
+		var st := _Brain.compute_stance_target(ball_pos, false)
+		motor.reset_at(st["pos"], float(st["yaw"]))
+		shot_outcome_text = "Навесы: выбери тип навеса слева"
+	else:
+		reset_arena_run(Vector3(0.0, -21.5, 0.0))
+
+
+func _select_mode_tab(idx: int) -> void:
+	var target_tab := clampi(idx, 0, 3)
+	var changed := (target_tab != mode_tab) or (not initialized)
+	mode_tab = target_tab
+	for i in _tab_containers.size():
+		_tab_containers[i].visible = (i == mode_tab)
+	for i in _tab_buttons.size():
+		_tab_buttons[i].disabled = (i == mode_tab)
+	if _attacker_root != null:
+		_attacker_root.visible = (mode_tab == 3)
+	if _attacker_ring != null:
+		_attacker_ring.visible = (mode_tab == 3)
+	if mode_tab != 0:
+		_auto_series = false
+		if _chk_auto != null: _chk_auto.button_pressed = false
+	if mode_tab != 1:
+		_orbit_ball_demo = false
+		if _chk_orbit_demo != null: _chk_orbit_demo.button_pressed = false
+	if changed:
+		if mode_tab == 3:
+			_ensure_arena_runtime()
+			_set_arena_cam_mode(arena_cam_mode if arena_cam_mode <= 1 else 0)
+		else:
+			_release_arena_inputs()
+			_apply_cam_preset(0)
+		_reset_for_mode()
+
+
+# ---------------------------------------------------------------------------
+# Arena 1v1 (REAL C++ GameplayFootball Footballer vs Keeper v2!)
+# ---------------------------------------------------------------------------
+
+static func _match_pos_to_lab(mp: Vector3) -> Vector3:
+	return Vector3(-mp.y, (mp.x - MATCH_GOAL_X) + GOAL_LINE_Y, mp.z)
+
+
+static func _lab_pos_to_match(lp: Vector3) -> Vector3:
+	return Vector3((lp.y - GOAL_LINE_Y) + MATCH_GOAL_X, -lp.x, lp.z)
+
+
+static func _match_vec_to_lab(mv: Vector3) -> Vector3:
+	return Vector3(-mv.y, mv.x, mv.z)
+
+
+static func _lab_vec_to_match(lv: Vector3) -> Vector3:
+	return Vector3(lv.y, -lv.x, lv.z)
+
+
+func _ensure_arena_runtime() -> bool:
+	if _arena_runtime != null and is_instance_valid(_arena_runtime) and _arena_human_id >= 0:
+		return true
+	var existing := get_tree().get_nodes_in_group("gpf_runtime")
+	if not existing.is_empty():
+		_arena_runtime = existing[0]
+	else:
+		_arena_runtime = RUNTIME_SCENE.instantiate()
+		_arena_runtime.set("auto_start_match", false)
+		_arena_runtime.add_to_group("gpf_runtime")
+		add_child(_arena_runtime)
+	if _arena_runtime == null:
+		push_error("KeeperV2Lab: GpfRuntimeNode unavailable")
+		return false
+
+	_arena_runtime.set_manual_step(true)
+	_arena_runtime.set_human_control(true)
+	if not _arena_runtime.is_runtime_ready():
+		_arena_runtime.start_runtime_now()
+	if not _arena_runtime.is_runtime_ready():
+		push_error("KeeperV2Lab: C++ runtime failed: " + str(_arena_runtime.get_last_error()))
+		return false
+
+	var pkg: Dictionary = MATCH_FIXTURE.build("")
+	if pkg.is_empty():
+		push_error("KeeperV2Lab: failed to build match package for Arena")
+		return false
+	_arena_runtime.set_match_package(pkg)
+
+	# Register ONE Home controller (side = -1) so the single Arena footballer is NEVER split
+	# across two HumanGamers; our unified Arena input bridge feeds BOTH Keyboard AND any connected
+	# Gamepad (hot-plug safe, exact SettingsStore bindings, live 360-deg camera-relative direction!)
+	# directly into this single controller!
+	var applied := InputSetup.apply_to_runtime(_arena_runtime, [InputSetup.default_entry()])
+	_arena_input_slots = applied.get("slots", {})
+	SettingsStore.apply_to_runtime(_arena_runtime)
+
+	if not _arena_runtime.restart_match():
+		push_error("KeeperV2Lab: Arena restart_match failed: " + str(_arena_runtime.get_last_error()))
+		return false
+
+	var all_ids: Array = _arena_runtime.get_player_ids()
+	_arena_human_id = int(_arena_runtime.get_human_player_id())
+	var valid_human := false
+	for entry in all_ids:
+		if int(entry.get("id", -1)) == _arena_human_id and String(entry.get("role", "")) != "goalkeeper":
+			valid_human = true
+			break
+	if not valid_human:
+		for entry in all_ids:
+			if int(entry.get("team", -1)) == 0 and String(entry.get("role", "")) != "goalkeeper":
+				_arena_human_id = int(entry.get("id", -1))
+				break
+	if _arena_human_id < 0:
+		push_error("KeeperV2Lab: no outfield player found in C++ match")
+		return false
+
+	if _arena_runtime.has_method("set_solo_arena_mode"):
+		_arena_runtime.set_solo_arena_mode(true, _arena_human_id)
+	else:
+		_arena_runtime.set_solo_dribble_mode(true, _arena_human_id)
+	_build_dynamic_goal_net()
+	return true
+
+
+func _build_dynamic_goal_net() -> void:
+	if _dyn_goal_net != null or _arena_runtime == null or not _arena_runtime.has_method("get_goal_net_layout"):
+		return
+	var layout: Dictionary = _arena_runtime.get_goal_net_layout()
+	if layout.is_empty():
+		return
+	_dyn_net_uvs.clear()
+	_dyn_net_indices.clear()
+	var panels: Array[Vector2i] = [
+		Vector2i(int(layout["width"]), int(layout["height"])),
+		Vector2i(int(layout["width"]), int(layout["depth"])),
+		Vector2i(int(layout["depth"]), int(layout["height"])),
+		Vector2i(int(layout["depth"]), int(layout["height"])),
+	]
+	var base := 0
+	for panel in panels:
+		var cols := panel.x + 1
+		for j in panel.y + 1:
+			for i in cols:
+				_dyn_net_uvs.append(Vector2(i, j))
+		for j in panel.y:
+			for i in panel.x:
+				var a := base + j * cols + i
+				_dyn_net_indices.append(a)
+				_dyn_net_indices.append(a + 1)
+				_dyn_net_indices.append(a + cols + 1)
+				_dyn_net_indices.append(a)
+				_dyn_net_indices.append(a + cols + 1)
+				_dyn_net_indices.append(a + cols)
+		base += cols * (panel.y + 1)
+
+	var shader := load("res://shaders/goal_net.gdshader") as Shader
+	var mat: Material = null
+	if shader != null:
+		var sm := ShaderMaterial.new()
+		sm.shader = shader
+		sm.set_shader_parameter("net_tint", Color(0.96, 0.98, 1.0))
+		mat = sm
+	_dyn_goal_net = MeshInstance3D.new()
+	_dyn_goal_net.name = "DynamicGoalNet"
+	_dyn_goal_net.mesh = ArrayMesh.new()
+	_dyn_goal_net.material_override = mat
+	_dyn_goal_net.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_stage.add_child(_dyn_goal_net)
+	# Hide the placeholder translucent net panels now that the real C++ NetSim cloth net is active!
+	for sn in _static_net_nodes:
+		if sn != null:
+			sn.visible = false
+	_update_dynamic_goal_net()
+
+
+func _update_dynamic_goal_net() -> void:
+	if _dyn_goal_net == null or _arena_runtime == null or not is_instance_valid(_arena_runtime):
+		return
+	var scene_pts: PackedVector3Array = _arena_runtime.get_goal_net_positions(1)
+	if scene_pts.size() != _dyn_net_uvs.size() or scene_pts.is_empty():
+		return
+	if scene_pts == _dyn_net_last_pts:
+		return
+	_dyn_net_last_pts = scene_pts
+	var lab_pts := PackedVector3Array()
+	lab_pts.resize(scene_pts.size())
+	var sx_fit := GOAL_HALF_W / 3.70
+	var sz_fit := GOAL_HEIGHT / 2.50
+	for i in scene_pts.size():
+		var s: Vector3 = scene_pts[i]
+		# C++ goal_net_local_to_scene(1, p) = (-pitchHalfW - depth, height, match_y)
+		var depth := -s.x - MATCH_GOAL_X
+		lab_pts[i] = Vector3(-s.z * sx_fit, GOAL_LINE_Y + depth, s.y * sz_fit)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = lab_pts
+	arrays[Mesh.ARRAY_TEX_UV] = _dyn_net_uvs
+	arrays[Mesh.ARRAY_INDEX] = _dyn_net_indices
+	var am := _dyn_goal_net.mesh as ArrayMesh
+	am.clear_surfaces()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+
+func _release_arena_inputs() -> void:
+	for i in 4:
+		_arena_held_dirs[i] = false
+	_arena_kb_actions.clear()
+	_arena_event_sticks.clear()
+	_arena_stick_raw = Vector2.ZERO
+	_arena_last_dir_match = Vector2.ZERO
+	_arena_last_screen_v = Vector2.ZERO
+	if _arena_runtime != null and is_instance_valid(_arena_runtime):
+		if _arena_runtime.has_method("set_keyboard_direction_override"):
+			_arena_runtime.set_keyboard_direction_override(false, Vector2.ZERO)
+		for fn in 18:
+			_arena_runtime.set_button(fn, false)
+
+
+func _set_arena_cam_mode(mode: int) -> void:
+	arena_cam_mode = clampi(mode, 0, 2)
+	arena_cam_follow = (arena_cam_mode != 2)
+	arena_cam_yaw_offset = 0.0
+	if _chk_arena_cam != null:
+		_chk_arena_cam.button_pressed = (arena_cam_mode == 0)
+	if arena_cam_mode != 2:
+		_update_arena_camera(0.016, true)
+	_sync_arena_all_inputs()
+
+
+func _route_arena_key_to_cpp(keycode: int, pressed: bool) -> bool:
+	if _arena_runtime == null:
+		return false
+	var fns: Array = SettingsStore.functions_for_key(keycode)
+	var touched := false
+	for fn_v in fns:
+		var fn := int(fn_v)
+		if fn >= 0 and fn <= 3:
+			_arena_held_dirs[fn] = pressed
+			touched = true
+		elif fn >= 4 and fn <= 15:
+			_arena_kb_actions[fn] = pressed
+			touched = true
+	# Also allow Shift as extra sprint key alongside default E (same as dribble_lab.gd!)
+	if keycode == KEY_SHIFT:
+		_arena_kb_actions[14] = pressed
+		touched = true
+	if touched:
+		_sync_arena_all_inputs()
+	return touched
+
+
+func _is_gamepad_code_pressed(dev: int, code: int) -> bool:
+	if code >= 0:
+		return Input.is_joy_button_pressed(dev, code)
+	# Negative code encodes axis half (SettingsStore convention: -(2*axis+1)=neg, -(2*axis+2)=pos)
+	var idx := (-code) - 1
+	var axis := idx >> 1
+	var positive := (idx & 1) == 1
+	var val := Input.get_joy_axis(dev, axis)
+	return (val > 0.35) if positive else (val < -0.35)
+
+
+func _is_phys_fn_pressed(fn: int) -> bool:
+	var code := SettingsStore.key_for_function(fn)
+	if code == 0:
+		return false
+	return Input.is_physical_key_pressed(code) or Input.is_key_pressed(code)
+
+
+func _sync_arena_all_inputs() -> void:
+	if _arena_runtime == null or not is_instance_valid(_arena_runtime) or _arena_test_direct_cpp_input:
+		return
+
+	# 1. Read combined screen-space direction (move_r, move_f) from:
+	#    - Live physical keyboard polling (works on Russian & English layouts, immune to GUI focus!)
+	#    - _arena_held_dirs (for headless tests & event routing)
+	#    - ALL connected Gamepads (left stick + D-pad + event fallback)
+	var kb_up := bool(_arena_held_dirs[0]) or _is_phys_fn_pressed(0)
+	var kb_right := bool(_arena_held_dirs[1]) or _is_phys_fn_pressed(1)
+	var kb_down := bool(_arena_held_dirs[2]) or _is_phys_fn_pressed(2)
+	var kb_left := bool(_arena_held_dirs[3]) or _is_phys_fn_pressed(3)
+	var move_r := (1.0 if kb_right else 0.0) - (1.0 if kb_left else 0.0)
+	var move_f := (1.0 if kb_up else 0.0) - (1.0 if kb_down else 0.0)
+	var pads := Input.get_connected_joypads()
+	var gp_buttons: Array = SettingsStore.gamepad_buttons()
+	var gp_funcs: Array = SettingsStore.gamepad_functions()
+
+	for dev_v in pads:
+		var dev := int(dev_v)
+		var sx := Input.get_joy_axis(dev, JOY_AXIS_LEFT_X)
+		var sy := Input.get_joy_axis(dev, JOY_AXIS_LEFT_Y)
+		var stick := Vector2(sx, -sy) # +X = screen right, +Y = screen up
+		if stick.length() <= 0.16 and _arena_event_sticks.has(dev):
+			var ev_s: Vector2 = _arena_event_sticks[dev]
+			stick = Vector2(ev_s.x, -ev_s.y)
+		if stick.length() > 0.16:
+			move_r += stick.x
+			move_f += stick.y
+		if Input.is_joy_button_pressed(dev, JOY_BUTTON_DPAD_RIGHT): move_r += 1.0
+		if Input.is_joy_button_pressed(dev, JOY_BUTTON_DPAD_LEFT):  move_r -= 1.0
+		if Input.is_joy_button_pressed(dev, JOY_BUTTON_DPAD_UP):    move_f += 1.0
+		if Input.is_joy_button_pressed(dev, JOY_BUTTON_DPAD_DOWN):  move_f -= 1.0
+
+	var screen_v := Vector2(move_r, move_f)
+	if screen_v.length() > 1.0:
+		screen_v = screen_v.normalized()
+	_arena_last_screen_v = screen_v
+
+	# 2. Project screen-space direction onto LIVE camera horizontal basis -> exact 360-deg Match direction!
+	var dir_match := Vector2.ZERO
+	if screen_v.length_squared() > 0.01:
+		if arena_cam_mode == 1:
+			# Match Broadcast camera (side-on): 1:1 native match axes (+X = right toward goal, +Y = up across pitch)
+			dir_match = screen_v.normalized()
+		elif _camera != null:
+			var cam_b := _camera.global_transform.basis
+			var fwd_w := Vector3(-cam_b.z.x, 0.0, -cam_b.z.z)
+			fwd_w = fwd_w.normalized() if fwd_w.length_squared() > 1e-4 else Vector3(0.0, 0.0, 1.0)
+			var right_w := Vector3(cam_b.x.x, 0.0, cam_b.x.z)
+			right_w = right_w.normalized() if right_w.length_squared() > 1e-4 else Vector3(-1.0, 0.0, 0.0)
+			var inv_b := RAW_TO_WORLD.inverse()
+			var fwd_m := _lab_vec_to_match(inv_b * fwd_w)
+			var right_m := _lab_vec_to_match(inv_b * right_w)
+			var dm := Vector2(fwd_m.x * screen_v.y + right_m.x * screen_v.x, fwd_m.y * screen_v.y + right_m.y * screen_v.x)
+			if dm.length_squared() > 1e-4:
+				dir_match = dm.normalized()
+		else:
+			dir_match = Vector2(screen_v.y, -screen_v.x).normalized()
+	_arena_last_dir_match = dir_match
+
+	if _arena_runtime.has_method("set_keyboard_direction_override"):
+		_arena_runtime.set_keyboard_direction_override(true, dir_match)
+	else:
+		_arena_runtime.set_move(dir_match.x, dir_match.y)
+
+	# 3. Combine Keyboard (physical keys + event state) + Gamepad action buttons (fn 4..15)!
+	# When the keeper holds the ball in Arena (ball_held), engage Super Cancel (fn 13) so C++ HumanController's
+	# loose-ball magnet NEVER drags the footballer toward the keeper; if user pushes stick/arrows, also enable
+	# Dribble (fn 15) when not sprinting so the user retains 100% free manual movement away from the keeper!
+	var want_manual_move := (screen_v.length_squared() > 0.01)
+	for fn in range(4, 16):
+		var active := bool(_arena_kb_actions.get(fn, false)) or _is_phys_fn_pressed(fn)
+		if not active and fn == 14 and Input.is_physical_key_pressed(KEY_SHIFT):
+			active = true
+		if not active and not pads.is_empty() and fn < gp_funcs.size():
+			var btn_slot := int(gp_funcs[fn])
+			if btn_slot >= 0 and btn_slot < gp_buttons.size():
+				var code := int(gp_buttons[btn_slot])
+				for dev_v in pads:
+					if _is_gamepad_code_pressed(int(dev_v), code):
+						active = true
+						break
+		if ball_held:
+			if fn == 13:
+				active = true
+			elif fn == 15 and want_manual_move:
+				active = true
+			elif fn in [4, 5, 6, 7, 9, 10, 11]:
+				active = false
+		_arena_runtime.set_button(fn, active)
+
+
+func _is_arena_force_rush_pressed() -> bool:
+	if arena_force_rush_override or Input.is_physical_key_pressed(KEY_V) or Input.is_key_pressed(KEY_V):
+		return true
+	for dev_v in Input.get_connected_joypads():
+		if Input.is_joy_button_pressed(int(dev_v), JOY_BUTTON_RIGHT_STICK):
+			return true
+	return false
+
+
+func reset_arena_run(start_pos_lab: Vector3 = Vector3(0.0, -21.5, 0.0)) -> void:
+	if not _ensure_arena_runtime():
+		return
+	_release_arena_inputs()
+	var m_pos := _lab_pos_to_match(Vector3(start_pos_lab.x, start_pos_lab.y, 0.0))
+	# Place ball 0.65m in front of player toward the +X goal in Match space
+	_arena_runtime.debug_reset_solo_dribble(m_pos, Vector3(0.65, 0.0, BALL_RADIUS))
+	_arena_runtime.step_fixed(1)
+
+	var snap: Dictionary = _arena_runtime.get_snapshot()
+	var info: Dictionary = _arena_runtime.get_dribble_debug_info()
+	_arena_last_snap = snap
+	_prev_arena_snap = snap
+	_arena_cpp_pose = _arena_runtime.get_player_pose(_arena_human_id)
+	_prev_arena_cpp_pose = _arena_cpp_pose
+	var lt: Dictionary = info.get("last_touch", {})
+	_arena_last_touch_tick = int(lt.get("tick", -1))
+
+	arena_att_pos = _match_pos_to_lab(info.get("player_pos", m_pos))
+	arena_att_pos.z = 0.0
+	_prev_arena_att_pos = arena_att_pos
+	arena_att_vel = Vector3.ZERO
+	arena_has_ball = true
+	_arena_shot_active = false
+	_arena_contact_cooldown = 0.0
+	_arena_rush_grace_timer = 0.0
+	_arena_charge_ratio = 0.0
+	_arena_last_shot_speed = 0.0
+	arena_reset_timer = 0.0
+	ball_in_flight = false
+	ball_held = false
+	shot_resolved = false
+	_keeper_touched_shot = false
+	_last_contact = {}
+	_ball_preview_pts.clear()
+
+	ball_pos = _match_pos_to_lab(info.get("ball_pos_sim", m_pos + Vector3(0.65, 0.0, BALL_RADIUS)))
+	_prev_ball_pos = ball_pos
+	_prev_ball_rot = _ball_roll_rot
+	ball_vel = Vector3.ZERO
+	ball_spin_z = 0.0
+	var st := _Brain.compute_stance_target(ball_pos, false)
+	motor.reset_at(st["pos"], float(st["yaw"]))
+	_prev_keeper_pose = {}
+	_arena_cam_look_ready = false
+	shot_outcome_text = "Арена 1v1 (реальный C++ игрок): ←↑↓→ бег | E/Shift спринт | D удар (держи!) | Q+D парашютик | C+D кручёный"
+	if arena_cam_mode != 2:
+		_update_arena_camera(0.016, true, 1.0)
+
+
+func _step_arena_cpp_tick(dt: float) -> void:
+	if not _ensure_arena_runtime():
+		return
+	_arena_contact_cooldown = maxf(0.0, _arena_contact_cooldown - dt)
+	_arena_rush_grace_timer = maxf(0.0, _arena_rush_grace_timer - dt)
+
+	# Auto-reset ONLY on a scored GOAL or wide MISS behind the goal line (NEVER on saves/parries/catches!)
+	if arena_auto_reset and shot_resolved and not ball_held:
+		arena_reset_timer += dt
+		if arena_reset_timer >= 2.2:
+			reset_arena_run(Vector3(0.0, -21.5, 0.0))
+			return
+
+	var prev_ball := ball_pos
+	_prev_arena_snap = _arena_last_snap
+	_prev_arena_cpp_pose = _arena_cpp_pose
+	_prev_arena_att_pos = arena_att_pos
+	# Recompute exact 360-deg camera-relative Keyboard + Gamepad input EVERY tick as camera orbits!
+	_sync_arena_all_inputs()
+	# Step REAL C++ GameplayFootball engine by exactly 1 fixed tick (10 ms)!
+	_arena_runtime.step_fixed(1)
+
+	var snap: Dictionary = _arena_runtime.get_snapshot()
+	var info: Dictionary = _arena_runtime.get_dribble_debug_info()
+	_arena_last_snap = snap
+	_arena_cpp_pose = _arena_runtime.get_player_pose(_arena_human_id)
+	_arena_charge_ratio = float(snap.get("charge_ratio", 0.0))
+	_arena_cpp_anim = String(info.get("anim", ""))
+	_arena_cpp_func = int(info.get("function", 0))
+
+	arena_att_pos = _match_pos_to_lab(info.get("player_pos", Vector3.ZERO))
+	arena_att_pos.z = 0.0
+	arena_att_vel = _match_vec_to_lab(info.get("player_vel", Vector3.ZERO))
+
+	# After catching cleanly, once keeper stands up in HOLDING_BALL for ~0.55s, throw/roll the ball right back to our player!
+	if ball_held and motor.state == _Motor.State.HOLDING_BALL and motor.state_time >= 0.55:
+		var throw_tgt := arena_att_pos
+		if Vector2(throw_tgt.x - motor.pos.x, throw_tgt.y - motor.pos.y).length() < 6.0:
+			throw_tgt = Vector3(clampf(arena_att_pos.x, -8.0, 8.0), minf(motor.pos.y - 11.5, -13.5), 0.0)
+		var dist_t := Vector2(throw_tgt.x - motor.pos.x, throw_tgt.y - motor.pos.y).length()
+		motor.start_distribute(throw_tgt, dist_t > 16.5)
+		shot_outcome_text = "Вратарь бросает мяч игроку — игра продолжается!"
+
+	if ball_held:
+		if not _last_ik_out.is_empty():
+			var fk_h: Dictionary = _last_ik_out["fk"]
+			if motor.state == _Motor.State.DISTRIBUTE:
+				# Pin ball to right throwing hand during windup!
+				ball_pos = (fk_h["right_palm"] as Transform3D).origin
+			else:
+				var lp: Vector3 = (fk_h["left_palm"] as Transform3D).origin
+				var rp: Vector3 = (fk_h["right_palm"] as Transform3D).origin
+				ball_pos = (lp + rp) * 0.5
+			ball_pos.z = maxf(BALL_RADIUS, ball_pos.z)
+		ball_vel = Vector3.ZERO
+		ball_spin_z = 0.0
+		# Park C++ ball safely above the keeper while held so C++ trap/interfere never kicks it out of his gloves!
+		_arena_runtime.debug_set_ball(_lab_pos_to_match(Vector3(ball_pos.x, ball_pos.y, 4.2)), Vector3.ZERO)
+	else:
+		ball_pos = _match_pos_to_lab(info.get("ball_pos_sim", Vector3.ZERO))
+		ball_vel = _match_vec_to_lab(info.get("ball_vel", Vector3.ZERO))
+		ball_spin_z = float(info.get("ball_spin_z", 0.0))
+		var b_rot_m: Quaternion = snap.get("ball_rot", Quaternion.IDENTITY)
+		_ball_roll_rot = (MATCH_TO_LAB_ROT * b_rot_m).normalized()
+
+	# Detect real C++ ball strike (Shot / Chip / Curl / HighPass / LongPass / Header / fast touch toward goal!)
+	var lt: Dictionary = info.get("last_touch", {})
+	var lt_tick := int(lt.get("tick", -1))
+	if not ball_held and lt_tick != _arena_last_touch_tick and lt_tick > 0:
+		_arena_last_touch_tick = lt_tick
+		var lt_func := int(lt.get("function", 0))
+		var bspd := ball_vel.length()
+		var is_kick_func := lt_func in [4, 5, 6, 7, 8] # ShortPass, LongPass, HighPass, Header, Shot
+		if (is_kick_func and ball_vel.y > 1.8 and bspd > 4.5) or (ball_vel.y > 9.0 and bspd > 10.0):
+			_arena_shot_active = true
+			arena_has_ball = false
+			ball_in_flight = true
+			shot_resolved = false
+			_keeper_touched_shot = false
+			_stand_watch_recheck_t = 0.0
+			arena_reset_timer = 0.0
+			shot_counter += 1
+			_arena_last_shot_speed = bspd
+			var traj := _Brain.predict_ball(ball_pos, ball_vel, 2.4, ball_spin_z)
+			_ball_preview_pts.clear()
+			for i in range(0, traj.size(), 2):
+				_ball_preview_pts.append(traj[i]["pos"])
+			var kick_lbl := "Удар" if lt_func == 8 else ("Навес/Чип" if lt_func == 6 else "Удар")
+			shot_outcome_text = "%s C++! v=%.1f м/с | подкрутка %+.0f рад/с" % [kick_lbl, bspd, ball_spin_z]
+			if motor.can_commit_now():
+				_deferred_plan_pending = false
+				_plan_for_live_ball()
+			else:
+				_deferred_plan_pending = true
+				motor.urgent_recover = true
+		else:
+			# Dribble / control touch: player has live control again (including on rebounds & keeper throws!)
+			arena_has_ball = true
+			_arena_shot_active = false
+			ball_in_flight = false
+			shot_resolved = false
+
+	# Check whether player currently controls/dribbles the ball (close & not a live shot)
+	var d_att_ball := Vector2(arena_att_pos.x - ball_pos.x, arena_att_pos.y - ball_pos.y).length()
+	# Safety catch: if a slow curled ball is rolling/flying toward goal away from the striker without active shot flag, track it!
+	if not _arena_shot_active and not ball_held and not shot_resolved and _arena_contact_cooldown <= 0.0 and d_att_ball > 2.2 and ball_vel.y > 3.2 and ball_pos.y < GOAL_LINE_Y - 0.6:
+		_arena_shot_active = true
+		ball_in_flight = true
+		_stand_watch_recheck_t = 0.0
+		if motor.can_commit_now():
+			_plan_for_live_ball(true)
+	var is_dribbling := (not _arena_shot_active) and (not ball_held) and (d_att_ball < 3.6) and (_arena_rush_grace_timer <= 0.0)
+	arena_has_ball = is_dribbling
+
+	# 2. Step Keeper v2 Motor: 1v1 Rush-Out & Smother when dribbling, full SavePlan on real C++ shot!
+	var stance_t: Dictionary
+	if is_dribbling:
+		var force_rush := _is_arena_force_rush_pressed()
+		stance_t = _Brain.compute_1v1_stance_target(
+			motor.pos, ball_pos, arena_att_vel, arena_auto_rush, force_rush, gk_skill, arena_rush_dist
+		)
+		var d_kb := Vector2(motor.pos.x - ball_pos.x, motor.pos.y - ball_pos.y).length()
+		if d_kb <= 2.15 and motor.can_commit_now() and not shot_resolved and _arena_contact_cooldown <= 0.0:
+			var sm_plan := _Brain.plan_1v1_smother(motor.pos, motor.yaw, ball_pos, arena_att_vel, gk_skill)
+			if bool(sm_plan.get("valid", false)):
+				motor.commit_plan(sm_plan)
+				shot_outcome_text = "Вратарь пошёл в ноги (1 на 1)!"
+		elif int(motor.plan.get("archetype", 0)) == _Brain.Archetype.RUSH_SMOTHER:
+			motor.plan["intercept_pos"] = ball_pos
+	else:
+		stance_t = _Brain.compute_stance_target(ball_pos, false)
+
+	var raw_pose := motor.step(dt, stance_t, ball_pos, ball_vel, ball_spin_z)
+
+	# Release the ball straight to our footballer at the exact throw/roll frame!
+	if ball_held and motor.distribute_just_released:
+		ball_held = false
+		_arena_shot_active = false
+		shot_resolved = false
+		_keeper_touched_shot = false
+		_arena_contact_cooldown = 0.65
+		_arena_rush_grace_timer = 1.65
+		_ball_preview_pts.clear()
+		var to_att := Vector3(arena_att_pos.x - ball_pos.x, arena_att_pos.y - ball_pos.y, 0.0)
+		var d_throw := to_att.length()
+		var dir_t := (to_att / d_throw) if d_throw > 0.2 else Vector3(0.0, -1.0, 0.0)
+		var is_overhand := (motor.active_clip_id == "throw_overhand")
+		var release_pos := ball_pos + dir_t * 0.30
+		release_pos.z = clampf(release_pos.z, BALL_RADIUS, 1.95) if is_overhand else BALL_RADIUS + 0.05
+		var throw_vel: Vector3
+		if is_overhand:
+			var spd_h := clampf(d_throw * 0.72 + 4.5, 10.5, 16.5)
+			var t_flt := clampf(d_throw / maxf(8.0, spd_h), 0.55, 1.45)
+			var vz := clampf((0.5 * _Brain.GRAVITY * t_flt * t_flt - release_pos.z + 0.25) / t_flt, 2.2, 6.2)
+			throw_vel = Vector3(dir_t.x * spd_h, dir_t.y * spd_h, vz)
+		else:
+			var spd_r := clampf(sqrt(2.0 * _Brain.BALL_GROUND_FRICTION * maxf(4.0, d_throw + 1.5)) * 1.15, 7.5, 14.0)
+			throw_vel = Vector3(dir_t.x * spd_r, dir_t.y * spd_r, 0.15)
+		ball_pos = release_pos
+		ball_vel = throw_vel
+		_arena_runtime.debug_set_ball(_lab_pos_to_match(release_pos), _lab_vec_to_match(throw_vel))
+		shot_outcome_text = "Мяч введён в игру — принимай и атакуй!"
+
+	if _deferred_plan_pending:
+		if not _arena_shot_active or shot_resolved:
+			_deferred_plan_pending = false
+			motor.urgent_recover = false
+		elif motor.can_commit_now():
+			_deferred_plan_pending = false
+			motor.urgent_recover = false
+			_plan_for_live_ball()
+	elif _arena_shot_active and not shot_resolved and not ball_held:
+		_maybe_recheck_curving_stand_watch(dt)
+
+	# 3. Solve Full-Body IK
+	_last_ik_out = ik.solve(raw_pose, motor, ball_pos, ball_vel, ball_held and motor.state != _Motor.State.DISTRIBUTE)
+
+	# 4. Exact Post-IK Swept Capsule Contact -> writes save / smother / hold straight back into REAL C++ Ball!
+	if not ball_held and _arena_contact_cooldown <= 0.0 and motor.state != _Motor.State.DISTRIBUTE:
+		var d_kb_now := Vector2(motor.pos.x - ball_pos.x, motor.pos.y - ball_pos.y).length()
+		var check_now := _arena_shot_active or (motor.state in [_Motor.State.PUSH_OFF, _Motor.State.AIRBORNE, _Motor.State.LANDING_SKID]) or d_kb_now < 1.25
+		if check_now:
+			var v_in := ball_vel if _arena_shot_active else arena_att_vel
+			var contact := _Contact.check_and_resolve(prev_ball, ball_pos, v_in, _last_ik_out["fk"], _last_ik_out, gk_skill)
+			if bool(contact.get("hit", false)):
+				_last_contact = contact
+				_keeper_touched_shot = true
+				_arena_contact_cooldown = 0.28
+				if not _arena_shot_active:
+					shot_counter += 1
+				if bool(contact.get("caught", false)):
+					# Caught cleanly: DO NOT reset scene! Keeper gets up and throws the ball back to our player!
+					ball_held = true
+					ball_in_flight = false
+					_arena_shot_active = false
+					shot_resolved = false
+					arena_reset_timer = 0.0
+					motor.enter_holding_ball()
+					_arena_runtime.debug_set_ball(_lab_pos_to_match(ball_pos), Vector3.ZERO)
+					var lbl_c := "СЕЙВ 1v1: ЗАБРАЛ (сейчас кинет мяч!)" if is_dribbling else ("СЕЙВ: %s (сейчас кинет мяч!)" % String(contact["part_name"]))
+					_record_outcome(lbl_c)
+				else:
+					# Parried / blocked / smothered: DO NOT reset scene! Keep live rebound in play!
+					var new_v: Vector3 = contact["new_vel"]
+					var sep_p := ball_pos + new_v.normalized() * 0.22
+					sep_p.z = maxf(BALL_RADIUS, sep_p.z)
+					ball_pos = sep_p
+					ball_vel = new_v
+					_arena_runtime.debug_set_ball(_lab_pos_to_match(sep_p), _lab_vec_to_match(new_v))
+					if bool(contact.get("powered_through", false)) and new_v.y > 2.0:
+						shot_outcome_text = "КАСАНИЕ (%s)..." % String(contact["part_name"])
+					else:
+						_arena_shot_active = false
+						shot_resolved = false
+						arena_reset_timer = 0.0
+						_arena_rush_grace_timer = 0.55
+						var lbl_d := "СЕЙВ 1v1: ВЫБИЛ — игра продолжается!" if is_dribbling else ("СЕЙВ: %s — добивай!" % String(contact["part_name"]))
+						_record_outcome(lbl_d)
+
+	# 5. Goal / Miss detection on the REAL C++ ball crossing Y = GOAL_LINE_Y (Match X = +55.0)!
+	if not ball_held and not shot_resolved and prev_ball.y < GOAL_LINE_Y and ball_pos.y >= GOAL_LINE_Y:
+		if absf(ball_pos.x) <= GOAL_HALF_W and ball_pos.z <= GOAL_HEIGHT:
+			shot_resolved = true
+			_arena_shot_active = false
+			arena_reset_timer = 0.0
+			_record_outcome("ГОЛ (пробил перчатку!)" if _keeper_touched_shot else "ГОЛ!")
+		elif _arena_shot_active:
+			shot_resolved = true
+			_arena_shot_active = false
+			arena_reset_timer = 0.0
+			_record_outcome("СЕЙВ: перевёл мимо!" if _keeper_touched_shot else "МИМО СТВОРА")
+
+
+func _update_arena_camera(delta: float, snap: bool = false, alpha: float = 1.0) -> void:
+	if _camera == null:
+		return
+	if arena_cam_mode == 1 and not _arena_last_snap.is_empty():
+		# Exact 1:1 Broadcast Match Camera from the main game (sub-tick interpolated for zero jitter!)
+		var raw_pos_m: Vector3 = _arena_last_snap.get("camera_pos", Vector3.ZERO)
+		var raw_rot_m: Quaternion = _arena_last_snap.get("camera_rot", Quaternion.IDENTITY)
+		if not snap and not _prev_arena_snap.is_empty():
+			var prev_pos_m: Vector3 = _prev_arena_snap.get("camera_pos", raw_pos_m)
+			var prev_rot_m: Quaternion = _prev_arena_snap.get("camera_rot", raw_rot_m)
+			if prev_pos_m.distance_squared_to(raw_pos_m) < 4.0:
+				raw_pos_m = prev_pos_m.lerp(raw_pos_m, alpha)
+				raw_rot_m = prev_rot_m.slerp(raw_rot_m, alpha)
+		var lab_pos := _match_pos_to_lab(raw_pos_m)
+		var lab_rot := (MATCH_TO_LAB_ROT * raw_rot_m).normalized()
+		var w_pos := RAW_TO_WORLD * lab_pos
+		var w_basis := RAW_TO_WORLD * Basis(lab_rot)
+		_camera.global_transform = Transform3D(w_basis, w_pos)
+		_camera.fov = clampf(float(_arena_last_snap.get("camera_fov", 45.0)), 18.0, 85.0)
+		return
+	_camera.fov = 44.0
+	var render_att := arena_att_pos
+	if not snap and _prev_arena_att_pos.distance_squared_to(arena_att_pos) < 2.25:
+		render_att = _prev_arena_att_pos.lerp(arena_att_pos, alpha)
+	var goal_raw := Vector3(0.0, GOAL_LINE_Y, 1.05)
+	var from_goal := Vector2(render_att.x - goal_raw.x, render_att.y - goal_raw.y)
+	if from_goal.length_squared() < 1.0:
+		from_goal = Vector2(0.0, -1.0)
+	else:
+		from_goal = from_goal.normalized()
+	var back_2d := from_goal.rotated(arena_cam_yaw_offset)
+	var cam_z := 1.45 + arena_cam_dist * sin(arena_cam_pitch)
+	var cam_horiz := arena_cam_dist * cos(arena_cam_pitch)
+	var raw_cam_pos := Vector3(render_att.x + back_2d.x * cam_horiz, render_att.y + back_2d.y * cam_horiz, cam_z)
+	var raw_look := render_att.lerp(goal_raw, 0.36) + Vector3(0.0, 0.0, 0.90)
+	var w_pos := RAW_TO_WORLD * raw_cam_pos
+	var w_look := RAW_TO_WORLD * raw_look
+	if snap or not _arena_cam_look_ready:
+		_camera.global_position = w_pos
+		_arena_cam_look_w = w_look
+		_arena_cam_look_ready = true
+	else:
+		var dt_c := clampf(delta, 0.0, 0.05)
+		var k_pos := 1.0 - exp(-9.5 * dt_c)
+		var k_look := 1.0 - exp(-14.0 * dt_c)
+		_camera.global_position = _camera.global_position.lerp(w_pos, k_pos)
+		_arena_cam_look_w = _arena_cam_look_w.lerp(w_look, k_look)
+	_camera.look_at(_arena_cam_look_w, Vector3.UP)
+
+
+# ---------------------------------------------------------------------------
+# Rendering & 3D Debug Visualization
+# ---------------------------------------------------------------------------
+
+func _render_frame(alpha: float = 1.0) -> void:
+	if _last_ik_out.is_empty():
+		return
+	var pose: Dictionary = _last_ik_out["pose"]
+	if _skeleton != null:
+		var use_gk_interp := not _prev_keeper_pose.is_empty() and alpha < 0.999
+		if use_gk_interp and pose.has("player") and _prev_keeper_pose.has("player"):
+			var p0: Vector3 = _prev_keeper_pose["player"]["pos"]
+			var p1: Vector3 = pose["player"]["pos"]
+			if p0.distance_squared_to(p1) > 2.25:
+				use_gk_interp = false
+		for bone_name in GpfAnimClip.BONE_NAMES:
+			var idx: int = _bone_indices.get(bone_name, -1)
+			if idx < 0 or not pose.has(bone_name):
+				continue
+			var entry: Dictionary = pose[bone_name]
+			var b_pos: Vector3 = entry["pos"]
+			var b_rot: Quaternion = entry["rot"]
+			if use_gk_interp and _prev_keeper_pose.has(bone_name):
+				var prev_e: Dictionary = _prev_keeper_pose[bone_name]
+				b_pos = (prev_e["pos"] as Vector3).lerp(b_pos, alpha)
+				b_rot = (prev_e["rot"] as Quaternion).slerp(b_rot, alpha)
+			_skeleton.set_bone_pose_position(idx, b_pos)
+			_skeleton.set_bone_pose_rotation(idx, b_rot)
+		ik.apply_wrists_to_skeleton(_skeleton, _last_ik_out, ball_pos, ball_held)
+
+	if _ball_node != null:
+		var render_ball := ball_pos
+		var render_brot := _ball_roll_rot
+		if alpha < 0.999 and _prev_ball_pos.distance_squared_to(ball_pos) < 4.0:
+			render_ball = _prev_ball_pos.lerp(ball_pos, alpha)
+			render_brot = _prev_ball_rot.slerp(_ball_roll_rot, alpha)
+		_ball_node.position = render_ball
+		_ball_node.quaternion = render_brot
+	_update_dynamic_goal_net()
+
+	if mode_tab == 3 and _attacker_skeleton != null and not _arena_cpp_pose.is_empty():
+		var bones: Array = _arena_cpp_pose.get("bones", [])
+		var prev_bones: Array = _prev_arena_cpp_pose.get("bones", [])
+		var use_att_interp := (prev_bones.size() == bones.size()) and alpha < 0.999 and _prev_arena_att_pos.distance_squared_to(arena_att_pos) < 2.25
+		for bi in bones.size():
+			var bone: Dictionary = bones[bi]
+			var bname: String = String(bone.get("name", ""))
+			var aidx: int = _att_bone_indices.get(bname, -1)
+			if aidx < 0:
+				continue
+			var bpos: Vector3 = bone.get("pos", Vector3.ZERO)
+			var brot: Quaternion = bone.get("rot", Quaternion.IDENTITY)
+			if use_att_interp:
+				var pbone: Dictionary = prev_bones[bi]
+				if String(pbone.get("name", "")) == bname:
+					bpos = (pbone.get("pos", bpos) as Vector3).lerp(bpos, alpha)
+					brot = (pbone.get("rot", brot) as Quaternion).slerp(brot, alpha)
+			if bname == "player":
+				bpos = _match_pos_to_lab(bpos)
+				brot = (MATCH_TO_LAB_ROT * brot).normalized()
+			_attacker_skeleton.set_bone_pose_position(aidx, bpos)
+			_attacker_skeleton.set_bone_pose_rotation(aidx, brot)
+	if _attacker_ring != null and mode_tab == 3:
+		_attacker_ring.position = Vector3(arena_att_pos.x, arena_att_pos.y, 0.015)
+
+	if _debug_root != null:
+		_debug_root.visible = show_debug_3d
+	if show_debug_3d:
+		var fk: Dictionary = _last_ik_out["fk"]
+		_dot_l_palm.position = (fk["left_palm"] as Transform3D).origin
+		_dot_r_palm.position = (fk["right_palm"] as Transform3D).origin
+		_dot_l_boot.position = (fk["left_boot"] as Transform3D).origin
+		_dot_r_boot.position = (fk["right_boot"] as Transform3D).origin
+
+		var has_plan := not motor.plan.is_empty()
+		_dot_intercept.visible = has_plan
+		if has_plan:
+			_dot_intercept.position = motor.plan.get("intercept_pos", Vector3.ZERO)
+		var has_contact := bool(_last_contact.get("hit", false))
+		_dot_contact.visible = has_contact
+		if has_contact:
+			_dot_contact.position = _last_contact.get("hit_pos", Vector3.ZERO)
+
+		_ball_curve_mesh.clear_surfaces()
+		if _ball_preview_pts.size() >= 2:
+			_ball_curve_mesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP, _ball_curve_mat)
+			for p in _ball_preview_pts:
+				_ball_curve_mesh.surface_add_vertex(p)
+			_ball_curve_mesh.surface_end()
+
+		_parabola_mesh.clear_surfaces()
+		var par_pts := motor.get_parabola_points()
+		if par_pts.size() >= 2:
+			_parabola_mesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP, _parabola_mat)
+			for p in par_pts:
+				_parabola_mesh.surface_add_vertex(p)
+			_parabola_mesh.surface_end()
+
+
+func _apply_cam_preset(idx: int) -> void:
+	var p: Dictionary = CAM_PRESETS[clampi(idx, 0, CAM_PRESETS.size() - 1)]
+	_cam_pivot = p["pivot"]
+	_cam_yaw = float(p["yaw"])
+	_cam_pitch = float(p["pitch"])
+	_cam_dist = float(p["dist"])
+	_update_camera()
+
+
+func _update_camera() -> void:
+	if _camera == null:
+		return
+	var offset := Vector3(
+		sin(_cam_yaw) * cos(_cam_pitch),
+		sin(_cam_pitch),
+		-cos(_cam_yaw) * cos(_cam_pitch)
+	) * _cam_dist
+	_camera.global_position = _cam_pivot + offset
+	_camera.look_at(_cam_pivot, Vector3.UP)
+
+
+func _update_ui() -> void:
+	if _lbl_banner != null:
+		_lbl_banner.text = ("⏸ ПАУЗА (Space — продолжить) | " + shot_outcome_text) if paused else shot_outcome_text
+	if _lbl_open_stage != null:
+		if open_play_stage == OpenPlayStage.PLACE_BALL:
+			var d_g := Vector2(_open_play_ball_origin.x, _open_play_ball_origin.y - GOAL_LINE_Y).length()
+			_lbl_open_stage.text = "Этап 1/2: Выставление мяча (дист %.1fм, x=%+.1fм)\n←↑↓→ двигать (Shift быстрее) | ЛКМ по воротам — удар" % [d_g, _open_play_ball_origin.x]
+			_lbl_open_stage.add_theme_color_override("font_color", Color(0.55, 0.98, 0.65))
+		else:
+			_lbl_open_stage.text = "Этап 2/2: Удар!\n←↑↓→ переставить мяч | ЛКМ по воротам — удар ещё раз"
+			_lbl_open_stage.add_theme_color_override("font_color", Color(1.0, 0.86, 0.40))
+	if _lbl_arena_info != null and mode_tab == 3:
+		var d_goal_a := Vector2(arena_att_pos.x, GOAL_LINE_Y - arena_att_pos.y).length()
+		var d_gk_a := Vector2(arena_att_pos.x - motor.pos.x, arena_att_pos.y - motor.pos.y).length()
+		var rush_txt := "ВЫХОДИТ НА ТЕБЯ!" if motor.is_rushing_1v1 else ("В воротах (%.1fм от линии)" % (GOAL_LINE_Y - motor.pos.y))
+		var chg_txt := (" | Шкала: %.0f%%" % (_arena_charge_ratio * 100.0)) if _arena_charge_ratio > 0.01 else (" | Посл. удар: %.1f м/с" % _arena_last_shot_speed if _arena_last_shot_speed > 0.5 else "")
+		var pad_cnt := Input.get_connected_joypads().size()
+		var pad_txt := ("Геймпад: подключён" if pad_cnt > 0 else "Геймпад: не найден")
+		var in_txt := ("Ввод: (%+.1f, %+.1f)" % [_arena_last_screen_v.x, _arena_last_screen_v.y]) if _arena_last_screen_v.length_squared() > 0.01 else "Ввод: 0"
+		_lbl_arena_info.text = "C++ игрок | До ворот: %.1fм | До ГК: %.1fм%s\nВратарь: %s | %s | %s" % [d_goal_a, d_gk_a, chg_txt, rush_txt, pad_txt, in_txt]
+		_lbl_arena_info.add_theme_color_override("font_color", Color(1.0, 0.45, 0.35) if motor.is_rushing_1v1 else Color(0.55, 0.98, 0.65))
+
+	# Live C++ shot power charge bar anchored under the footballer's feet (just like main match!)
+	if _charge_bar_bg != null and _camera != null:
+		var show_bar := (mode_tab == 3 and _arena_charge_ratio > 0.01)
+		_charge_bar_bg.visible = show_bar
+		if show_bar:
+			var feet_w := RAW_TO_WORLD * Vector3(arena_att_pos.x, arena_att_pos.y, 0.05)
+			if not _camera.is_position_behind(feet_w):
+				var sp := _camera.unproject_position(feet_w)
+				_charge_bar_bg.position = Vector2(sp.x - 46.0, sp.y + 14.0)
+				var r_cl := clampf(_arena_charge_ratio, 0.0, 1.0)
+				_charge_bar_fill.size.x = 88.0 * r_cl
+				_charge_bar_fill.color = Color(0.22, 0.92, 0.36).lerp(Color(0.98, 0.78, 0.14), clampf(r_cl * 1.6, 0.0, 1.0)) if r_cl < 0.65 else Color(0.98, 0.78, 0.14).lerp(Color(0.98, 0.22, 0.18), (r_cl - 0.65) / 0.35)
+				_charge_bar_lbl.text = "%.0f%%" % (r_cl * 100.0)
+			else:
+				_charge_bar_bg.visible = false
+	if _lbl_telemetry != null:
+		var st_name: String = "Выход 1 на 1 (спринт)" if motor.is_rushing_1v1 else String(_Motor.STATE_NAMES.get(motor.state, "?"))
+		var arch_name: String = String(motor.plan.get("archetype_name", "—"))
+		var hspeed := Vector2(motor.vel.x, motor.vel.y).length()
+		var pelvis_z := 0.96
+		if not _last_ik_out.is_empty():
+			pelvis_z = ((_last_ik_out["fk"]["body"] as Transform3D).origin).z
+		var arm_w := float(_last_ik_out.get("arm_weight", 0.0))
+		var foot_str := "нет"
+		if bool(_last_ik_out.get("foot_active", false)):
+			foot_str = "%s (%.0f%%)" % [String(_last_ik_out.get("foot_side", "")), float(_last_ik_out.get("foot_weight", 0.0)) * 100.0]
+		var contact_str := String(_last_contact.get("part_name", "—"))
+		_lbl_telemetry.text = (
+			"Keeper v2  |  Темп: %.2fx  |  FPS: %d\n"
+			+ "FSM: %s  |  Архетип: %s\n"
+			+ "Клип: %s  (кадр %.0f, x%.2f)\n"
+			+ "Скорость ГК: %.1f м/с (пик %.1f)  |  Путь: %.2f м\n"
+			+ "Высота таза: %.2f м  |  Контакт: %s\n"
+			+ "IK: Руки %.0f%%  |  Нога: %s"
+		) % [
+			sim_time_scale, Engine.get_frames_per_second(),
+			st_name, arch_name,
+			motor.active_clip_id, motor.active_frame, motor.playback_rate,
+			hspeed, motor.peak_horiz_speed, motor.total_dive_dist,
+			pelvis_z, contact_str,
+			arm_w * 100.0, foot_str,
+		]
+	if _lbl_history != null:
+		_lbl_history.text = "Последние удары:\n" + ("\n".join(_shot_history) if not _shot_history.is_empty() else "  (кликни в ворота или выбери пресет)")
+
+
+# ---------------------------------------------------------------------------
+# 3D World Construction
+# ---------------------------------------------------------------------------
+
+func _build_environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.24, 0.45, 0.78)
+	sky_mat.sky_horizon_color = Color(0.68, 0.78, 0.88)
+	sky_mat.ground_horizon_color = Color(0.26, 0.36, 0.24)
+	sky.sky_material = sky_mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-42.0, -32.0, 0.0)
+	sun.light_energy = 1.35
+	sun.shadow_enabled = true
+	add_child(sun)
+
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-20.0, 145.0, 0.0)
+	fill.light_energy = 0.42
+	add_child(fill)
+
+	_camera = Camera3D.new()
+	_camera.fov = 44.0
+	_camera.near = 0.08
+	_camera.far = 260.0
+	add_child(_camera)
+
+	_stage = Node3D.new()
+	_stage.name = "StageRawGPF"
+	_stage.basis = RAW_TO_WORLD
+	add_child(_stage)
+
+
+func _build_pitch_and_goal() -> void:
+	# Grass pitch (generous size so zooming out to 65m still shows full grass)
+	var pitch := MeshInstance3D.new()
+	var pm := BoxMesh.new()
+	pm.size = Vector3(84.0, 74.0, 0.1)
+	pitch.mesh = pm
+	pitch.position = Vector3(0.0, -24.0, -0.05)
+	var pmat := StandardMaterial3D.new()
+	pmat.albedo_color = Color(0.18, 0.46, 0.20)
+	pmat.roughness = 0.92
+	pitch.material_override = pmat
+	_stage.add_child(pitch)
+
+	# White pitch markings (goal line, 6-yard box, 18-yard box, penalty spot)
+	var lmat := StandardMaterial3D.new()
+	lmat.albedo_color = Color(0.95, 0.96, 0.95)
+	lmat.roughness = 0.8
+	var add_line := func(a: Vector3, b: Vector3, w: float = 0.08) -> void:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		var length := (b - a).length()
+		bm.size = Vector3(length, w, 0.01)
+		mi.mesh = bm
+		mi.position = (a + b) * 0.5 + Vector3(0.0, 0.0, 0.006)
+		mi.rotation.z = atan2(b.y - a.y, b.x - a.x)
+		mi.material_override = lmat
+		_stage.add_child(mi)
+
+	add_line.call(Vector3(-34.0, GOAL_LINE_Y, 0.0), Vector3(34.0, GOAL_LINE_Y, 0.0), 0.10)
+	# 6-yard box
+	add_line.call(Vector3(-9.16, GOAL_LINE_Y, 0.0), Vector3(-9.16, GOAL_LINE_Y - 5.5, 0.0))
+	add_line.call(Vector3(9.16, GOAL_LINE_Y, 0.0), Vector3(9.16, GOAL_LINE_Y - 5.5, 0.0))
+	add_line.call(Vector3(-9.16, GOAL_LINE_Y - 5.5, 0.0), Vector3(9.16, GOAL_LINE_Y - 5.5, 0.0))
+	# 18-yard box
+	add_line.call(Vector3(-20.16, GOAL_LINE_Y, 0.0), Vector3(-20.16, GOAL_LINE_Y - 16.5, 0.0))
+	add_line.call(Vector3(20.16, GOAL_LINE_Y, 0.0), Vector3(20.16, GOAL_LINE_Y - 16.5, 0.0))
+	add_line.call(Vector3(-20.16, GOAL_LINE_Y - 16.5, 0.0), Vector3(20.16, GOAL_LINE_Y - 16.5, 0.0))
+	# Penalty spot (11m from goal line)
+	var spot := MeshInstance3D.new()
+	var sm := CylinderMesh.new()
+	sm.top_radius = 0.14
+	sm.bottom_radius = 0.14
+	sm.height = 0.012
+	spot.mesh = sm
+	spot.rotation.x = PI * 0.5
+	spot.position = Vector3(0.0, GOAL_LINE_Y - 11.0, 0.006)
+	spot.material_override = lmat
+	_stage.add_child(spot)
+
+	# Goal frame (posts & crossbar)
+	var gmat := StandardMaterial3D.new()
+	gmat.albedo_color = Color(0.97, 0.97, 0.98)
+	gmat.roughness = 0.25
+	gmat.metallic = 0.1
+	for sx in [-1.0, 1.0]:
+		var post := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.06
+		cm.bottom_radius = 0.06
+		cm.height = GOAL_HEIGHT
+		post.mesh = cm
+		post.rotation.x = PI * 0.5
+		post.position = Vector3(float(sx) * GOAL_HALF_W, GOAL_LINE_Y, GOAL_HEIGHT * 0.5)
+		post.material_override = gmat
+		_stage.add_child(post)
+
+	var bar := MeshInstance3D.new()
+	var bcm := CylinderMesh.new()
+	bcm.top_radius = 0.06
+	bcm.bottom_radius = 0.06
+	bcm.height = GOAL_HALF_W * 2.0 + 0.12
+	bar.mesh = bcm
+	bar.rotation.z = PI * 0.5
+	bar.position = Vector3(0.0, GOAL_LINE_Y, GOAL_HEIGHT)
+	bar.material_override = gmat
+	_stage.add_child(bar)
+
+	# Semi-transparent goal net box (back + roof + sides)
+	var nmat := StandardMaterial3D.new()
+	nmat.albedo_color = Color(0.92, 0.95, 0.98, 0.22)
+	nmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	nmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var add_net := func(sz: Vector3, pos_v: Vector3) -> void:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = sz
+		mi.mesh = bm
+		mi.position = pos_v
+		mi.material_override = nmat
+		_stage.add_child(mi)
+		_static_net_nodes.append(mi)
+	add_net.call(Vector3(GOAL_HALF_W * 2.0, 0.03, GOAL_HEIGHT), Vector3(0.0, GOAL_LINE_Y + GOAL_DEPTH, GOAL_HEIGHT * 0.5))
+	add_net.call(Vector3(GOAL_HALF_W * 2.0, GOAL_DEPTH, 0.03), Vector3(0.0, GOAL_LINE_Y + GOAL_DEPTH * 0.5, GOAL_HEIGHT))
+	add_net.call(Vector3(0.03, GOAL_DEPTH, GOAL_HEIGHT), Vector3(-GOAL_HALF_W, GOAL_LINE_Y + GOAL_DEPTH * 0.5, GOAL_HEIGHT * 0.5))
+	add_net.call(Vector3(0.03, GOAL_DEPTH, GOAL_HEIGHT), Vector3(GOAL_HALF_W, GOAL_LINE_Y + GOAL_DEPTH * 0.5, GOAL_HEIGHT * 0.5))
+
+
+func _build_keeper_rig() -> void:
+	var packed := load(BODY_SCENE) as PackedScene
+	if packed == null:
+		push_error("KeeperV2Lab: could not load " + BODY_SCENE)
+		return
+	_body_root = packed.instantiate() as Node3D
+	_body_root.name = "GoalkeeperV2"
+	_stage.add_child(_body_root)
+
+	var found := _body_root.find_children("*", "Skeleton3D", true, false)
+	if not found.is_empty():
+		_skeleton = found[0] as Skeleton3D
+		for i in _skeleton.get_bone_count():
+			_bone_indices[_skeleton.get_bone_name(i)] = i
+
+	var kit_tex := load(GOALIE_KIT) as Texture2D
+	var skin_tex := load(SKIN_TEX) as Texture2D
+	var hair_tex := load(HAIR_TEX) as Texture2D
+	var skin_mat: StandardMaterial3D = null
+	for node in _body_root.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var nname := String(mi.name)
+		if nname.begins_with("part_hair_"):
+			mi.visible = (nname == "part_hair_short01")
+			if not mi.visible:
+				continue
+		for surf in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(surf)
+			if src == null:
+				continue
+			var dup := src.duplicate() as StandardMaterial3D
+			if dup == null:
+				continue
+			match src.resource_name:
+				"gpf_kit":
+					if kit_tex != null: dup.albedo_texture = kit_tex
+					mi.set_surface_override_material(surf, dup)
+				"gpf_skin", "gpf_arm", "gpf_knee":
+					if skin_tex != null: dup.albedo_texture = skin_tex
+					mi.set_surface_override_material(surf, dup)
+					if src.resource_name == "gpf_skin" or skin_mat == null:
+						skin_mat = dup
+				"gpf_hair":
+					if hair_tex != null: dup.albedo_texture = hair_tex
+					dup.cull_mode = BaseMaterial3D.CULL_DISABLED
+					mi.set_surface_override_material(surf, dup)
+	if _skeleton != null:
+		_Hands.attach_to_skeleton(_skeleton, true, skin_mat)
+
+
+func _build_attacker_rig() -> void:
+	var packed := load(BODY_SCENE) as PackedScene
+	if packed == null:
+		return
+	_attacker_root = packed.instantiate() as Node3D
+	_attacker_root.name = "ArenaAttacker"
+	_stage.add_child(_attacker_root)
+
+	var found := _attacker_root.find_children("*", "Skeleton3D", true, false)
+	if not found.is_empty():
+		_attacker_skeleton = found[0] as Skeleton3D
+		for i in _attacker_skeleton.get_bone_count():
+			_att_bone_indices[_attacker_skeleton.get_bone_name(i)] = i
+
+	var kit_tex := load(OUTFIELD_KIT) as Texture2D
+	var skin_tex := load(SKIN_OUTFIELD_TEX) as Texture2D
+	var hair_tex := load(HAIR_TEX) as Texture2D
+	var skin_mat: StandardMaterial3D = null
+	for node in _attacker_root.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var nname := String(mi.name)
+		if nname.begins_with("part_hair_"):
+			mi.visible = (nname == "part_hair_short01")
+			if not mi.visible:
+				continue
+		for surf in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(surf)
+			if src == null:
+				continue
+			var dup := src.duplicate() as StandardMaterial3D
+			if dup == null:
+				continue
+			match src.resource_name:
+				"gpf_kit":
+					if kit_tex != null: dup.albedo_texture = kit_tex
+					dup.albedo_color = Color(0.92, 0.22, 0.24)
+					mi.set_surface_override_material(surf, dup)
+				"gpf_skin", "gpf_arm", "gpf_knee":
+					if skin_tex != null: dup.albedo_texture = skin_tex
+					mi.set_surface_override_material(surf, dup)
+					if src.resource_name == "gpf_skin" or skin_mat == null:
+						skin_mat = dup
+				"gpf_hair":
+					if hair_tex != null: dup.albedo_texture = hair_tex
+					dup.cull_mode = BaseMaterial3D.CULL_DISABLED
+					mi.set_surface_override_material(surf, dup)
+	if _attacker_skeleton != null:
+		_Hands.attach_to_skeleton(_attacker_skeleton, false, skin_mat)
+
+
+func _build_ball_and_debug() -> void:
+	var ball_scene := load(BALL_SCENE) as PackedScene
+	if ball_scene != null:
+		_ball_node = ball_scene.instantiate() as Node3D
+		var tex := load(BALL_TEXTURE) as Texture2D
+		if tex != null:
+			var bmat := StandardMaterial3D.new()
+			bmat.albedo_texture = tex
+			bmat.roughness = 0.35
+			for node in _ball_node.find_children("*", "MeshInstance3D", true, false):
+				(node as MeshInstance3D).material_override = bmat
+		_stage.add_child(_ball_node)
+	else:
+		var sp_mi := MeshInstance3D.new()
+		var sp := SphereMesh.new()
+		sp.radius = BALL_RADIUS
+		sp.height = BALL_RADIUS * 2.0
+		sp_mi.mesh = sp
+		_ball_node = sp_mi
+		_stage.add_child(_ball_node)
+
+	_debug_root = Node3D.new()
+	_debug_root.name = "Debug3D"
+	_stage.add_child(_debug_root)
+
+	_ball_curve_mesh = ImmediateMesh.new()
+	_ball_curve_mat = StandardMaterial3D.new()
+	_ball_curve_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ball_curve_mat.albedo_color = Color(1.0, 0.85, 0.15)
+	var bci := MeshInstance3D.new()
+	bci.mesh = _ball_curve_mesh
+	_debug_root.add_child(bci)
+
+	_parabola_mesh = ImmediateMesh.new()
+	_parabola_mat = StandardMaterial3D.new()
+	_parabola_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_parabola_mat.albedo_color = Color(0.15, 0.92, 1.0)
+	var pi := MeshInstance3D.new()
+	pi.mesh = _parabola_mesh
+	_debug_root.add_child(pi)
+
+	_dot_intercept = _make_dot(0.09, Color(1.0, 0.85, 0.15))
+	_dot_contact = _make_dot(0.11, Color(1.0, 0.22, 0.22))
+	_dot_l_palm = _make_dot(0.055, Color(0.2, 1.0, 0.35))
+	_dot_r_palm = _make_dot(0.055, Color(0.2, 1.0, 0.35))
+	_dot_l_boot = _make_dot(0.055, Color(0.35, 0.65, 1.0))
+	_dot_r_boot = _make_dot(0.055, Color(0.35, 0.65, 1.0))
+
+
+func _make_dot(radius: float, col: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sp := SphereMesh.new()
+	sp.radius = radius
+	sp.height = radius * 2.0
+	mi.mesh = sp
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = col
+	m.no_depth_test = true
+	mi.material_override = m
+	_debug_root.add_child(mi)
+	return mi
+
+
+# ---------------------------------------------------------------------------
+# Russian UI
+# ---------------------------------------------------------------------------
+
+func _panel_style() -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color(0.06, 0.08, 0.12, 0.86)
+	s.border_color = Color(0.26, 0.38, 0.50, 0.75)
+	s.set_border_width_all(1)
+	s.set_corner_radius_all(6)
+	s.set_content_margin_all(9)
+	return s
+
+
+func _btn(txt: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = txt
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(cb)
+	return b
+
+
+func _chk(txt: String, init_val: bool, cb: Callable) -> CheckBox:
+	var c := CheckBox.new()
+	c.text = txt
+	c.button_pressed = init_val
+	c.focus_mode = Control.FOCUS_NONE
+	c.toggled.connect(cb)
+	return c
+
+
+func _build_ui() -> void:
+	_ui_layer = CanvasLayer.new()
+	_ui_layer.layer = 5
+	add_child(_ui_layer)
+
+	# Top-center banner
+	var top := PanelContainer.new()
+	top.add_theme_stylebox_override("panel", _panel_style())
+	top.anchor_left = 0.5
+	top.anchor_right = 0.5
+	top.offset_left = -250
+	top.offset_right = 250
+	top.offset_top = 10
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui_layer.add_child(top)
+	_lbl_banner = Label.new()
+	_lbl_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_banner.add_theme_font_size_override("font_size", 15)
+	_lbl_banner.add_theme_color_override("font_color", Color(0.98, 0.90, 0.35))
+	top.add_child(_lbl_banner)
+
+	# Floating open-play shot charge bar anchored under the real C++ player's feet
+	_charge_bar_bg = ColorRect.new()
+	_charge_bar_bg.size = Vector2(92.0, 14.0)
+	_charge_bar_bg.color = Color(0.05, 0.07, 0.10, 0.85)
+	_charge_bar_bg.visible = false
+	_charge_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui_layer.add_child(_charge_bar_bg)
+	_charge_bar_fill = ColorRect.new()
+	_charge_bar_fill.position = Vector2(2.0, 2.0)
+	_charge_bar_fill.size = Vector2(0.0, 10.0)
+	_charge_bar_fill.color = Color(0.25, 0.92, 0.35)
+	_charge_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_charge_bar_bg.add_child(_charge_bar_fill)
+	_charge_bar_lbl = Label.new()
+	_charge_bar_lbl.position = Vector2(0.0, -16.0)
+	_charge_bar_lbl.size = Vector2(92.0, 16.0)
+	_charge_bar_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_charge_bar_lbl.add_theme_font_size_override("font_size", 11)
+	_charge_bar_lbl.add_theme_color_override("font_color", Color(1.0, 0.95, 0.65))
+	_charge_bar_bg.add_child(_charge_bar_lbl)
+
+	# Left scrollable control panel
+	var left := PanelContainer.new()
+	left.add_theme_stylebox_override("panel", _panel_style())
+	left.anchor_bottom = 1.0
+	left.offset_left = 12
+	left.offset_top = 12
+	left.offset_right = 384
+	left.offset_bottom = -12
+	_ui_layer.add_child(left)
+
+	var scroll := ScrollContainer.new()
+	scroll.focus_mode = Control.FOCUS_NONE
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_child(scroll)
+
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 4)
+	scroll.add_child(v)
+
+	var hdr := Label.new()
+	hdr.text = "KEEPER V2 — ПЕСОЧНИЦА ВРАТАРЯ"
+	hdr.add_theme_font_size_override("font_size", 14)
+	hdr.add_theme_color_override("font_color", Color(0.45, 0.92, 1.0))
+	v.add_child(hdr)
+
+	var hint := Label.new()
+	hint.text = "Арена (C++ игрок): ←↑↓→/Геймпад | E/Shift спринт | D удар (держи!) | Q+D чип | C+D кручёный | V выход ГК"
+	hint.add_theme_font_size_override("font_size", 10)
+	hint.add_theme_color_override("font_color", Color(0.75, 0.82, 0.88))
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(hint)
+
+	# Scenario Tabs
+	var row_tabs := HBoxContainer.new()
+	var tab_names: Array[String] = ["Пенальти", "С игры", "Навесы", "Арена 1v1"]
+	for i in 4:
+		var tid: int = i
+		var b := _btn(tab_names[tid], func() -> void: _select_mode_tab(tid))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_tab_buttons.append(b)
+		row_tabs.add_child(b)
+	v.add_child(row_tabs)
+
+	# Tab 0: Penalties
+	var t0 := VBoxContainer.new()
+	t0.add_theme_constant_override("separation", 3)
+	var r_p1 := HBoxContainer.new()
+	r_p1.add_child(_btn("Низ-Л", func() -> void: fire_penalty_zone_target(2.85, 0.25, "Пенальти Низ-Л")))
+	r_p1.add_child(_btn("Сред-Л", func() -> void: fire_penalty_zone_target(2.65, 1.10, "Пенальти Сред-Л")))
+	r_p1.add_child(_btn("Верх-Л", func() -> void: fire_penalty_zone_target(2.55, 2.02, "Пенальти Верх-Л")))
+	t0.add_child(r_p1)
+
+	var r_p2 := HBoxContainer.new()
+	r_p2.add_child(_btn("Низ-П", func() -> void: fire_penalty_zone_target(-2.85, 0.25, "Пенальти Низ-П")))
+	r_p2.add_child(_btn("Сред-П", func() -> void: fire_penalty_zone_target(-2.65, 1.10, "Пенальти Сред-П")))
+	r_p2.add_child(_btn("Верх-П", func() -> void: fire_penalty_zone_target(-2.55, 2.02, "Пенальти Верх-П")))
+	t0.add_child(r_p2)
+
+	var r_p3 := HBoxContainer.new()
+	r_p3.add_child(_btn("Центр-низ", func() -> void: fire_penalty_zone_target(0.15, 0.25, "Центр низом")))
+	r_p3.add_child(_btn("Центр-верх", func() -> void: fire_penalty_zone_target(-0.10, 1.55, "Центр верхом")))
+	r_p3.add_child(_btn("Случайный", fire_random_penalty))
+	t0.add_child(r_p3)
+
+	_chk_auto = _chk("Авто-серия пенальти", _auto_series, func(on: bool) -> void:
+		_auto_series = on
+		_auto_cooldown = 0.3
+	)
+	t0.add_child(_chk_auto)
+
+	_lbl_pen_zone = Label.new()
+	_lbl_pen_zone.text = "Решение ГК на пенальти: " + ZONE_LABELS[penalty_zone_mode]
+	_lbl_pen_zone.add_theme_font_size_override("font_size", 11)
+	t0.add_child(_lbl_pen_zone)
+
+	var r_pz1 := HBoxContainer.new()
+	for z_id in [-2, -1, 6]:
+		var zid: int = z_id
+		r_pz1.add_child(_btn(ZONE_LABELS[zid], func() -> void:
+			penalty_zone_mode = zid
+			_lbl_pen_zone.text = "Решение ГК на пенальти: " + ZONE_LABELS[penalty_zone_mode]
+		))
+	t0.add_child(r_pz1)
+
+	var r_pz2 := HBoxContainer.new()
+	for z_id in [0, 1, 2, 3, 4, 5]:
+		var zid: int = z_id
+		r_pz2.add_child(_btn(ZONE_LABELS[zid], func() -> void:
+			penalty_zone_mode = zid
+			_lbl_pen_zone.text = "Решение ГК на пенальти: " + ZONE_LABELS[penalty_zone_mode]
+		))
+	t0.add_child(r_pz2)
+	v.add_child(t0)
+	_tab_containers.append(t0)
+
+	# Tab 1: Open-Play Shots (2-stage interactive placement + shooting + presets)
+	var t1 := VBoxContainer.new()
+	t1.add_theme_constant_override("separation", 3)
+	_lbl_open_stage = Label.new()
+	_lbl_open_stage.add_theme_font_size_override("font_size", 11)
+	_lbl_open_stage.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	t1.add_child(_lbl_open_stage)
+	t1.add_child(_btn("Этап 1: Выставить мяч (←↑↓→)", func() -> void: enter_open_play_place_stage(false)))
+	t1.add_child(HSeparator.new())
+	t1.add_child(_btn("Дальний в девятку (20м)", func() -> void:
+		fire_shot_to_target(Vector3(-2.5, -19.5, BALL_RADIUS), Vector3(2.95, GOAL_LINE_Y, 2.08), 29.0, "Дальний в девятку")
+	))
+	t1.add_child(_btn("В упор низом под ногу (7м — сейв ногой)", func() -> void:
+		fire_shot_to_target(Vector3(0.4, -6.8, BALL_RADIUS), Vector3(0.88, GOAL_LINE_Y, 0.22), 23.0, "В упор под ногу")
+	))
+	t1.add_child(_btn("С фланга слева → ближний (с приставным шагом)", func() -> void:
+		fire_shot_to_target(Vector3(9.5, -11.5, BALL_RADIUS), Vector3(2.55, GOAL_LINE_Y, 0.95), 25.0, "Фланг → ближний", 0.75)
+	))
+	t1.add_child(_btn("С фланга справа → дальний угол (с шагом)", func() -> void:
+		fire_shot_to_target(Vector3(-9.5, -13.0, BALL_RADIUS), Vector3(2.85, GOAL_LINE_Y, 1.35), 27.0, "Фланг → дальний", 0.75)
+	))
+	t1.add_child(_btn("Компактный завал (11м, ближний низ)", func() -> void:
+		fire_shot_to_target(Vector3(0.0, -10.5, BALL_RADIUS), Vector3(-1.25, GOAL_LINE_Y, 0.35), 24.0, "Компактный завал")
+	))
+	t1.add_child(_btn("Парашютик издалека (19м — отход спиной + ловля)", func() -> void:
+		fire_shot_to_target(Vector3(0.0, -18.5, BALL_RADIUS), Vector3(0.35, GOAL_LINE_Y, 2.15), 16.0, "Парашютик (19м)", 0.0, 0.0, 4.4)
+	))
+	t1.add_child(_btn("Парашютик с 12м за шиворот (чип в угол)", func() -> void:
+		fire_shot_to_target(Vector3(1.8, -11.5, BALL_RADIUS), Vector3(-2.55, GOAL_LINE_Y, 2.24), 15.0, "Чип за шиворот (12м)", 0.0, 0.0, 3.65)
+	))
+	t1.add_child(_btn("Кручёный в дальнюю девятку (20м, +52 рад/с)", func() -> void:
+		fire_shot_to_target(Vector3(7.5, -18.5, BALL_RADIUS), Vector3(-3.15, GOAL_LINE_Y, 2.12), 29.0, "Кручёный → девятка", 0.0, 52.0, 0.0)
+	))
+	t1.add_child(_btn("Кручёный внешней стороной (19м, -48 рад/с)", func() -> void:
+		fire_shot_to_target(Vector3(-6.5, -17.5, BALL_RADIUS), Vector3(3.10, GOAL_LINE_Y, 1.98), 29.5, "Кручёный шведкой", 0.0, -48.0, 0.0)
+	))
+	t1.add_child(_chk("ЛКМ бьёт парашютиком (чип под перекладину)", shot_lob_mode, func(on: bool) -> void: shot_lob_mode = on))
+	_chk_orbit_demo = _chk("Двигать мяч (тест приставного шага)", _orbit_ball_demo, func(on: bool) -> void:
+		_orbit_ball_demo = on
+	)
+	t1.add_child(_chk_orbit_demo)
+	v.add_child(t1)
+	_tab_containers.append(t1)
+
+	# Tab 2: Crosses
+	var t2 := VBoxContainer.new()
+	t2.add_theme_constant_override("separation", 3)
+	t2.add_child(_btn("Навес справа в центр вратарской (выход)", func() -> void:
+		fire_cross(Vector3(-14.0, -7.5, BALL_RADIUS), Vector3(0.4, GOAL_LINE_Y - 3.8, 2.05), 4.2, "Навес (выход)")
+	))
+	t2.add_child(_btn("Навес слева на ближнюю (выход)", func() -> void:
+		fire_cross(Vector3(13.0, -6.0, BALL_RADIUS), Vector3(1.8, GOAL_LINE_Y - 3.2, 2.10), 3.8, "Навес ближняя")
+	))
+	t2.add_child(_btn("Дальний высокий навес (остаётся на линии)", func() -> void:
+		fire_cross(Vector3(-16.0, -11.0, BALL_RADIUS), Vector3(3.5, GOAL_LINE_Y - 10.5, 2.10), 5.6, "Дальний навес")
+	))
+	v.add_child(t2)
+	_tab_containers.append(t2)
+
+	# Tab 3: FIFA-style Arena 1v1 (REAL C++ GameplayFootball player + ball vs Keeper v2!)
+	var t3 := VBoxContainer.new()
+	t3.add_theme_constant_override("separation", 4)
+	_lbl_arena_info = Label.new()
+	_lbl_arena_info.add_theme_font_size_override("font_size", 12)
+	t3.add_child(_lbl_arena_info)
+
+	var a_help := Label.new()
+	a_help.text = (
+		"Реальный игрок и физика из основной игры (C++):\n"
+		+ "• ←↑↓→ или левый стик геймпада — бег и дриблинг\n"
+		+ "• E / Shift (R1) — спринт | C (L2) — плотный дриблинг\n"
+		+ "• D (X/□) удерживать — УДАР со шкалой силы!\n"
+		+ "• Q + D (L1 + удар) — ПАРАШЮТИК (чип)!\n"
+		+ "• C + D (L2/R2 + удар) — КРУЧЁНЫЙ удар!\n"
+		+ "• A (B/○) — навес | S (A/×) — пас | V — выход ГК | R — сброс"
+	)
+	a_help.add_theme_font_size_override("font_size", 11)
+	a_help.add_theme_color_override("font_color", Color(0.84, 0.90, 0.96))
+	a_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	t3.add_child(a_help)
+
+	var r_a_starts := HBoxContainer.new()
+	r_a_starts.add_child(_btn("Центр 21м", func() -> void: reset_arena_run(Vector3(0.0, -21.5, 0.0))))
+	r_a_starts.add_child(_btn("Выход 15м", func() -> void: reset_arena_run(Vector3(0.5, -15.0, 0.0))))
+	r_a_starts.add_child(_btn("Фланг Л", func() -> void: reset_arena_run(Vector3(-11.0, -17.5, 0.0))))
+	r_a_starts.add_child(_btn("Фланг П", func() -> void: reset_arena_run(Vector3(11.0, -17.5, 0.0))))
+	t3.add_child(r_a_starts)
+
+	var r_a_cams := HBoxContainer.new()
+	r_a_cams.add_child(_btn("5: Камера Арены (за спиной)", func() -> void: _set_arena_cam_mode(0)))
+	r_a_cams.add_child(_btn("6: Камера матча (сбоку)", func() -> void: _set_arena_cam_mode(1)))
+	t3.add_child(r_a_cams)
+
+	t3.add_child(_chk("Авто-выход вратаря 1 на 1 при сближении", arena_auto_rush, func(on: bool) -> void: arena_auto_rush = on))
+	_lbl_rush_dist = Label.new()
+	_lbl_rush_dist.text = "Дистанция авто-выхода вратаря = %.1f м" % arena_rush_dist
+	_lbl_rush_dist.add_theme_font_size_override("font_size", 11)
+	t3.add_child(_lbl_rush_dist)
+	var sld_rd := HSlider.new()
+	sld_rd.min_value = 6.0; sld_rd.max_value = 22.0; sld_rd.step = 0.5; sld_rd.value = arena_rush_dist
+	sld_rd.focus_mode = Control.FOCUS_NONE
+	sld_rd.value_changed.connect(func(val: float) -> void:
+		arena_rush_dist = val
+		_lbl_rush_dist.text = "Дистанция авто-выхода вратаря = %.1f м" % val
+	)
+	t3.add_child(sld_rd)
+
+	_chk_arena_cam = _chk("Камера Арены за спиной игрока (стрелки вперёд=ворота)", arena_cam_mode == 0, func(on: bool) -> void:
+		_set_arena_cam_mode(0 if on else 1)
+	)
+	t3.add_child(_chk_arena_cam)
+	t3.add_child(_chk("Авто-сброс после гола/промаха (сейвы продолжают игру!)", arena_auto_reset, func(on: bool) -> void: arena_auto_reset = on))
+	v.add_child(t3)
+	_tab_containers.append(t3)
+
+	v.add_child(HSeparator.new())
+
+	# Playback & Camera
+	var row_pb := HBoxContainer.new()
+	row_pb.add_child(_btn("Повтор (R)", _repeat_last_shot))
+	row_pb.add_child(_btn("В центр (C)", _reset_for_mode))
+	_btn_pause = _btn("Пауза", _toggle_pause)
+	row_pb.add_child(_btn_pause)
+	row_pb.add_child(_btn("+10мс", func() -> void:
+		if not paused: _toggle_pause()
+		step_sim(SIM_DT)
+	))
+	v.add_child(row_pb)
+
+	var row_sp := HBoxContainer.new()
+	var lb_t := Label.new()
+	lb_t.text = "Темп:"
+	row_sp.add_child(lb_t)
+	for s in [1.0, 0.5, 0.25, 0.1]:
+		var sv: float = s
+		row_sp.add_child(_btn(str(sv) + "x", func() -> void: sim_time_scale = sv))
+	v.add_child(row_sp)
+
+	var row_cam := HBoxContainer.new()
+	for i in CAM_PRESETS.size():
+		var ci: int = i
+		row_cam.add_child(_btn("%d:%s" % [ci + 1, CAM_PRESETS[ci]["name"]], func() -> void:
+			arena_cam_mode = 2
+			arena_cam_follow = false
+			if _chk_arena_cam != null: _chk_arena_cam.button_pressed = false
+			_apply_cam_preset(ci)
+		))
+	row_cam.add_child(_btn("5:Арена", func() -> void:
+		if mode_tab == 3:
+			_set_arena_cam_mode(0)
+	))
+	row_cam.add_child(_btn("6:Матч", func() -> void:
+		if mode_tab == 3:
+			_set_arena_cam_mode(1)
+	))
+	v.add_child(row_cam)
+
+	v.add_child(HSeparator.new())
+
+	# Physics & IK Sliders / Switches
+	_lbl_skill = Label.new()
+	_lbl_skill.text = "Навык вратаря = %.2f" % gk_skill
+	_lbl_skill.add_theme_font_size_override("font_size", 11)
+	v.add_child(_lbl_skill)
+	var sld_sk := HSlider.new()
+	sld_sk.min_value = 0.20; sld_sk.max_value = 1.0; sld_sk.step = 0.05; sld_sk.value = gk_skill
+	sld_sk.focus_mode = Control.FOCUS_NONE
+	sld_sk.value_changed.connect(func(val: float) -> void:
+		gk_skill = val
+		_lbl_skill.text = "Навык вратаря = %.2f" % gk_skill
+	)
+	v.add_child(sld_sk)
+
+	_lbl_speed = Label.new()
+	_lbl_speed.text = "Скорость удара = %.1f м/с" % shot_speed_mps
+	_lbl_speed.add_theme_font_size_override("font_size", 11)
+	v.add_child(_lbl_speed)
+	var sld_sp := HSlider.new()
+	sld_sp.min_value = 14.0; sld_sp.max_value = 34.0; sld_sp.step = 0.5; sld_sp.value = shot_speed_mps
+	sld_sp.focus_mode = Control.FOCUS_NONE
+	sld_sp.value_changed.connect(func(val: float) -> void:
+		shot_speed_mps = val
+		_lbl_speed.text = "Скорость удара = %.1f м/с" % shot_speed_mps
+	)
+	v.add_child(sld_sp)
+
+	_lbl_curl = Label.new()
+	_lbl_curl.text = "Подкрутка Магнуса = %+.0f рад/с (0 = прямой)" % shot_curl_rad_s
+	_lbl_curl.add_theme_font_size_override("font_size", 11)
+	v.add_child(_lbl_curl)
+	var sld_curl := HSlider.new()
+	sld_curl.min_value = -60.0; sld_curl.max_value = 60.0; sld_curl.step = 2.0; sld_curl.value = shot_curl_rad_s
+	sld_curl.focus_mode = Control.FOCUS_NONE
+	sld_curl.value_changed.connect(func(val: float) -> void:
+		shot_curl_rad_s = val
+		_lbl_curl.text = "Подкрутка Магнуса = %+.0f рад/с (0 = прямой)" % shot_curl_rad_s
+	)
+	v.add_child(sld_curl)
+
+	_lbl_fric = Label.new()
+	_lbl_fric.text = "Трение газона при падении = %.1f м/с²" % motor.grass_friction
+	_lbl_fric.add_theme_font_size_override("font_size", 11)
+	v.add_child(_lbl_fric)
+	var sld_fr := HSlider.new()
+	sld_fr.min_value = 4.0; sld_fr.max_value = 15.0; sld_fr.step = 0.5; sld_fr.value = motor.grass_friction
+	sld_fr.focus_mode = Control.FOCUS_NONE
+	sld_fr.value_changed.connect(func(val: float) -> void:
+		motor.grass_friction = val
+		_lbl_fric.text = "Трение газона при падении = %.1f м/с²" % val
+	)
+	v.add_child(sld_fr)
+
+	v.add_child(_chk("Сбрасывать ГК в центр перед ударом", reset_keeper_before_shot, func(on: bool) -> void: reset_keeper_before_shot = on))
+	v.add_child(_chk("Баллистика / Motion Warping (парабола)", motor.motion_warp_enabled, func(on: bool) -> void: motor.motion_warp_enabled = on))
+	v.add_child(_chk("Тайм-варпинг под время подлёта мяча", motor.time_warp_enabled, func(on: bool) -> void: motor.time_warp_enabled = on))
+	v.add_child(_chk("Наклон корпуса вверх для «девяток»", motor.body_pitch_adapt_enabled, func(on: bool) -> void: motor.body_pitch_adapt_enabled = on))
+	v.add_child(_chk("Arm IK + кисти (3-зонный)", ik.enable_arm_ik, func(on: bool) -> void: ik.enable_arm_ik = on))
+	v.add_child(_chk("Foot Save IK (в полёте и стоя)", ik.enable_foot_ik, func(on: bool) -> void: ik.enable_foot_ik = on))
+	v.add_child(_chk("Взгляд головой за мячом", ik.enable_head_look, func(on: bool) -> void: ik.enable_head_look = on))
+	v.add_child(_chk("Рефлекс-блок ногой в упор", allow_foot_block, func(on: bool) -> void: allow_foot_block = on))
+	v.add_child(_chk("Верхние прыжки: GPF 090_high (A/B)", use_gpf_high_dive, func(on: bool) -> void: use_gpf_high_dive = on))
+	v.add_child(_chk("Показать 3D параболу и точки IK", show_debug_3d, func(on: bool) -> void: show_debug_3d = on))
+
+	# Right telemetry panel
+	var right := PanelContainer.new()
+	right.add_theme_stylebox_override("panel", _panel_style())
+	right.anchor_left = 1.0
+	right.anchor_right = 1.0
+	right.offset_left = -430
+	right.offset_right = -12
+	right.offset_top = 12
+	_ui_layer.add_child(right)
+
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 5)
+	right.add_child(rv)
+
+	_lbl_telemetry = Label.new()
+	_lbl_telemetry.add_theme_font_size_override("font_size", 12)
+	rv.add_child(_lbl_telemetry)
+
+	rv.add_child(HSeparator.new())
+
+	_lbl_history = Label.new()
+	_lbl_history.add_theme_font_size_override("font_size", 11)
+	_lbl_history.add_theme_color_override("font_color", Color(0.82, 0.92, 0.85))
+	rv.add_child(_lbl_history)

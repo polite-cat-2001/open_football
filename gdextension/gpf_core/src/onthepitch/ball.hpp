@@ -70,6 +70,7 @@ class Ball {
     // remote snapshot (client apply).
     Vector3 GetStatePosition() const { return positionBuffer; }
     Quaternion GetStateOrientation() const { return orientationBuffer; }
+    Quaternion GetRotation_ms() const { return rotation_ms; }
     void SetRemoteState(const Vector3 &position, const Quaternion &orientation) {
       positionBuffer = position;
       orientationBuffer = orientation;

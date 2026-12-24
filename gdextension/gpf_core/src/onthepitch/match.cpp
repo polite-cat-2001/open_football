@@ -2730,6 +2730,12 @@ void Match::UpdatePenaltyDefense() {
     // Stop driving a lunge once it has run its course.
     PenaltyDefense &p = penaltyDefense[t];
     if (p.divePending && actualTime_ms >= p.diveUntil_ms) p.divePending = false;
+    if (penaltyDiveDebug.fixGetUpAfterDive && p.divePending) {
+      Player *goalie = teams[t]->GetGoalie();
+      if (goalie && goalie->GetCurrentFunctionType() == e_FunctionType_Deflect) {
+        p.diveAnimStarted = true;
+      }
+    }
   }
 }
 
@@ -2739,12 +2745,15 @@ void Match::CommitPenaltyDive(int takerTeamID) {
   const float lineX = teams[defTeam]->GetSide() * pitchHalfW;
   PenaltyDefense &p = penaltyDefense[defTeam];
 
-  // Zone: the defending human's stick direction, or the AI's symmetric weighted draw.
+  // Zone: lab override if set, else the defending human's stick direction, or the AI's symmetric weighted draw.
   Vector3 stick;
-  const e_KeeperDiveZone zone =
+  e_KeeperDiveZone zone =
       GetDefenderStick(defTeam, stick)
           ? keeperlogic::StickToDiveZone(stick.coords[0], stick.coords[1], penaltyKeeperStickDeadzone)
           : keeperlogic::RandomDiveZone();
+  if (penaltyDiveDebug.forcedDiveZone >= 0 && penaltyDiveDebug.forcedDiveZone <= (int)e_KeeperDiveZone_Center) {
+    zone = static_cast<e_KeeperDiveZone>(penaltyDiveDebug.forcedDiveZone);
+  }
 
   // Where the struck ball actually crosses the defended goal line (fresh predictions).
   float worldLateral = 0.0f;
@@ -2774,6 +2783,25 @@ void Match::CommitPenaltyDive(int takerTeamID) {
   const float lateral = guessed ? clamp(std::fabs(worldLateral), 0.0f, penaltyKeeperDiveLateral) : penaltyKeeperDiveLateral;
   Player *goalie = teams[defTeam]->GetGoalie();
   const float targetX = goalie ? goalie->GetPosition().coords[0] : lineX;
+
+  // Also sample the exact crossing at the keeper's own X plane for real Arm/Foot IK targeting.
+  bool keeperCrossed = false;
+  Vector3 keeperCrossPos(targetX, worldLateral, clamp(crossHeight, 0.11f, goalHeight));
+  unsigned long keeperCrossOffset_ms = 0;
+  for (unsigned int t = 0; t + 10 < ballPredictionSize_ms; t += 10) {
+    const Vector3 p0 = ball->Predict(t);
+    const Vector3 p1 = ball->Predict(t + 10);
+    if ((p0.coords[0] - targetX) * (p1.coords[0] - targetX) <= 0.0f && p0.coords[0] != p1.coords[0]) {
+      const float u = (targetX - p0.coords[0]) / (p1.coords[0] - p0.coords[0]);
+      keeperCrossPos = Vector3(
+          targetX,
+          p0.coords[1] + (p1.coords[1] - p0.coords[1]) * u,
+          clamp(p0.coords[2] + (p1.coords[2] - p0.coords[2]) * u, 0.11f, goalHeight));
+      keeperCrossOffset_ms = t + (unsigned long)std::round(u * 10.0f);
+      keeperCrossed = true;
+      break;
+    }
+  }
   const float centerY = clamp(crossHeight, 0.0f, goalHeight);
   p.diveTarget = keeperlogic::DiveZoneTarget(zone, targetX, takerSide, lateral,
                                              penaltyKeeperDiveLowY, penaltyKeeperDiveMidY, penaltyKeeperDiveHighY, centerY);
@@ -2790,6 +2818,60 @@ void Match::CommitPenaltyDive(int takerTeamID) {
                                                  penaltyKeeperDiveLowY, penaltyKeeperDiveMidY, penaltyKeeperDiveHighY, centerY);
   p.diveUntil_ms = actualTime_ms + penaltyKeeperDiveDuration_ms;
   p.divePending = true;
+  p.diveZone = zone;
+  p.diveGuessed = guessed;
+  p.ballCrossValid = keeperCrossed || crossed;
+  p.ballCrossPos = keeperCrossPos;
+  p.ballCrossTime_ms = actualTime_ms + (keeperCrossed ? keeperCrossOffset_ms : 450);
+  p.saveResolved = false;
+  p.lastSavePart = 0;
+  p.diveAnimStarted = false;
+  p.lastDriveSpeed = 0.0f;
+  p.lastAnimLatSpeed = 0.0f;
+  p.driveOffsetTotal = 0.0f;
+
+  // Fix: when keeper chooses Center, do NOT launch a fake air-catch clip if the ball flies wide into a corner.
+  if (penaltyDiveDebug.fixCenterNoAirCatch && zone == e_KeeperDiveZone_Center) {
+    const bool ballNearCenter = crossed && std::fabs(worldLateral) <= (penaltyKeeperCenterBand + 0.55f);
+    if (!ballNearCenter) {
+      p.divePending = false;
+      p.diveTarget = goalie ? goalie->GetPosition() : Vector3(targetX, 0.0f, 0.0f);
+      p.diveClipTarget = p.diveTarget;
+    } else {
+      p.diveTarget = p.ballCrossPos;
+      p.diveClipTarget = p.ballCrossPos;
+    }
+  }
+}
+
+void Match::DebugNextShootoutKick() {
+  if (!shootoutActive || gameOver || shootoutPhase == e_ShootoutPhase_Finished) {
+    DebugRestartShootout();
+    return;
+  }
+  Pause(false);
+  SetAutoUpdateIngameCamera(true);
+  penaltyDefense[0].divePending = false;
+  penaltyDefense[1].divePending = false;
+  StopPlay();
+  setPieceType = e_SetPiece_None;
+  referee->ResetBufferForShootout();
+  shootoutTakerTeam = abs(shootoutTakerTeam - 1);
+  shootoutNext[shootoutTakerTeam]++;
+  SetupShootoutKick();
+}
+
+void Match::DebugRestartShootout() {
+  Pause(false);
+  SetAutoUpdateIngameCamera(true);
+  gameOver = false;
+  shootoutActive = false;
+  penaltyDefense[0].divePending = false;
+  penaltyDefense[1].divePending = false;
+  StopPlay();
+  setPieceType = e_SetPiece_None;
+  referee->ResetBufferForShootout();
+  StartShootout(true);
 }
 
 bool Match::GetPenaltyDiveClipTarget(int teamID, Vector3 &target) {
@@ -2805,17 +2887,96 @@ void Match::DrivePenaltyDive() {
   // overwrite it; the keeper's body is driven at the zone until it arrives (or the lunge expires).
   for (int t = 0; t < 2; t++) {
     PenaltyDefense &p = penaltyDefense[t];
+    p.lastDriveSpeed = 0.0f;
+    p.lastAnimLatSpeed = 0.0f;
     if (!p.divePending) continue;
     Player *goalie = teams[t]->GetGoalie();
     if (!goalie) continue;
+    if (penaltyDiveDebug.fixGetUpAfterDive) {
+      if (goalie->GetCurrentFunctionType() == e_FunctionType_Deflect) {
+        p.diveAnimStarted = true;
+      } else if (p.diveAnimStarted) {
+        // Dive clip already finished and keeper is standing up / idle: do not slide while getting up.
+        continue;
+      }
+    }
     Vector3 toTarget = (p.diveTarget - goalie->GetPosition()).Get2D();
     float dist = toTarget.GetLength();
     if (dist <= 0.01f) continue;
-    float step = penaltyKeeperDiveSpeed * 0.01f;
+    Vector3 dir = toTarget.GetNormalized(Vector3(1, 0, 0));
+
+    // Measure the animation's own authored lateral velocity toward diveTarget for telemetry & capping.
+    float animLatSpeed = 0.0f;
+    bool groundedOrDone = false;
+    const Anim *curAnim = goalie->GetCurrentAnim();
+    if (curAnim && curAnim->anim) {
+      const int fn = curAnim->frameNum;
+      if (fn > 0 && fn < (int)curAnim->positions.size()) {
+        Vector3 animVel = (curAnim->positions.at(fn) - curAnim->positions.at(fn - 1)).Get2D() * 100.0f;
+        animLatSpeed = animVel.GetDotProduct(dir);
+      }
+      if (curAnim->functionType == e_FunctionType_Deflect) {
+        Quaternion dummyRot;
+        Vector3 rootPos;
+        curAnim->anim->GetKeyFrame("player", fn, dummyRot, rootPos, false, true);
+        const bool pastTouch = (curAnim->touchFrame > 0 && fn > curAnim->touchFrame + 10);
+        const bool onTurf = (rootPos.coords[2] < -0.55f);
+        groundedOrDone = pastTouch || onTurf;
+      }
+    }
+    p.lastAnimLatSpeed = animLatSpeed;
+
+    if (penaltyDiveDebug.driveMode == 1) continue; // Pure anim root motion: no external slide
+    if (penaltyDiveDebug.stopDriveOnGround && groundedOrDone) continue;
+
+    float desiredSpeed = penaltyDiveDebug.driveSpeed;
+    if (penaltyDiveDebug.driveMode == 2) {
+      // Velocity-capped assist: top up only the deficit above the clip's own lateral dive speed.
+      desiredSpeed = std::max(0.0f, desiredSpeed - std::max(0.0f, animLatSpeed));
+    }
+    if (desiredSpeed <= 0.001f) continue;
+
+    float step = desiredSpeed * 0.01f;
     if (step > dist) step = dist;
-    goalie->OffsetPosition(toTarget.GetNormalized(Vector3(1, 0, 0)) * step);
+    goalie->OffsetPosition(dir * step);
+    p.lastDriveSpeed = step * 100.0f;
+    p.driveOffsetTotal += step;
   }
 }
+
+namespace {
+float SegmentPointDist(const Vector3 &segA, const Vector3 &segB, const Vector3 &pt, Vector3 &closestOut) {
+  Vector3 ab = segB - segA;
+  const float lenSq = ab.GetDotProduct(ab);
+  float u = 0.0f;
+  if (lenSq > 1e-8f) {
+    u = clamp((pt - segA).GetDotProduct(ab) / lenSq, 0.0f, 1.0f);
+  }
+  closestOut = segA + ab * u;
+  return (pt - closestOut).GetLength();
+}
+
+float SegmentSegmentDist(const Vector3 &a0, const Vector3 &a1, const Vector3 &b0, const Vector3 &b1) {
+  // Sample 5 points along limb segment a0..a1 against swept ball segment b0..b1 (fast & exact enough for 0.35m limbs).
+  float best = 1e9f;
+  Vector3 tmp;
+  for (int i = 0; i <= 4; i++) {
+    const float t = (float)i * 0.25f;
+    Vector3 p = a0 + (a1 - a0) * t;
+    const float d = SegmentPointDist(b0, b1, p, tmp);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+bool TryGetNodePosRot(const NodeMap &nm, const char *name, Vector3 &posOut, Quaternion &rotOut) {
+  auto it = nm.find(name);
+  if (it == nm.end() || !it->second) return false;
+  posOut = it->second->GetDerivedPosition();
+  rotOut = it->second->GetDerivedRotation();
+  return true;
+}
+} // namespace
 
 void Match::TryPenaltyDiveSave() {
   // The diving keeper's body was driven at the zone; when the ball reaches the hand, punch it clear.
@@ -2824,17 +2985,126 @@ void Match::TryPenaltyDiveSave() {
   // over its head, nor a high dive a ball at its feet.
   for (int t = 0; t < 2; t++) {
     PenaltyDefense &p = penaltyDefense[t];
-    if (!p.divePending) continue;
     Player *goalie = teams[t]->GetGoalie();
     if (!goalie) continue;
     Vector3 ballPos = ball->Predict(0);
-    if (ball->GetMovement().GetLength() < 2.0f || (ballPos - p.diveClipTarget).GetLength() > penaltyKeeperSaveRadius) continue;
-    // Deflect away from the defended goal and up a little; mark it as an accidental keeper touch.
-    Vector3 away = (ballPos.Get2D() - Vector3(teams[t]->GetSide() * pitchHalfW, 0.0f, 0.0f)).GetNormalized(Vector3(-teams[t]->GetSide(), 0.0f, 0.0f));
-    Vector3 punch = away * std::max(ball->GetMovement().GetLength() * 0.5f, 8.0f) + Vector3(0.0f, 0.0f, 2.0f);
+    const float ballSpeed = ball->GetMovement().GetLength();
+    if (ballSpeed < 2.0f) continue;
+
+    if (!penaltyDiveDebug.realContactSave) {
+      if (!p.divePending) continue;
+      if ((ballPos - p.diveClipTarget).GetLength() > penaltyKeeperSaveRadius) continue;
+      // Deflect away from the defended goal and up a little; mark it as an accidental keeper touch.
+      Vector3 away = (ballPos.Get2D() - Vector3(teams[t]->GetSide() * pitchHalfW, 0.0f, 0.0f)).GetNormalized(Vector3(-teams[t]->GetSide(), 0.0f, 0.0f));
+      Vector3 punch = away * std::max(ballSpeed * 0.5f, 8.0f) + Vector3(0.0f, 0.0f, 2.0f);
+      ball->Touch(punch);
+      goalie->GetTeam()->SetLastTouchPlayer(goalie, e_TouchType_Accidental);
+      p.divePending = false;
+      p.saveResolved = true;
+      p.lastSavePart = 1;
+      continue;
+    }
+
+    // Real swept hand / body / foot contact save (no invisible 0.8m air sphere at diveClipTarget).
+    if (p.saveResolved) continue;
+    const bool liveWindow = p.divePending ||
+                            (p.ballCrossValid && actualTime_ms <= p.diveUntil_ms);
+    if (!liveWindow) continue;
+    // Only check when ball is heading toward this team's goal (don't re-deflect an already cleared ball).
+    const int goalSide = teams[t]->GetSide();
+    if (ball->GetMovement().coords[0] * goalSide <= 0.5f) continue;
+
+    const Vector3 segA = previousBallPos;
+    const Vector3 segB = ballPos;
+    const float scale = goalie->GetPlayerData()->GetHeight() / defaultPlayerHeight;
+    const NodeMap &nm = goalie->GetNodeMap();
+
+    Vector3 bodyPos, midPos, neckPos;
+    Vector3 lSh, lEl, rSh, rEl;
+    Vector3 lTh, lKn, lAn, rTh, rKn, rAn;
+    Quaternion dummyQ, lElQ, rElQ, lAnQ, rAnQ;
+    if (!TryGetNodePosRot(nm, "body", bodyPos, dummyQ) ||
+        !TryGetNodePosRot(nm, "middle", midPos, dummyQ) ||
+        !TryGetNodePosRot(nm, "left_shoulder", lSh, dummyQ) ||
+        !TryGetNodePosRot(nm, "left_elbow", lEl, lElQ) ||
+        !TryGetNodePosRot(nm, "right_shoulder", rSh, dummyQ) ||
+        !TryGetNodePosRot(nm, "right_elbow", rEl, rElQ) ||
+        !TryGetNodePosRot(nm, "left_thigh", lTh, dummyQ) ||
+        !TryGetNodePosRot(nm, "left_knee", lKn, dummyQ) ||
+        !TryGetNodePosRot(nm, "left_ankle", lAn, lAnQ) ||
+        !TryGetNodePosRot(nm, "right_thigh", rTh, dummyQ) ||
+        !TryGetNodePosRot(nm, "right_knee", rKn, dummyQ) ||
+        !TryGetNodePosRot(nm, "right_ankle", rAn, rAnQ)) {
+      continue;
+    }
+    TryGetNodePosRot(nm, "neck", neckPos, dummyQ);
+
+    const Vector3 lPalm = lEl + lElQ * (Vector3(0.012f, -0.003f, -0.350f) * scale);
+    const Vector3 rPalm = rEl + rElQ * (Vector3(-0.012f, -0.003f, -0.350f) * scale);
+    const Vector3 lBoot = lAn + lAnQ * (Vector3(0.0f, -0.06f, -0.06f) * scale);
+    const Vector3 rBoot = rAn + rAnQ * (Vector3(0.0f, -0.06f, -0.06f) * scale);
+
+    int hitPart = 0; // 1 = hand, 2 = body, 3 = foot
+
+    // 1) Hands / forearms (direct contact, plus reachable Arm-IK glove envelope when enabled)
+    const float dLeftArm = SegmentSegmentDist(lEl, lPalm, segA, segB);
+    const float dRightArm = SegmentSegmentDist(rEl, rPalm, segA, segB);
+    if (std::min(dLeftArm, dRightArm) <= 0.25f) {
+      hitPart = 1;
+    } else if (penaltyDiveDebug.penaltyRealIk) {
+      // Check if either arm's anatomical reach covers the ball on this crossing tick (matching GpfKeeperIk).
+      Vector3 cL, cR;
+      const float dShL = SegmentPointDist(segA, segB, lSh, cL);
+      const float dShR = SegmentPointDist(segA, segB, rSh, cR);
+      const float armReach = 0.68f * scale + 0.14f; // arm + ball radius + slight torso lean
+      const float rawGapL = (cL - lPalm).GetLength();
+      const float rawGapR = (cR - rPalm).GetLength();
+      if ((dShL <= armReach && rawGapL <= 0.62f) || (dShR <= armReach && rawGapR <= 0.62f)) {
+        hitPart = 1;
+      }
+    }
+
+    // 2) Torso / head
+    if (hitPart == 0) {
+      const float dTorso = SegmentSegmentDist(bodyPos, midPos + (midPos - bodyPos) * 0.6f, segA, segB);
+      Vector3 cNeck;
+      const float dHead = SegmentPointDist(segA, segB, neckPos, cNeck);
+      if (dTorso <= 0.28f || dHead <= 0.22f) {
+        hitPart = 2;
+      }
+    }
+
+    // 3) Legs / boots + mid-air trailing-leg Foot Save IK
+    if (hitPart == 0) {
+      const float dLeftLeg = SegmentSegmentDist(lKn, lBoot, segA, segB);
+      const float dRightLeg = SegmentSegmentDist(rKn, rBoot, segA, segB);
+      if (std::min(dLeftLeg, dRightLeg) <= 0.23f) {
+        hitPart = 3;
+      } else if (penaltyDiveDebug.footSaveIk && ballPos.coords[2] <= 1.25f) {
+        Vector3 cFL, cFR;
+        const float dHipL = SegmentPointDist(segA, segB, lTh, cFL);
+        const float dHipR = SegmentPointDist(segA, segB, rTh, cFR);
+        const float legReach = 0.88f * scale + 0.14f;
+        const float rawFootGapL = (cFL - lBoot).GetLength();
+        const float rawFootGapR = (cFR - rBoot).GetLength();
+        if ((dHipL <= legReach && rawFootGapL <= 0.58f && cFL.coords[2] <= 1.25f) ||
+            (dHipR <= legReach && rawFootGapR <= 0.58f && cFR.coords[2] <= 1.25f)) {
+          hitPart = 3;
+        }
+      }
+    }
+
+    if (hitPart == 0) continue;
+
+    Vector3 away = (ballPos.Get2D() - Vector3(goalSide * pitchHalfW, 0.0f, 0.0f)).GetNormalized(Vector3(-goalSide, 0.0f, 0.0f));
+    const float zPop = (hitPart == 3) ? 3.2f : 2.0f;
+    const float speedScale = (hitPart == 2) ? 0.35f : 0.50f;
+    Vector3 punch = away * std::max(ballSpeed * speedScale, 7.5f) + Vector3(0.0f, 0.0f, zPop);
     ball->Touch(punch);
     goalie->GetTeam()->SetLastTouchPlayer(goalie, e_TouchType_Accidental);
     p.divePending = false;
+    p.saveResolved = true;
+    p.lastSavePart = hitPart;
   }
 }
 

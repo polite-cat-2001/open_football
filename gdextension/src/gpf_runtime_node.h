@@ -44,6 +44,7 @@ private:
     int phase_break_next_phase = 0;
     bool park_opponents = false;
     bool solo_dribble_mode = false;
+    bool solo_arena_mode = false;
     int solo_dribble_player_id = -1;
     double sim_time_scale = 1.0;
     bool replay_active = false;
@@ -240,10 +241,16 @@ public:
     void start_open_play(int player_id);
     bool toggle_debug_park_opponents();
     void set_solo_dribble_mode(bool enabled, int player_id = -1);
+    void set_solo_arena_mode(bool enabled, int player_id = -1);
     void debug_reset_solo_dribble(const Vector3 &player_pos, const Vector3 &ball_offset);
     void set_ball_touch_debug(const Dictionary &cfg);
     Dictionary get_ball_touch_debug() const;
     Dictionary get_dribble_debug_info() const;
+    void set_penalty_dive_debug(const Dictionary &cfg);
+    Dictionary get_penalty_dive_debug() const;
+    Dictionary get_penalty_dive_debug_info() const;
+    void debug_next_shootout_kick();
+    void debug_restart_shootout();
     void set_sim_time_scale(double scale);
     double get_sim_time_scale() const;
     bool begin_phase_break();
@@ -278,6 +285,7 @@ public:
     int get_tick() const;
     void set_button(int index, bool pressed);
     void set_move(double x, double y);
+    void set_keyboard_direction_override(bool enabled, const Vector2 &dir);
 
     // Shell input devices. `register_gamepad` creates an extension-owned SDL
     // virtual joystick for a Godot joypad id and returns its id (-1 if none).

@@ -81,6 +81,10 @@ func apply(
 	var touch_pos_skel: Vector3 = (player.get("gk_touch_pos", Vector3.ZERO) as Vector3) * inv_scale
 	var anim_touch_pos_skel: Vector3 = (player.get("gk_anim_touch_pos", Vector3.ZERO) as Vector3) * inv_scale
 	var anim_name := String(player.get("anim", ""))
+	var pen_real_ik := bool(player.get("gk_penalty_real_ik", false))
+	var foot_save_ik := bool(player.get("gk_foot_save_ik", false))
+	var pen_cross_pos_skel: Vector3 = (player.get("gk_penalty_cross_pos", Vector3.ZERO) as Vector3) * inv_scale
+	var pen_cross_frame := int(player.get("gk_penalty_cross_frame", -1))
 
 	var st: Dictionary = _state.get(actor_id, {})
 	if String(st.get("anim", "")) != anim_name or frame < int(st.get("last_frame", -1)):
@@ -98,31 +102,55 @@ func apply(
 
 	# --- Regime A: Save / Catch (e_FunctionType_Deflect) ---
 	if func_type == FUNC_DEFLECT and touch_frame >= 0:
-		# Latch the exact ball intercept position up to touch_frame so post-touch pull-to-chest
-		# decays smoothly from the real catch point instead of snapping to raw anim touchPos.
-		if frame <= touch_frame:
-			st["latched_touch_pos"] = touch_pos_skel
-			st["has_latched_touch"] = true
-		var eff_touch_pos: Vector3 = st["latched_touch_pos"] if bool(st.get("has_latched_touch", false)) else touch_pos_skel
-
-		# Smooth wrong-way dive guard: compare the clip's planned touchPos against the live ball
-		# intercept point (valid from frame 0 so arms ramp smoothly throughout the entire approach!).
+		var eff_touch_frame := touch_frame
+		var eff_touch_pos: Vector3
 		var reach_gate := 1.0
-		if anim_touch_pos_skel.length_squared() > 0.01:
-			var anim_err := (anim_touch_pos_skel - eff_touch_pos).length()
-			reach_gate = clampf((1.25 - anim_err) / 0.35, 0.0, 1.0)
+
+		if pen_real_ik and pen_cross_frame >= 0:
+			# Real penalty IK: aim at the exact ball crossing on the keeper's X plane at its true arrival frame,
+			# gated by live anatomical shoulder/palm reach (no stale diveClipTarget + positionOffset error!).
+			eff_touch_frame = pen_cross_frame
+			eff_touch_pos = pen_cross_pos_skel
+			var raw_fk_p := _Ik.compute_fk(pose)
+			var sh_l: Vector3 = (raw_fk_p["left_shoulder"] as Transform3D).origin
+			var sh_r: Vector3 = (raw_fk_p["right_shoulder"] as Transform3D).origin
+			var pl_l: Vector3 = (raw_fk_p["left_palm"] as Transform3D).origin
+			var pl_r: Vector3 = (raw_fk_p["right_palm"] as Transform3D).origin
+			var sh_d := minf((sh_l - eff_touch_pos).length(), (sh_r - eff_touch_pos).length())
+			var palm_d := minf((pl_l - eff_touch_pos).length(), (pl_r - eff_touch_pos).length())
+			var g_sh := clampf((0.92 - sh_d) / 0.24, 0.0, 1.0)
+			var g_pl := clampf((0.85 - palm_d) / 0.28, 0.0, 1.0)
+			reach_gate = maxf(g_sh * 0.9, g_pl)
 		else:
-			var raw_fk := _Ik.compute_fk(pose)
-			var raw_pl: Vector3 = (raw_fk["left_palm"] as Transform3D).origin
-			var raw_pr: Vector3 = (raw_fk["right_palm"] as Transform3D).origin
-			var raw_d := minf((raw_pl - eff_touch_pos).length(), (raw_pr - eff_touch_pos).length())
-			reach_gate = clampf((0.88 - raw_d) / 0.30, 0.0, 1.0)
+			# Latch the exact ball intercept position up to touch_frame so post-touch pull-to-chest
+			# decays smoothly from the real catch point instead of snapping to raw anim touchPos.
+			if frame <= touch_frame:
+				st["latched_touch_pos"] = touch_pos_skel
+				st["has_latched_touch"] = true
+			eff_touch_pos = st["latched_touch_pos"] if bool(st.get("has_latched_touch", false)) else touch_pos_skel
+
+			# Smooth wrong-way dive guard: compare the clip's planned touchPos against the live ball
+			# intercept point (valid from frame 0 so arms ramp smoothly throughout the entire approach!).
+			if anim_touch_pos_skel.length_squared() > 0.01:
+				var anim_err := (anim_touch_pos_skel - eff_touch_pos).length()
+				reach_gate = clampf((1.25 - anim_err) / 0.35, 0.0, 1.0)
+			else:
+				var raw_fk := _Ik.compute_fk(pose)
+				var raw_pl: Vector3 = (raw_fk["left_palm"] as Transform3D).origin
+				var raw_pr: Vector3 = (raw_fk["right_palm"] as Transform3D).origin
+				var raw_d := minf((raw_pl - eff_touch_pos).length(), (raw_pr - eff_touch_pos).length())
+				reach_gate = clampf((0.88 - raw_d) / 0.30, 0.0, 1.0)
 
 		var is_hold := not retain_out.is_empty()
 		var solved := _ik.solve_live_deflect(
-			pose, float(frame), touch_frame, is_hold, eff_touch_pos, reach_gate, has_ball
+			pose, float(frame), eff_touch_frame, is_hold, eff_touch_pos, reach_gate, has_ball
 		)
 		_write_arm_bones(skeleton, bone_indices, solved["pose"])
+		# Mid-air trailing-leg Foot Save IK: if arms aren't covering a low/trailing ball, extend the closer leg!
+		if foot_save_ik and pen_cross_frame >= 0 and reach_gate < 0.30:
+			var leg_res := _ik.solve_live_foot_save(pose, float(frame), pen_cross_frame, pen_cross_pos_skel)
+			if bool(leg_res.get("active", false)):
+				_write_leg_bones(skeleton, bone_indices, leg_res["pose"])
 		var fk: Dictionary = solved["fk"]
 		var ik_w := float(solved["ik_weight"])
 		var active_arms: Array[String] = solved["arms_list"]
@@ -158,12 +186,25 @@ func apply(
 			_held_ball_pos = held_world
 		return
 
-	# --- Regime C: Normal open-play movement ---
+	# --- Regime C: Normal open-play movement (also allow standing penalty foot-save reflex if enabled) ---
+	if foot_save_ik and pen_cross_frame >= 0:
+		var stand_leg := _ik.solve_live_foot_save(pose, float(frame), pen_cross_frame, pen_cross_pos_skel)
+		if bool(stand_leg.get("active", false)):
+			_write_leg_bones(skeleton, bone_indices, stand_leg["pose"])
 	_Hands.reset_wrists(skeleton)
 
 
 func _write_arm_bones(skeleton: Skeleton3D, bone_indices: Dictionary, pose: Dictionary) -> void:
 	for bname in ["middle", "left_shoulder", "left_elbow", "right_shoulder", "right_elbow"]:
+		var idx: int = bone_indices.get(bname, -1)
+		if idx < 0 or not pose.has(bname):
+			continue
+		var entry: Dictionary = pose[bname]
+		skeleton.set_bone_pose_rotation(idx, entry["rot"])
+
+
+func _write_leg_bones(skeleton: Skeleton3D, bone_indices: Dictionary, pose: Dictionary) -> void:
+	for bname in ["left_thigh", "left_knee", "right_thigh", "right_knee"]:
 		var idx: int = bone_indices.get(bname, -1)
 		if idx < 0 or not pose.has(bname):
 			continue

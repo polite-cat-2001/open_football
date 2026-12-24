@@ -400,6 +400,12 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
     bool knockOn = false;
     if (hid->GetButton(e_ButtonFunction_Dribble)) idleTurnToOpponentGoal = true;
     if (!IsChargingShotVariant() && knockOnArmed) knockOn = true;
+    // Arena 1v1: do NOT auto-pivot while charging a shot (even when holding Dribble/R2 for a
+    // curled shot) — keep back-to-goal posture during charge and fire a first-touch turnaround
+    // shot immediately upon release!
+    if (match->IsSoloArenaMode() && actionMode == 2 && actionButton == e_ButtonFunction_Shot) {
+      idleTurnToOpponentGoal = false;
+    }
 
     // special adapted input for ballcontrol and trap, when we have shoot/pass buffers
     Vector3 inputDirectionSave2 = inputDirection;
@@ -438,6 +444,7 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
   // movement
   bool forceMagnet = false;
   bool extraHaste = false;
+  const bool arenaOffBall = match->IsSoloArenaMode() && !hasBestPossession && match->GetBallRetainer() != player;
   if (actionMode != 2 && hid->GetButton(e_ButtonFunction_Pressure)) {
     forceMagnet = true;
     extraHaste = true;
@@ -446,11 +453,24 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
     forceMagnet = true;
     extraHaste = true;
   }
+  if (arenaOffBall && !hid->GetButton(e_ButtonFunction_Dribble)) {
+    // Arena 1v1: always sprint immediately to a loose/far ball for snappy training flow.
+    extraHaste = true;
+  }
   _MovementCommand(commandQueue, forceMagnet, extraHaste);
 
   if (commandQueue.size() > 0) {
     PlayerCommand &command = commandQueue.at(commandQueue.size() - 1);
     assert(command.desiredFunctionType == e_FunctionType_Movement); // make sure this is the movement command (is probably guaranteed, check out _MovementCommand)
+
+    // Arena 1v1 off-ball chase (main match stays 100% untouched):
+    // Always sprint toward a loose ball from any distance (unless holding Close Dribble or Super Cancel).
+    if (arenaOffBall && !hid->GetButton(e_ButtonFunction_Special) && !hid->GetButton(e_ButtonFunction_Dribble)) {
+      float ballDist = (_mentalImage->GetBallPrediction(0).Get2D() - player->GetPosition()).GetLength();
+      if (ballDist > 1.2f) {
+        command.desiredVelocityFloat = sprintVelocity;
+      }
+    }
 
 /*
     // no magnet

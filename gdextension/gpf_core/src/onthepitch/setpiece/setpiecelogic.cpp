@@ -56,7 +56,9 @@ ShotPlan PlanShot(const Vector3 &from, int side, const Vector3 &desiredDirection
     Vector3 dir2D = desiredDirection.Get2D();
     float aimLateral = CalculateAimLateral(from.coords[0], from.coords[1], dir2D.coords[0], dir2D.coords[1], side);
     float lateral = (fabs(aimLateral) > 0.05f) ? aimLateral : from.coords[1];
-    plan.curl = (float)signSide(lateral);
+    // -side maps both goals (+X when side==-1, -X when side==+1) so Rotate2D(+curl*aimOut)
+    // ALWAYS aims outside the target post and zRot = -curl*spin ALWAYS curls back inside the goal.
+    plan.curl = (float)(-side * signSide(lateral));
   }
   return plan;
 }
