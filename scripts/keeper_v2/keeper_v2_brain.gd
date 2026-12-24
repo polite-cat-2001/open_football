@@ -9,7 +9,8 @@ const GOAL_HALF_W := 3.66
 const GOAL_HEIGHT := 2.44
 const BALL_RADIUS := 0.11
 const GRAVITY := 9.81
-const BALL_AIR_DRAG := 0.14        # Realistic FIFA football aerodynamic drag (~4.2 m/s^2 at 30 m/s)
+const BALL_AIR_DRAG_LOW := 0.023   # Subcritical quadratic drag below 10 m/s (1/m), exact match to C++ ball.cpp
+const BALL_AIR_DRAG_HIGH := 0.015  # Supercritical quadratic drag above 15 m/s (1/m), exact match to C++ ball.cpp
 const BALL_GROUND_FRICTION := 2.05 # Linear grass rolling resistance (m/s^2) matching C++ ball.cpp
 const BALL_TURF_QUAD_DRAG := 0.028 # Combined air (0.015) + grass (0.013) quadratic drag (1/m) matching C++ ball.cpp
 const BALL_BOUNCE_RESTITUTION := 0.62
@@ -72,9 +73,11 @@ static func step_ball(pos: Vector3, vel: Vector3, dt: float, spin_z: float = 0.0
 	var sz := spin_z
 	if p.z > BALL_RADIUS + 0.005 or v.z > 0.05:
 		var speed := v.length()
-		var drag_decel := BALL_AIR_DRAG * speed * dt
 		if speed > 0.01:
-			v *= maxf(0.0, 1.0 - drag_decel / maxf(speed, 0.1))
+			var re_blend := clampf((speed - 10.0) / 5.0, 0.0, 1.0)
+			var k_d := lerpf(BALL_AIR_DRAG_LOW, BALL_AIR_DRAG_HIGH, re_blend)
+			var next_spd := maxf(0.0, speed - k_d * speed * speed * dt)
+			v *= next_spd / speed
 		# Real Magnus lateral bend from vertical spin_z (rad/s around +Z):
 		# a_magnus = aeroFactor * Cl(S) * |v| * (omega_hat x v)
 		if absf(sz) > 0.1 and speed > 1.5:
@@ -185,10 +188,22 @@ static func compute_1v1_stance_target(
 	allow_auto_rush: bool,
 	force_rush: bool,
 	gk_skill: float,
-	rush_trigger_dist: float = 14.5
+	rush_trigger_dist: float = 14.5,
+	shooter_winding_up: bool = false
 ) -> Dictionary:
 	var to_ball_from_goal := Vector2(ball_pos.x, ball_pos.y - GOAL_LINE_Y)
 	var dist_to_goal := to_ball_from_goal.length()
+	var d_kb := Vector2(ball_pos.x - keeper_pos.x, ball_pos.y - keeper_pos.y).length()
+	# Real-world 1v1 split-step: when the striker visibly winds up a shot outside smother range (>2.6m),
+	# the rushing keeper plants his feet into a set stance facing the shooter instead of blindly sprinting!
+	if shooter_winding_up and not force_rush and d_kb > 2.6 and d_kb < 14.0:
+		var look_w := Vector2(ball_pos.x - keeper_pos.x, ball_pos.y - keeper_pos.y)
+		var yaw_w := atan2(look_w.x, -look_w.y) if look_w.length_squared() > 0.04 else 0.0
+		return {
+			"pos": Vector3(keeper_pos.x, keeper_pos.y, 0.0),
+			"yaw": clampf(yaw_w, -2.0, 2.0),
+			"rushing": false,
+		}
 	var approaching_goal := attacker_vel.y > 0.75 or dist_to_goal < (rush_trigger_dist - 1.5)
 	var in_corridor := absf(ball_pos.x) < 12.5 and ball_pos.y < GOAL_LINE_Y - 0.8
 	var should_rush := force_rush or (allow_auto_rush and dist_to_goal <= rush_trigger_dist and approaching_goal and in_corridor)
@@ -318,14 +333,24 @@ static func plan_save(
 	# Check whether ball is on target (within goal frame + small diving margin)
 	var on_target := absf(g_pos.x) <= (GOAL_HALF_W + 0.55) and g_pos.z <= (GOAL_HEIGHT + 0.55)
 
-	# Crisp, athletic human reaction (135..220ms by skill) — keeper looks sharp and alive,
-	# never frozen like a statue! Scoring balance comes from realistic dive reach & curl bend, not sluggish delay.
+	# Crisp, athletic human reaction:
+	# - Mid/long range (14-25m): 135..220ms by skill (realistic reading of flight & curl bend)
+	# - Close range (<13m) or telegraphed windup: real goalkeepers read the striker's planting foot & hip
+	#   opening and set their stance BEFORE impact, cutting effective reaction down to ~50..95ms!
 	var shot_dist := Vector2(ball_pos.x - keeper_pos.x, ball_pos.y - keeper_pos.y).length()
 	var long_read_add := clampf((shot_dist - 16.0) * 0.004, 0.0, 0.04) if not is_penalty else 0.0
 	var curl_read_add := clampf((absf(raw_spin_z) - 24.0) * 0.0008, 0.0, 0.03) if not is_penalty else 0.0
 	var k_vel: Vector3 = cfg.get("keeper_vel", Vector3.ZERO)
 	var rush_fwd_spd := maxf(0.0, -k_vel.y)
-	var reaction_s := 0.0 if reaction_scale <= 0.001 else clampf((lerpf(0.22, 0.135, gk_skill) + long_read_add + curl_read_add) * reaction_scale, 0.10, 0.28)
+	var telegraphed := bool(cfg.get("shooter_telegraphed", false))
+	var base_react := lerpf(0.22, 0.135, gk_skill)
+	if not is_penalty and shot_dist < 13.5:
+		var close_u := clampf((13.5 - shot_dist) / 8.5, 0.0, 1.0)
+		var close_react := lerpf(0.105, 0.055, gk_skill)
+		base_react = lerpf(base_react, close_react, close_u)
+	if not is_penalty and telegraphed and shot_dist < 16.5:
+		base_react *= 0.80
+	var reaction_s := 0.0 if reaction_scale <= 0.001 else clampf((base_react + long_read_add + curl_read_add) * reaction_scale, 0.045, 0.28)
 	if in_flight_recheck and reaction_scale > 0.001:
 		reaction_s = clampf(lerpf(0.14, 0.09, gk_skill) * reaction_scale, 0.08, 0.16)
 	if is_penalty and penalty_zone >= 0:
@@ -420,8 +445,9 @@ static func plan_save(
 		and commit_z <= 0.45 and speed_at_cross <= 14.8 and abs_lat <= 4.2 \
 		and t_avail >= (t_run_to_scoop + 0.36)
 
-	if allow_foot_block and commit_z <= 0.56 and abs_lat >= 0.22 and abs_lat <= 1.12 and t_avail <= 0.28 and speed_at_cross >= 18.0:
-		# Fast point-blank low shot: no time to bend down for a scoop -> reflex standing foot-block!
+	if allow_foot_block and commit_z <= 0.46 and abs_lat >= 0.18 and abs_lat <= 0.72 and t_avail <= 0.28 and speed_at_cross >= 18.0:
+		# Fast point-blank low shot strictly within real leg-extension reach (<=0.72m): reflex foot-block!
+		# Wider low shots (>0.72m) MUST collapse/dive with hands instead of standing frozen in idle!
 		arch = Archetype.REFLEX_FOOT_BLOCK
 		clip_id = "idle"
 	elif abs_lat <= 0.82 or (abs_lat <= 1.08 and commit_z > 1.72):
@@ -467,7 +493,7 @@ static func plan_save(
 				arch = Archetype.SET_CATCH_LOW
 				clip_id = "catch_scoop"
 				want_catch = true
-			elif allow_foot_block and (t_avail <= 0.34 or abs_lat >= 0.16):
+			elif allow_foot_block and abs_lat <= 0.68 and commit_z <= 0.46 and (t_avail <= 0.34 or abs_lat >= 0.16):
 				arch = Archetype.REFLEX_FOOT_BLOCK
 				clip_id = "idle"
 			else:
@@ -477,8 +503,8 @@ static func plan_save(
 		arch = Archetype.SET_CATCH_LOW
 		clip_id = "catch_scoop"
 		want_catch = true
-	elif abs_lat <= 1.55 and commit_z <= 1.32:
-		# Close-to-mid collapse save: quick drop onto side without a long ballistic flight
+	elif abs_lat <= 1.68 and commit_z <= 1.38:
+		# Close-to-mid collapse save: quick drop onto side meeting the ball with hands (never overshooting with chest!)
 		arch = Archetype.COLLAPSE_SAVE
 		clip_id = "collapse_l" if dive_sign > 0 else "collapse_r"
 	elif commit_z <= 0.65:
@@ -499,15 +525,15 @@ static func plan_save(
 	var arm_reach_lat := 1.05
 	match arch:
 		Archetype.POWER_DIVE_HIGH:
-			arm_reach_lat = 0.96
+			arm_reach_lat = 1.02
 		Archetype.POWER_DIVE_MID:
-			arm_reach_lat = 1.05
+			arm_reach_lat = 1.12
 		Archetype.POWER_DIVE_LOW:
-			arm_reach_lat = 1.08
+			arm_reach_lat = 1.14
 		Archetype.COLLAPSE_SAVE:
-			arm_reach_lat = 0.90
+			arm_reach_lat = 0.94
 		Archetype.REFLEX_FOOT_BLOCK:
-			arm_reach_lat = 0.85
+			arm_reach_lat = 0.72
 		Archetype.SET_CATCH_LOW, Archetype.SET_CATCH_MID, Archetype.SET_CATCH_HEAD, Archetype.SET_CATCH_TOP, Archetype.TIP_OVER:
 			arm_reach_lat = 0.28
 		Archetype.PARRY_CLOSE:
@@ -515,10 +541,10 @@ static func plan_save(
 
 	var desired_root_lat := maxf(0.0, abs_lat - arm_reach_lat) * float(dive_sign)
 	if arch in [Archetype.POWER_DIVE_LOW, Archetype.POWER_DIVE_MID, Archetype.POWER_DIVE_HIGH]:
-		# A power dive animation MUST always have real lateral travel (never leap horizontally in place!)
-		desired_root_lat = maxf(0.65, abs_lat - arm_reach_lat * 0.88) * float(dive_sign)
+		# Aim outstretched palms — NOT the chest/stomach — onto the ball crossing!
+		desired_root_lat = maxf(0.45, abs_lat - arm_reach_lat) * float(dive_sign)
 	elif arch == Archetype.COLLAPSE_SAVE:
-		desired_root_lat = clampf(maxf(0.32, abs_lat - arm_reach_lat * 0.85) * float(dive_sign), -0.95, 0.95)
+		desired_root_lat = clampf(maxf(0.22, abs_lat - arm_reach_lat * 0.92) * float(dive_sign), -0.92, 0.92)
 	elif arch == Archetype.REFLEX_FOOT_BLOCK:
 		desired_root_lat = clampf(desired_root_lat, -0.45, 0.45)
 
@@ -534,10 +560,10 @@ static func plan_save(
 		var ideal_yaw := atan2(to_int.y, to_int.x) if dive_sign > 0 else atan2(-to_int.y, -to_int.x)
 		var dyaw := wrapf(ideal_yaw - keeper_yaw, -PI, PI)
 		dive_yaw = clampf(keeper_yaw + clampf(dyaw, -0.70, 0.70), -1.25, 1.25)
-	var pushoff_dur := 0.08 if t_avail < 0.36 else 0.11
+	var pushoff_dur := 0.055 if t_avail < 0.25 else (0.08 if t_avail < 0.36 else 0.11)
 	if arch == Archetype.REFLEX_FOOT_BLOCK:
 		pushoff_dur = 0.03
-	var air_time_to_touch := clampf(t_avail - pushoff_dur, 0.18, 0.56)
+	var air_time_to_touch := clampf(t_avail - pushoff_dur, 0.16, 0.56)
 
 	# Vertical parabolic launch velocity vz FIRST, so higher dives naturally trade horizontal velocity!
 	# Low dives drop the center of mass aggressively during push-off (collapse-and-drive, NOT jumping UP over a ground shot!).
@@ -547,9 +573,9 @@ static func plan_save(
 		Archetype.POWER_DIVE_LOW:
 			target_pelvis_z = clampf(commit_z + 0.12, 0.28, 0.48)
 		Archetype.COLLAPSE_SAVE:
-			target_pelvis_z = clampf(commit_z + 0.12, 0.30, 0.52)
+			target_pelvis_z = clampf(commit_z + 0.08, 0.28, 0.52)
 		Archetype.POWER_DIVE_MID:
-			target_pelvis_z = clampf(commit_z - 0.24, 0.54, 0.92)
+			target_pelvis_z = clampf(commit_z - 0.30, 0.48, 0.92)
 		Archetype.POWER_DIVE_HIGH:
 			target_pelvis_z = clampf(commit_z - 0.56, 1.08, 1.50)
 		Archetype.SET_CATCH_TOP, Archetype.TIP_OVER:
@@ -636,14 +662,18 @@ static func plan_save(
 				max_air_dist = 1.25
 			Archetype.SET_CATCH_TOP, Archetype.TIP_OVER:
 				max_air_dist = 0.86
-		# Forward sprint momentum during a 1v1 rush-out trades off sideways dive explosion
-		if rush_fwd_spd > 1.5 and not is_penalty:
-			var rush_scale := 1.0 - clampf((rush_fwd_spd - 1.5) * 0.095, 0.0, 0.30)
+		# Forward sprint momentum during a 1v1 rush-out trades off sideways dive explosion mildly
+		if rush_fwd_spd > 1.8 and not is_penalty:
+			var rush_scale := 1.0 - clampf((rush_fwd_spd - 1.8) * 0.06, 0.0, 0.16)
 			max_air_dist *= rush_scale
 			max_lat_v *= rush_scale
 		max_lat_v = minf(max_lat_v, max_air_dist / t_flight_eff)
 
-	var req_lat_v := desired_root_lat / maxf(0.16, air_time_eff)
+	# Account for root displacement already covered during PUSH_OFF (0.5 * push_scale * lv * pushoff_dur)
+	# so outstretched hands arrive RIGHT on the ball instead of overshooting and letting the chest take the hit!
+	var push_scale_est := 0.62 if arch >= Archetype.POWER_DIVE_LOW else 0.32
+	var eff_travel_t := air_time_eff + (0.5 * push_scale_est * pushoff_dur if is_ballistic else 0.0)
+	var req_lat_v := desired_root_lat / maxf(0.16, eff_travel_t)
 	var clamped_lat_v := clampf(req_lat_v, -max_lat_v, max_lat_v)
 	var launch_vel_xy := lat_world_dir * clamped_lat_v
 
