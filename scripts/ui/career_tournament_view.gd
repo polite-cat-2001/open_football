@@ -24,7 +24,7 @@ const GROUP_TITLE_H := 24.0
 const GROUP_HEAD_H := 22.0
 const GROUP_ROW_H := 24.0
 const BRACKET_HEAD_H := 26.0
-const TIE_H := 52.0
+const TIE_H := 58.0
 const BYE_H := 20.0
 const TIE_GAP := 6.0
 const PIN_ROUNDS := 4
@@ -1019,15 +1019,19 @@ func _tie_card(tie: Dictionary, x: float, y: float, w: float,
 	var home: Dictionary = _as_dict(tie.get("home", {}))
 	var away: Dictionary = _as_dict(tie.get("away", {}))
 	var winner := str(tie.get("winner", ""))
-	_tie_side(panel, home, 3.0, w, parts[0], str(home.get("id", "")) == winner)
-	_tie_side(panel, away, 21.0, w, parts[1], str(away.get("id", "")) == winner)
 	var sub_txt := _tie_sub_line(tie)
-	if not sub_txt.is_empty():
-		var sub := _label(9, UiTheme.inter(600), Color(UiTokens.INK_2, 0.85))
+	var has_sub := not sub_txt.is_empty()
+	var y0 := 4.0 if has_sub else 10.0
+	var y1 := 22.0 if has_sub else 29.0
+	_tie_side(panel, home, y0, w, parts[0], str(home.get("id", "")) == winner)
+	_tie_side(panel, away, y1, w, parts[1], str(away.get("id", "")) == winner)
+	if has_sub:
+		var sub := _label(10, UiTheme.inter(600), Color(UiTokens.INK_2, 0.85))
 		sub.text = sub_txt
 		sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		sub.position = Vector2(8.0, 38.0)
+		sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		sub.position = Vector2(8.0, 41.0)
 		sub.size = Vector2(w - 14.0, 13.0)
 		panel.add_child(sub)
 	return panel
