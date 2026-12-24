@@ -52,8 +52,9 @@ class AggregatePlate extends Control:
 		box.corner_radius_top_right = int(CORNER_R)
 		box.corner_radius_bottom_left = int(CORNER_R)
 		box.corner_radius_bottom_right = int(CORNER_R)
+		box.border_width_bottom = int(RAIL_H)
+		box.border_color = UiTokens.RAIL
 		draw_style_box(box, Rect2(Vector2.ZERO, size))
-		draw_rect(Rect2(0.0, size.y - RAIL_H, size.x, RAIL_H), UiTokens.RAIL, true)
 		draw_string(_font_label, Vector2(0.0, 12.0), "AGG",
 			HORIZONTAL_ALIGNMENT_CENTER, size.x, 10, UiTokens.FOCUS_INK_2)
 		draw_string(_font_score, Vector2(0.0, 33.0), score_text(),

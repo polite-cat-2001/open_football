@@ -33,6 +33,7 @@ func _run_all() -> void:
 	await _test_pause_screen_and_match_result_career()
 	await _test_game_plan_filters_blocked_bench()
 	await _test_hub_return_with_post_match_result()
+	await _test_two_legged_postmatch_results_and_bracket()
 	CareerSession.clear()
 	catalog.close()
 	if failures.is_empty():
@@ -347,6 +348,64 @@ func _test_hub_return_with_post_match_result() -> void:
 			"CareerHub._ready() consumes and clears CareerSession.post_match_result")
 		_check(bool(hub.get("_dirty")),
 			"CareerHub._ready() preserves dirty flag when autosave=false")
+
+
+func _test_two_legged_postmatch_results_and_bracket() -> void:
+	var career := CareerFactory.create(catalog, ShellState.DEFAULT_HOME_TEAM_ID,
+		"Cup Manager", 1, 7711, "real", "static")
+	career.autosave = false
+	var own_id := str(career.club_id)
+	var opp_id := str(ShellState.DEFAULT_AWAY_TEAM_ID)
+	var leg1 := {
+		"id": "euro:CL:r16:00:0", "round": 51, "date": "2027-03-10",
+		"home": opp_id, "away": own_id, "tie": "r16:00", "leg": 0,
+		"group": -1, "competition": "CL", "stage": "euro:CL", "stage_round": 2,
+	}
+	var leg2 := {
+		"id": "euro:CL:r16:00:1", "round": 52, "date": "2027-03-17",
+		"home": own_id, "away": opp_id, "tie": "r16:00", "leg": 1,
+		"group": -1, "competition": "CL", "stage": "euro:CL", "stage_round": 2,
+	}
+	if not (career.data.get("schedule") is Array):
+		career.data["schedule"] = []
+	if not (career.data.get("results") is Dictionary):
+		career.data["results"] = {}
+	(career.data["schedule"] as Array).append(leg1)
+	(career.data["schedule"] as Array).append(leg2)
+	(career.data["results"] as Dictionary)["euro:CL:r16:00:0"] = {"home": 2, "away": 1}
+	(career.data["results"] as Dictionary)["euro:CL:r16:00:1"] = {"home": 2, "away": 0}
+	var md := CareerSeason.matchday_state(career, {}, "UEFA Champions League", leg2, catalog)
+	_check(str(md.get("round_label", "")) == "ROUND OF 16 · LEG 2",
+		"2nd-leg matchday round_label is 'ROUND OF 16 · LEG 2' (got '%s')" % str(md.get("round_label", "")))
+	var res_arr: Array = md.get("results", [])
+	_check(res_arr.size() == 1,
+		"2nd-leg matchday_state filters only leg 2 fixtures, not leg 1 (got %d)" % res_arr.size())
+	if not res_arr.is_empty():
+		var row: Dictionary = res_arr[0]
+		_check(bool(row.get("is_second_leg", false)), "2nd-leg result row sets is_second_leg=true")
+		var agg: Dictionary = row.get("agg", {})
+		_check(int(agg.get("home", -1)) == 3 and int(agg.get("away", -1)) == 2,
+			"2nd-leg result row computes aggregate 3-2 (got %d-%d)" % [int(agg.get("home", -1)), int(agg.get("away", -1))])
+		_check(str(row.get("winner_id", "")) == own_id,
+			"2nd-leg result row identifies advancing club as winner_id")
+	_check(bool(md.get("has_bracket", false)), "knockout matchday_state sets has_bracket=true")
+
+	# Verify CareerMatchOverlay renders AGG subtitle and ADV chip on results step.
+	var ov := CareerMatchOverlay.new()
+	get_root().add_child(ov)
+	ov.layout_overlay(Rect2(Vector2.ZERO, Vector2(1480.0, 820.0)))
+	ov.render_matchday(md, "results")
+	ov.open()
+	await _frames(2)
+	_check(_find_label_containing(ov, "ROUND OF 16 · LEG 2"),
+		"CareerMatchOverlay header shows 'ROUND OF 16 · LEG 2'")
+	_check(_find_label_containing(ov, "AGG 3 : 2"),
+		"CareerMatchOverlay result row shows 'AGG 3 : 2'")
+	_check(_find_label_containing(ov, "ADV"),
+		"CareerMatchOverlay result row shows 'ADV' badge for advancing club")
+	_check(_find_label_containing(ov, "1 / 2"),
+		"CareerMatchOverlay header shows '1 / 2' when bracket step is available")
+	ov.queue_free()
 
 
 func _find_label_containing(node: Node, needle: String) -> bool:
