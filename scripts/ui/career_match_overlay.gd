@@ -31,6 +31,8 @@ var _phase := "setup"
 var _minute := 0
 var _matchday: Dictionary = {}
 var _step := "results"
+var _bracket_model: Dictionary = {}
+var _bracket_view: CareerTournamentView
 var _review: Dictionary = {}
 var _review_step := 0
 var _review_club: Dictionary = {}
@@ -65,10 +67,12 @@ func render_simulation(setup: Dictionary, match: Dictionary, phase: String,
 	_render()
 
 
-func render_matchday(data: Dictionary, step: String) -> void:
+func render_matchday(data: Dictionary, step: String,
+		bracket_model: Dictionary = {}) -> void:
 	_mode = "matchday"
 	_matchday = data
 	_step = step
+	_bracket_model = bracket_model
 	_style_card("matchday")
 	_render()
 
@@ -129,7 +133,12 @@ func step() -> String:
 
 
 func scroll_step(direction: int) -> void:
-	if _table_scroll == null or direction == 0:
+	if direction == 0:
+		return
+	if _step == "bracket" and _bracket_view != null and is_instance_valid(_bracket_view):
+		_bracket_view.scroll_step(direction)
+		return
+	if _table_scroll == null:
 		return
 	_table_scroll.scroll_vertical = maxi(0,
 		_table_scroll.scroll_vertical + int(signf(direction)) * int(TABLE_ROW))
@@ -239,6 +248,7 @@ func _render() -> void:
 	for child in _content.get_children():
 		child.free()
 	_table_scroll = null
+	_bracket_view = null
 	if _mode == "simulation":
 		_render_simulation()
 	elif _mode == "matchday":
@@ -689,8 +699,10 @@ func _render_matchday(root: VBoxContainer) -> void:
 	]
 	eyebrow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var has_table := not (_matchday.get("standings", []) as Array).is_empty()
+	var has_bracket := not has_table and (not _bracket_model.is_empty()
+		or bool(_matchday.get("has_bracket", false)))
 	var step_label := _label(16, UiTheme.inter(600), _ink_2)
-	if not has_table:
+	if not has_table and not has_bracket:
 		step_label.text = "1 / 1"
 	else:
 		step_label.text = "1 / 2" if _step == "results" else "2 / 2"
@@ -725,6 +737,16 @@ func _render_matchday(root: VBoxContainer) -> void:
 			results.add_child(_result_row(item))
 		scroll.add_child(results)
 		root.add_child(scroll)
+	elif _step == "bracket" and not _bracket_model.is_empty():
+		var tv := CareerTournamentView.new()
+		tv.name = "EmbeddedBracket"
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		tv.size = Vector2(_content.size.x, maxf(200.0, _content.size.y - 40.0))
+		root.add_child(tv)
+		tv.set_embedded(true)
+		tv.setup(_bracket_model)
+		_bracket_view = tv
 	else:
 		root.add_child(_standings_table())
 
@@ -737,26 +759,75 @@ func _result_row(item: Dictionary) -> Control:
 	box.border_width_bottom = 1
 	box.border_color = UiTokens.TABLE_DIVIDER
 	panel.add_theme_stylebox_override(&"panel", box)
+	var score_dict := _dict(item.get("score"))
+	var sub_text := _result_sub_text(item, score_dict)
+	var has_sub := not sub_text.is_empty()
+	var winner_id := str(item.get("winner_id", ""))
 	var row := HBoxContainer.new()
-	row.custom_minimum_size.y = 42.0
+	row.custom_minimum_size.y = 56.0 if has_sub else 42.0
 	row.add_theme_constant_override(&"separation", 10)
 	var home := _dict(item.get("home"))
 	var away := _dict(item.get("away"))
-	row.add_child(_result_side(home, false))
+	var home_id := str(home.get("id", ""))
+	var away_id := str(away.get("id", ""))
+	var home_state := _side_outcome(home_id, winner_id)
+	var away_state := _side_outcome(away_id, winner_id)
+	row.add_child(_result_side(home, false, home_state))
+	var center := VBoxContainer.new()
+	center.custom_minimum_size.x = 186.0 if has_sub else 96.0
+	center.alignment = BoxContainer.ALIGNMENT_CENTER
+	center.add_theme_constant_override(&"separation", 1)
 	var score := _label(22, UiTheme.barlow(700), _ink)
 	score.text = "%d : %d" % [
-		int(_dict(item.get("score")).get("home", 0)),
-		int(_dict(item.get("score")).get("away", 0)),
+		int(score_dict.get("home", 0)),
+		int(score_dict.get("away", 0)),
 	]
-	score.custom_minimum_size.x = 96.0
 	score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	row.add_child(score)
-	row.add_child(_result_side(away, true))
+	center.add_child(score)
+	if has_sub:
+		var is_accent := score_dict.get("pens") is Dictionary \
+			or bool(score_dict.get("forfeit", false))
+		var sub := _label(12, UiTheme.inter(700),
+			UiTokens.RAIL if is_accent else _ink_2)
+		sub.text = sub_text
+		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		center.add_child(sub)
+	row.add_child(center)
+	row.add_child(_result_side(away, true, away_state))
 	panel.add_child(row)
 	return panel
 
 
-func _result_side(team: Dictionary, away: bool) -> Control:
+func _side_outcome(club_id: String, winner_id: String) -> int:
+	if winner_id.is_empty() or club_id.is_empty():
+		return 0
+	return 1 if club_id == winner_id else -1
+
+
+func _result_sub_text(item: Dictionary, score_dict: Dictionary) -> String:
+	var parts: Array[String] = []
+	if bool(item.get("is_second_leg", false)) and item.get("agg") is Dictionary:
+		var agg: Dictionary = item["agg"]
+		parts.append("AGG %d : %d" % [int(agg.get("home", 0)), int(agg.get("away", 0))])
+	if bool(score_dict.get("forfeit", false)):
+		parts.append("FORFEIT")
+	else:
+		var decided := str(score_dict.get("decided_by", ""))
+		var pens = score_dict.get("pens")
+		var et = score_dict.get("et")
+		if pens is Dictionary:
+			parts.append("PENS %d–%d" % [
+				int((pens as Dictionary).get("home", 0)),
+				int((pens as Dictionary).get("away", 0)),
+			])
+		elif et is Dictionary or decided in ["et", "extra_time"]:
+			parts.append("AET")
+		elif decided == "away_goals":
+			parts.append("AWAY GOALS")
+	return " · ".join(parts)
+
+
+func _result_side(team: Dictionary, away: bool, outcome := 0) -> Control:
 	var box := HBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override(&"separation", 8)
@@ -764,19 +835,51 @@ func _result_side(team: Dictionary, away: bool) -> Control:
 	crest.custom_minimum_size = Vector2(24.0, 24.0)
 	crest.size = Vector2(24.0, 24.0)
 	crest.texture = _logo(str(team.get("logo", "")))
-	var name := _label(16, UiTheme.inter(600), _ink)
+	if outcome < 0:
+		crest.modulate = Color(1.0, 1.0, 1.0, 0.58)
+	var font := UiTheme.inter(700) if outcome > 0 else (
+		UiTheme.inter(500) if outcome < 0 else UiTheme.inter(600))
+	var ink := _ink_2 if outcome < 0 else _ink
+	var name := _label(16, font, ink)
 	name.text = str(team.get("name", ""))
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name.clip_text = true
 	name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var chip: Control = _advance_chip() if outcome > 0 else null
 	if away:
 		name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		if chip != null:
+			box.add_child(chip)
 		box.add_child(name)
 		box.add_child(crest)
 	else:
 		box.add_child(crest)
 		box.add_child(name)
+		if chip != null:
+			box.add_child(chip)
 	return box
+
+
+func _advance_chip() -> PanelContainer:
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var st := StyleBoxFlat.new()
+	st.bg_color = UiTokens.FOCUS_FILL
+	st.set_corner_radius_all(3)
+	st.content_margin_left = 6
+	st.content_margin_right = 6
+	st.content_margin_top = 1
+	st.content_margin_bottom = 1
+	p.add_theme_stylebox_override(&"panel", st)
+	var lbl := Label.new()
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl.text = "ADV"
+	lbl.add_theme_font_override(&"font", UiTheme.barlow(700))
+	lbl.add_theme_font_size_override(&"font_size", 11)
+	lbl.add_theme_color_override(&"font_color", UiTokens.FOCUS_MARK)
+	p.add_child(lbl)
+	return p
 
 
 func _standings_table() -> Control:
@@ -1074,7 +1177,8 @@ func _review_zone(title: String, clubs: Array, mark: Color) -> Control:
 func _reveal_widget(node: Control) -> void:
 	# The prototype's review-move-in, with the direction of the outcome:
 	# stayed -> slide right, promoted -> slide up, relegated -> slide down.
-	if UiTransition.instant:
+	var tr := get_node_or_null("/root/UiTransition")
+	if tr != null and bool(tr.get("instant")):
 		return
 	node.modulate.a = 0.0
 	await get_tree().process_frame
@@ -1115,7 +1219,8 @@ func _review_transition() -> Control:
 	var arrow := _label(96, UiTheme.barlow(700), mark)
 	arrow.text = "↑" if movement == "up" else ("↓" if movement == "down" else "→")
 	row.add_child(arrow)
-	if not UiTransition.instant:
+	var tr2 := get_node_or_null("/root/UiTransition")
+	if tr2 == null or not bool(tr2.get("instant")):
 		arrow.pivot_offset = arrow.get_combined_minimum_size() * 0.5
 		arrow.scale = Vector2(0.72, 0.72)
 		var arrow_tween := create_tween()

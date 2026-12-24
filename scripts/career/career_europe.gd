@@ -393,6 +393,7 @@ static func _rest_dates(career: Career, start: String, end: String,
 				break
 		dates.append(chosen)
 		busy[chosen] = true
+	dates.sort()
 	return dates
 
 
@@ -561,6 +562,7 @@ static func _knockout_dates(career: Career) -> Array:
 				break
 		dates.append(chosen)
 		busy[chosen] = true
+	dates.sort()
 	return dates
 
 

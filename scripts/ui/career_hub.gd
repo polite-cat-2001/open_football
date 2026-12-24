@@ -103,6 +103,8 @@ var _match_phase := ""
 var _match_setup: Dictionary = {}
 var _match_result: Dictionary = {}
 var _matchday: Dictionary = {}
+var _matchday_bracket_cache: Dictionary = {}
+var _matchday_bracket_comp := ""
 var _last_played_fixture: Dictionary = {}
 var _match_minute := 0
 var _match_token := 0
@@ -1414,7 +1416,7 @@ func _on_nav_moved(direction: Vector2i) -> void:
 		_plan_action(_direction_action(direction))
 		return
 	if _match_overlay.is_open():
-		if (_match_phase in ["matchday_results", "matchday_table"]
+		if (_match_phase in ["matchday_results", "matchday_table", "matchday_bracket"]
 				or (_match_phase == "season_review" and _review_step == 0)) \
 				and (direction == Vector2i.UP or direction == Vector2i.DOWN):
 			_match_overlay.scroll_step(-1 if direction == Vector2i.UP else 1)
@@ -2677,6 +2679,8 @@ func _close_match_overlay() -> void:
 	_match_token += 1
 	_match_phase = ""
 	_match_confirm_guard_until = 0
+	_matchday_bracket_cache = {}
+	_matchday_bracket_comp = ""
 	_last_played_fixture = {}
 	_review = {}
 	_review_step = 0
@@ -2739,9 +2743,11 @@ func _render_match_overlay() -> void:
 	if _match_phase in ["setup", "live", "done"]:
 		_match_overlay.render_simulation(
 			_match_setup, _match_result, _match_phase, _match_minute)
-	elif _match_phase in ["matchday_results", "matchday_table"]:
-		_match_overlay.render_matchday(_matchday,
-			"results" if _match_phase == "matchday_results" else "table")
+	elif _match_phase in ["matchday_results", "matchday_table", "matchday_bracket"]:
+		var step := "results" if _match_phase == "matchday_results" else (
+			"bracket" if _match_phase == "matchday_bracket" else "table")
+		var bracket_model := _matchday_bracket_model() if _has_matchday_bracket() else {}
+		_match_overlay.render_matchday(_matchday, step, bracket_model)
 	hints.setup(_match_hints())
 	hints.set_status(_match_note())
 
@@ -2762,11 +2768,13 @@ func _match_action() -> void:
 		"done":
 			_show_matchday("results")
 		"matchday_results":
-			if (_matchday.get("standings", []) as Array).is_empty():
-				_close_match_overlay()
-			else:
+			if not (_matchday.get("standings", []) as Array).is_empty():
 				_show_matchday("table")
-		"matchday_table":
+			elif _has_matchday_bracket():
+				_show_matchday("bracket")
+			else:
+				_close_match_overlay()
+		"matchday_table", "matchday_bracket":
 			_close_match_overlay()
 
 
@@ -2781,7 +2789,7 @@ func _match_back() -> void:
 				_close_match_overlay()
 		"setup", "matchday_results":
 			_close_match_overlay()
-		"matchday_table":
+		"matchday_table", "matchday_bracket":
 			_show_matchday("results")
 
 
@@ -2820,10 +2828,62 @@ func _show_matchday(step: String) -> void:
 		_matchday = _matchday_data()
 	_busy = true
 	await _fade_out(_match_overlay.card())
-	_match_phase = "matchday_results" if step == "results" else "matchday_table"
+	if step == "results":
+		_match_phase = "matchday_results"
+	elif step == "bracket":
+		_match_phase = "matchday_bracket"
+	else:
+		_match_phase = "matchday_table"
 	_render_match_overlay()
 	await _fade_in(_match_overlay.card())
 	_busy = false
+
+
+func _has_matchday_bracket() -> bool:
+	if not (_matchday.get("standings", []) as Array).is_empty():
+		return false
+	if not bool(_matchday.get("has_bracket", false)):
+		return false
+	return not _matchday_bracket_model().is_empty()
+
+
+func _matchday_bracket_model() -> Dictionary:
+	var comp_id := str(_matchday.get("competition_id", ""))
+	if comp_id.is_empty() or _career == null or CareerSession.catalog == null:
+		return {}
+	if CareerJobs.is_unemployed(_career):
+		return {}
+	if comp_id == _matchday_bracket_comp and not _matchday_bracket_cache.is_empty():
+		return _matchday_bracket_cache
+	_matchday_bracket_comp = comp_id
+	_matchday_bracket_cache = {}
+	var full := CareerTournamentModel.screen(_snapshot, _career, CareerSession.catalog)
+	var comps: Array = full.get("competitions", [])
+	var sections: Dictionary = full.get("sections", {})
+	var matched_comp: Dictionary = {}
+	for raw_c in comps:
+		if not (raw_c is Dictionary):
+			continue
+		var c: Dictionary = raw_c
+		if str(c.get("id", "")) == comp_id or str(c.get("base_id", "")) == comp_id:
+			matched_comp = c.duplicate(true)
+			break
+	if matched_comp.is_empty():
+		return {}
+	var matched_id := str(matched_comp.get("id", ""))
+	var sec = sections.get(matched_id, {})
+	if not (sec is Dictionary) or (sec as Dictionary).is_empty():
+		return {}
+	var view_kind := str((sec as Dictionary).get("view", ""))
+	if view_kind not in ["bracket", "stages", "match"]:
+		return {}
+	matched_comp["current"] = true
+	_matchday_bracket_cache = {
+		"competitions": [matched_comp],
+		"sections": {matched_id: sec},
+		"club_id": str(full.get("club_id", _career.club_id)),
+	}
+	return _matchday_bracket_cache
 
 
 func _run_match_clock(token: int) -> void:
@@ -3070,6 +3130,8 @@ func _match_note() -> String:
 			return "Results of the day"
 		"matchday_table":
 			return "Table after the round"
+		"matchday_bracket":
+			return "Bracket after the round"
 		"season_review":
 			return _season_review_note()
 	return ""
@@ -3112,10 +3174,15 @@ func _match_hints() -> Array:
 					{"keys": ["A"] if gamepad else ["ENTER"], "label": "table"},
 					{"keys": ["B"] if gamepad else ["ESC"], "label": "hub"},
 				]
+			if _has_matchday_bracket():
+				return [
+					{"keys": ["A"] if gamepad else ["ENTER"], "label": "bracket"},
+					{"keys": ["B"] if gamepad else ["ESC"], "label": "hub"},
+				]
 			return [
 				{"keys": ["A"] if gamepad else ["ENTER"], "label": "hub"},
 			]
-		"matchday_table":
+		"matchday_table", "matchday_bracket":
 			return [
 				{"keys": ["L-STICK"] if gamepad else ["↑", "↓"], "label": "scroll"},
 				{"keys": ["A"] if gamepad else ["ENTER"], "label": "hub"},

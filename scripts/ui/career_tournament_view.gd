@@ -890,7 +890,7 @@ func _render_bracket(section: Dictionary) -> void:
 	_lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_lines.position = Vector2.ZERO
 	_lines.size = Vector2(width, content_h)
-	_lines.draw.connect(_draw_lines)
+	_lines.draw.connect(_draw_lines.bind(_lines))
 	_body.add_child(_lines)
 	_bracket_lines.clear()
 	for round_index in range(count):
@@ -1021,6 +1021,15 @@ func _tie_card(tie: Dictionary, x: float, y: float, w: float,
 	var winner := str(tie.get("winner", ""))
 	_tie_side(panel, home, 3.0, w, parts[0], str(home.get("id", "")) == winner)
 	_tie_side(panel, away, 21.0, w, parts[1], str(away.get("id", "")) == winner)
+	var sub_txt := _tie_sub_line(tie)
+	if not sub_txt.is_empty():
+		var sub := _label(9, UiTheme.inter(600), Color(UiTokens.INK_2, 0.85))
+		sub.text = sub_txt
+		sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		sub.position = Vector2(8.0, 38.0)
+		sub.size = Vector2(w - 14.0, 13.0)
+		panel.add_child(sub)
 	return panel
 
 
@@ -1085,8 +1094,22 @@ func _legs_line(tie: Dictionary) -> String:
 	return " / ".join(parts)
 
 
-func _draw_lines() -> void:
-	if _lines == null:
+func _tie_sub_line(tie: Dictionary) -> String:
+	var parts: Array[String] = []
+	var legs_txt := _legs_line(tie)
+	if not legs_txt.is_empty():
+		parts.append(legs_txt)
+	var score_str := str(tie.get("score", ""))
+	var paren := score_str.find(" (")
+	if paren >= 0:
+		var note := score_str.substr(paren + 2).trim_suffix(")").strip_edges()
+		if not note.is_empty():
+			parts.append(note.to_upper())
+	return " · ".join(parts)
+
+
+func _draw_lines(canvas: Control = null) -> void:
+	if _lines == null or (canvas != null and canvas != _lines):
 		return
 	var color := Color(UiTokens.INK, 0.22)
 	for value in _bracket_lines:
