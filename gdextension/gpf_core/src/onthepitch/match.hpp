@@ -85,11 +85,27 @@ struct PlayerBounce {
 // to the deflect path, carrying the keeper's body into the latched zone (into empty space when the
 // guess is wrong; at the real crossing lateral when it is right).
 struct PenaltyDefense {
-  PenaltyDefense() : divePending(false), diveUntil_ms(0), diveTarget(), diveClipTarget() {}
+  PenaltyDefense()
+      : divePending(false), diveUntil_ms(0), diveTarget(), diveClipTarget(),
+        diveZone(e_KeeperDiveZone_Center), diveGuessed(false),
+        ballCrossValid(false), ballCrossPos(), ballCrossTime_ms(0),
+        saveResolved(false), lastSavePart(0), diveAnimStarted(false),
+        lastDriveSpeed(0.0f), lastAnimLatSpeed(0.0f), driveOffsetTotal(0.0f) {}
   bool divePending;    // the committed lunge is still running
   unsigned long diveUntil_ms; // when the lunge stops driving (host sim time)
   Vector3 diveTarget;      // positional target (body slide + save)
   Vector3 diveClipTarget;  // synthetic ball point that makes the animator pick the far dive clip
+  e_KeeperDiveZone diveZone;
+  bool diveGuessed;
+  bool ballCrossValid;
+  Vector3 ballCrossPos;
+  unsigned long ballCrossTime_ms;
+  bool saveResolved;
+  int lastSavePart; // 0 = none, 1 = hand, 2 = body, 3 = foot
+  bool diveAnimStarted; // true once the Deflect clip for this kick has started (prevents 2nd dive / lay_front RED ALERT snap)
+  float lastDriveSpeed;
+  float lastAnimLatSpeed;
+  float driveOffsetTotal;
 };
 
 struct ReplayState {
@@ -184,6 +200,33 @@ class Match {
     void SetBallTouchDebug(const BallTouchDebugConfig &cfg) { ballTouchDebug = cfg; }
     const LastTouchDebugInfo &GetLastTouchDebug() const { return lastTouchDebug; }
     void RecordLastTouchDebug(const LastTouchDebugInfo &info) { lastTouchDebug = info; }
+
+    // Penalty Lab opt-in A/B config (all defaults preserve current live match behavior bit-for-bit).
+    struct PenaltyDiveDebugConfig {
+      bool allowMixamo = true;                  // false -> Legacy 090_* only on synthetic penalty dives
+      bool skipCompactBlocks = false;           // skip body_block_compact_* and standing 000_high_* on side dives
+      bool bestFitClip = false;                 // pick lowest-error candidate instead of first alphabetical match
+      bool ignoreForwardPenaltyOffset = false;  // match penalty clips on lateral + Z (allow forward-leaping dives like diving_save_9)
+      bool disableSyntheticSmuggle = false;     // zero out actionSmuggle toward fake diveClipTarget
+      int driveMode = 0;                        // 0 = current additive, 1 = off (pure anim), 2 = velocity-capped assist
+      float driveSpeed = penaltyKeeperDiveSpeed;// m/s cap/speed for DrivePenaltyDive
+      bool stopDriveOnGround = false;           // stop DrivePenaltyDive once keeper is grounded or past touch window
+      int forcedDiveZone = -1;                  // -1 = normal human/AI, 0..6 = LowL/MidL/HighL/LowR/MidR/HighR/Center
+      bool fixCenterNoAirCatch = false;         // when Center is chosen and shot goes wide, stand still instead of catching air
+      bool realContactSave = false;             // resolve saves against real swept hand/body/foot capsules instead of 0.8m air sphere
+      bool penaltyRealIk = false;               // feed real goal-plane ball crossing pos & timing to Godot Arm IK
+      bool footSaveIk = false;                  // enable mid-air trailing-leg 2-bone Foot Save IK + foot capsule reach
+      bool fixGetUpAfterDive = false;           // prevent lay_front RED ALERT -> ResetPosition upright snap after short dive clips
+    };
+    const PenaltyDiveDebugConfig &GetPenaltyDiveDebug() const { return penaltyDiveDebug; }
+    void SetPenaltyDiveDebug(const PenaltyDiveDebugConfig &cfg) { penaltyDiveDebug = cfg; }
+    // Lab-only Arena 1v1 flag (always false in real matches; gates experimental Arena shot tuning).
+    bool IsSoloArenaMode() const { return soloArenaMode; }
+    void SetSoloArenaMode(bool enabled) { soloArenaMode = enabled; }
+    const PenaltyDefense &GetPenaltyDefense(int teamID) const { return penaltyDefense[teamID == 1 ? 1 : 0]; }
+    bool HasPenaltyDiveAnimStarted(int teamID) const { return penaltyDefense[teamID == 1 ? 1 : 0].diveAnimStarted; }
+    void DebugNextShootoutKick();
+    void DebugRestartShootout();
     // Host pause options: sun (weather) + kit numbers, mirrored to clients.
     void GetMatchEnvironment(NetMatchEnvironment &environment);
     void BroadcastMatchOptions();
@@ -642,6 +685,7 @@ class Match {
     bool debugRemoveOpponents; // F2 debug: non-human outfield players parked off the pitch
     BallTouchDebugConfig ballTouchDebug;
     LastTouchDebugInfo lastTouchDebug;
+    PenaltyDiveDebugConfig penaltyDiveDebug;
     e_SetPiece setPieceType;
     bool goalScored; // true after goal scored, false again after next match state change
     bool ballIsInGoal;
@@ -756,6 +800,7 @@ class Match {
     //std::vector<MissingAnim> missingAnims;
 
     float matchDifficulty;
+    bool soloArenaMode = false;
 
     // ── Penalty shootout state ───────────────────────────────────────────────────────────────────
     void BuildShootoutOrder(int teamID);

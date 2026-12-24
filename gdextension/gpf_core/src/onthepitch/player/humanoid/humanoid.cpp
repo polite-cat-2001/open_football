@@ -28,6 +28,7 @@
 #include "../../../main.hpp"
 
 #include "../../AIsupport/AIfunctions.hpp"
+#include "../../setpiece/setpiecelogic.hpp"
 
 #include "utils/animationextensions/footballanimationextension.hpp"
 
@@ -701,6 +702,31 @@ void Humanoid::Process() {
           //SetGreenDebugPilon(GetTouchPos() + ballDirection * 3);
         } else {
           ballDirection = ballDirectionAltered;
+        }
+
+        if (currentAnim->originatingCommand.touchInfo.shotType == e_ShotType_Curl) {
+          // Apply the live kick-frame assisted direction & curl sign so late stick/key adjustments
+          // steer curled finesse shots cleanly into the aimed corner, while keeping the spin sign
+          // physically consistent with the kicking foot's inside-of-foot animation (right foot ->
+          // CCW / bend left -> curl = -1; left foot -> CW / bend right -> curl = +1).
+          currentAnim->originatingCommand.touchInfo.desiredDirection = ballDirection;
+          const std::string touchFootTag = currentAnim->anim->GetVariable("touchfoot");
+          if (touchFootTag == "right") {
+            currentAnim->originatingCommand.touchInfo.curl = -1.0f;
+          } else if (touchFootTag == "left") {
+            currentAnim->originatingCommand.touchInfo.curl = 1.0f;
+          } else {
+            Vector3 curFrom = match->GetBall()->Predict(0);
+            int teamSide = team->GetSide();
+            float curLat = setpiecelogic::CalculateAimLateral(curFrom.coords[0], curFrom.coords[1], ballDirection.coords[0], ballDirection.coords[1], teamSide);
+            float latRef = (fabs(curLat) > 0.05f) ? curLat : curFrom.coords[1];
+            currentAnim->originatingCommand.touchInfo.curl = (float)(-teamSide * signSide(latRef));
+          }
+        } else if (match->IsSoloArenaMode() &&
+                   currentAnim->originatingCommand.touchInfo.shotType == e_ShotType_Normal) {
+          // Arena-only normal shot tuning: apply live kick-frame assisted direction too,
+          // matching the responsiveness of curled shots (main match stays untouched).
+          currentAnim->originatingCommand.touchInfo.desiredDirection = ballDirection;
         }
 
         radian xRot = 0;
@@ -1689,6 +1715,13 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
 
   query.heedForcedFoot = forceStrongFoot;
   query.strongFoot = CastPlayer()->IsLeftFooted() ? e_Foot_Left : e_Foot_Right;
+  const bool wantCurlFoot = (command.desiredFunctionType == e_FunctionType_Shot) &&
+                            (command.touchInfo.shotType == e_ShotType_Curl) &&
+                            (command.touchInfo.curl != 0.0f) && !forceStrongFoot;
+  const e_Foot desiredCurlFoot = (command.touchInfo.curl < 0.0f) ? e_Foot_Right : e_Foot_Left;
+  if (wantCurlFoot) {
+    query.strongFoot = desiredCurlFoot;
+  }
 
   // hax: long pass uses same anims as short pass
   if (query.functionType == e_FunctionType_LongPass) query.functionType = e_FunctionType_ShortPass;
@@ -1800,6 +1833,23 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
 
   DataSet dataSet;
   anims->CrudeSelection(dataSet, query);
+  // Arena 1v1: shot/idle has no ground 180-deg turnaround clip (only 020, 090, and airborne 180_bicycle),
+  // so allow walk/180_turn.anim directly from Idle when shooting back-to-goal for an instant first-touch
+  // turnaround strike on button release (zero pre-turning during charge, zero stuck charge bar!).
+  if (match->IsSoloArenaMode() && command.desiredFunctionType == e_FunctionType_Shot &&
+      query.incomingVelocity == e_Velocity_Idle && query.byOutgoingBallDirection) {
+    Vector3 relOut2D = query.outgoingBallDirection.Get2D();
+    if (relOut2D.GetLength() > 0.05f &&
+        fabs(Vector3(0.0f, -1.0f, 0.0f).GetAngle2D(relOut2D.GetNormalized())) > 105.0f * pi / 180.0f) {
+      DataSet turnSet;
+      auto turnQuery = query;
+      turnQuery.incomingVelocity = e_Velocity_Walk;
+      anims->CrudeSelection(turnSet, turnQuery);
+      for (int id : turnSet) {
+        dataSet.push_back(id);
+      }
+    }
+  }
   if (dataSet.size() == 0 && command.useSpecialVar1 && match->GetBallRetainer() == player) {
     query.properties.Set("specialvar1", 0);
     anims->CrudeSelection(dataSet, query);
@@ -2133,6 +2183,27 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
     dataSet.sort(compareDeflectOrder);
     #else
     std::stable_sort(dataSet.begin(), dataSet.end(), compareDeflectOrder);
+    #endif
+  }
+
+  if (wantCurlFoot) {
+    // Prioritize clips whose kicking foot (touchfoot) matches the planned inside-of-foot curl
+    // direction (curl < 0 -> CCW / bend left -> right foot; curl > 0 -> CW / bend right -> left foot)
+    // so an inside-of-foot animation never plays with an outside-of-foot (trivela) trajectory.
+    auto compareCurlFoot = [this, desiredCurlFoot](int a, int b) {
+      auto matchesCurlFoot = [this, desiredCurlFoot](int id) {
+        Animation *anim = anims->GetAnim(id);
+        const std::string taggedFoot = anim->GetVariable("touchfoot");
+        if (taggedFoot == "left") return desiredCurlFoot == e_Foot_Left;
+        if (taggedFoot == "right") return desiredCurlFoot == e_Foot_Right;
+        return anim->GetCurrentFoot() == desiredCurlFoot;
+      };
+      return matchesCurlFoot(a) && !matchesCurlFoot(b);
+    };
+    #ifdef dataSetSortable
+    dataSet.sort(compareCurlFoot);
+    #else
+    std::stable_sort(dataSet.begin(), dataSet.end(), compareCurlFoot);
     #endif
   }
 
@@ -2529,12 +2600,39 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
   Vector3 dud;
 
   bool found = false;
-  while (iter != sortedDataSet.end() && found == false) {
+  const Match::PenaltyDiveDebugConfig &penDbg = match->GetPenaltyDiveDebug();
+  const bool usePenaltyBestFit =
+      (functionType == e_FunctionType_Deflect) && touchInfo.useSyntheticBallTarget && penDbg.bestFitClip;
+  float bestPenaltyScore = 1e9f;
+  std::vector<Vector3> bestPositions;
+  radian bestRotationSmuggle = 0;
+  radian bestPredictedAngle = 0;
+  Vector3 bestAdaptedOutgoingMovement;
+
+  while (iter != sortedDataSet.end() && (found == false || usePenaltyBestFit)) {
 
     Animation *anim = anims->GetAnim(*iter);
-    if (touchInfo.useSyntheticBallTarget && atof(anim->GetVariable("no_penalty").c_str()) > 0.0) {
-      iter++;
-      continue;
+    if (touchInfo.useSyntheticBallTarget) {
+      if (atof(anim->GetVariable("no_penalty").c_str()) > 0.0) {
+        iter++;
+        continue;
+      }
+      if (!penDbg.allowMixamo && atof(anim->GetVariable("keeper_priority").c_str()) > 0.0) {
+        iter++;
+        continue;
+      }
+      if (penDbg.skipCompactBlocks) {
+        const std::string &aname = anim->GetName();
+        const float targetLat = fabs((touchInfo.syntheticBallTarget - spatialState.position).GetRotated2D(-spatialState.angle).coords[0]);
+        if (targetLat > 0.5f) {
+          if (aname.find("body_block_compact") != std::string::npos ||
+              aname.find("000_high_deflect_sideclose") != std::string::npos ||
+              aname.find("000_high_deflect_close") != std::string::npos) {
+            iter++;
+            continue;
+          }
+        }
+      }
     }
     bool isBase = (anim->GetVariable("baseanim").compare("true") == 0);
 
@@ -2583,7 +2681,7 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
       count++;
     }
 
-    while (touchNum < totalTouches && found == false) {
+    while (touchNum < totalTouches && (found == false || usePenaltyBestFit)) {
 
       bool exists = footballExtension->GetTouch(touchIDs[touchNum], animBallPos, animTouchFrame);
       assert(exists);
@@ -2736,7 +2834,20 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
         if (functionType == e_FunctionType_ShortPass) { radiusFactor *= 1.3f; radiusCheatOffset += 0.15f; }
         if (functionType == e_FunctionType_LongPass) { radiusFactor *= 1.3f; radiusCheatOffset += 0.15f; }
         if (functionType == e_FunctionType_HighPass) { radiusFactor *= 1.3f; radiusCheatOffset += 0.15f; }
-        if (functionType == e_FunctionType_Shot) { radiusFactor *= 1.3f; radiusCheatOffset += 0.15f; }
+        if (functionType == e_FunctionType_Shot) {
+          radiusFactor *= 1.3f;
+          radiusCheatOffset += 0.15f;
+          // Arena 1v1: allow walk/180_turn.anim (authored with a 1.21m walking stride) to trigger
+          // immediately as a first-touch turnaround shot from a dead-stop back-to-goal stance
+          // (where the stationary ball sits ~0.25-0.75m ahead), instead of hanging or pre-turning!
+          if (match->IsSoloArenaMode() && spatialState.enumVelocity == e_Velocity_Idle) {
+            Vector3 abDir = GetVectorFromString(anim->GetVariable("balldirection")).Get2D();
+            if (abDir.GetLength() > 0.05f &&
+                fabs(Vector3(0.0f, -1.0f, 0.0f).GetAngle2D(abDir.GetNormalized())) > 105.0f * pi / 180.0f) {
+              radiusCheatOffset += 0.75f;
+            }
+          }
+        }
 
         if ((functionType == e_FunctionType_Trap || functionType == e_FunctionType_BallControl) && preferPassAndShot == true) {
           radiusFactor *= 0.3f;
@@ -2769,19 +2880,48 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
         bool debug = false;
 
         float touchFramedRadiusFactor = radiusFactor * touchFrameFactor;
-        float bodyBallDistanceAdvantage = GetBodyBallDistanceAdvantage(anim, functionType, animTouchMovement, touchMovement, incomingMovement, adaptedOutgoingMovement, predictedAngle, bodyPos, FFO, animBallPos.Get2D(), ballPos.Get2D(), ballMovement.Get2D(), touchFramedRadiusFactor, radiusCheatOffset, 1.0f, debug);
+        Vector3 matchBallPos2D = ballPos.Get2D();
+        if (functionType == e_FunctionType_Deflect && touchInfo.useSyntheticBallTarget && penDbg.ignoreForwardPenaltyOffset) {
+          // Synthetic diveClipTarget sits on the goal-line plane (y = 0); allow forward-leaping dives
+          // (like mixamo_diving_save_9 at y = -1.11m) by matching their lateral reach without forward penalty.
+          matchBallPos2D.coords[1] = animBallPos.coords[1];
+        }
+        float bodyBallDistanceAdvantage = GetBodyBallDistanceAdvantage(anim, functionType, animTouchMovement, touchMovement, incomingMovement, adaptedOutgoingMovement, predictedAngle, bodyPos, FFO, animBallPos.Get2D(), matchBallPos2D, ballMovement.Get2D(), touchFramedRadiusFactor, radiusCheatOffset, 1.0f, debug);
 
         if (bodyBallDistanceAdvantage >= 1.0f || match->GetBallRetainer() == player || touchInfo.forceTouch) {
 
           //SetGreenDebugPilon(spatialState.position + animBallPos.GetRotated2D(spatialState.angle));
+          bool accept = true;
+          if (usePenaltyBestFit) {
+            const float latErr = fabs(ballPos.coords[0] - animBallPos.coords[0]);
+            const float fwdErr = penDbg.ignoreForwardPenaltyOffset ? 0.0f : fabs(ballPos.coords[1] - animBallPos.coords[1]);
+            const bool isMixamo = (atof(anim->GetVariable("keeper_priority").c_str()) > 0.0);
+            const bool isCatch = !anim->GetVariable("outgoing_retain_state").empty();
+            float score = std::sqrt(latErr * latErr + fwdErr * fwdErr) + ballDistanceZ * 2.2f;
+            if (isCatch) score += 1.5f;
+            if (penDbg.allowMixamo && isMixamo) score -= 0.35f;
+            if (score >= bestPenaltyScore) {
+              accept = false;
+            } else {
+              bestPenaltyScore = score;
+            }
+          }
 
-          found = true;
+          if (accept) {
+            found = true;
 
-          bestAnimID = (signed int)*iter;
-          bestActionSmuggleVec2D = actionSmuggleVec2D;
-          bestTouchMovementAbs = touchMovement.GetRotated2D(spatialState.angle);
-          animTouchFrame_ret = animTouchFrame;
-          radiusOffset_ret = 1000.0f;//radiusOffset; todo? is this still in use?
+            bestAnimID = (signed int)*iter;
+            bestActionSmuggleVec2D = actionSmuggleVec2D;
+            bestTouchMovementAbs = touchMovement.GetRotated2D(spatialState.angle);
+            animTouchFrame_ret = animTouchFrame;
+            radiusOffset_ret = 1000.0f;//radiusOffset; todo? is this still in use?
+            if (usePenaltyBestFit) {
+              bestPositions = positions_ret;
+              bestRotationSmuggle = rotationSmuggle_ret_tmp;
+              bestPredictedAngle = predictedAngle;
+              bestAdaptedOutgoingMovement = adaptedOutgoingMovement;
+            }
+          }
         }
 
       }
@@ -2791,6 +2931,12 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
   }
 
   if (found) {
+    if (usePenaltyBestFit) {
+      positions_ret = bestPositions;
+      rotationSmuggle_ret_tmp = bestRotationSmuggle;
+      predictedAngle = bestPredictedAngle;
+      adaptedOutgoingMovement = bestAdaptedOutgoingMovement;
+    }
 
     touchPos_ret = touchInfo.useSyntheticBallTarget
                        ? touchInfo.syntheticBallTarget
@@ -2799,7 +2945,8 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
     fullActionSmuggle_ret = bestActionSmuggleVec2D.GetRotated2D(spatialState.angle);
     actionSmuggle_ret = fullActionSmuggle_ret;
 
-    if (forceFullActionSmuggleDiscard) {
+    if (forceFullActionSmuggleDiscard ||
+        (functionType == e_FunctionType_Deflect && touchInfo.useSyntheticBallTarget && penDbg.disableSyntheticSmuggle)) {
 
       actionSmuggle_ret = 0;
 

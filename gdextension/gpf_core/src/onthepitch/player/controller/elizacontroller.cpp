@@ -391,8 +391,28 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
     // (Match::DrivePenaltyDive) carries it to the zone and Match::TryPenaltyDiveSave resolves the save.
     Vector3 penaltyDiveTarget, diveClipTarget;
     if (match->GetPenaltyDiveClipTarget(team->GetID(), diveClipTarget)) {
-      _KeeperDeflectCommand(commandQueue, false, true, diveClipTarget);
-      return;
+      if (!match->GetPenaltyDiveDebug().fixGetUpAfterDive) {
+        _KeeperDeflectCommand(commandQueue, false, true, diveClipTarget);
+        return;
+      }
+      // Only queue Deflect once per penalty kick, and NEVER return without a Movement fallback:
+      // short 090_* dive clips end in lay_front before diveUntil_ms expires; returning Deflect-only
+      // forced Humanoid::Process into RED ALERT -> ResetPosition() (instant upright teleport).
+      if (!match->HasPenaltyDiveAnimStarted(team->GetID())) {
+        _KeeperDeflectCommand(commandQueue, false, true, diveClipTarget);
+      }
+      if (!match->IsShootoutActive()) {
+        PlayerCommand holdCommand;
+        holdCommand.desiredFunctionType = e_FunctionType_Movement;
+        holdCommand.useDesiredMovement = true;
+        holdCommand.desiredDirection = player->GetDirectionVec();
+        holdCommand.desiredVelocityFloat = idleVelocity;
+        holdCommand.useDesiredLookAt = true;
+        holdCommand.desiredLookAt = match->GetBall()->Predict(0).Get2D();
+        commandQueue.push_back(holdCommand);
+        return;
+      }
+      // In a shootout, fall through into the shootout holdCommand below so stand_up_from_front runs cleanly.
     }
 
     // Penalty shootout: no rebounds — once the dive has run its course the keeper holds his spot

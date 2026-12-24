@@ -554,6 +554,171 @@ func solve_live_deflect(
 	}
 
 
+# Mid-air / reflex trailing-leg 2-bone Foot Save IK: extends the closer leg so the boot
+# intercepts low/mid balls passing behind a diving keeper's torso (e.g., penalty leg-saves).
+func solve_live_foot_save(
+	raw_pose: Dictionary,
+	frame_f: float,
+	impact_frame: int,
+	target_ball_pos: Vector3
+) -> Dictionary:
+	var pose := _clone_pose(raw_pose)
+	var fk := compute_fk(pose)
+	var out := {"pose": pose, "active": false, "side": "", "weight": 0.0}
+	if not enabled or impact_frame < 0 or target_ball_pos.z > 1.28:
+		return out
+
+	var safe_ball := Vector3(target_ball_pos.x, target_ball_pos.y, maxf(BALL_RADIUS, target_ball_pos.z))
+
+	# Temporal bell around impact_frame: 140ms lead-in, 50ms hold, 180ms smooth return.
+	var tw := 0.0
+	var dt := frame_f - float(impact_frame)
+	if dt < -14.0 or dt > 22.0:
+		return out
+	if dt < 0.0:
+		var u := clampf((dt + 14.0) / 14.0, 0.0, 1.0)
+		tw = u * u * (3.0 - 2.0 * u)
+	elif dt <= 5.0:
+		tw = 1.0
+	else:
+		var u := clampf(1.0 - (dt - 5.0) / 17.0, 0.0, 1.0)
+		tw = u * u * (3.0 - 2.0 * u)
+	if tw <= 0.01:
+		return out
+
+	# Pick the leg whose boot/ankle is naturally closer to the ball within anatomical reach.
+	var best_side := ""
+	var best_dist := 999.0
+	var best_gate := 0.0
+	for side_raw in ["left", "right"]:
+		var side := String(side_raw)
+		var th_pos: Vector3 = (fk[side + "_thigh"] as Transform3D).origin
+		var an_tf: Transform3D = fk[side + "_ankle"]
+		var boot_pos: Vector3 = an_tf * Vector3(0.0, -0.06, -0.06)
+		var hip_d := (safe_ball - th_pos).length()
+		var boot_d := (safe_ball - boot_pos).length()
+		if hip_d <= 1.12 and boot_d <= 0.76 and boot_d < best_dist:
+			var g_boot := clampf((0.76 - boot_d) / 0.24, 0.0, 1.0)
+			var g_hip := clampf((1.14 - hip_d) / 0.18, 0.0, 1.0)
+			best_dist = boot_d
+			best_side = side
+			best_gate = g_boot * g_hip
+
+	var w := tw * best_gate * clampf(ik_strength, 0.0, 1.0)
+	if best_side.is_empty() or w <= 0.02:
+		return out
+
+	_solve_single_leg(pose, fk, best_side, safe_ball, w)
+	out["pose"] = pose
+	out["active"] = true
+	out["side"] = best_side
+	out["weight"] = w
+	return out
+
+
+func _solve_single_leg(pose: Dictionary, fk: Dictionary, side: String, target_ball: Vector3, weight: float) -> void:
+	var th_name := side + "_thigh"
+	var kn_name := side + "_knee"
+	var an_name := side + "_ankle"
+	var kn_local: Vector3 = GpfAnimClip.BONE_OFFSETS[kn_name]
+	var an_local: Vector3 = GpfAnimClip.BONE_OFFSETS[an_name]
+
+	var body_tf: Transform3D = fk["body"]
+	var th_tf: Transform3D = fk[th_name]
+	var kn_tf: Transform3D = fk[kn_name]
+	var an_tf: Transform3D = fk[an_name]
+
+	var th_pos := th_tf.origin
+	var kn_pos := kn_tf.origin
+	var an_pos := an_tf.origin
+
+	# Aim ankle slightly short of ball center so the boot instep/sole contacts the ball surface cleanly.
+	var to_ball := target_ball - th_pos
+	var ball_dist := to_ball.length()
+	if ball_dist < 0.12:
+		return
+	var target_ankle := target_ball - (to_ball / ball_dist) * (BALL_RADIUS + 0.055)
+	target_ankle.z = maxf(0.08, target_ankle.z)
+
+	var l1 := kn_local.length()
+	var l2 := an_local.length()
+	var to_target := target_ankle - th_pos
+	var raw_dist := to_target.length()
+	if raw_dist < 1e-4:
+		return
+
+	var dir_t := to_target / raw_dist
+	var min_rad := deg_to_rad(4.0)
+	var max_rad := deg_to_rad(130.0)
+	var d_max := sqrt(l1 * l1 + l2 * l2 + 2.0 * l1 * l2 * cos(min_rad))
+	var d_min := sqrt(maxf(0.01, l1 * l1 + l2 * l2 + 2.0 * l1 * l2 * cos(max_rad)))
+	var d := clampf(raw_dist, d_min, d_max)
+
+	var cos_alpha := clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0)
+	var alpha := acos(cos_alpha)
+
+	# Knee bends backward (+Y), so the kneecap pole sticks forward (-Y in local thigh space).
+	var anim_upper := (kn_pos - th_pos).normalized()
+	var anim_lower := (an_pos - kn_pos).normalized()
+	var knee_out := anim_upper - anim_lower
+	var pole := knee_out - dir_t * knee_out.dot(dir_t)
+	if knee_out.length_squared() < 0.02 or pole.length_squared() < 1e-4:
+		var nat_pole := th_tf.basis * Vector3(0.0, -1.0, 0.0)
+		pole = nat_pole - dir_t * nat_pole.dot(dir_t)
+	if pole.length_squared() < 1e-4:
+		pole = Vector3(0.0, 0.0, 1.0) - dir_t * dir_t.z
+	if pole.length_squared() < 1e-4:
+		pole = Vector3(1.0, 0.0, 0.0)
+	pole = pole.normalized()
+
+	var desired_upper := (dir_t * cos(alpha) + pole * sin(alpha)).normalized()
+	var desired_kn := th_pos + desired_upper * l1
+	if enforce_ground_floor and desired_kn.z < 0.06:
+		var up_pole := Vector3(0.0, 0.0, 1.0) - dir_t * dir_t.z
+		if up_pole.length_squared() > 1e-4:
+			pole = pole.lerp(up_pole.normalized(), 0.75).normalized()
+			desired_upper = (dir_t * cos(alpha) + pole * sin(alpha)).normalized()
+			desired_kn = th_pos + desired_upper * l1
+	var desired_lower := (th_pos + dir_t * d - desired_kn).normalized()
+
+	# Rotate thigh toward desired_upper (clamped to <= 68 deg so hips never break anatomically).
+	var th_delta := _shortest_arc(anim_upper, desired_upper)
+	var th_axis := th_delta.get_axis()
+	var th_angle := minf(th_delta.get_angle(), deg_to_rad(68.0)) * weight
+	var th_rot_world := th_tf.basis.get_rotation_quaternion().normalized()
+	if th_angle > 1e-4 and th_axis.length_squared() > 0.5:
+		th_rot_world = (Quaternion(th_axis.normalized(), th_angle) * th_rot_world).normalized()
+
+	# Align thigh twist so knee's +X hinge axis matches the bend plane.
+	var bend_normal := desired_upper.cross(desired_lower)
+	if bend_normal.length_squared() > 1e-4:
+		bend_normal = bend_normal.normalized()
+		var cur_x := th_rot_world * Vector3(1.0, 0.0, 0.0)
+		var proj_cur := cur_x - desired_upper * cur_x.dot(desired_upper)
+		var proj_des := bend_normal - desired_upper * bend_normal.dot(desired_upper)
+		if proj_cur.length_squared() > 1e-4 and proj_des.length_squared() > 1e-4:
+			var tw_q := _shortest_arc(proj_cur.normalized(), proj_des.normalized())
+			var tw_ang := clampf(tw_q.get_angle(), 0.0, deg_to_rad(40.0)) * weight
+			if tw_ang > 1e-4 and tw_q.get_axis().length_squared() > 0.5:
+				th_rot_world = (Quaternion(tw_q.get_axis().normalized(), tw_ang) * th_rot_world).normalized()
+
+	var body_rot := body_tf.basis.get_rotation_quaternion().normalized()
+	pose[th_name]["rot"] = (body_rot.inverse() * th_rot_world).normalized()
+
+	# Solve knee hinge rotation (+X bends shin backward +Y).
+	var new_th_tf := Transform3D(Basis(th_rot_world), th_pos)
+	var new_kn_pos := new_th_tf * kn_local
+	var to_target_kn := target_ankle - new_kn_pos
+	if to_target_kn.length_squared() > 1e-5:
+		var target_in_th := (th_rot_world.inverse() * to_target_kn.normalized()).normalized()
+		var hinge := clampf(atan2(target_in_th.y, -target_in_th.z), min_rad, max_rad)
+		var hinge_q := Quaternion(Vector3(1.0, 0.0, 0.0), hinge)
+		var anim_kn_q: Quaternion = pose[kn_name]["rot"]
+		if anim_kn_q.dot(hinge_q) < 0.0:
+			hinge_q = -hinge_q
+		pose[kn_name]["rot"] = anim_kn_q.slerp(hinge_q, weight).normalized()
+
+
 func apply_live_grip_and_floor(raw_pose: Dictionary, apply_grip: bool = true) -> Dictionary:
 	var pose := _clone_pose(raw_pose)
 	if enabled and apply_grip:
@@ -967,8 +1132,10 @@ static func _shortest_arc(from_dir: Vector3, to_dir: Vector3) -> Quaternion:
 	if dot < -0.99999:
 		var ortho := Vector3(1.0, 0.0, 0.0) if absf(from_dir.x) < 0.8 else Vector3(0.0, 1.0, 0.0)
 		return Quaternion(from_dir.cross(ortho).normalized(), PI)
-	var axis := from_dir.cross(to_dir).normalized()
-	return Quaternion(axis, acos(dot))
+	var cross := from_dir.cross(to_dir)
+	if cross.length_squared() < 1e-10:
+		return Quaternion.IDENTITY
+	return Quaternion(cross.normalized(), acos(dot))
 
 
 static func _clone_pose(src: Dictionary) -> Dictionary:

@@ -1,0 +1,177 @@
+class_name KeeperV2Contact
+extends RefCounted
+# Unified Post-IK Swept 3D Capsule Contact & Realistic Ball Resolution for Keeper v2.
+# Collides the swept ball segment [prev_ball, cur_ball] directly against the EXACT post-IK
+# bone positions (gloves/forearms, torso/head, shins/boots) — zero invisible air spheres!
+
+enum Part {
+	NONE = 0,
+	HAND = 1,
+	FINGERTIP = 2,
+	BODY = 3,
+	FOOT = 4,
+}
+
+const PART_NAMES := {
+	Part.NONE: "—",
+	Part.HAND: "РУКА (ладонь)",
+	Part.FINGERTIP: "КОНЧИКИ ПАЛЬЦЕВ",
+	Part.BODY: "ТЕЛО / ГРУДЬ",
+	Part.FOOT: "НОГА / БУТСА",
+}
+
+const BALL_RADIUS := 0.11
+const _Brain := preload("res://scripts/keeper_v2/keeper_v2_brain.gd")
+
+
+# Tests swept ball motion [prev_pos, cur_pos] against the post-IK skeleton FK transforms.
+static func check_and_resolve(
+	prev_pos: Vector3,
+	cur_pos: Vector3,
+	ball_vel: Vector3,
+	fk: Dictionary,
+	ik_out: Dictionary,
+	gk_skill: float
+) -> Dictionary:
+	var l_el: Vector3 = (fk["left_elbow"] as Transform3D).origin
+	var r_el: Vector3 = (fk["right_elbow"] as Transform3D).origin
+	var l_pl: Vector3 = (fk["left_palm"] as Transform3D).origin
+	var r_pl: Vector3 = (fk["right_palm"] as Transform3D).origin
+	var body_p: Vector3 = (fk["body"] as Transform3D).origin
+	var mid_p: Vector3 = (fk["middle"] as Transform3D).origin
+	var neck_p: Vector3 = (fk["neck"] as Transform3D).origin
+	var l_kn: Vector3 = (fk["left_knee"] as Transform3D).origin
+	var r_kn: Vector3 = (fk["right_knee"] as Transform3D).origin
+	var l_bt: Vector3 = (fk["left_boot"] as Transform3D).origin
+	var r_bt: Vector3 = (fk["right_boot"] as Transform3D).origin
+
+	# 1. Gloves / Forearms (true anatomical radii: 0.175m clean palm = 6.5cm glove + 11cm ball, 0.215m fingertip graze)
+	var d_l_hand := _seg_seg_dist(l_el, l_pl, prev_pos, cur_pos)
+	var d_r_hand := _seg_seg_dist(r_el, r_pl, prev_pos, cur_pos)
+	var d_hand := minf(d_l_hand, d_r_hand)
+	var two_hands := (d_l_hand <= 0.22 and d_r_hand <= 0.22)
+
+	var hit_part := Part.NONE
+	var hit_pt := cur_pos
+	if d_hand <= 0.175:
+		hit_part = Part.HAND
+		hit_pt = l_pl if d_l_hand <= d_r_hand else r_pl
+	elif d_hand <= 0.215:
+		hit_part = Part.FINGERTIP
+		hit_pt = l_pl if d_l_hand <= d_r_hand else r_pl
+
+	# 2. Torso / Head
+	if hit_part == Part.NONE:
+		var torso_top := mid_p + (neck_p - mid_p) * 0.85
+		var d_torso := _seg_seg_dist(body_p, torso_top, prev_pos, cur_pos)
+		var d_head := _seg_point_dist(prev_pos, cur_pos, neck_p + Vector3(0.0, 0.0, 0.14))
+		if d_torso <= 0.25 or d_head <= 0.195:
+			hit_part = Part.BODY
+			hit_pt = mid_p
+
+	# 3. Shins / Boots (standing foot-block & mid-air trailing-leg foot save!)
+	if hit_part == Part.NONE:
+		var d_l_leg := _seg_seg_dist(l_kn, l_bt, prev_pos, cur_pos)
+		var d_r_leg := _seg_seg_dist(r_kn, r_bt, prev_pos, cur_pos)
+		var d_leg := minf(d_l_leg, d_r_leg)
+		if d_leg <= 0.205:
+			hit_part = Part.FOOT
+			hit_pt = l_bt if d_l_leg <= d_r_leg else r_bt
+
+	if hit_part == Part.NONE:
+		return {"hit": false, "part": Part.NONE, "part_name": "—"}
+
+	# --- Resolve physical bounce / catch / tip / power-through ---
+	var speed := ball_vel.length()
+	var is_catch_plan := bool(ik_out.get("is_catch", false))
+	var skill := clampf(gk_skill, 0.15, 1.0)
+	# Standing/cross catch plans already verified prep-time catchability in Brain; honor them cleanly
+	# so a committed catch animation never bounces off the chest/gloves. Full-stretch dives still parry rockets.
+	var max_catch_speed := (_Brain.get_max_catch_speed(skill, false, 0.55) + 3.0) if is_catch_plan else lerpf(14.5, 20.5, skill)
+
+	# Clean two-hand catch on catchable shots & crosses:
+	# When the keeper is executing a two-hand catch/claim/scoop (is_catch_plan), balls entering the
+	# palm cradle — even if they brush fingertips, torso, or the forward shin/boot right behind the
+	# scooping hands in catch_scoop — are cleanly gathered instead of booted away!
+	var palm_mid := (l_pl + r_pl) * 0.5
+	var d_mid := _seg_point_dist(prev_pos, cur_pos, palm_mid)
+	var clean_catch_hit := (hit_part == Part.HAND and (two_hands or is_catch_plan)) \
+		or (is_catch_plan and hit_part == Part.FINGERTIP and (two_hands or d_mid <= 0.34 or speed <= 19.0)) \
+		or (is_catch_plan and hit_part == Part.BODY and speed <= max_catch_speed) \
+		or (is_catch_plan and hit_part == Part.FOOT and d_mid <= 0.58 and speed <= max_catch_speed)
+	if clean_catch_hit and speed <= max_catch_speed:
+		return {
+			"hit": true,
+			"caught": true,
+			"powered_through": false,
+			"part": Part.HAND,
+			"part_name": "ЛОВЛЯ (в корпус)" if hit_part == Part.BODY else "ЛОВЛЯ (2 руки)",
+			"hit_pos": palm_mid if d_mid <= 0.35 else hit_pt,
+			"new_vel": Vector3.ZERO,
+		}
+
+	# Deflection vector: push away from goal (-Y) and outward toward nearest touchline!
+	var side_sign := 1.0 if cur_pos.x >= 0.0 else -1.0
+	var new_vel := Vector3.ZERO
+	var powered_through := false
+	match hit_part:
+		Part.HAND:
+			# Strong tactical parry wide & OUT from goal (-Y).
+			# Fierce strikes arriving at > ~22..24 m/s against a single outstretched palm can power through
+			# (deflecting off the glove into the net!); firm two-hand saves still parry cleanly away.
+			var hand_budget := lerpf(19.5, 25.5, skill) * (1.28 if two_hands else 0.94)
+			if speed > hand_budget and not two_hands and (absf(cur_pos.x) > 1.15 or cur_pos.z > 1.65):
+				powered_through = true
+				var in_n_h := ball_vel.normalized() if speed > 0.1 else Vector3(0.0, 1.0, 0.0)
+				var nudge_h := Vector3(side_sign * 0.42, -0.14, 0.22 if cur_pos.z > 1.4 else 0.08).normalized()
+				new_vel = (in_n_h * 0.72 + nudge_h * 0.42).normalized() * (speed * 0.72)
+			else:
+				var out_dir := Vector3(side_sign * 0.62, -0.78, 0.24 if cur_pos.z < 1.8 else 0.45).normalized()
+				new_vel = out_dir * clampf(speed * 0.54, 7.5, 15.5)
+		Part.FINGERTIP:
+			# Realistic fingertip graze: strong shots (> ~18..20 m/s at arrival) into the corners or upper half
+			# bend slightly off the keeper's fingertips and STILL fly into the net instead of magically bouncing out!
+			var tip_budget := lerpf(14.5, 20.5, skill)
+			var in_n := ball_vel.normalized() if speed > 0.1 else Vector3(0.0, 1.0, 0.0)
+			if speed > tip_budget and (absf(cur_pos.x) > 1.35 or cur_pos.z > 1.50):
+				powered_through = true
+				var graze := Vector3(side_sign * 0.34, -0.06, 0.22 if cur_pos.z > 1.55 else 0.06).normalized()
+				new_vel = (in_n * 0.85 + graze * 0.30).normalized() * (speed * 0.80)
+			else:
+				var bend := Vector3(side_sign * 0.68, -0.55, 0.36 if cur_pos.z > 1.55 else 0.14).normalized()
+				new_vel = (in_n * 0.22 + bend * 0.88).normalized() * clampf(speed * 0.62, 6.5, 16.5)
+		Part.BODY:
+			# Chest/body rebound straight back into pitch
+			var rebound_dir := Vector3(side_sign * 0.28, -0.92, 0.24).normalized()
+			new_vel = rebound_dir * clampf(speed * 0.36, 4.5, 10.5)
+		Part.FOOT:
+			# Sharp kick-save off boot/shin
+			var kick_dir := Vector3(side_sign * 0.52, -0.78, 0.34).normalized()
+			new_vel = kick_dir * clampf(speed * 0.54, 7.0, 14.5)
+
+	return {
+		"hit": true,
+		"caught": false,
+		"powered_through": powered_through,
+		"part": hit_part,
+		"part_name": ("ПРОБИЛ ПЕРЧАТКУ" if powered_through else String(PART_NAMES.get(hit_part, "?"))),
+		"hit_pos": hit_pt,
+		"new_vel": new_vel,
+	}
+
+
+static func _seg_point_dist(a: Vector3, b: Vector3, pt: Vector3) -> float:
+	var ab := b - a
+	var lsq := ab.length_squared()
+	var u := clampf((pt - a).dot(ab) / lsq, 0.0, 1.0) if lsq > 1e-8 else 0.0
+	return (pt - (a + ab * u)).length()
+
+
+static func _seg_seg_dist(a0: Vector3, a1: Vector3, b0: Vector3, b1: Vector3) -> float:
+	var best := 999.0
+	for i in 5:
+		var p := a0.lerp(a1, float(i) * 0.25)
+		var d := _seg_point_dist(b0, b1, p)
+		if d < best:
+			best = d
+	return best
