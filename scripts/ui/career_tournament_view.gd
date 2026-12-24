@@ -24,8 +24,8 @@ const GROUP_TITLE_H := 24.0
 const GROUP_HEAD_H := 22.0
 const GROUP_ROW_H := 24.0
 const BRACKET_HEAD_H := 26.0
-const TIE_H := 58.0
-const BYE_H := 20.0
+const TIE_H := 56.0
+const BYE_H := 22.0
 const TIE_GAP := 6.0
 const PIN_ROUNDS := 4
 const PIN_GAP := 10.0
@@ -842,7 +842,7 @@ func _render_bracket(section: Dictionary) -> void:
 		return
 	var count := rounds.size()
 	var col_w := clampf((width - (count - 1) * BRACKET_GAP) / float(count),
-		130.0, 250.0)
+		130.0, 280.0)
 	var bracket_w := count * col_w + (count - 1) * BRACKET_GAP
 	var x0 := maxf(0.0, (width - bracket_w) * 0.5)
 	var current := _int(section.get("current", -1), -1)
@@ -947,7 +947,7 @@ func _render_bracket(section: Dictionary) -> void:
 
 
 func _bye_card(tie: Dictionary, x: float, y: float, w: float,
-		parent: Control = null, pinned := false) -> Control:
+		parent: Control = null, _pinned := false) -> Control:
 	var club: Dictionary = _as_dict(tie.get("home", {}))
 	if club.is_empty():
 		return null
@@ -957,16 +957,23 @@ func _bye_card(tie: Dictionary, x: float, y: float, w: float,
 	panel.position = Vector2(x, y)
 	panel.size = Vector2(w, BYE_H)
 	var box := StyleBoxFlat.new()
-	box.bg_color = UiTokens.TABLE_ROW_OWN if own else _card_fill(pinned, 0.02)
+	box.bg_color = Color("f8edf2") if own else Color("f6f7fa")
+	box.set_corner_radius_all(3)
+	box.border_color = Color(UiTokens.RAIL, 0.35) if own else Color(UiTokens.INK, 0.12)
+	box.set_border_width_all(1)
 	panel.add_theme_stylebox_override(&"panel", box)
 	var host := _body if parent == null else parent
 	host.add_child(panel)
 	if own:
-		var rail := ColorRect.new()
-		rail.color = UiTokens.RAIL
-		rail.position = Vector2.ZERO
-		rail.size = Vector2(2.0, BYE_H)
+		var rail := Panel.new()
 		rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rail.position = Vector2.ZERO
+		rail.size = Vector2(3.0, BYE_H)
+		var rst := StyleBoxFlat.new()
+		rst.bg_color = UiTokens.RAIL
+		rst.corner_radius_top_left = 3
+		rst.corner_radius_bottom_left = 3
+		rail.add_theme_stylebox_override(&"panel", rst)
 		panel.add_child(rail)
 	var crest := TextureRect.new()
 	crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -975,15 +982,15 @@ func _bye_card(tie: Dictionary, x: float, y: float, w: float,
 	crest.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	crest.texture = _club_logo(str(club.get("logo", "")))
 	crest.visible = crest.texture != null
-	crest.position = Vector2(4.0, 3.0)
-	crest.size = Vector2(12.0, 12.0)
+	crest.position = Vector2(8.0, (BYE_H - 13.0) * 0.5)
+	crest.size = Vector2(13.0, 13.0)
 	panel.add_child(crest)
-	var name := _label(11, UiTheme.inter(500),
+	var name := _label(11, UiTheme.inter(600 if own else 500),
 		UiTokens.INK if own else UiTokens.INK_2)
 	name.text = str(club.get("name", ""))
 	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	name.position = Vector2(20.0, 0.0)
-	name.size = Vector2(w - 64.0, BYE_H)
+	name.position = Vector2(26.0, 0.0)
+	name.size = Vector2(maxf(20.0, w - 68.0), BYE_H)
 	panel.add_child(name)
 	var tag := _label(9, UiTheme.inter(700), Color(UiTokens.INK_2, 0.7))
 	tag.text = "BYE"
@@ -995,61 +1002,85 @@ func _bye_card(tie: Dictionary, x: float, y: float, w: float,
 
 
 func _tie_card(tie: Dictionary, x: float, y: float, w: float,
-		parent: Control = null, pinned := false) -> Control:
+		parent: Control = null, _pinned := false) -> Control:
 	var panel := Panel.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.position = Vector2(x, y)
 	panel.size = Vector2(w, TIE_H)
 	var own := bool(tie.get("own", false))
 	var box := StyleBoxFlat.new()
-	box.bg_color = UiTokens.TABLE_ROW_OWN if own else _card_fill(pinned, 0.035)
-	box.border_width_bottom = 1
-	box.border_color = UiTokens.TABLE_DIVIDER
+	box.bg_color = Color("f8edf2") if own else Color("f6f7fa")
+	box.set_corner_radius_all(4)
+	box.border_color = Color(UiTokens.RAIL, 0.35) if own else Color(UiTokens.INK, 0.12)
+	box.set_border_width_all(1)
 	panel.add_theme_stylebox_override(&"panel", box)
 	var host := _body if parent == null else parent
 	host.add_child(panel)
 	if own:
-		var rail := ColorRect.new()
-		rail.color = UiTokens.RAIL
-		rail.position = Vector2.ZERO
-		rail.size = Vector2(2.0, TIE_H)
+		var rail := Panel.new()
 		rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rail.position = Vector2.ZERO
+		rail.size = Vector2(3.0, TIE_H)
+		var rst := StyleBoxFlat.new()
+		rst.bg_color = UiTokens.RAIL
+		rst.corner_radius_top_left = 4
+		rst.corner_radius_bottom_left = 4
+		rail.add_theme_stylebox_override(&"panel", rst)
 		panel.add_child(rail)
-	var parts := _score_parts(str(tie.get("score", "")))
+
+	var mid := ColorRect.new()
+	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mid.color = Color(UiTokens.INK, 0.08)
+	mid.position = Vector2(8.0, TIE_H * 0.5)
+	mid.size = Vector2(maxf(0.0, w - 16.0), 1.0)
+	panel.add_child(mid)
+
+	var score_str := str(tie.get("score", ""))
+	var parts := _score_parts(score_str)
+	var has_score := not score_str.is_empty()
 	var home: Dictionary = _as_dict(tie.get("home", {}))
 	var away: Dictionary = _as_dict(tie.get("away", {}))
 	var winner := str(tie.get("winner", ""))
-	var sub_txt := _tie_sub_line(tie)
-	var has_sub := not sub_txt.is_empty()
-	var y0 := 4.0 if has_sub else 10.0
-	var y1 := 22.0 if has_sub else 29.0
-	_tie_side(panel, home, y0, w, parts[0], str(home.get("id", "")) == winner)
-	_tie_side(panel, away, y1, w, parts[1], str(away.get("id", "")) == winner)
-	if has_sub:
-		var sub := _label(10, UiTheme.inter(600), Color(UiTokens.INK_2, 0.85))
-		sub.text = sub_txt
-		sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		sub.position = Vector2(8.0, 41.0)
-		sub.size = Vector2(w - 14.0, 13.0)
-		panel.add_child(sub)
+	var leg_info := _extract_tie_legs(tie, home, away)
+	var two_legged := bool(leg_info["two_legged"])
+	var played_legs := int(leg_info["played_legs"])
+	var pen_decided := bool(leg_info["pen_decided"])
+	var tie_decided := has_score and not winner.is_empty() \
+		and (not two_legged or played_legs >= 2)
+
+	var agg_w := 34.0 if w >= 200.0 else 28.0
+	var leg_w := 20.0 if w >= 220.0 else (16.0 if w >= 180.0 else 13.0)
+	if has_score:
+		var agg_bg := Panel.new()
+		agg_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		agg_bg.position = Vector2(w - agg_w - 1.0, 1.0)
+		agg_bg.size = Vector2(agg_w, TIE_H - 2.0)
+		var ast := StyleBoxFlat.new()
+		ast.bg_color = Color(UiTokens.INK, 0.065)
+		ast.corner_radius_top_right = 3
+		ast.corner_radius_bottom_right = 3
+		agg_bg.add_theme_stylebox_override(&"panel", ast)
+		panel.add_child(agg_bg)
+
+	var row_h := TIE_H * 0.5
+	var home_legs: Array = leg_info["home_legs"]
+	var away_legs: Array = leg_info["away_legs"]
+	_tie_side(panel, home, 0.0, row_h, w, parts[0],
+		str(home.get("id", "")) == winner, tie_decided, has_score,
+		two_legged, home_legs, agg_w, leg_w, pen_decided)
+	_tie_side(panel, away, row_h, row_h, w, parts[1],
+		str(away.get("id", "")) == winner, tie_decided, has_score,
+		two_legged, away_legs, agg_w, leg_w, pen_decided)
 	return panel
 
 
-func _card_fill(pinned: bool, tint: float) -> Color:
-	# A pinned card covers the tie scrolling behind it, so it needs the same
-	# tint as a normal card but opaque; the normal cards are translucent.
-	var color := Color(UiTokens.INK, tint)
-	if not pinned:
-		return color
-	return Color(UiTokens.TILE, 1.0).lerp(Color(UiTokens.INK, 1.0), tint)
-
-
-func _tie_side(panel: Panel, club: Dictionary, y: float, w: float,
-		score: String, winner: bool) -> void:
+func _tie_side(panel: Panel, club: Dictionary, y: float, row_h: float, w: float,
+		score: String, winner: bool, tie_decided: bool, has_score: bool,
+		two_legged: bool, leg_scores: Array, agg_w: float, leg_w: float,
+		pen_decided: bool) -> void:
 	if club.is_empty():
 		return
+	var dimmed := tie_decided and not winner
 	var crest := TextureRect.new()
 	crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -1057,33 +1088,115 @@ func _tie_side(panel: Panel, club: Dictionary, y: float, w: float,
 	crest.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	crest.texture = _club_logo(str(club.get("logo", "")))
 	crest.visible = crest.texture != null
-	crest.position = Vector2(4.0, y + 2.0)
-	crest.size = Vector2(14.0, 14.0)
+	crest.position = Vector2(10.0, y + (row_h - 16.0) * 0.5)
+	crest.size = Vector2(16.0, 16.0)
+	if dimmed:
+		crest.modulate = Color(1.0, 1.0, 1.0, 0.65)
 	panel.add_child(crest)
-	var name := _label(12,
-		UiTheme.inter(700) if winner else UiTheme.inter(500),
-		UiTokens.INK if winner else UiTokens.INK_2)
+
+	var right_reserve := 12.0
+	if has_score:
+		right_reserve = (agg_w + leg_w * 2.0 + 14.0) if two_legged else (agg_w + 10.0)
+	var name_px := 12 if w >= 175.0 else 11
+	var name := _label(name_px,
+		UiTheme.inter(500) if dimmed else UiTheme.inter(700),
+		UiTokens.INK_2 if dimmed else UiTokens.INK)
 	name.text = str(club.get("name", ""))
 	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	name.position = Vector2(22.0, y)
-	name.size = Vector2(w - (50.0 if not score.is_empty() else 8.0), 18.0)
+	name.position = Vector2(32.0, y)
+	name.size = Vector2(maxf(24.0, w - 32.0 - right_reserve), row_h)
 	panel.add_child(name)
-	var score_label := _label(12,
-		UiTheme.inter(700) if winner else UiTheme.inter(500), UiTokens.INK)
-	score_label.text = score
-	score_label.visible = not score.is_empty()
-	score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	score_label.position = Vector2(w - 28.0, y)
-	score_label.size = Vector2(22.0, 18.0)
-	panel.add_child(score_label)
+
+	if not has_score:
+		return
+
+	if two_legged and leg_scores.size() >= 2:
+		var leg_px := 11 if w >= 180.0 else 10
+		var x_l2 := w - agg_w - leg_w - 4.0
+		var x_l1 := x_l2 - leg_w - 2.0
+		var l1 := _label(leg_px, UiTheme.inter(500), Color(UiTokens.INK_2, 0.78))
+		l1.text = str(leg_scores[0])
+		l1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l1.position = Vector2(x_l1, y)
+		l1.size = Vector2(leg_w, row_h)
+		panel.add_child(l1)
+		var l2 := _label(leg_px, UiTheme.inter(500), Color(UiTokens.INK_2, 0.78))
+		l2.text = str(leg_scores[1])
+		l2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l2.position = Vector2(x_l2, y)
+		l2.size = Vector2(leg_w, row_h)
+		panel.add_child(l2)
+
+	var agg := _label(14,
+		UiTheme.barlow(600) if dimmed else UiTheme.barlow(800),
+		UiTokens.INK_2 if dimmed else UiTokens.INK)
+	agg.text = score
+	agg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	agg.position = Vector2(w - agg_w - 1.0, y)
+	agg.size = Vector2(agg_w, row_h)
+	panel.add_child(agg)
+
+	if pen_decided and tie_decided and winner:
+		var pchip := _label(9, UiTheme.barlow(800), UiTokens.RAIL)
+		pchip.text = "P"
+		pchip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		pchip.position = Vector2(w - agg_w - 1.0, y + 1.0)
+		pchip.size = Vector2(agg_w - 3.0, 12.0)
+		panel.add_child(pchip)
 
 
 func _score_parts(score: String) -> Array:
 	var main := score.split(" (")[0]
 	var parts := main.split("–")
+	if parts.size() != 2:
+		parts = main.split("-")
 	if parts.size() == 2:
-		return [str(parts[0]), str(parts[1])]
-	return [main, ""]
+		return [str(parts[0]).strip_edges(), str(parts[1]).strip_edges()]
+	return [main.strip_edges(), ""]
+
+
+func _extract_tie_legs(tie: Dictionary, home: Dictionary, away: Dictionary) -> Dictionary:
+	var raw_legs: Array = _as_array(tie.get("legs", []))
+	var sorted_legs: Array = raw_legs.duplicate()
+	sorted_legs.sort_custom(func(a, b) -> bool:
+		return _int(_as_dict(a).get("leg", 0), 0) < _int(_as_dict(b).get("leg", 0), 0))
+	var home_id := str(home.get("id", ""))
+	var away_id := str(away.get("id", ""))
+	var home_legs: Array[String] = []
+	var away_legs: Array[String] = []
+	var played_legs := 0
+	var pen_decided := str(tie.get("score", "")).to_lower().find("p)") >= 0 \
+		or str(tie.get("score", "")).to_lower().find("p.)") >= 0
+	for value in sorted_legs:
+		var leg: Dictionary = _as_dict(value)
+		var lscore := str(leg.get("score", ""))
+		var lscore_low := lscore.to_lower()
+		if lscore_low.find("p)") >= 0 or lscore_low.find("p.)") >= 0:
+			pen_decided = true
+		if lscore.is_empty():
+			home_legs.append("–")
+			away_legs.append("–")
+			continue
+		played_legs += 1
+		var lp := _score_parts(lscore)
+		var lh_id := str(_as_dict(leg.get("home", {})).get("id", ""))
+		var la_id := str(_as_dict(leg.get("away", {})).get("id", ""))
+		var flipped := false
+		if not home_id.is_empty() and not lh_id.is_empty():
+			flipped = (lh_id != home_id and (lh_id == away_id or la_id == home_id))
+		if flipped:
+			home_legs.append(str(lp[1]))
+			away_legs.append(str(lp[0]))
+		else:
+			home_legs.append(str(lp[0]))
+			away_legs.append(str(lp[1]))
+	return {
+		"two_legged": sorted_legs.size() >= 2,
+		"played_legs": played_legs,
+		"home_legs": home_legs,
+		"away_legs": away_legs,
+		"pen_decided": pen_decided,
+	}
 
 
 func _legs_line(tie: Dictionary) -> String:
@@ -1096,20 +1209,6 @@ func _legs_line(tie: Dictionary) -> String:
 		if not score.is_empty():
 			parts.append(score)
 	return " / ".join(parts)
-
-
-func _tie_sub_line(tie: Dictionary) -> String:
-	var parts: Array[String] = []
-	var legs_txt := _legs_line(tie)
-	if not legs_txt.is_empty():
-		parts.append(legs_txt)
-	var score_str := str(tie.get("score", ""))
-	var paren := score_str.find(" (")
-	if paren >= 0:
-		var note := score_str.substr(paren + 2).trim_suffix(")").strip_edges()
-		if not note.is_empty():
-			parts.append(note.to_upper())
-	return " · ".join(parts)
 
 
 func _draw_lines(canvas: Control = null) -> void:

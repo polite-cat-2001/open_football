@@ -407,6 +407,38 @@ func _test_two_legged_postmatch_results_and_bracket() -> void:
 		"CareerMatchOverlay header shows '1 / 2' when bracket step is available")
 	ov.queue_free()
 
+	# Verify CareerTournamentView Variant 1 per-leg alignment (flipped Leg 1/Leg 2) & penalty marker.
+	var tv := CareerTournamentView.new()
+	var home_club := {"id": own_id, "name": "FC Barcelona", "logo": ""}
+	var away_club := {"id": opp_id, "name": "AS Roma", "logo": ""}
+	var tie_two_leg := {
+		"home": home_club, "away": away_club,
+		"score": "3–2", "winner": own_id, "own": true,
+		"legs": [
+			{"leg": 0, "home": away_club, "away": home_club, "score": "2–1"},
+			{"leg": 1, "home": home_club, "away": away_club, "score": "2–0"},
+		],
+	}
+	var info := tv._extract_tie_legs(tie_two_leg, home_club, away_club)
+	_check(bool(info["two_legged"]) and int(info["played_legs"]) == 2,
+		"CareerTournamentView._extract_tie_legs recognizes 2 played legs")
+	_check(info["home_legs"] == ["1", "2"] and info["away_legs"] == ["2", "0"],
+		"CareerTournamentView._extract_tie_legs aligns flipped Leg 1/Leg 2 goals to row clubs (got %s vs %s)" % [
+			str(info["home_legs"]), str(info["away_legs"])])
+	var tie_pens := {
+		"home": home_club, "away": away_club,
+		"score": "3–3", "winner": opp_id, "own": false,
+		"legs": [
+			{"leg": 0, "home": home_club, "away": away_club, "score": "2–3"},
+			{"leg": 1, "home": away_club, "away": home_club, "score": "0–1 (4–5 p)"},
+		],
+	}
+	var pen_info := tv._extract_tie_legs(tie_pens, home_club, away_club)
+	_check(bool(pen_info["pen_decided"]) and pen_info["home_legs"] == ["2", "1"]
+		and pen_info["away_legs"] == ["3", "0"],
+		"CareerTournamentView._extract_tie_legs flags penalties and aligns reversed 2nd leg")
+	tv.free()
+
 
 func _find_label_containing(node: Node, needle: String) -> bool:
 	if node is Label and (node as Label).text.find(needle) >= 0:
