@@ -33,6 +33,8 @@ static func check_and_resolve(
 	ik_out: Dictionary,
 	gk_skill: float
 ) -> Dictionary:
+	var l_sh: Vector3 = (fk["left_shoulder"] as Transform3D).origin
+	var r_sh: Vector3 = (fk["right_shoulder"] as Transform3D).origin
 	var l_el: Vector3 = (fk["left_elbow"] as Transform3D).origin
 	var r_el: Vector3 = (fk["right_elbow"] as Transform3D).origin
 	var l_pl: Vector3 = (fk["left_palm"] as Transform3D).origin
@@ -40,43 +42,54 @@ static func check_and_resolve(
 	var body_p: Vector3 = (fk["body"] as Transform3D).origin
 	var mid_p: Vector3 = (fk["middle"] as Transform3D).origin
 	var neck_p: Vector3 = (fk["neck"] as Transform3D).origin
+	var l_th: Vector3 = (fk["left_thigh"] as Transform3D).origin
+	var r_th: Vector3 = (fk["right_thigh"] as Transform3D).origin
 	var l_kn: Vector3 = (fk["left_knee"] as Transform3D).origin
 	var r_kn: Vector3 = (fk["right_knee"] as Transform3D).origin
 	var l_bt: Vector3 = (fk["left_boot"] as Transform3D).origin
 	var r_bt: Vector3 = (fk["right_boot"] as Transform3D).origin
 
 	# 1. Gloves / Forearms (true anatomical radii: 0.175m clean palm = 6.5cm glove + 11cm ball, 0.215m fingertip graze)
+	# Plus a tight two-hand W-shield span ONLY when palms are brought together (<=0.38m) so shots cannot slip between hands!
 	var d_l_hand := _seg_seg_dist(l_el, l_pl, prev_pos, cur_pos)
 	var d_r_hand := _seg_seg_dist(r_el, r_pl, prev_pos, cur_pos)
 	var d_hand := minf(d_l_hand, d_r_hand)
-	var two_hands := (d_l_hand <= 0.22 and d_r_hand <= 0.22)
+	var palms_together := (l_pl - r_pl).length() <= 0.38
+	var d_hand_bridge := _seg_seg_dist(l_pl, r_pl, prev_pos, cur_pos) if palms_together else 999.0
+	var two_hands := (d_l_hand <= 0.22 and d_r_hand <= 0.22) or (palms_together and d_hand_bridge <= 0.155)
 
 	var hit_part := Part.NONE
 	var hit_pt := cur_pos
-	if d_hand <= 0.175:
+	if d_hand <= 0.175 or (palms_together and d_hand_bridge <= 0.155):
 		hit_part = Part.HAND
-		hit_pt = l_pl if d_l_hand <= d_r_hand else r_pl
+		hit_pt = (l_pl + r_pl) * 0.5 if d_hand_bridge < d_hand else (l_pl if d_l_hand <= d_r_hand else r_pl)
 	elif d_hand <= 0.215:
 		hit_part = Part.FINGERTIP
 		hit_pt = l_pl if d_l_hand <= d_r_hand else r_pl
 
-	# 2. Torso / Head
+	# 2. Torso / Head / Shoulders & Upper Arms (closes the armpit / bicep gap!)
 	if hit_part == Part.NONE:
 		var torso_top := mid_p + (neck_p - mid_p) * 0.85
 		var d_torso := _seg_seg_dist(body_p, torso_top, prev_pos, cur_pos)
 		var d_head := _seg_point_dist(prev_pos, cur_pos, neck_p + Vector3(0.0, 0.0, 0.14))
-		if d_torso <= 0.25 or d_head <= 0.195:
+		var d_l_uarm := _seg_seg_dist(l_sh, l_el, prev_pos, cur_pos)
+		var d_r_uarm := _seg_seg_dist(r_sh, r_el, prev_pos, cur_pos)
+		var d_uarm := minf(d_l_uarm, d_r_uarm)
+		if d_torso <= 0.25 or d_head <= 0.195 or d_uarm <= 0.175:
 			hit_part = Part.BODY
 			hit_pt = mid_p
 
-	# 3. Shins / Boots (standing foot-block & mid-air trailing-leg foot save!)
+	# 3. Thighs / Shins / Boots (standing foot-block, thigh block & mid-air trailing-leg foot save!)
 	if hit_part == Part.NONE:
-		var d_l_leg := _seg_seg_dist(l_kn, l_bt, prev_pos, cur_pos)
-		var d_r_leg := _seg_seg_dist(r_kn, r_bt, prev_pos, cur_pos)
-		var d_leg := minf(d_l_leg, d_r_leg)
-		if d_leg <= 0.205:
+		var d_l_shin := _seg_seg_dist(l_kn, l_bt, prev_pos, cur_pos)
+		var d_r_shin := _seg_seg_dist(r_kn, r_bt, prev_pos, cur_pos)
+		var d_l_thigh := _seg_seg_dist(l_th, l_kn, prev_pos, cur_pos)
+		var d_r_thigh := _seg_seg_dist(r_th, r_kn, prev_pos, cur_pos)
+		var d_shin := minf(d_l_shin, d_r_shin)
+		var d_thigh := minf(d_l_thigh, d_r_thigh)
+		if d_shin <= 0.205 or d_thigh <= 0.195:
 			hit_part = Part.FOOT
-			hit_pt = l_bt if d_l_leg <= d_r_leg else r_bt
+			hit_pt = (l_bt if d_l_shin <= d_r_shin else r_bt) if d_shin <= d_thigh else (l_kn if d_l_thigh <= d_r_thigh else r_kn)
 
 	if hit_part == Part.NONE:
 		return {"hit": false, "part": Part.NONE, "part_name": "—"}
@@ -167,11 +180,34 @@ static func _seg_point_dist(a: Vector3, b: Vector3, pt: Vector3) -> float:
 	return (pt - (a + ab * u)).length()
 
 
-static func _seg_seg_dist(a0: Vector3, a1: Vector3, b0: Vector3, b1: Vector3) -> float:
-	var best := 999.0
-	for i in 5:
-		var p := a0.lerp(a1, float(i) * 0.25)
-		var d := _seg_point_dist(b0, b1, p)
-		if d < best:
-			best = d
-	return best
+static func _seg_seg_dist(p1: Vector3, q1: Vector3, p2: Vector3, q2: Vector3) -> float:
+	# Exact analytical 3D segment-segment distance (Ericson, Real-Time Collision Detection)
+	var d1 := q1 - p1
+	var d2 := q2 - p2
+	var r := p1 - p2
+	var a := d1.dot(d1)
+	var e := d2.dot(d2)
+	var f := d2.dot(r)
+	var s := 0.0
+	var t := 0.0
+	if a <= 1e-8 and e <= 1e-8:
+		return r.length()
+	if a <= 1e-8:
+		t = clampf(f / e, 0.0, 1.0)
+	else:
+		var c := d1.dot(r)
+		if e <= 1e-8:
+			s = clampf(-c / a, 0.0, 1.0)
+		else:
+			var b := d1.dot(d2)
+			var denom := a * e - b * b
+			if denom > 1e-8:
+				s = clampf((b * f - c * e) / denom, 0.0, 1.0)
+			t = (b * s + f) / e
+			if t < 0.0:
+				t = 0.0
+				s = clampf(-c / a, 0.0, 1.0)
+			elif t > 1.0:
+				t = 1.0
+				s = clampf((b - c) / a, 0.0, 1.0)
+	return ((p1 + d1 * s) - (p2 + d2 * t)).length()

@@ -736,7 +736,15 @@ func apply_live_grip_and_floor(raw_pose: Dictionary, apply_grip: bool = true) ->
 func _resolve_live_arm_plan(fk: Dictionary, target_ball_pos: Vector3, is_holdball: bool) -> Dictionary:
 	var weights := {"left": 0.0, "right": 0.0}
 	var arms: Array[String] = []
-	if is_holdball:
+	if arm_mode == ArmMode.LEFT:
+		weights["left"] = 1.0
+		arms.append("left")
+		return {"weights": weights, "primary": "left", "arms": arms, "zone": 3}
+	if arm_mode == ArmMode.RIGHT:
+		weights["right"] = 1.0
+		arms.append("right")
+		return {"weights": weights, "primary": "right", "arms": arms, "zone": 3}
+	if arm_mode == ArmMode.BOTH or is_holdball:
 		weights["left"] = 1.0
 		weights["right"] = 1.0
 		arms.append("left")

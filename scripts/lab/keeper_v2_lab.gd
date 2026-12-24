@@ -104,6 +104,7 @@ var _arena_shot_active: bool = false
 var _arena_contact_cooldown: float = 0.0
 var _arena_rush_grace_timer: float = 0.0
 var _arena_charge_ratio: float = 0.0
+var _arena_shooter_telegraphed: bool = false
 var _arena_last_shot_speed: float = 0.0
 var _arena_stick_raw := Vector2.ZERO
 var _arena_stick_slot: int = -1
@@ -629,6 +630,7 @@ func _plan_for_live_ball(in_flight_recheck: bool = false) -> void:
 		"ball_spin_z": ball_spin_z,
 		"in_flight_recheck": in_flight_recheck,
 		"keeper_vel": motor.vel,
+		"shooter_telegraphed": (mode_tab == 3 and _arena_shooter_telegraphed),
 	}
 	var plan := _Brain.plan_save(motor.pos, motor.yaw, ball_pos, ball_vel, cfg)
 	if bool(plan.get("valid", false)):
@@ -1273,6 +1275,7 @@ func reset_arena_run(start_pos_lab: Vector3 = Vector3(0.0, -21.5, 0.0)) -> void:
 	_arena_contact_cooldown = 0.0
 	_arena_rush_grace_timer = 0.0
 	_arena_charge_ratio = 0.0
+	_arena_shooter_telegraphed = false
 	_arena_last_shot_speed = 0.0
 	arena_reset_timer = 0.0
 	ball_in_flight = false
@@ -1325,6 +1328,11 @@ func _step_arena_cpp_tick(dt: float) -> void:
 	_arena_charge_ratio = float(snap.get("charge_ratio", 0.0))
 	_arena_cpp_anim = String(info.get("anim", ""))
 	_arena_cpp_func = int(info.get("function", 0))
+	var winding_up_now := (_arena_charge_ratio > 0.04) or (_arena_cpp_func == 8)
+	if winding_up_now:
+		_arena_shooter_telegraphed = true
+	elif not _arena_shot_active and _arena_charge_ratio <= 0.01 and _arena_cpp_func != 8:
+		_arena_shooter_telegraphed = false
 
 	arena_att_pos = _match_pos_to_lab(info.get("player_pos", Vector3.ZERO))
 	arena_att_pos.z = 0.0
@@ -1415,7 +1423,7 @@ func _step_arena_cpp_tick(dt: float) -> void:
 	if is_dribbling:
 		var force_rush := _is_arena_force_rush_pressed()
 		stance_t = _Brain.compute_1v1_stance_target(
-			motor.pos, ball_pos, arena_att_vel, arena_auto_rush, force_rush, gk_skill, arena_rush_dist
+			motor.pos, ball_pos, arena_att_vel, arena_auto_rush, force_rush, gk_skill, arena_rush_dist, winding_up_now
 		)
 		var d_kb := Vector2(motor.pos.x - ball_pos.x, motor.pos.y - ball_pos.y).length()
 		if d_kb <= 2.15 and motor.can_commit_now() and not shot_resolved and _arena_contact_cooldown <= 0.0:
