@@ -723,6 +723,24 @@ void Match::DebugParkOpponents(bool park) {
   }
 }
 
+bool Match::LoadArenaExtraAnim(const std::string &filepath) {
+  if (!anims || filepath.empty()) return false;
+  std::vector<Animation*> added = anims->LoadExtraAnimFile(filepath);
+  for (unsigned int i = 0; i < added.size(); i++) {
+    Animation *someAnim = added.at(i);
+    std::vector<Vector3> positions;
+    Quaternion dud;
+    Vector3 position;
+    for (int frame = 0; frame < someAnim->GetFrameCount(); frame++) {
+      someAnim->GetKeyFrame("player", frame, dud, position, false, true);
+      position.coords[2] = 0.0f;
+      positions.push_back(position);
+    }
+    animPositionCache[someAnim] = positions;
+  }
+  return !added.empty();
+}
+
 void Match::DebugParkAllExceptHuman(bool park, int keepPlayerId) {
   Player *keep = nullptr;
   for (int t = 0; t < 2; t++) {

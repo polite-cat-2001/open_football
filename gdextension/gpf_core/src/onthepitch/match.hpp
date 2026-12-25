@@ -223,6 +223,7 @@ class Match {
     // Lab-only Arena 1v1 flag (always false in real matches; gates experimental Arena shot tuning).
     bool IsSoloArenaMode() const { return soloArenaMode; }
     void SetSoloArenaMode(bool enabled) { soloArenaMode = enabled; }
+    bool LoadArenaExtraAnim(const std::string &filepath);
     const PenaltyDefense &GetPenaltyDefense(int teamID) const { return penaltyDefense[teamID == 1 ? 1 : 0]; }
     bool HasPenaltyDiveAnimStarted(int teamID) const { return penaltyDefense[teamID == 1 ? 1 : 0].diveAnimStarted; }
     void DebugNextShootoutKick();

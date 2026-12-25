@@ -242,6 +242,7 @@ public:
     bool toggle_debug_park_opponents();
     void set_solo_dribble_mode(bool enabled, int player_id = -1);
     void set_solo_arena_mode(bool enabled, int player_id = -1);
+    bool load_arena_extra_anim(const String &abs_path);
     void debug_reset_solo_dribble(const Vector3 &player_pos, const Vector3 &ball_offset);
     void set_ball_touch_debug(const Dictionary &cfg);
     Dictionary get_ball_touch_debug() const;

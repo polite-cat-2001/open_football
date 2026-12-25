@@ -1832,8 +1832,81 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
 
   if (currentAnim->anim->GetVariable("outgoing_special_state").compare("") != 0) query.incomingVelocity = e_Velocity_Idle; // standing up anims always start out idle
 
+  const bool arenaChipAnim = match->IsSoloArenaMode() &&
+                             command.desiredFunctionType == e_FunctionType_Shot &&
+                             command.touchInfo.shotType == e_ShotType_Chip &&
+                             !command.useSpecialVar2;
+
   DataSet dataSet;
-  anims->CrudeSelection(dataSet, query);
+  DataSet chipFallbackDataSet;
+  if (arenaChipAnim) {
+    // Arena 1v1 dedicated chip-kick routing:
+    //   specialvar2=1 -> Straight sagittal chip (zero sideways heel swing, dead turf stop)
+    //   specialvar2=2 -> Sideways / flank Mixamo chip (inside-foot diagonal scoop)
+    // Foot selection rule:
+    //   - Right flank (flankY < -4.0m) -> ALWAYS Right foot, regardless of aimed corner
+    //   - Left flank  (flankY > +4.0m) -> ALWAYS Left foot, regardless of aimed corner
+    //   - Center (|flankY| <= 4.0m)    -> Straight chip uses strong foot; angled sideways
+    //     chip uses the inside foot matching the scoop direction.
+    const float attackSide = (float)(-team->GetSide()); // +1 attacking +X goal, -1 attacking -X goal
+    const float flankY = spatialState.position.coords[1] * attackSide; // >0 = left flank, <0 = right flank
+    Vector3 relOut = query.byOutgoingBallDirection
+                         ? query.outgoingBallDirection.Get2D().GetNormalized(Vector3(0.0f, -1.0f, 0.0f))
+                         : Vector3(0.0f, -1.0f, 0.0f);
+    // In player-local anim space: forward=(0,-1,0), left=(+1,0,0), right=(-1,0,0).
+    const float shotLeftDeg = atan2f(relOut.coords[0], -relOut.coords[1]) * (180.0f / pi);
+
+    e_Foot chipFoot = query.strongFoot;
+    if (flankY < -4.0f) {
+      chipFoot = e_Foot_Right;
+    } else if (flankY > 4.0f) {
+      chipFoot = e_Foot_Left;
+    } else if (fabsf(shotLeftDeg) > 18.0f) {
+      chipFoot = (shotLeftDeg > 0.0f) ? e_Foot_Right : e_Foot_Left;
+    }
+
+    // How strongly the shot bends in this foot's natural sideways-scoop direction
+    // (right foot scoops left +X; left foot scoops right -X).
+    const float scoopAlignDeg = (chipFoot == e_Foot_Right) ? shotLeftDeg : -shotLeftDeg;
+    const bool useSidewaysChip =
+        (scoopAlignDeg >= 16.0f) ||
+        (fabsf(flankY) > 6.5f && scoopAlignDeg >= 10.0f);
+    const int primaryChipVar = useSidewaysChip ? 2 : 1;
+    const int secondaryChipVar = useSidewaysChip ? 1 : 2;
+
+    auto chipQuery = query;
+    chipQuery.incomingBodyDirection_ForceLinearity = false;
+    chipQuery.byFoot = false;
+    chipQuery.heedForcedFoot = true;
+    chipQuery.strongFoot = chipFoot;
+    chipQuery.incomingVelocity_Strict = true;
+    chipQuery.properties.Set("specialvar2", primaryChipVar);
+    anims->CrudeSelection(dataSet, chipQuery);
+
+    if (dataSet.empty()) {
+      chipQuery.incomingVelocity_Strict = false;
+      anims->CrudeSelection(dataSet, chipQuery);
+    }
+
+    if (dataSet.empty()) {
+      chipQuery.incomingVelocity_Strict = true;
+      chipQuery.properties.Set("specialvar2", secondaryChipVar);
+      anims->CrudeSelection(dataSet, chipQuery);
+      if (dataSet.empty()) {
+        chipQuery.incomingVelocity_Strict = false;
+        anims->CrudeSelection(dataSet, chipQuery);
+      }
+    }
+
+    query.properties.Set("specialvar2", 0);
+    anims->CrudeSelection(chipFallbackDataSet, query);
+    if (dataSet.empty()) {
+      dataSet = chipFallbackDataSet;
+      chipFallbackDataSet.clear();
+    }
+  } else {
+    anims->CrudeSelection(dataSet, query);
+  }
   // Arena 1v1: shot/idle has no ground 180-deg turnaround clip (only 020, 090, and airborne 180_bicycle),
   // so allow walk/180_turn.anim directly from Idle when shooting back-to-goal for an instant first-touch
   // turnaround strike on button release (zero pre-turning during charge, zero stuck charge bar!).
@@ -2268,6 +2341,9 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
            command.desiredFunctionType == e_FunctionType_Shot) {
     float hasteFactor = GetHasteFactor(false);
     selectedAnimID = GetBestCheatableAnimID(dataSet, command.useDesiredMovement, command.desiredDirection, command.desiredVelocityFloat, command.useDesiredLookAt, desiredBodyDirectionRel, positions_tmp, touchFrame_tmp, radiusOffset_tmp, touchPos_tmp, fullActionSmuggle_tmp, actionSmuggle_tmp, rotationSmuggle_tmp, hasteFactor, localInterruptAnim, command.touchInfo, preferPassAndShot);
+    if (selectedAnimID == -1 && !chipFallbackDataSet.empty() && dataSet.empty()) {
+      selectedAnimID = GetBestCheatableAnimID(chipFallbackDataSet, command.useDesiredMovement, command.desiredDirection, command.desiredVelocityFloat, command.useDesiredLookAt, desiredBodyDirectionRel, positions_tmp, touchFrame_tmp, radiusOffset_tmp, touchPos_tmp, fullActionSmuggle_tmp, actionSmuggle_tmp, rotationSmuggle_tmp, hasteFactor, localInterruptAnim, command.touchInfo, preferPassAndShot);
+    }
 /*
     if (player->GetDebug()) {
       if (CastPlayer()->AllowLastDitch()) printf("  * lastditch allowed\n");
@@ -2838,6 +2914,11 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
         if (functionType == e_FunctionType_Shot) {
           radiusFactor *= 1.3f;
           radiusCheatOffset += 0.15f;
+          // Arena 1v1: our Mixamo chip pool has 4 base clips (vs 15+ standard shot clips at every stride length),
+          // so grant natural stride-adjustment reach (+0.55m) for specialvar2=1 chip clips to cover full dribble spacing!
+          if (match->IsSoloArenaMode() && atof(anim->GetVariable("specialvar2").c_str()) > 0.5) {
+            radiusCheatOffset += 0.55f;
+          }
           // Arena 1v1: allow walk/180_turn.anim (authored with a 1.21m walking stride) to trigger
           // immediately as a first-touch turnaround shot from a dead-stop back-to-goal stance
           // (where the stationary ball sits ~0.25-0.75m ahead), instead of hanging or pre-turning!
@@ -2875,6 +2956,11 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
           float factor = 1.0f - lastTouchBias * 0.97f * (1.0f - player->GetStat("technical_ballcontrol") * 0.1f);
           radiusFactor *= factor;
           radiusCheatOffset *= factor;
+        }
+        // Keep Arena Mixamo chip clips responsive right after a dribble touch (only 4 base clips vs 15+ standard shots).
+        if (functionType == e_FunctionType_Shot && match->IsSoloArenaMode() &&
+            atof(anim->GetVariable("specialvar2").c_str()) > 0.5) {
+          radiusCheatOffset = std::max(radiusCheatOffset, 0.38f);
         }
 
 

@@ -354,6 +354,8 @@ void GpfRuntimeNode::_bind_methods() {
                          &GpfRuntimeNode::set_solo_dribble_mode, DEFVAL(-1));
     ClassDB::bind_method(D_METHOD("set_solo_arena_mode", "enabled", "player_id"),
                          &GpfRuntimeNode::set_solo_arena_mode, DEFVAL(-1));
+    ClassDB::bind_method(D_METHOD("load_arena_extra_anim", "abs_path"),
+                         &GpfRuntimeNode::load_arena_extra_anim);
     ClassDB::bind_method(D_METHOD("debug_reset_solo_dribble", "player_pos", "ball_offset"),
                          &GpfRuntimeNode::debug_reset_solo_dribble);
     ClassDB::bind_method(D_METHOD("set_ball_touch_debug", "cfg"), &GpfRuntimeNode::set_ball_touch_debug);
@@ -2684,6 +2686,13 @@ void GpfRuntimeNode::set_solo_arena_mode(bool enabled, int player_id) {
     }
     match->SetSoloArenaMode(enabled);
     match->DebugParkAllExceptHuman(enabled, player_id);
+}
+
+bool GpfRuntimeNode::load_arena_extra_anim(const String &abs_path) {
+    if (!runtime_ready || !match) {
+        return false;
+    }
+    return match->LoadArenaExtraAnim(abs_path.utf8().get_data());
 }
 
 void GpfRuntimeNode::debug_reset_solo_dribble(const Vector3 &player_pos, const Vector3 &ball_offset) {
