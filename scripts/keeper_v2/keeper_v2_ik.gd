@@ -49,13 +49,14 @@ func solve(
 	# 2. Arm IK (during PUSH_OFF, AIRBORNE, or early LANDING_SKID near ball arrival)
 	var is_saving := motor.state in [_Motor.State.PUSH_OFF, _Motor.State.AIRBORNE, _Motor.State.LANDING_SKID]
 	var is_catch := bool(plan.get("want_catch", false))
-	var plan_target: Vector3 = plan.get("intercept_pos", ball_pos)
+	var wrong_pen_guess := bool(plan.get("is_penalty", false)) and int(plan.get("penalty_zone", -1)) >= 0 and not bool(plan.get("penalty_guessed_right", false))
+	var plan_target: Vector3 = plan.get("commit_target", ball_pos) if wrong_pen_guess else plan.get("intercept_pos", ball_pos)
 	var target_ball: Vector3 = ball_pos if arch == _Brain.Archetype.RUSH_SMOTHER else plan_target
 
 	# Live mid-flight micro-correction: project the REAL incoming ball onto the keeper's intercept plane
-	# when it is within 0.65m of the committed plan (same side — never cheats on wrong penalty guesses!)
+	# when it is within 0.65m of the committed plan (same side — NEVER cheats on wrong penalty guesses!)
 	# so palms always track real height & arrival timing instead of reaching for stale predictions!
-	if is_saving and not ball_held and arch != _Brain.Archetype.RUSH_SMOTHER and ball_vel.y > 1.5:
+	if is_saving and not ball_held and not wrong_pen_guess and arch != _Brain.Archetype.RUSH_SMOTHER and ball_vel.y > 1.5:
 		var y_plane: float = plan_target.y
 		var dt_live := (y_plane - ball_pos.y) / ball_vel.y
 		if dt_live >= -0.04 and dt_live <= 0.32:

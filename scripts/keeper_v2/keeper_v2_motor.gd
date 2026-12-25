@@ -386,23 +386,33 @@ func _begin_action_from_plan() -> void:
 	# Compute playback speed for pushoff & flight so touch_frame hits at exact t_arrival!
 	var push_dur := maxf(0.04, float(plan.get("pushoff_dur", 0.10)))
 	var push_frames := maxf(1.0, takeoff_f - push_f)
-	playback_rate = clampf((push_frames / 100.0) / push_dur, 0.75, 2.2) if time_warp_enabled else 1.0
+	playback_rate = clampf((push_frames / 100.0) / push_dur, 0.85, 2.5) if time_warp_enabled else 1.0
 
 	state = State.PUSH_OFF
 	state_time = 0.0
-	_transition_clip(cid, push_f, 0.08)
+	var is_power_dive := arch in [_Brain.Archetype.COLLAPSE_SAVE, _Brain.Archetype.POWER_DIVE_LOW, _Brain.Archetype.POWER_DIVE_MID, _Brain.Archetype.POWER_DIVE_HIGH]
+	var snap_blend := 0.045 if (is_power_dive or bool(plan.get("is_penalty", false))) else 0.075
+	_transition_clip(cid, push_f, snap_blend)
 
-	# Precompute preview parabola points for lab visualization
+	# Precompute preview parabola points for lab visualization (matches asymmetric dive gravity 1:1!)
 	_parabola_points.clear()
 	if bool(plan.get("is_ballistic", false)):
 		var lv: Vector3 = plan.get("launch_vel", Vector3.ZERO)
-		var z0 := float(plan.get("pelvis_z0", 0.84))
-		for i in 35:
-			var t := float(i) * 0.025
-			var pz := z0 + lv.z * t - 0.5 * GRAVITY * t * t
-			if pz < 0.16 and i > 2:
+		var pz_sim := float(plan.get("pelvis_z0", 0.84))
+		var vz_sim := lv.z
+		var px_sim := pos.x
+		var py_sim := pos.y
+		var g_up := float(plan.get("dive_g_up", GRAVITY))
+		var g_down := float(plan.get("dive_g_down", GRAVITY))
+		for i in 38:
+			_parabola_points.append(Vector3(px_sim, py_sim, maxf(0.16, pz_sim)))
+			if pz_sim < 0.18 and i > 2:
 				break
-			_parabola_points.append(Vector3(pos.x + lv.x * t, pos.y + lv.y * t, maxf(0.16, pz)))
+			var dt_p := 0.025
+			vz_sim -= (g_up if vz_sim > 0.0 else g_down) * dt_p
+			px_sim += lv.x * dt_p
+			py_sim += lv.y * dt_p
+			pz_sim += vz_sim * dt_p
 
 
 func _step_locomotion(dt: float, stance_target: Dictionary, preserve_state: bool = false, speed_cap: float = 99.0) -> void:
@@ -527,13 +537,14 @@ func _step_pushoff(dt: float) -> void:
 	var push_dur := maxf(0.03, float(plan.get("pushoff_dur", 0.10)))
 	var lv: Vector3 = plan.get("launch_vel", Vector3.ZERO)
 
-	# Athletic power-step push-off (real goalkeepers take an explosive plant step into the corner before liftoff!)
+	# Athletic explosive power-step push-off (immediate front-loaded burst instead of sluggish linear ramp!)
 	var ramp := clampf(state_time / push_dur, 0.0, 1.0)
+	var ease_push := 0.22 + 0.78 * sqrt(ramp)
 	if plan.has("dive_yaw"):
-		yaw = lerp_angle(yaw, float(plan["dive_yaw"]), clampf(dt * 12.0, 0.0, 1.0))
+		yaw = lerp_angle(yaw, float(plan["dive_yaw"]), clampf(dt * 14.0, 0.0, 1.0))
 	var arch_p := int(plan.get("archetype", _Brain.Archetype.NONE))
-	var push_scale := 0.62 if arch_p >= _Brain.Archetype.POWER_DIVE_LOW else 0.32
-	vel = Vector3(lv.x * push_scale * ramp, lv.y * push_scale * ramp, 0.0)
+	var push_scale := 0.70 if arch_p >= _Brain.Archetype.POWER_DIVE_LOW else 0.36
+	vel = Vector3(lv.x * push_scale * ease_push, lv.y * push_scale * ease_push, 0.0)
 	pos += vel * dt
 	active_frame += dt * 100.0 * playback_rate
 
@@ -544,8 +555,9 @@ func _step_pushoff(dt: float) -> void:
 		var rem_time := maxf(0.14, float(plan.get("t_arrival", 0.4)) - time_since_plan)
 		var rem_frames := maxf(4.0, touch_f - active_frame)
 		var fast_warp := (arch_p == _Brain.Archetype.POWER_DIVE_LOW or arch_p == _Brain.Archetype.COLLAPSE_SAVE or arch_p == _Brain.Archetype.RUSH_SMOTHER or not is_ballistic)
-		var max_rate := 2.25 if fast_warp else 1.55
-		playback_rate = clampf((rem_frames / 100.0) / rem_time, 0.42, max_rate) if time_warp_enabled else 1.0
+		var max_rate := 2.35 if fast_warp else 2.15
+		var min_rate := 0.90 if is_ballistic else 0.45
+		playback_rate = clampf((rem_frames / 100.0) / rem_time, min_rate, max_rate) if time_warp_enabled else 1.0
 
 		if is_ballistic:
 			state = State.AIRBORNE
@@ -565,21 +577,29 @@ func _step_airborne(dt: float) -> void:
 	var landing_f := float(rec.get("landing", 90))
 	var touch_f := float(rec.get("touch", 50))
 	var arch := int(plan.get("archetype", _Brain.Archetype.POWER_DIVE_MID))
+	var g_up := float(plan.get("dive_g_up", GRAVITY))
+	var g_down := float(plan.get("dive_g_down", GRAVITY))
 
 	air_time += dt
-	# Explosive 3D ballistic parabola; gentle post-apex horizontal tuck drag keeps high dives landing near the post!
-	vel.z -= GRAVITY * dt
+	# Crisp athletic 3D dive parabola:
+	# - On ascent and right up to ball contact, stay on a clean athletic arc so hands never drop early!
+	# - Once descending past touch_f, pull decisively down with g_down to eliminate floaty moon-gravity hang!
+	var g_eff := g_up
+	if vel.z <= 0.0:
+		g_eff = g_down if (active_frame >= touch_f - 4.0) else lerpf(g_up, g_down, 0.35)
+	vel.z -= g_eff * dt
 	if vel.z < 0.0 and arch == _Brain.Archetype.POWER_DIVE_HIGH:
-		var post_apex_drag := maxf(0.0, 1.0 - 1.15 * dt)
+		var post_apex_drag := maxf(0.0, 1.0 - 0.55 * dt)
 		vel.x *= post_apex_drag
 		vel.y *= post_apex_drag
 	pos.x += vel.x * dt
 	pos.y += vel.y * dt
 	air_pelvis_z += vel.z * dt
 
-	# Keep playback speed gently normalized after passing touch_frame, and hold near landing_f until feet/hip actually touch turf!
+	# Keep post-touch tuck & landing snappy (1.22x on dives / 1.28x on penalties) instead of drifting in slow-mo!
 	if active_frame >= touch_f:
-		playback_rate = lerpf(playback_rate, 1.0, clampf(dt * 6.0, 0.0, 1.0))
+		var land_rate := 1.28 if bool(plan.get("is_penalty", false)) else 1.18
+		playback_rate = lerpf(playback_rate, land_rate, clampf(dt * 8.0, 0.0, 1.0))
 	var next_f := active_frame + dt * 100.0 * playback_rate
 	active_frame = minf(next_f, landing_f)
 
