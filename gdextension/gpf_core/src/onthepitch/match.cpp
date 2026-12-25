@@ -791,6 +791,8 @@ void Match::DebugResetSoloDribble(int playerId, const Vector3 &playerPos, const 
 
   SetMatchPhase(e_MatchPhase_1stHalf);
   StopSetPiece();
+  soloArenaForcedTaker = nullptr;
+  if (setPiecePresentation) setPiecePresentation->ResetCameraForShootout();
   SetGoalScored(false);
   SetBallRetainer(nullptr);
   StartPlay();
@@ -808,6 +810,69 @@ void Match::DebugResetSoloDribble(int playerId, const Vector3 &playerPos, const 
   ball->SetPosition(ballPos);
   ball->SetMomentum(Vector3(0.0f, 0.0f, 0.0f));
   ball->SetRotation(0.0f, 0.0f, 0.0f, 1.0f);
+}
+
+void Match::DebugStartArenaSetPiece(int playerId, e_SetPiece setPiece, const Vector3 &ballPos) {
+  if (!soloArenaMode || setPiece == e_SetPiece_None) return;
+  Player *target = nullptr;
+  int targetTeam = -1;
+  for (int t = 0; t < 2 && !target; t++) {
+    const std::vector<Player*> &players = teams[t]->GetAllPlayers();
+    for (unsigned int p = 0; p < players.size(); p++) {
+      Player *player = players.at(p);
+      if (!player->IsActive()) continue;
+      if (playerId >= 0 ? (player->GetID() == playerId) : (player->GetExternalController() != nullptr)) {
+        target = player;
+        targetTeam = t;
+        break;
+      }
+    }
+  }
+  if (!target || targetTeam < 0) return;
+
+  SetMatchPhase(e_MatchPhase_1stHalf);
+  StopSetPiece();
+  if (setPiecePresentation) setPiecePresentation->ResetCameraForShootout();
+  SetGoalScored(false);
+  SetBallRetainer(nullptr);
+
+  soloArenaForcedTaker = target;
+  teams[targetTeam]->SelectPlayer(target);
+  referee->StartImmediateArenaSetPiece(setPiece, targetTeam, Vector3(ballPos.coords[0], ballPos.coords[1], 0.0f));
+  if (setPiecePresentation) {
+    setPiecePresentation->Process();
+    setPiecePresentation->UpdateCamera();
+  }
+}
+
+void Match::DebugSetPlayerLeftFooted(int playerId, bool leftFooted) {
+  for (int t = 0; t < 2; t++) {
+    const std::vector<Player*> &players = teams[t]->GetAllPlayers();
+    for (unsigned int p = 0; p < players.size(); p++) {
+      Player *player = players.at(p);
+      if (!player->IsActive()) continue;
+      if (playerId >= 0 ? (player->GetID() == playerId) : (player->GetExternalController() != nullptr)) {
+        if (player->GetPlayerData()) {
+          player->GetPlayerData()->SetLeftFooted(leftFooted);
+        }
+        return;
+      }
+    }
+  }
+}
+
+bool Match::DebugIsPlayerLeftFooted(int playerId) const {
+  for (int t = 0; t < 2; t++) {
+    const std::vector<Player*> &players = teams[t]->GetAllPlayers();
+    for (unsigned int p = 0; p < players.size(); p++) {
+      Player *player = players.at(p);
+      if (!player->IsActive()) continue;
+      if (playerId >= 0 ? (player->GetID() == playerId) : (player->GetExternalController() != nullptr)) {
+        return player->IsLeftFooted();
+      }
+    }
+  }
+  return false;
 }
 
 void Match::GetMatchEnvironment(NetMatchEnvironment &environment) {

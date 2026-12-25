@@ -43,6 +43,7 @@ const BALL_RADIUS := _Brain.BALL_RADIUS
 const SIM_DT := 0.01
 
 const ZONE_LABELS := {
+	-3: "Всегда угадывает",
 	-2: "По мячу (реакция)",
 	-1: "Угадайка ИИ",
 	0: "Низ-Л",
@@ -53,6 +54,18 @@ const ZONE_LABELS := {
 	5: "Верх-П",
 	6: "Центр",
 }
+
+const ARENA_FK_SPOTS := [
+	{"name": "20м центр",  "match_pos": Vector3(35.0,  0.0, 0.0)},
+	{"name": "21м левее",  "match_pos": Vector3(34.0,  6.5, 0.0)},
+	{"name": "21м правее", "match_pos": Vector3(34.0, -6.5, 0.0)},
+	{"name": "25м центр",  "match_pos": Vector3(30.0,  2.0, 0.0)},
+]
+
+const ARENA_CORNER_SPOTS := [
+	{"name": "Левый угол",  "match_pos": Vector3(54.8,  35.8, 0.0)},
+	{"name": "Правый угол", "match_pos": Vector3(54.8, -35.8, 0.0)},
+]
 
 const CAM_PRESETS := [
 	{"name": "Бьющий",     "pivot": Vector3(0.0, 1.25, 0.4),  "yaw": 0.0,   "pitch": 0.16, "dist": 13.8},
@@ -112,6 +125,15 @@ var _arena_event_sticks: Dictionary = {} # dev -> Vector2(sx, sy)
 var _arena_last_dir_match := Vector2.ZERO
 var _arena_last_screen_v := Vector2.ZERO
 var _arena_chip_demo: Dictionary = {} # {active, mode, t, slowed, kicked, prev_cam}
+var _arena_set_piece_kind: int = 0 # 0 = open play, 6 = Penalty (P), 3 = Free Kick (F), 4 = Corner (K)
+var _arena_fk_spot_idx: int = 0
+var _arena_corner_spot_idx: int = 0
+var _arena_sp_cam_hold: float = 0.0
+var arena_pen_gk_mode: int = -1 # -1 = AI guess, -3 = Always guess right, -2 = Auto reaction
+var arena_player_left_footed: bool = false
+var _arena_reticle: MeshInstance3D = null
+var _btn_arena_pen_mode: Button = null
+var _btn_arena_foot: Button = null
 
 var arena_att_pos: Vector3 = Vector3(0.0, -21.5, 0.0)
 var arena_att_vel: Vector3 = Vector3.ZERO
@@ -614,19 +636,35 @@ func _launch_ball(origin: Vector3, v0: Vector3, label: String, spin_z: float = 0
 
 
 func _plan_for_live_ball(in_flight_recheck: bool = false) -> void:
-	# Resolve penalty zone choice (-2 = auto read, -1 = realistic AI guess, 0..6 = forced)
+	# Resolve penalty zone choice (-3 = always guess right, -2 = auto read, -1 = realistic AI guess, 0..6 = forced)
+	var is_pen := (mode_tab == 0) or (mode_tab == 3 and _arena_set_piece_kind == 6)
 	var p_zone := -1
-	if mode_tab == 0:
-		if penalty_zone_mode == -2:
-			p_zone = -1 # auto read real ball
-		elif penalty_zone_mode == -1:
-			p_zone = randi() % 7
+	if is_pen:
+		var mode_sel := penalty_zone_mode if mode_tab == 0 else arena_pen_gk_mode
+		if mode_sel == -3:
+			p_zone = -3 # forced right guess (for corner reach verification!)
+		elif mode_sel == -2:
+			p_zone = -1 # auto read real ball (late reaction)
+		elif mode_sel == -1:
+			# 5-way penalty AI guess: LowL (25%), HighL (18%), LowR (25%), HighR (18%), Center (14%).
+			# Wrong side ALWAYS dives low; High-guess vs Low-shot on same side dives low but late/short!
+			var r_ai := randf()
+			if r_ai < 0.25:
+				p_zone = 0 # LowL
+			elif r_ai < 0.43:
+				p_zone = 2 # HighL
+			elif r_ai < 0.68:
+				p_zone = 3 # LowR
+			elif r_ai < 0.86:
+				p_zone = 5 # HighR
+			else:
+				p_zone = _Brain.PENALTY_GUESS_CENTER # 6 = Stay Center!
 		else:
-			p_zone = penalty_zone_mode
+			p_zone = mode_sel
 
 	var cfg := {
 		"gk_skill": gk_skill,
-		"is_penalty": (mode_tab == 0),
+		"is_penalty": is_pen,
 		"penalty_zone": p_zone,
 		"use_gpf_high_dive": use_gpf_high_dive,
 		"allow_foot_block": allow_foot_block,
@@ -641,9 +679,27 @@ func _plan_for_live_ball(in_flight_recheck: bool = false) -> void:
 		if in_flight_recheck and int(plan.get("archetype", _Brain.Archetype.NONE)) == _Brain.Archetype.STAND_WATCH:
 			return
 		motor.commit_plan(plan)
+		if is_pen and mode_tab == 3 and (p_zone >= 0 or p_zone == -3):
+			var guessed := bool(plan.get("penalty_guessed_right", false))
+			var guess_lbl := ""
+			match p_zone:
+				0: guess_lbl = " (лево-низ)"
+				1: guess_lbl = " (лево-средн)"
+				2: guess_lbl = " (лево-верх)"
+				3: guess_lbl = " (право-низ)"
+				4: guess_lbl = " (право-средн)"
+				5: guess_lbl = " (право-верх)"
+				6: guess_lbl = " (остался по центру)"
+				10: guess_lbl = " (лево)"
+				11: guess_lbl = " (право)"
+			shot_outcome_text = "Пенальти (v=%.1f м/с) — ГК %s%s" % [ball_vel.length(), ("УГАДАЛ!" if guessed else "НЕ УГАДАЛ"), guess_lbl]
 
 
 func _maybe_recheck_curving_stand_watch(dt: float) -> void:
+	# Never re-roll a penalty guess mid-flight! Only open-play curving shots recheck STAND_WATCH.
+	if mode_tab == 0 or (mode_tab == 3 and _arena_set_piece_kind == 6):
+		_stand_watch_recheck_t = 0.0
+		return
 	# If keeper dismissed a wide-aimed curled shot as STAND_WATCH off the boot, keep watching its flight:
 	# the instant Magnus bends it back inside the threat corridor, commit to the save instead of freezing!
 	var cur_arch := int(motor.plan.get("archetype", _Brain.Archetype.NONE))
@@ -789,6 +845,18 @@ func _unhandled_input(event: InputEvent) -> void:
 					reset_arena_run(Vector3(0.0, -21.5, 0.0))
 				else:
 					_repeat_last_shot()
+			KEY_P:
+				if mode_tab == 3:
+					start_arena_penalty()
+			KEY_F:
+				if mode_tab == 3:
+					start_arena_free_kick()
+			KEY_K:
+				if mode_tab == 3:
+					start_arena_corner()
+			KEY_L:
+				if mode_tab == 3:
+					toggle_arena_player_foot()
 			KEY_C:
 				if mode_tab != 3:
 					_reset_for_mode()
@@ -1002,16 +1070,20 @@ func _ensure_arena_runtime() -> bool:
 	else:
 		_arena_runtime.set_solo_dribble_mode(true, _arena_human_id)
 	if _arena_runtime.has_method("load_arena_extra_anim"):
-		for chip_rel in [
+		for extra_rel in [
 			"res://assets/lab_anims/mixamo/chip_straight_walk.anim",
 			"res://assets/lab_anims/mixamo/chip_straight_sprint.anim",
 			"res://assets/lab_anims/mixamo/chip_straight_idle.anim",
 			"res://assets/lab_anims/mixamo/chip_side_walk.anim",
 			"res://assets/lab_anims/mixamo/chip_side_sprint.anim",
 			"res://assets/lab_anims/mixamo/chip_side_idle.anim",
+			"res://assets/lab_anims/mixamo/setpiece_penalty_kick.anim",
+			"res://assets/lab_anims/mixamo/setpiece_power_kick.anim",
 		]:
-			if FileAccess.file_exists(chip_rel):
-				_arena_runtime.load_arena_extra_anim(ProjectSettings.globalize_path(chip_rel))
+			if FileAccess.file_exists(extra_rel):
+				_arena_runtime.load_arena_extra_anim(ProjectSettings.globalize_path(extra_rel))
+	if _arena_runtime.has_method("debug_set_player_left_footed"):
+		_arena_runtime.debug_set_player_left_footed(arena_player_left_footed)
 	_build_dynamic_goal_net()
 	return true
 
@@ -1203,8 +1275,20 @@ func _sync_arena_all_inputs() -> void:
 	_arena_last_screen_v = screen_v
 
 	# 2. Project screen-space direction onto LIVE camera horizontal basis -> exact 360-deg Match direction!
+	#    During real C++ Penalty (6) or Free Kick (3), feed screen_v directly so Penalty reticle & Free Kick
+	#    aim/curl match the on-screen axes 1:1!
+	var sp_pres_type := int(_arena_last_snap.get("presentation_type", 0))
+	var in_sp_aim := (_arena_set_piece_kind in [3, 4, 6]) and (sp_pres_type in [3, 4, 6])
 	var dir_match := Vector2.ZERO
-	if screen_v.length_squared() > 0.01:
+	if in_sp_aim:
+		dir_match = screen_v
+		if sp_pres_type in [3, 4]:
+			# HumanController::_UpdateSetPieceAim reads raw directional buttons (0=Up, 1=Right, 2=Down, 3=Left)
+			_arena_runtime.set_button(1, screen_v.x > 0.16)
+			_arena_runtime.set_button(3, screen_v.x < -0.16)
+			_arena_runtime.set_button(0, screen_v.y > 0.16)
+			_arena_runtime.set_button(2, screen_v.y < -0.16)
+	elif screen_v.length_squared() > 0.01:
 		if arena_cam_mode == 1:
 			# Match Broadcast camera (side-on): 1:1 native match axes (+X = right toward goal, +Y = up across pitch)
 			dir_match = screen_v.normalized()
@@ -1274,6 +1358,12 @@ func reset_arena_run(start_pos_lab: Vector3 = Vector3(0.0, -21.5, 0.0)) -> void:
 		sim_time_scale = 1.0
 		if arena_cam_mode == 3:
 			arena_cam_mode = restore_cam if restore_cam <= 1 else 0
+	_arena_set_piece_kind = 0
+	_arena_sp_cam_hold = 0.0
+	if _arena_runtime.has_method("set_solo_arena_hold_player"):
+		_arena_runtime.set_solo_arena_hold_player(false)
+	if _arena_reticle != null:
+		_arena_reticle.visible = false
 	_release_arena_inputs()
 	var m_pos := _lab_pos_to_match(Vector3(start_pos_lab.x, start_pos_lab.y, 0.0))
 	# Place ball 0.65m in front of player toward the +X goal in Match space
@@ -1399,6 +1489,164 @@ func _step_arena_chip_demo(dt: float) -> void:
 		shot_outcome_text = "ЧИП-ТЕСТ (0.25x): %s | Space=пауза, +10мс=кадр, R=выход" % _arena_cpp_anim
 
 
+func _cycle_arena_pen_gk_mode() -> void:
+	if arena_pen_gk_mode == -1:
+		arena_pen_gk_mode = -3
+	elif arena_pen_gk_mode == -3:
+		arena_pen_gk_mode = -2
+	else:
+		arena_pen_gk_mode = -1
+	if _btn_arena_pen_mode != null:
+		_btn_arena_pen_mode.text = "ГК на P: " + String(ZONE_LABELS.get(arena_pen_gk_mode, "?"))
+
+
+func toggle_arena_player_foot() -> void:
+	set_arena_player_left_footed(not arena_player_left_footed)
+
+
+func set_arena_player_left_footed(left_footed: bool) -> void:
+	arena_player_left_footed = left_footed
+	if _btn_arena_foot != null:
+		_btn_arena_foot.text = "Нога: Левая (L)" if arena_player_left_footed else "Нога: Правая (L)"
+	if _arena_runtime != null and is_instance_valid(_arena_runtime) and _arena_runtime.has_method("debug_set_player_left_footed"):
+		_arena_runtime.debug_set_player_left_footed(arena_player_left_footed)
+		# Re-spot active set piece immediately so the taker switches approach sides around the ball!
+		if mode_tab == 3 and _arena_set_piece_kind == 6 and not _arena_shot_active:
+			start_arena_penalty()
+		elif mode_tab == 3 and _arena_set_piece_kind == 3 and not _arena_shot_active:
+			var replay_idx := (_arena_fk_spot_idx - 1 + ARENA_FK_SPOTS.size()) % ARENA_FK_SPOTS.size()
+			start_arena_free_kick(replay_idx)
+		elif mode_tab == 3 and _arena_set_piece_kind == 4 and not _arena_shot_active:
+			var replay_c := (_arena_corner_spot_idx - 1 + ARENA_CORNER_SPOTS.size()) % ARENA_CORNER_SPOTS.size()
+			start_arena_corner(replay_c)
+
+
+func start_arena_penalty() -> void:
+	if mode_tab != 3:
+		_select_mode_tab(3)
+	if not _ensure_arena_runtime():
+		return
+	if bool(_arena_chip_demo.get("active", false)):
+		_arena_chip_demo.clear()
+		sim_time_scale = 1.0
+		if arena_cam_mode == 3:
+			arena_cam_mode = 0
+	_release_arena_inputs()
+	if _arena_runtime.has_method("debug_set_player_left_footed"):
+		_arena_runtime.debug_set_player_left_footed(arena_player_left_footed)
+	_arena_set_piece_kind = 6
+	_arena_sp_cam_hold = 1.6
+	_arena_runtime.debug_start_arena_set_piece(6, Vector3(44.0, 0.0, 0.0))
+	# Advance 5 fixed ticks (50ms) so Referee prepare (10ms) + whistle (20ms) & SetPiecePresentation are live!
+	_arena_runtime.step_fixed(5)
+	var foot_lbl := "ЛЕВША" if arena_player_left_footed else "ПРАВША"
+	_sync_arena_after_set_piece_start("ПЕНАЛЬТИ [%s] (P, L — нога): ←↑↓→ прицел | D удар / Q+D Паненка | R = Арена" % foot_lbl, true)
+
+
+func start_arena_free_kick(spot_idx: int = -1) -> void:
+	if mode_tab != 3:
+		_select_mode_tab(3)
+	if not _ensure_arena_runtime():
+		return
+	if bool(_arena_chip_demo.get("active", false)):
+		_arena_chip_demo.clear()
+		sim_time_scale = 1.0
+		if arena_cam_mode == 3:
+			arena_cam_mode = 0
+	_release_arena_inputs()
+	if _arena_runtime.has_method("debug_set_player_left_footed"):
+		_arena_runtime.debug_set_player_left_footed(arena_player_left_footed)
+	if spot_idx >= 0:
+		_arena_fk_spot_idx = spot_idx % ARENA_FK_SPOTS.size()
+	var spot_rec: Dictionary = ARENA_FK_SPOTS[_arena_fk_spot_idx]
+	_arena_fk_spot_idx = (_arena_fk_spot_idx + 1) % ARENA_FK_SPOTS.size()
+	_arena_set_piece_kind = 3
+	_arena_sp_cam_hold = 1.8
+	_arena_runtime.debug_start_arena_set_piece(3, spot_rec["match_pos"])
+	_arena_runtime.step_fixed(5)
+	var foot_lbl := "ЛЕВША" if arena_player_left_footed else "ПРАВША"
+	_sync_arena_after_set_piece_start(
+		"ШТРАФНОЙ [%s] (%s, F — точка, L — нога): ←→ прицел | D удар / A навес + ←→ подкрутка" % [foot_lbl, String(spot_rec["name"])],
+		false
+	)
+
+
+func start_arena_corner(spot_idx: int = -1) -> void:
+	if mode_tab != 3:
+		_select_mode_tab(3)
+	if not _ensure_arena_runtime():
+		return
+	if bool(_arena_chip_demo.get("active", false)):
+		_arena_chip_demo.clear()
+		sim_time_scale = 1.0
+		if arena_cam_mode == 3:
+			arena_cam_mode = 0
+	_release_arena_inputs()
+	if _arena_runtime.has_method("debug_set_player_left_footed"):
+		_arena_runtime.debug_set_player_left_footed(arena_player_left_footed)
+	if spot_idx >= 0:
+		_arena_corner_spot_idx = spot_idx % ARENA_CORNER_SPOTS.size()
+	var spot_rec: Dictionary = ARENA_CORNER_SPOTS[_arena_corner_spot_idx]
+	_arena_corner_spot_idx = (_arena_corner_spot_idx + 1) % ARENA_CORNER_SPOTS.size()
+	_arena_set_piece_kind = 4
+	_arena_sp_cam_hold = 2.0
+	_arena_runtime.debug_start_arena_set_piece(4, spot_rec["match_pos"])
+	_arena_runtime.step_fixed(5)
+	var foot_lbl := "ЛЕВША" if arena_player_left_footed else "ПРАВША"
+	_sync_arena_after_set_piece_start(
+		"УГЛОВОЙ [%s] (%s, K — угол, L — нога): ←→ прицел | A навес / S пас / D удар + ←→ подкрутка" % [foot_lbl, String(spot_rec["name"])],
+		false
+	)
+
+
+func _sync_arena_after_set_piece_start(banner_txt: String, is_pen: bool) -> void:
+	if _arena_runtime.has_method("set_solo_arena_hold_player"):
+		_arena_runtime.set_solo_arena_hold_player(false)
+	var snap: Dictionary = _arena_runtime.get_snapshot()
+	var info: Dictionary = _arena_runtime.get_dribble_debug_info()
+	_arena_last_snap = snap
+	_prev_arena_snap = snap
+	_arena_cpp_pose = _arena_runtime.get_player_pose(_arena_human_id)
+	_prev_arena_cpp_pose = _arena_cpp_pose
+	var lt: Dictionary = info.get("last_touch", {})
+	_arena_last_touch_tick = int(lt.get("tick", -1))
+
+	arena_att_pos = _match_pos_to_lab(info.get("player_pos", Vector3.ZERO))
+	arena_att_pos.z = 0.0
+	_prev_arena_att_pos = arena_att_pos
+	arena_att_vel = Vector3.ZERO
+	arena_has_ball = false
+	_arena_shot_active = false
+	_arena_contact_cooldown = 0.0
+	_arena_rush_grace_timer = 0.0
+	_arena_charge_ratio = 0.0
+	_arena_shooter_telegraphed = false
+	_arena_last_shot_speed = 0.0
+	arena_reset_timer = 0.0
+	ball_in_flight = false
+	ball_held = false
+	shot_resolved = false
+	_keeper_touched_shot = false
+	_last_contact = {}
+	_ball_preview_pts.clear()
+
+	ball_pos = _match_pos_to_lab(info.get("ball_pos_sim", Vector3(44.0, 0.0, BALL_RADIUS)))
+	_prev_ball_pos = ball_pos
+	_prev_ball_rot = _ball_roll_rot
+	ball_vel = Vector3.ZERO
+	ball_spin_z = 0.0
+
+	if is_pen:
+		motor.reset_at(Vector3(0.0, GOAL_LINE_Y - 0.14, 0.0), 0.0)
+	else:
+		var st := _Brain.compute_stance_target(ball_pos, false)
+		motor.reset_at(st["pos"], float(st["yaw"]))
+	_prev_keeper_pose = {}
+	_arena_cam_look_ready = false
+	shot_outcome_text = banner_txt
+	_update_arena_camera(0.016, true, 1.0)
+
+
 func _step_arena_cpp_tick(dt: float) -> void:
 	if not _ensure_arena_runtime():
 		return
@@ -1407,11 +1655,21 @@ func _step_arena_cpp_tick(dt: float) -> void:
 
 	var in_chip_demo := bool(_arena_chip_demo.get("active", false))
 
-	# Auto-reset ONLY on a scored GOAL or wide MISS behind the goal line (NEVER on saves/parries/catches or chip demo!)
-	if arena_auto_reset and shot_resolved and not ball_held and not in_chip_demo:
+	# Auto-reset ONLY on a scored GOAL or wide MISS (or Penalty/FreeKick save!) — NEVER on open-play saves!
+	if arena_auto_reset and shot_resolved and (not ball_held or _arena_set_piece_kind != 0) and not in_chip_demo:
 		arena_reset_timer += dt
 		if arena_reset_timer >= 2.2:
-			reset_arena_run(Vector3(0.0, -21.5, 0.0))
+			if _arena_set_piece_kind == 6:
+				start_arena_penalty()
+			elif _arena_set_piece_kind == 3:
+				# Replay same spot on auto-reset (press F to advance to next spot!)
+				var replay_idx := (_arena_fk_spot_idx - 1 + ARENA_FK_SPOTS.size()) % ARENA_FK_SPOTS.size()
+				start_arena_free_kick(replay_idx)
+			elif _arena_set_piece_kind == 4:
+				var replay_c := (_arena_corner_spot_idx - 1 + ARENA_CORNER_SPOTS.size()) % ARENA_CORNER_SPOTS.size()
+				start_arena_corner(replay_c)
+			else:
+				reset_arena_run(Vector3(0.0, -21.5, 0.0))
 			return
 
 	var prev_ball := ball_pos
@@ -1430,7 +1688,10 @@ func _step_arena_cpp_tick(dt: float) -> void:
 	var info: Dictionary = _arena_runtime.get_dribble_debug_info()
 	_arena_last_snap = snap
 	_arena_cpp_pose = _arena_runtime.get_player_pose(_arena_human_id)
-	_arena_charge_ratio = float(snap.get("charge_ratio", 0.0))
+	_arena_charge_ratio = maxf(float(snap.get("charge_ratio", 0.0)), float(snap.get("set_piece_charge", 0.0)))
+	var sp_pres_now := int(snap.get("presentation_type", 0))
+	if _arena_set_piece_kind != 0 and sp_pres_now == 0 and _arena_sp_cam_hold > 0.0:
+		_arena_sp_cam_hold = maxf(0.0, _arena_sp_cam_hold - dt)
 	_arena_cpp_anim = String(info.get("anim", ""))
 	_arena_cpp_func = int(info.get("function", 0))
 	var winding_up_now := (_arena_charge_ratio > 0.04) or (_arena_cpp_func == 8)
@@ -1482,8 +1743,12 @@ func _step_arena_cpp_tick(dt: float) -> void:
 		var lt_func := int(lt.get("function", 0))
 		var bspd := ball_vel.length()
 		var is_kick_func := lt_func in [4, 5, 6, 7, 8] # ShortPass, LongPass, HighPass, Header, Shot
-		if (is_kick_func and ball_vel.y > 1.8 and bspd > 4.5) or (ball_vel.y > 9.0 and bspd > 10.0):
+		var corner_cross := (_arena_set_piece_kind == 4 and is_kick_func and bspd > 4.5)
+		if (is_kick_func and ball_vel.y > 1.8 and bspd > 4.5) or (ball_vel.y > 9.0 and bspd > 10.0) or corner_cross:
 			_arena_shot_active = true
+			if _arena_set_piece_kind == 6 and _arena_runtime.has_method("set_solo_arena_hold_player"):
+				# After striking a penalty, hold the taker watching the goal (no chasing a slow Panenka!)
+				_arena_runtime.set_solo_arena_hold_player(true)
 			arena_has_ball = false
 			ball_in_flight = true
 			shot_resolved = false
@@ -1520,12 +1785,17 @@ func _step_arena_cpp_tick(dt: float) -> void:
 		_stand_watch_recheck_t = 0.0
 		if motor.can_commit_now():
 			_plan_for_live_ball(true)
-	var is_dribbling := (not _arena_shot_active) and (not ball_held) and (d_att_ball < 3.6) and (_arena_rush_grace_timer <= 0.0)
+	var in_sp_mode := (_arena_set_piece_kind != 0)
+	var is_dribbling := (not in_sp_mode) and (not _arena_shot_active) and (not ball_held) and (d_att_ball < 3.6) and (_arena_rush_grace_timer <= 0.0)
 	arena_has_ball = is_dribbling
 
-	# 2. Step Keeper v2 Motor: 1v1 Rush-Out & Smother when dribbling, full SavePlan on real C++ shot!
+	# 2. Step Keeper v2 Motor: Goal-line stance on Penalty, bisector stance on Free Kick, 1v1 Rush-Out in open play!
 	var stance_t: Dictionary
-	if is_dribbling:
+	if _arena_set_piece_kind == 6:
+		stance_t = _Brain.compute_stance_target(ball_pos, true)
+	elif _arena_set_piece_kind in [3, 4]:
+		stance_t = _Brain.compute_stance_target(ball_pos, false)
+	elif is_dribbling:
 		var force_rush := _is_arena_force_rush_pressed()
 		stance_t = _Brain.compute_1v1_stance_target(
 			motor.pos, ball_pos, arena_att_vel, arena_auto_rush, force_rush, gk_skill, arena_rush_dist, winding_up_now
@@ -1600,18 +1870,18 @@ func _step_arena_cpp_tick(dt: float) -> void:
 				if not _arena_shot_active:
 					shot_counter += 1
 				if bool(contact.get("caught", false)):
-					# Caught cleanly: DO NOT reset scene! Keeper gets up and throws the ball back to our player!
+					# Caught cleanly: on Penalty/FreeKick resolve immediately; in open play keeper throws ball back!
 					ball_held = true
 					ball_in_flight = false
 					_arena_shot_active = false
-					shot_resolved = false
+					shot_resolved = (_arena_set_piece_kind != 0)
 					arena_reset_timer = 0.0
 					motor.enter_holding_ball()
 					_arena_runtime.debug_set_ball(_lab_pos_to_match(ball_pos), Vector3.ZERO)
-					var lbl_c := "СЕЙВ 1v1: ЗАБРАЛ (сейчас кинет мяч!)" if is_dribbling else ("СЕЙВ: %s (сейчас кинет мяч!)" % String(contact["part_name"]))
+					var lbl_c := ("СЕЙВ: ПОЙМАЛ (%s)!" % String(contact["part_name"])) if _arena_set_piece_kind != 0 else ("СЕЙВ 1v1: ЗАБРАЛ (сейчас кинет мяч!)" if is_dribbling else ("СЕЙВ: %s (сейчас кинет мяч!)" % String(contact["part_name"])))
 					_record_outcome(lbl_c)
 				else:
-					# Parried / blocked / smothered: DO NOT reset scene! Keep live rebound in play!
+					# Parried / blocked / smothered: on Penalty/FreeKick resolve; in open play keep live rebound!
 					var new_v: Vector3 = contact["new_vel"]
 					var sep_p := ball_pos + new_v.normalized() * 0.22
 					sep_p.z = maxf(BALL_RADIUS, sep_p.z)
@@ -1622,10 +1892,10 @@ func _step_arena_cpp_tick(dt: float) -> void:
 						shot_outcome_text = "КАСАНИЕ (%s)..." % String(contact["part_name"])
 					else:
 						_arena_shot_active = false
-						shot_resolved = false
+						shot_resolved = (_arena_set_piece_kind != 0)
 						arena_reset_timer = 0.0
 						_arena_rush_grace_timer = 0.55
-						var lbl_d := "СЕЙВ 1v1: ВЫБИЛ — игра продолжается!" if is_dribbling else ("СЕЙВ: %s — добивай!" % String(contact["part_name"]))
+						var lbl_d := ("СЕЙВ: %s!" % String(contact["part_name"])) if _arena_set_piece_kind != 0 else ("СЕЙВ 1v1: ВЫБИЛ — игра продолжается!" if is_dribbling else ("СЕЙВ: %s — добивай!" % String(contact["part_name"])))
 						_record_outcome(lbl_d)
 
 	# 5. Goal / Miss detection on the REAL C++ ball crossing Y = GOAL_LINE_Y (Match X = +55.0)!
@@ -1675,7 +1945,8 @@ func _update_arena_camera(delta: float, snap: bool = false, alpha: float = 1.0) 
 			_arena_cam_look_w = _arena_cam_look_w.lerp(w_look_c, 1.0 - exp(-14.0 * dt_cd))
 		_camera.look_at(_arena_cam_look_w, Vector3.UP)
 		return
-	if arena_cam_mode == 1 and not _arena_last_snap.is_empty():
+	var use_cpp_sp_cam := (_arena_set_piece_kind in [3, 4, 6]) and (int(_arena_last_snap.get("presentation_type", 0)) in [3, 4, 6] or _arena_sp_cam_hold > 0.0)
+	if (arena_cam_mode == 1 or use_cpp_sp_cam) and not _arena_last_snap.is_empty():
 		# Exact 1:1 Broadcast Match Camera from the main game (sub-tick interpolated for zero jitter!)
 		var raw_pos_m: Vector3 = _arena_last_snap.get("camera_pos", Vector3.ZERO)
 		var raw_rot_m: Quaternion = _arena_last_snap.get("camera_rot", Quaternion.IDENTITY)
@@ -1786,6 +2057,16 @@ func _render_frame(alpha: float = 1.0) -> void:
 			_attacker_skeleton.set_bone_pose_rotation(aidx, brot)
 	if _attacker_ring != null and mode_tab == 3:
 		_attacker_ring.position = Vector3(arena_att_pos.x, arena_att_pos.y, 0.015)
+	if _arena_reticle != null:
+		var show_ret := false
+		if mode_tab == 3 and _arena_set_piece_kind == 6 and not _arena_last_snap.is_empty():
+			var sp_role := int(_arena_last_snap.get("set_piece_role", 0))
+			var sp_type := int(_arena_last_snap.get("presentation_type", 0))
+			var aim_m: Vector3 = _arena_last_snap.get("set_piece_aim_point", Vector3.ZERO)
+			if sp_role == 1 and sp_type == 6 and aim_m.length() > 0.01:
+				show_ret = true
+				_arena_reticle.position = _match_pos_to_lab(aim_m)
+		_arena_reticle.visible = show_ret
 
 	if _debug_root != null:
 		_debug_root.visible = show_debug_3d
@@ -1981,7 +2262,9 @@ func _build_pitch_and_goal() -> void:
 		mi.material_override = lmat
 		_stage.add_child(mi)
 
-	add_line.call(Vector3(-34.0, GOAL_LINE_Y, 0.0), Vector3(34.0, GOAL_LINE_Y, 0.0), 0.10)
+	add_line.call(Vector3(-36.0, GOAL_LINE_Y, 0.0), Vector3(36.0, GOAL_LINE_Y, 0.0), 0.10)
+	add_line.call(Vector3(-36.0, GOAL_LINE_Y, 0.0), Vector3(-36.0, GOAL_LINE_Y - 55.0, 0.0), 0.10)
+	add_line.call(Vector3(36.0, GOAL_LINE_Y, 0.0), Vector3(36.0, GOAL_LINE_Y - 55.0, 0.0), 0.10)
 	# 6-yard box
 	add_line.call(Vector3(-9.16, GOAL_LINE_Y, 0.0), Vector3(-9.16, GOAL_LINE_Y - 5.5, 0.0))
 	add_line.call(Vector3(9.16, GOAL_LINE_Y, 0.0), Vector3(9.16, GOAL_LINE_Y - 5.5, 0.0))
@@ -2202,6 +2485,23 @@ func _build_ball_and_debug() -> void:
 	_dot_l_boot = _make_dot(0.055, Color(0.35, 0.65, 1.0))
 	_dot_r_boot = _make_dot(0.055, Color(0.35, 0.65, 1.0))
 
+	# Real C++ Penalty aiming reticle (matches gpf_actors.gd yellow torus!)
+	_arena_reticle = MeshInstance3D.new()
+	_arena_reticle.name = "ArenaPenaltyReticle"
+	var rm := TorusMesh.new()
+	rm.inner_radius = 0.20
+	rm.outer_radius = 0.30
+	rm.rings = 24
+	rm.ring_segments = 8
+	_arena_reticle.mesh = rm
+	var rmat := StandardMaterial3D.new()
+	rmat.albedo_color = Color(1.0, 0.85, 0.15)
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rmat.no_depth_test = true
+	_arena_reticle.material_override = rmat
+	_arena_reticle.visible = false
+	_stage.add_child(_arena_reticle)
+
 
 func _make_dot(radius: float, col: Color) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -2370,7 +2670,7 @@ func _build_ui() -> void:
 	t0.add_child(_lbl_pen_zone)
 
 	var r_pz1 := HBoxContainer.new()
-	for z_id in [-2, -1, 6]:
+	for z_id in [-3, -2, -1, 6]:
 		var zid: int = z_id
 		r_pz1.add_child(_btn(ZONE_LABELS[zid], func() -> void:
 			penalty_zone_mode = zid
@@ -2463,7 +2763,8 @@ func _build_ui() -> void:
 		+ "• D (X/□) удерживать — УДАР со шкалой силы!\n"
 		+ "• Q + D (L1 + удар) — ПАРАШЮТИК (чип)!\n"
 		+ "• C + D (L2/R2 + удар) — КРУЧЁНЫЙ удар!\n"
-		+ "• A (B/○) — навес | S (A/×) — пас | V — выход ГК | R — сброс"
+		+ "• A (B/○) — навес | S (A/×) — пас | V — выход ГК | R — сброс\n"
+		+ "• P — ПЕНАЛЬТИ | F — ШТРАФНОЙ (4 точки) | K — УГЛОВОЙ | L — Правша/Левша"
 	)
 	a_help.add_theme_font_size_override("font_size", 11)
 	a_help.add_theme_color_override("font_color", Color(0.84, 0.90, 0.96))
@@ -2482,6 +2783,19 @@ func _build_ui() -> void:
 	r_a_chip.add_child(_btn("Чип: Прав.фланг", func() -> void: start_arena_chip_demo("right_flank")))
 	r_a_chip.add_child(_btn("Чип: Лев.фланг", func() -> void: start_arena_chip_demo("left_flank")))
 	t3.add_child(r_a_chip)
+
+	var r_a_sp := HBoxContainer.new()
+	r_a_sp.add_child(_btn("Пенальти (P)", start_arena_penalty))
+	r_a_sp.add_child(_btn("Штрафной (F)", func() -> void: start_arena_free_kick()))
+	r_a_sp.add_child(_btn("Угловой (K)", func() -> void: start_arena_corner()))
+	t3.add_child(r_a_sp)
+
+	var r_a_sp2 := HBoxContainer.new()
+	_btn_arena_foot = _btn("Нога: Правая (L)", toggle_arena_player_foot)
+	r_a_sp2.add_child(_btn_arena_foot)
+	_btn_arena_pen_mode = _btn("ГК на P: " + String(ZONE_LABELS.get(arena_pen_gk_mode, "?")), _cycle_arena_pen_gk_mode)
+	r_a_sp2.add_child(_btn_arena_pen_mode)
+	t3.add_child(r_a_sp2)
 
 	var r_a_cams := HBoxContainer.new()
 	r_a_cams.add_child(_btn("5: Камера Арены (за спиной)", func() -> void: _set_arena_cam_mode(0)))

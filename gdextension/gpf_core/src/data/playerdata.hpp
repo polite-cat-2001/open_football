@@ -61,6 +61,7 @@ class PlayerData {
     // Preferred kicking foot: true == left-footed. Players without data (strong_foot absent or
     // empty in the DB) are treated as right-footed.
     bool IsLeftFooted() const { return raw.strongFoot == 1; }
+    void SetLeftFooted(bool leftFooted) { raw.strongFoot = leftFooted ? 1 : 0; }
 
     const PlayerDataRaw &GetRaw() const { return raw; }
 
