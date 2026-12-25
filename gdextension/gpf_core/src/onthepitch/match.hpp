@@ -222,8 +222,20 @@ class Match {
     void SetPenaltyDiveDebug(const PenaltyDiveDebugConfig &cfg) { penaltyDiveDebug = cfg; }
     // Lab-only Arena 1v1 flag (always false in real matches; gates experimental Arena shot tuning).
     bool IsSoloArenaMode() const { return soloArenaMode; }
-    void SetSoloArenaMode(bool enabled) { soloArenaMode = enabled; }
+    void SetSoloArenaMode(bool enabled) {
+      soloArenaMode = enabled;
+      if (!enabled) {
+        soloArenaForcedTaker = nullptr;
+        soloArenaHoldTaker = false;
+      }
+    }
+    bool IsSoloArenaHoldTaker() const { return soloArenaMode && soloArenaHoldTaker; }
+    void SetSoloArenaHoldTaker(bool hold) { soloArenaHoldTaker = hold; }
+    Player *GetSoloArenaForcedTaker() const { return soloArenaForcedTaker; }
     bool LoadArenaExtraAnim(const std::string &filepath);
+    void DebugStartArenaSetPiece(int playerId, e_SetPiece setPiece, const Vector3 &ballPos);
+    void DebugSetPlayerLeftFooted(int playerId, bool leftFooted);
+    bool DebugIsPlayerLeftFooted(int playerId) const;
     const PenaltyDefense &GetPenaltyDefense(int teamID) const { return penaltyDefense[teamID == 1 ? 1 : 0]; }
     bool HasPenaltyDiveAnimStarted(int teamID) const { return penaltyDefense[teamID == 1 ? 1 : 0].diveAnimStarted; }
     void DebugNextShootoutKick();
@@ -802,6 +814,8 @@ class Match {
 
     float matchDifficulty;
     bool soloArenaMode = false;
+    bool soloArenaHoldTaker = false;
+    Player *soloArenaForcedTaker = nullptr;
 
     // ── Penalty shootout state ───────────────────────────────────────────────────────────────────
     void BuildShootoutOrder(int teamID);

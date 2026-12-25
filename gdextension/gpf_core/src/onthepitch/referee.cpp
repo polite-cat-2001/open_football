@@ -313,16 +313,24 @@ void Referee::PrepareSetPiece(e_SetPiece setPiece) {
 
   match->ResetSituation(buffer.restartPos);
 
-  // The shootout queues its takers: the taking team lays out around the forced taker instead of
-  // the designated role player.
+  // The shootout queues its takers; in Arena 1v1 sandbox we also force the single human striker
+  // as the set-piece taker and keep all 21 other players (including the legacy C++ GK) parked off-pitch.
+  Player *forcedTaker = shootoutForcedTaker;
+  if (!forcedTaker && match->IsSoloArenaMode()) {
+    forcedTaker = match->GetSoloArenaForcedTaker();
+  }
   match->GetTeam(0)->GetController()->PrepareSetPiece(
-      setPiece, buffer.teamID, buffer.teamID == 0 ? shootoutForcedTaker : 0);
+      setPiece, buffer.teamID, buffer.teamID == 0 ? forcedTaker : 0);
   match->GetTeam(1)->GetController()->PrepareSetPiece(
-      setPiece, buffer.teamID, buffer.teamID == 1 ? shootoutForcedTaker : 0);
+      setPiece, buffer.teamID, buffer.teamID == 1 ? forcedTaker : 0);
 
   buffer.taker = match->GetTeam(buffer.teamID)->GetController()->GetPieceTaker();
 
   if (setPiece == e_SetPiece_FreeKick) ClearFreeKickLane();
+  if (match->IsSoloArenaMode() && buffer.taker) {
+    match->GetTeam(buffer.teamID)->SelectPlayer(buffer.taker);
+    match->DebugParkAllExceptHuman(true, buffer.taker->GetID());
+  }
 }
 
 void Referee::ClearFreeKickLane() {
@@ -422,6 +430,25 @@ void Referee::DebugForceSetPiece(e_SetPiece setPiece, int teamID, const Vector3 
   buffer.endPhase = false;
 
   match->StopPlay();
+}
+
+void Referee::StartImmediateArenaSetPiece(e_SetPiece setPiece, int teamID, const Vector3 &restartPos) {
+  if (!match || !match->IsSoloArenaMode() || setPiece == e_SetPiece_None) return;
+
+  buffer.desiredSetPiece = setPiece;
+  buffer.teamID = teamID;
+  buffer.stopTime = match->GetActualTime_ms();
+  buffer.prepareTime = buffer.stopTime;
+  buffer.startTime = buffer.stopTime;
+  buffer.restartPos = restartPos;
+  buffer.active = true;
+  buffer.endPhase = false;
+
+  match->StopSetPiece();
+  match->StopPlay();
+  PrepareSetPiece(setPiece);
+  match->StartPlay();
+  match->StartSetPiece(setPiece);
 }
 
 void Referee::AlterSetPiecePrepareTime(unsigned long newTime_ms) {

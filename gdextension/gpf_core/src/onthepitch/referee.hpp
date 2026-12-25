@@ -57,6 +57,8 @@ class Referee {
     void DebugForceSetPiece(e_SetPiece setPiece, int teamID, const Vector3 &restartPos,
                             unsigned long prepareDelay_ms = 2000, unsigned long whistleDelay_ms = 2000,
                             bool allowInShootout = false);
+    // Arena 1v1 sandbox: immediately lay out & activate a Penalty or Free Kick with zero referee delay.
+    void StartImmediateArenaSetPiece(e_SetPiece setPiece, int teamID, const Vector3 &restartPos);
 
     // Shootout support: the taker the series wants for the next kick (handed to the team controller
     // as a forced taker at prepare time), and a way to drop a pending phase-end kickoff buffer when

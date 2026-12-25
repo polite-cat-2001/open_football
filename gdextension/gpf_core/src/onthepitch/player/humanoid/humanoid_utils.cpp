@@ -455,6 +455,7 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
   const bool arenaNormalShot = inArena && (shotType == e_ShotType_Normal);
   const bool arenaCurlShot = inArena && (shotType == e_ShotType_Curl);
   const bool arenaChipShot = inArena && (shotType == e_ShotType_Chip);
+  const bool arenaPenaltyChip = match && match->IsSoloArenaMode() && useAimTarget && (shotType == e_ShotType_Chip);
   // Recover exact visible charge-bar fill (humancontroller stores desiredPower = pow(gauge, 0.6f)).
   const float visibleGauge = inArena ? std::pow(charge, 1.0f / 0.6f) : charge;
   const float arenaGauge = (arenaNormalShot || arenaChipShot) ? visibleGauge : charge;
@@ -777,10 +778,10 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
     float rollRate = shot.Get2D().GetLength() / 0.11f;
     xRot = dir2.coords[1] * rollRate;
     yRot = dir2.coords[0] * rollRate;
-  } else if (arenaChipShot) {
+  } else if (arenaChipShot || arenaPenaltyChip) {
     // Authentic instep scoop backspin (~8.5..11.5 rad/s): gives the ball a floaty parachute arc
-    // over a rushing goalkeeper and a soft braking bounce on the turf behind him.
-    float chipBackspin = 8.5f + 3.0f * (1.0f - visibleGauge);
+    // over a rushing/diving goalkeeper and a soft braking bounce on the turf behind him.
+    float chipBackspin = arenaPenaltyChip ? 11.5f : (8.5f + 3.0f * (1.0f - visibleGauge));
     xRot = -desiredDir2DNorm.coords[1] * chipBackspin + (random(-1.5f, 1.5f) * randomCurveFactor);
     yRot = -desiredDir2DNorm.coords[0] * chipBackspin + (random(-1.5f, 1.5f) * randomCurveFactor);
   } else if (arenaNormalShot) {
@@ -842,34 +843,45 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
     shot.Rotate2D(signSide(plannedCurl) * aimOut);
     zRot = -plannedCurl * curlSpin;
   } else if (shotType == e_ShotType_Chip) {
-    if (arenaChipShot) {
+    if (arenaChipShot || arenaPenaltyChip) {
       // Arena-only distance-aware chip/lob solver using exact ball.cpp 2D drag + backspin Magnus
-      // bisection so the ball ALWAYS clears the goalkeeper and hits the intended goal-line height
-      // from 6m to ~25m (and physically falls short beyond ~25m):
-      // - 0..25% bar: soft lob clearing the keeper and dropping right onto the goal line (z ~ 0.25..0.85m)
-      // - 35..60% bar: classic high parachute dipping under the crossbar (z ~ 1.15..1.95m)
-      // - 75..100% bar: over-charged lob sailing over the crossbar (z ~ 2.60..4.50m)
+      // bisection so the ball ALWAYS clears the goalkeeper and hits the intended goal-line height:
+      // - Open play (6m..25m): charge bar maps to soft lob -> parachute -> over-bar.
+      // - Penalty Panenka / Chip (Q+D): floats softly right to the aimed reticle (center, corner, or top-90!).
       float g = clamp(visibleGauge, 0.0f, 1.0f);
-      float effDist = clamp(horizDist, 5.5f, 25.0f);
+      float effDist = arenaPenaltyChip ? clamp(horizDist, 5.5f, 20.0f) : clamp(horizDist, 5.5f, 25.0f);
 
-      float targetGoalZ = 0.25f + 2.35f * std::pow(g, 1.15f);
-      if (g > 0.65f) {
-        float ov = clamp((g - 0.65f) / 0.35f, 0.0f, 1.0f);
-        targetGoalZ += 1.95f * std::pow(ov, 1.45f);
+      float targetGoalZ;
+      float chipAngle;
+      float maxChipSpeed;
+      float chipBackspin;
+      if (arenaPenaltyChip) {
+        targetGoalZ = clamp(aim.coords[2], 0.50f, 3.25f);
+        float zU = clamp((targetGoalZ - 0.50f) / 1.94f, 0.0f, 1.0f);
+        float chipAngleDeg = 34.5f + 7.5f * zU;
+        chipAngle = chipAngleDeg * pi / 180.0f;
+        maxChipSpeed = 20.5f;
+        chipBackspin = 11.5f;
+      } else {
+        targetGoalZ = 0.25f + 2.35f * std::pow(g, 1.15f);
+        if (g > 0.65f) {
+          float ov = clamp((g - 0.65f) / 0.35f, 0.0f, 1.0f);
+          targetGoalZ += 1.95f * std::pow(ov, 1.45f);
+        }
+
+        // Launch angle: steep 45-47 deg up close (clears a rushing/diving 1v1 GK immediately!),
+        // smoothly flattening to 36-38 deg for 20-25m stranded-keeper lobs.
+        float distU = clamp((effDist - 8.0f) / 17.0f, 0.0f, 1.0f);
+        float chipAngleDeg = (46.0f - 10.0f * distU) + 2.5f * g;
+        chipAngle = clamp(chipAngleDeg, 33.0f, 50.0f) * pi / 180.0f;
+
+        float strideRatio = NormalizedClamp(touchVelocity, 0.0f, 2.8f);
+        float chipStand = 0.93f + 0.07f * std::pow(strideRatio, 0.70f);
+        float chipSpinPen = 1.0f - 0.25f * std::pow(arenaSpinTurn, 0.90f);
+        // Physical instep-chip speed ceiling (~21.4 m/s -> reaches ~25m max, falls short at 28m+)
+        maxChipSpeed = (20.8f + shotStat * 0.8f) * chipStand * chipSpinPen;
+        chipBackspin = 8.5f + 3.0f * (1.0f - g);
       }
-
-      // Launch angle: steep 45-47 deg up close (clears a rushing/diving 1v1 GK immediately!),
-      // smoothly flattening to 36-38 deg for 20-25m stranded-keeper lobs.
-      float distU = clamp((effDist - 8.0f) / 17.0f, 0.0f, 1.0f);
-      float chipAngleDeg = (46.0f - 10.0f * distU) + 2.5f * g;
-      float chipAngle = clamp(chipAngleDeg, 33.0f, 50.0f) * pi / 180.0f;
-
-      float strideRatio = NormalizedClamp(touchVelocity, 0.0f, 2.8f);
-      float chipStand = 0.93f + 0.07f * std::pow(strideRatio, 0.70f);
-      float chipSpinPen = 1.0f - 0.25f * std::pow(arenaSpinTurn, 0.90f);
-      // Physical instep-chip speed ceiling (~21.4 m/s -> reaches ~25m max, falls short at 28m+)
-      float maxChipSpeed = (20.8f + shotStat * 0.8f) * chipStand * chipSpinPen;
-      float chipBackspin = 8.5f + 3.0f * (1.0f - g);
       float z0 = std::max(from.coords[2], 0.11f);
       float cosA = std::cos(chipAngle);
       float sinA = std::sin(chipAngle);

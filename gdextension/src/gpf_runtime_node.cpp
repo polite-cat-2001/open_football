@@ -354,10 +354,18 @@ void GpfRuntimeNode::_bind_methods() {
                          &GpfRuntimeNode::set_solo_dribble_mode, DEFVAL(-1));
     ClassDB::bind_method(D_METHOD("set_solo_arena_mode", "enabled", "player_id"),
                          &GpfRuntimeNode::set_solo_arena_mode, DEFVAL(-1));
+    ClassDB::bind_method(D_METHOD("set_solo_arena_hold_player", "hold"),
+                         &GpfRuntimeNode::set_solo_arena_hold_player);
     ClassDB::bind_method(D_METHOD("load_arena_extra_anim", "abs_path"),
                          &GpfRuntimeNode::load_arena_extra_anim);
     ClassDB::bind_method(D_METHOD("debug_reset_solo_dribble", "player_pos", "ball_offset"),
                          &GpfRuntimeNode::debug_reset_solo_dribble);
+    ClassDB::bind_method(D_METHOD("debug_start_arena_set_piece", "set_piece_type", "ball_pos"),
+                         &GpfRuntimeNode::debug_start_arena_set_piece);
+    ClassDB::bind_method(D_METHOD("debug_set_player_left_footed", "left_footed"),
+                         &GpfRuntimeNode::debug_set_player_left_footed);
+    ClassDB::bind_method(D_METHOD("debug_is_player_left_footed"),
+                         &GpfRuntimeNode::debug_is_player_left_footed);
     ClassDB::bind_method(D_METHOD("set_ball_touch_debug", "cfg"), &GpfRuntimeNode::set_ball_touch_debug);
     ClassDB::bind_method(D_METHOD("get_ball_touch_debug"), &GpfRuntimeNode::get_ball_touch_debug);
     ClassDB::bind_method(D_METHOD("get_dribble_debug_info"), &GpfRuntimeNode::get_dribble_debug_info);
@@ -1736,14 +1744,18 @@ void GpfRuntimeNode::step_one_tick() {
     }
     if (solo_dribble_mode && !match->GetPause()) {
         match->DebugParkAllExceptHuman(true, solo_dribble_player_id);
+        const bool allow_arena_sp = solo_arena_mode &&
+            (match->GetSetPieceType() == e_SetPiece_Penalty ||
+             match->GetSetPieceType() == e_SetPiece_FreeKick ||
+             match->GetSetPieceType() == e_SetPiece_Corner);
         // Keep the ball gently inside the pitch so throw-ins/corners never interrupt practice.
-        // In solo_arena_mode, allow shots all the way into the +X goal (X = 55.0..57.4) so
-        // Keeper v2 & goal detection operate on the real C++ pitch geometry!
+        // In solo_arena_mode, allow shots all the way into the +X goal (X = 55.0..57.4) and allow
+        // the corner spot (Y = +-36.0) during an active Arena corner set piece.
         blunted::Vector3 bpos = match->GetBall()->Predict(0);
         blunted::Vector3 bmom = match->GetBall()->GetMovement();
         bool bounced = false;
         const float max_x = solo_arena_mode ? 57.35f : 50.5f;
-        const float max_y = 32.5f;
+        const float max_y = (allow_arena_sp && match->GetSetPieceType() == e_SetPiece_Corner) ? 36.2f : 32.5f;
         if (bpos.coords[0] > max_x) { bpos.coords[0] = max_x; bmom.coords[0] = -std::abs(bmom.coords[0]) * (solo_arena_mode ? 0.18f : 0.45f); bounced = true; }
         else if (bpos.coords[0] < -50.5f) { bpos.coords[0] = -50.5f; bmom.coords[0] = std::abs(bmom.coords[0]) * 0.45f; bounced = true; }
         if (bpos.coords[1] > max_y) { bpos.coords[1] = max_y; bmom.coords[1] = -std::abs(bmom.coords[1]) * 0.45f; bounced = true; }
@@ -1752,7 +1764,7 @@ void GpfRuntimeNode::step_one_tick() {
             match->GetBall()->SetPosition(bpos);
             match->GetBall()->SetMomentum(bmom);
         }
-        if (match->IsInSetPiece() || !match->IsInPlay()) {
+        if ((!allow_arena_sp && match->IsInSetPiece()) || !match->IsInPlay()) {
             match->StopSetPiece();
             match->SetGoalScored(false);
             match->StartPlay();
@@ -2688,6 +2700,13 @@ void GpfRuntimeNode::set_solo_arena_mode(bool enabled, int player_id) {
     match->DebugParkAllExceptHuman(enabled, player_id);
 }
 
+void GpfRuntimeNode::set_solo_arena_hold_player(bool hold) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    match->SetSoloArenaHoldTaker(hold);
+}
+
 bool GpfRuntimeNode::load_arena_extra_anim(const String &abs_path) {
     if (!runtime_ready || !match) {
         return false;
@@ -2707,6 +2726,42 @@ void GpfRuntimeNode::debug_reset_solo_dribble(const Vector3 &player_pos, const V
         pid,
         blunted::Vector3((float)player_pos.x, (float)player_pos.y, (float)player_pos.z),
         blunted::Vector3((float)ball_offset.x, (float)ball_offset.y, (float)ball_offset.z));
+}
+
+void GpfRuntimeNode::debug_start_arena_set_piece(int set_piece_type, const Vector3 &ball_pos) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    int pid = solo_dribble_player_id;
+    if (pid < 0) {
+        pid = get_human_player_id();
+    }
+    match->DebugStartArenaSetPiece(
+        pid,
+        (e_SetPiece)set_piece_type,
+        blunted::Vector3((float)ball_pos.x, (float)ball_pos.y, (float)ball_pos.z));
+}
+
+void GpfRuntimeNode::debug_set_player_left_footed(bool left_footed) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    int pid = solo_dribble_player_id;
+    if (pid < 0) {
+        pid = get_human_player_id();
+    }
+    match->DebugSetPlayerLeftFooted(pid, left_footed);
+}
+
+bool GpfRuntimeNode::debug_is_player_left_footed() const {
+    if (!runtime_ready || !match) {
+        return false;
+    }
+    int pid = solo_dribble_player_id;
+    if (pid < 0) {
+        pid = get_human_player_id();
+    }
+    return match->DebugIsPlayerLeftFooted(pid);
 }
 
 void GpfRuntimeNode::set_ball_touch_debug(const Dictionary &cfg) {

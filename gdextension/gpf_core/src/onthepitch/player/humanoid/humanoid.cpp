@@ -723,6 +723,8 @@ void Humanoid::Process() {
             currentAnim->originatingCommand.touchInfo.curl = (float)(-teamSide * signSide(latRef));
           }
         } else if (match->IsSoloArenaMode() &&
+                   !currentAnim->originatingCommand.touchInfo.useAimTarget &&
+                   !currentAnim->originatingCommand.touchInfo.useSetPieceLaunch &&
                    (currentAnim->originatingCommand.touchInfo.shotType == e_ShotType_Normal ||
                     currentAnim->originatingCommand.touchInfo.shotType == e_ShotType_Chip)) {
           // Arena-only normal & chip shot tuning: apply live kick-frame assisted direction too,
@@ -1832,51 +1834,134 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
 
   if (currentAnim->anim->GetVariable("outgoing_special_state").compare("") != 0) query.incomingVelocity = e_Velocity_Idle; // standing up anims always start out idle
 
+  const bool isArenaPenaltyChip =
+      match->IsSoloArenaMode() &&
+      command.desiredFunctionType == e_FunctionType_Shot &&
+      command.touchInfo.shotType == e_ShotType_Chip &&
+      match->IsInSetPiece() &&
+      setPieceType == e_SetPiece_Penalty &&
+      match->GetRefereeBuffer().taker == CastPlayer() &&
+      !command.useSpecialVar2;
+
+  const bool arenaSetPieceKickAnim =
+      match->IsSoloArenaMode() &&
+      !isArenaPenaltyChip &&
+      isKickingAction &&
+      match->IsInSetPiece() &&
+      match->GetRefereeBuffer().taker == CastPlayer() &&
+      (setPieceType == e_SetPiece_Penalty ||
+       setPieceType == e_SetPiece_FreeKick ||
+       setPieceType == e_SetPiece_Corner) &&
+      spatialState.enumVelocity == e_Velocity_Idle &&
+      !command.useSpecialVar2;
+
   const bool arenaChipAnim = match->IsSoloArenaMode() &&
+                             !arenaSetPieceKickAnim &&
                              command.desiredFunctionType == e_FunctionType_Shot &&
                              command.touchInfo.shotType == e_ShotType_Chip &&
                              !command.useSpecialVar2;
 
   DataSet dataSet;
   DataSet chipFallbackDataSet;
-  if (arenaChipAnim) {
+  if (arenaSetPieceKickAnim) {
+    // Arena 1v1 dedicated root-motion set-piece run-up kick for Penalty, Free Kick, and Corner:
+    //   specialvar2=3 -> Placed inside-foot ("щёчка") for softer / placed kicks & short passes
+    //   specialvar2=4 -> Power instep / laces ("подъём") for strong shots & hard whipped crosses
+    // Automatically mirrors for left-footed takers via AnimCollection::LoadExtraAnimFile.
+    const float spPower = command.touchInfo.desiredPower;
+    bool wantPowerInstep = false;
+    if (setPieceType == e_SetPiece_Penalty) {
+      // Penalty desiredPower = pow(charge, 0.6f); 0.62f corresponds to ~45% charge bar.
+      wantPowerInstep = (spPower >= 0.62f);
+    } else if (command.desiredFunctionType == e_FunctionType_Shot) {
+      // Free kick desiredPower = raw charge (0..1); >= 45% charge bar drives with the instep.
+      wantPowerInstep = (spPower >= 0.45f);
+    } else if (command.desiredFunctionType == e_FunctionType_HighPass ||
+               command.desiredFunctionType == e_FunctionType_LongPass) {
+      // Whipped hard cross / driven long free kick >= 55% bar uses instep; softer uses side-foot.
+      wantPowerInstep = (spPower >= 0.55f);
+    }
+    const int primarySpVar = wantPowerInstep ? 4 : 3;
+    const int secondarySpVar = wantPowerInstep ? 3 : 4;
+
+    auto spQuery = query;
+    spQuery.functionType = e_FunctionType_Shot;
+    spQuery.byFoot = false;
+    spQuery.byOutgoingBallDirection = false;
+    spQuery.heedForcedFoot = true;
+    spQuery.strongFoot = CastPlayer()->IsLeftFooted() ? e_Foot_Left : e_Foot_Right;
+    spQuery.incomingVelocity = e_Velocity_Idle;
+    spQuery.incomingVelocity_Strict = true;
+    spQuery.incomingBodyDirection_ForceLinearity = false;
+    spQuery.properties.Set("specialvar2", primarySpVar);
+    anims->CrudeSelection(dataSet, spQuery);
+
+    if (dataSet.empty()) {
+      spQuery.properties.Set("specialvar2", secondarySpVar);
+      anims->CrudeSelection(dataSet, spQuery);
+    }
+
+    if (dataSet.empty()) {
+      query.properties.Set("specialvar2", 0);
+      anims->CrudeSelection(dataSet, query);
+    } else if (!isArenaPenaltyChip) {
+      query.properties.Set("specialvar2", 0);
+      anims->CrudeSelection(chipFallbackDataSet, query);
+    }
+  } else if (arenaChipAnim) {
     // Arena 1v1 dedicated chip-kick routing:
     //   specialvar2=1 -> Straight sagittal chip (zero sideways heel swing, dead turf stop)
     //   specialvar2=2 -> Sideways / flank Mixamo chip (inside-foot diagonal scoop)
-    // Foot selection rule:
-    //   - Right flank (flankY < -4.0m) -> ALWAYS Right foot, regardless of aimed corner
-    //   - Left flank  (flankY > +4.0m) -> ALWAYS Left foot, regardless of aimed corner
-    //   - Center (|flankY| <= 4.0m)    -> Straight chip uses strong foot; angled sideways
-    //     chip uses the inside foot matching the scoop direction.
     const float attackSide = (float)(-team->GetSide()); // +1 attacking +X goal, -1 attacking -X goal
-    const float flankY = spatialState.position.coords[1] * attackSide; // >0 = left flank, <0 = right flank
-    Vector3 relOut = query.byOutgoingBallDirection
-                         ? query.outgoingBallDirection.Get2D().GetNormalized(Vector3(0.0f, -1.0f, 0.0f))
-                         : Vector3(0.0f, -1.0f, 0.0f);
-    // In player-local anim space: forward=(0,-1,0), left=(+1,0,0), right=(-1,0,0).
-    const float shotLeftDeg = atan2f(relOut.coords[0], -relOut.coords[1]) * (180.0f / pi);
-
     e_Foot chipFoot = query.strongFoot;
-    if (flankY < -4.0f) {
-      chipFoot = e_Foot_Right;
-    } else if (flankY > 4.0f) {
-      chipFoot = e_Foot_Left;
-    } else if (fabsf(shotLeftDeg) > 18.0f) {
-      chipFoot = (shotLeftDeg > 0.0f) ? e_Foot_Right : e_Foot_Left;
-    }
+    bool useSidewaysChip = false;
 
-    // How strongly the shot bends in this foot's natural sideways-scoop direction
-    // (right foot scoops left +X; left foot scoops right -X).
-    const float scoopAlignDeg = (chipFoot == e_Foot_Right) ? shotLeftDeg : -shotLeftDeg;
-    const bool useSidewaysChip =
-        (scoopAlignDeg >= 16.0f) ||
-        (fabsf(flankY) > 6.5f && scoopAlignDeg >= 10.0f);
+    if (isArenaPenaltyChip) {
+      // Penalty Panenka / Chip: taker ALWAYS uses his strong foot (Right for right-footed, Left for left-footed).
+      // - Right-footed: aiming LEFT (natural inside-foot scoop) -> sideways right-foot chip (var2=2);
+      //                 aiming CENTER or RIGHT -> straight right-foot chip (var2=1).
+      // - Left-footed:  aiming RIGHT (natural inside-foot scoop) -> sideways left-foot chip (var2=2);
+      //                 aiming CENTER or LEFT -> straight left-foot chip (var2=1).
+      const bool leftFooted = CastPlayer()->IsLeftFooted();
+      chipFoot = leftFooted ? e_Foot_Left : e_Foot_Right;
+      const float aimLeft = command.touchInfo.aimLateral * attackSide; // >0 shooter's LEFT, <0 shooter's RIGHT
+      const float scoopAim = leftFooted ? -aimLeft : aimLeft;
+      useSidewaysChip = (scoopAim >= 1.05f);
+    } else {
+      // Open-play foot selection rule:
+      //   - Right flank (flankY < -4.0m) -> ALWAYS Right foot, regardless of aimed corner
+      //   - Left flank  (flankY > +4.0m) -> ALWAYS Left foot, regardless of aimed corner
+      //   - Center (|flankY| <= 4.0m)    -> Straight chip uses strong foot; angled sideways
+      //     chip uses the inside foot matching the scoop direction.
+      const float flankY = spatialState.position.coords[1] * attackSide; // >0 = left flank, <0 = right flank
+      Vector3 relOut = query.byOutgoingBallDirection
+                           ? query.outgoingBallDirection.Get2D().GetNormalized(Vector3(0.0f, -1.0f, 0.0f))
+                           : Vector3(0.0f, -1.0f, 0.0f);
+      // In player-local anim space: forward=(0,-1,0), left=(+1,0,0), right=(-1,0,0).
+      const float shotLeftDeg = atan2f(relOut.coords[0], -relOut.coords[1]) * (180.0f / pi);
+
+      if (flankY < -4.0f) {
+        chipFoot = e_Foot_Right;
+      } else if (flankY > 4.0f) {
+        chipFoot = e_Foot_Left;
+      } else if (fabsf(shotLeftDeg) > 18.0f) {
+        chipFoot = (shotLeftDeg > 0.0f) ? e_Foot_Right : e_Foot_Left;
+      }
+
+      // How strongly the shot bends in this foot's natural sideways-scoop direction
+      // (right foot scoops left +X; left foot scoops right -X).
+      const float scoopAlignDeg = (chipFoot == e_Foot_Right) ? shotLeftDeg : -shotLeftDeg;
+      useSidewaysChip =
+          (scoopAlignDeg >= 16.0f) ||
+          (fabsf(flankY) > 6.5f && scoopAlignDeg >= 10.0f);
+    }
     const int primaryChipVar = useSidewaysChip ? 2 : 1;
     const int secondaryChipVar = useSidewaysChip ? 1 : 2;
 
     auto chipQuery = query;
     chipQuery.incomingBodyDirection_ForceLinearity = false;
     chipQuery.byFoot = false;
+    if (isArenaPenaltyChip) chipQuery.byOutgoingBallDirection = false;
     chipQuery.heedForcedFoot = true;
     chipQuery.strongFoot = chipFoot;
     chipQuery.incomingVelocity_Strict = true;
@@ -1898,11 +1983,12 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
       }
     }
 
-    query.properties.Set("specialvar2", 0);
-    anims->CrudeSelection(chipFallbackDataSet, query);
     if (dataSet.empty()) {
-      dataSet = chipFallbackDataSet;
-      chipFallbackDataSet.clear();
+      query.properties.Set("specialvar2", 0);
+      anims->CrudeSelection(dataSet, query);
+    } else if (!isArenaPenaltyChip) {
+      query.properties.Set("specialvar2", 0);
+      anims->CrudeSelection(chipFallbackDataSet, query);
     }
   } else {
     anims->CrudeSelection(dataSet, query);
@@ -2341,7 +2427,7 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
            command.desiredFunctionType == e_FunctionType_Shot) {
     float hasteFactor = GetHasteFactor(false);
     selectedAnimID = GetBestCheatableAnimID(dataSet, command.useDesiredMovement, command.desiredDirection, command.desiredVelocityFloat, command.useDesiredLookAt, desiredBodyDirectionRel, positions_tmp, touchFrame_tmp, radiusOffset_tmp, touchPos_tmp, fullActionSmuggle_tmp, actionSmuggle_tmp, rotationSmuggle_tmp, hasteFactor, localInterruptAnim, command.touchInfo, preferPassAndShot);
-    if (selectedAnimID == -1 && !chipFallbackDataSet.empty() && dataSet.empty()) {
+    if (selectedAnimID == -1 && !chipFallbackDataSet.empty()) {
       selectedAnimID = GetBestCheatableAnimID(chipFallbackDataSet, command.useDesiredMovement, command.desiredDirection, command.desiredVelocityFloat, command.useDesiredLookAt, desiredBodyDirectionRel, positions_tmp, touchFrame_tmp, radiusOffset_tmp, touchPos_tmp, fullActionSmuggle_tmp, actionSmuggle_tmp, rotationSmuggle_tmp, hasteFactor, localInterruptAnim, command.touchInfo, preferPassAndShot);
     }
 /*
@@ -2914,11 +3000,6 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
         if (functionType == e_FunctionType_Shot) {
           radiusFactor *= 1.3f;
           radiusCheatOffset += 0.15f;
-          // Arena 1v1: our Mixamo chip pool has 4 base clips (vs 15+ standard shot clips at every stride length),
-          // so grant natural stride-adjustment reach (+0.55m) for specialvar2=1 chip clips to cover full dribble spacing!
-          if (match->IsSoloArenaMode() && atof(anim->GetVariable("specialvar2").c_str()) > 0.5) {
-            radiusCheatOffset += 0.55f;
-          }
           // Arena 1v1: allow walk/180_turn.anim (authored with a 1.21m walking stride) to trigger
           // immediately as a first-touch turnaround shot from a dead-stop back-to-goal stance
           // (where the stationary ball sits ~0.25-0.75m ahead), instead of hanging or pre-turning!
@@ -2929,6 +3010,15 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
               radiusCheatOffset += 0.75f;
             }
           }
+        }
+        // Arena 1v1: grant natural stride-adjustment reach (+0.55m) for Mixamo chip (specialvar2=1/2)
+        // and set-piece run-up kick (specialvar2=3, usable on Shot/Pass/Cross) clips.
+        if ((functionType == e_FunctionType_Shot ||
+             functionType == e_FunctionType_ShortPass ||
+             functionType == e_FunctionType_LongPass ||
+             functionType == e_FunctionType_HighPass) &&
+            match->IsSoloArenaMode() && atof(anim->GetVariable("specialvar2").c_str()) > 0.5) {
+          radiusCheatOffset += 0.55f;
         }
 
         if ((functionType == e_FunctionType_Trap || functionType == e_FunctionType_BallControl) && preferPassAndShot == true) {
@@ -3032,12 +3122,17 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
     fullActionSmuggle_ret = bestActionSmuggleVec2D.GetRotated2D(spatialState.angle);
     actionSmuggle_ret = fullActionSmuggle_ret;
 
+    const int spVar = (bestAnimID >= 0 && anims->GetAnim(bestAnimID))
+                          ? atoi(anims->GetAnim(bestAnimID)->GetVariable("specialvar2").c_str())
+                          : 0;
+    const bool isArenaSetPieceAnim = match->IsSoloArenaMode() && (spVar == 3 || spVar == 4);
+
     if (forceFullActionSmuggleDiscard ||
         (functionType == e_FunctionType_Deflect && touchInfo.useSyntheticBallTarget && penDbg.disableSyntheticSmuggle)) {
 
       actionSmuggle_ret = 0;
 
-    } else if (enableActionSmuggleDiscard) {
+    } else if (enableActionSmuggleDiscard && !isArenaSetPieceAnim) {
 
       // cheat discard distance (don't show some amount of cheat, like, a cheat-cheat :D CHEATCEPTION)
       float smuggleDistance = actionSmuggle_ret.GetLength();

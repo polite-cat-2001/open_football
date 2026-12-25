@@ -62,6 +62,25 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
     return;
   }
 
+  // Arena 1v1 penalty follow-through hold: after striking a penalty (especially a slow Panenka),
+  // hold the taker watching the goal instead of sprinting into the box after the loose ball!
+  if (match->IsSoloArenaHoldTaker()) {
+    actionMode = 0;
+    gauge_ms = 0;
+    actionBufferTime_ms = 0;
+    PlayerCommand command;
+    command.desiredFunctionType = e_FunctionType_Movement;
+    command.useDesiredMovement = true;
+    Vector3 toGoal = (Vector3((float)(-team->GetSide()) * pitchHalfW, 0.0f, 0.0f) - CastPlayer()->GetPosition()).Get2D();
+    Vector3 lookDir = toGoal.GetNormalized(CastPlayer()->GetDirectionVec());
+    command.desiredDirection = lookDir;
+    command.desiredVelocityFloat = idleVelocity;
+    command.useDesiredLookAt = true;
+    command.desiredLookAt = CastPlayer()->GetPosition() + lookDir * 10.0f;
+    commandQueue.push_back(command);
+    return;
+  }
+
   _Preprocess(); // calculate some variables
 
 
@@ -688,8 +707,13 @@ void HumanController::Process() {
       if (hid->GetButton(e_ButtonFunction_Shot) && !hid->GetPreviousButtonState(e_ButtonFunction_Shot) && allowShot) {
         actionMode = 2;
         actionButton = e_ButtonFunction_Shot;
-        // chip/curl are not used on a set piece or penalty: always a plain shot
-        pendingShotType = (_IsSetPieceKicker() || _IsPenaltyTaker()) ? e_ShotType_Normal : _SampleShotType();
+        // chip/curl are not used on a set piece or penalty in the main match;
+        // Arena 1v1 enables Chip (Panenka) penalties with Q/L1 + Shot!
+        if (_IsPenaltyTaker() && match->IsSoloArenaMode()) {
+          pendingShotType = (_SampleShotType() == e_ShotType_Chip) ? e_ShotType_Chip : e_ShotType_Normal;
+        } else {
+          pendingShotType = (_IsSetPieceKicker() || _IsPenaltyTaker()) ? e_ShotType_Normal : _SampleShotType();
+        }
       }
 
     }
