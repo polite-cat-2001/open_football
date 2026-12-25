@@ -211,13 +211,13 @@ func load_all() -> bool:
 			"id": "dive_high_mixamo_r", "path": MIXAMO_DIR + "/diving_save_9.anim",
 			"category": "dive_high", "mirror": false, "dive_sign": -1, "loop": false,
 			"pushoff": 4, "takeoff": 18, "touch": 58, "landing": 102, "getup": 175,
-			"is_catch": false, "needs_getup": false, "body_pitch_bias": 26.0,
+			"is_catch": false, "needs_getup": false, "body_pitch_bias": 30.0,
 		},
 		{
 			"id": "dive_high_mixamo_l", "path": MIXAMO_DIR + "/diving_save_9.anim",
 			"category": "dive_high", "mirror": true, "dive_sign": 1, "loop": false,
 			"pushoff": 4, "takeoff": 18, "touch": 58, "landing": 102, "getup": 175,
-			"is_catch": false, "needs_getup": false, "body_pitch_bias": 26.0,
+			"is_catch": false, "needs_getup": false, "body_pitch_bias": 30.0,
 		},
 		# Legacy High Dive option (for A/B comparison, chains cleanly into stand_up_from_front!)
 		{

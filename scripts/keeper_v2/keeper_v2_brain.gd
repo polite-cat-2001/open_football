@@ -19,6 +19,11 @@ const BALL_MAGNUS_CL_MAX := 0.30   # Exact Magnus lift saturation from ball.cpp
 const BALL_MAGNUS_S0 := 0.25       # Spin-ratio half-saturation from ball.cpp
 const BALL_AIR_SPIN_DECAY := 0.22  # Fractional spin decay in air (1/s) from ball.cpp
 
+# Side-only penalty AI guesses (real keepers pick Left / Right / Center, never blind top-90!)
+const PENALTY_GUESS_CENTER := 6
+const PENALTY_GUESS_LEFT := 10
+const PENALTY_GUESS_RIGHT := 11
+
 enum Archetype {
 	NONE = 0,
 	STAND_WATCH = 1,
@@ -353,7 +358,7 @@ static func plan_save(
 	var reaction_s := 0.0 if reaction_scale <= 0.001 else clampf((base_react + long_read_add + curl_read_add) * reaction_scale, 0.045, 0.28)
 	if in_flight_recheck and reaction_scale > 0.001:
 		reaction_s = clampf(lerpf(0.14, 0.09, gk_skill) * reaction_scale, 0.08, 0.16)
-	if is_penalty and penalty_zone >= 0:
+	if is_penalty and (penalty_zone >= 0 or penalty_zone == -3):
 		reaction_s = 0.0 if reaction_scale <= 0.001 else clampf(lerpf(0.075, 0.025, gk_skill) * reaction_scale, 0.02, 0.10)
 
 	# 2b) Dedicated lob / chip-shot handler (open play, high arcing shot aimed at goal):
@@ -406,38 +411,88 @@ static func plan_save(
 	var local_lat := (delta_2d.length() * (1.0 if signed_lat_proj >= 0.0 else -1.0)) if not is_penalty else signed_lat_proj
 	var local_z := clampf(intercept_pos.z, BALL_RADIUS, 3.1)
 
-	# --- Penalty zone override (human stick or AI guess) ---
+	# --- Penalty zone override (human stick, AI guess, or forced-right guess -3) ---
 	var commit_target := intercept_pos
 	var commit_lat := local_lat
 	var commit_z := local_z
+	var penalty_guessed_right := false
+	var penalty_exact_band := false
 
-	if is_penalty and penalty_zone >= 0:
-		# Zones: 0=LowL, 1=MidL, 2=HighL, 3=LowR, 4=MidR, 5=HighR, 6=Center
-		if penalty_zone == 6:
-			# Stay Center: only catch if ball comes near center corridor! Otherwise stand & watch naturally!
+	if is_penalty and penalty_zone == -3:
+		# Forced right guess (for testing corner reach when keeper guesses exact corner & height!)
+		if not on_target:
+			return _make_stand_watch_plan(intercept_pos, t_arrival, "Мимо створа — провожает взглядом")
+		commit_target = intercept_pos
+		commit_lat = local_lat
+		commit_z = local_z
+		penalty_guessed_right = true
+		penalty_exact_band = true
+		reaction_s = 0.0
+	elif is_penalty and penalty_zone >= 0:
+		# Penalty guess zones:
+		#   0=LowL, 1=MidL, 2=HighL, 3=LowR, 4=MidR, 5=HighR, 6=Center (PENALTY_GUESS_CENTER)
+		#   10=Left (legacy side-only), 11=Right (legacy side-only)
+		# Real penalty goalkeepers commit RIGHT AT THE MOMENT OF THE KICK (reaction_s = 0.0 — zero pause!):
+		#   - Wrong side -> instant explosive LOW dive to the guessed side (never empty opposite top-90!).
+		#   - Right side + matching height (Low vs Low, High vs High) -> instant explosive dive -> SAVE!
+		#   - Right side + guessed LOW vs shot HIGH -> instant explosive LOW dive underneath -> GOAL!
+		#   - Right side + guessed HIGH vs shot LOW -> instant LOW dive to that side (no pause, never jumps
+		#     over a ground shot!), but shorter off-balance low lunge with no IK magnet -> misses -> GOAL!
+		if penalty_zone == PENALTY_GUESS_CENTER:
+			# Stay Center: only catch/parry if ball comes near center corridor! Otherwise stand & watch naturally!
 			if absf(local_lat) > 1.15 or not on_target:
 				return _make_stand_watch_plan(intercept_pos, t_arrival, "Центр — мяч мимо, стоит спокойно")
 			commit_target = intercept_pos
 			commit_lat = local_lat
 			commit_z = local_z
+			penalty_guessed_right = true
+			penalty_exact_band = true
+			reaction_s = 0.0
 		else:
-			var z_side := 1.0 if penalty_zone <= 2 else -1.0 # +1 = Left (+X), -1 = Right (-X)
-			var z_band := penalty_zone % 3 # 0=Low, 1=Mid, 2=High
-			var same_side := (local_lat * z_side > 0.35) and on_target
-			var real_band := 0 if local_z <= 0.65 else (1 if local_z <= 1.50 else 2)
-			var guessed_right := same_side and (absi(real_band - z_band) <= 1)
-			if guessed_right:
-				# Correct read: aim dive at real crossing!
+			var is_side_only := (penalty_zone == PENALTY_GUESS_LEFT or penalty_zone == PENALTY_GUESS_RIGHT)
+			var z_side := 1.0 if (penalty_zone == PENALTY_GUESS_LEFT or (not is_side_only and penalty_zone <= 2)) else -1.0
+			var z_band := 0 if is_side_only else (penalty_zone % 3) # 0=Low, 1=Mid, 2=High
+			var same_side := (local_lat * z_side > 0.30) and on_target
+			var shot_is_high := (local_z >= 1.18)
+			var height_matched := is_side_only \
+				or (z_band == 0 and not shot_is_high) \
+				or (z_band == 2 and shot_is_high) \
+				or (z_band == 1 and local_z >= 0.55 and local_z <= 1.65)
+			# Committed penalty guess: launch RIGHT AT THE KICK (zero reaction pause!)
+			reaction_s = 0.0
+			if same_side and height_matched:
+				# Exact read (side + height): instant explosive dive onto real crossing -> SAVE!
 				commit_target = intercept_pos
 				commit_lat = local_lat
 				commit_z = local_z
+				penalty_guessed_right = true
+				penalty_exact_band = true
+			elif same_side and z_band == 2 and not shot_is_high:
+				# Guessed HIGH on right side, striker shot LOW: launches IMMEDIATELY into a low dive
+				# on that side (no awkward waiting & no jumping into top-90!), but shorter reach -> GOAL!
+				commit_lat = z_side * maxf(1.85, absf(local_lat))
+				commit_z = clampf(local_z + 0.16, 0.34, 0.54)
+				commit_target = Vector3(keeper_pos.x + commit_lat, k_plane_y, commit_z)
+				penalty_guessed_right = false
+				penalty_exact_band = false
+			elif same_side:
+				# Guessed LOW (or Mid out of band) on right side, striker shot HIGH: instant LOW dive underneath -> GOAL!
+				var nom_lat_u := z_side * 3.15
+				var nom_z_u := 0.34
+				commit_target = Vector3(keeper_pos.x + nom_lat_u, k_plane_y, nom_z_u)
+				commit_lat = nom_lat_u
+				commit_z = nom_z_u
+				penalty_guessed_right = false
+				penalty_exact_band = false
 			else:
-				# Wrong guess: commit naturally to the chosen corner (no air-magnet!)
-				var nom_lat := z_side * (2.65 if z_band == 0 else (2.45 if z_band == 1 else 2.25))
-				var nom_z := 0.28 if z_band == 0 else (1.08 if z_band == 1 else 1.92)
+				# Wrong side (or off-target): instant explosive LOW dive toward the post — never fly into empty top-90!
+				var nom_lat := z_side * 3.15
+				var nom_z := 0.32
 				commit_target = Vector3(keeper_pos.x + nom_lat, k_plane_y, nom_z)
 				commit_lat = nom_lat
 				commit_z = nom_z
+				penalty_guessed_right = false
+				penalty_exact_band = false
 	else:
 		# Open play (or penalty auto-read): if clearly wide/over, don't dive into empty air!
 		if not on_target:
@@ -541,15 +596,26 @@ static func plan_save(
 			clip_id = "dive_high_mixamo_l" if dive_sign > 0 else "dive_high_mixamo_r"
 
 	# --- Compute physical ballistic dive trajectory (coupled 3D leg-push impulse + total flight range cap) ---
+	var penalty_same_side_high_miss := is_penalty and (penalty_zone == 2 or penalty_zone == 5) and (not penalty_guessed_right) and (local_lat * (1.0 if penalty_zone == 2 else -1.0) > 0.30) and on_target and (local_z < 1.18)
 	var max_impulse := lerpf(4.35, 5.15, gk_skill) # Realistic human 3D push-off impulse sqrt(vx^2 + vz^2)
+	if is_penalty and penalty_guessed_right:
+		# Pre-loaded penalty split-step into the guessed corner grants explosive horizontal drive
+		# (especially compensating for vertical lift on high dives while keeping peak_v realistic <=5.4 m/s!)
+		if arch == Archetype.POWER_DIVE_HIGH:
+			max_impulse += 0.72 if penalty_exact_band else 0.54
+		else:
+			max_impulse += 0.46 if penalty_exact_band else 0.28
+	elif is_penalty and penalty_zone >= 0 and not penalty_same_side_high_miss:
+		# Wrong-side / dive-under pre-loaded penalty commit still explodes crisply into the bottom corner!
+		max_impulse += 0.26
 	var arm_reach_lat := 1.05
 	match arch:
 		Archetype.POWER_DIVE_HIGH:
-			arm_reach_lat = 1.02
+			arm_reach_lat = 0.86
 		Archetype.POWER_DIVE_MID:
-			arm_reach_lat = 1.12
+			arm_reach_lat = 1.00
 		Archetype.POWER_DIVE_LOW:
-			arm_reach_lat = 1.14
+			arm_reach_lat = 1.08
 		Archetype.COLLAPSE_SAVE:
 			arm_reach_lat = 0.94
 		Archetype.REFLEX_FOOT_BLOCK:
@@ -580,26 +646,42 @@ static func plan_save(
 		var ideal_yaw := atan2(to_int.y, to_int.x) if dive_sign > 0 else atan2(-to_int.y, -to_int.x)
 		var dyaw := wrapf(ideal_yaw - keeper_yaw, -PI, PI)
 		dive_yaw = clampf(keeper_yaw + clampf(dyaw, -0.70, 0.70), -1.25, 1.25)
-	var pushoff_dur := 0.055 if t_avail < 0.25 else (0.08 if t_avail < 0.36 else 0.11)
+	var pushoff_dur := 0.050 if t_avail < 0.26 else (0.072 if t_avail < 0.36 else 0.100)
+	if is_penalty and (penalty_guessed_right or penalty_zone >= 0):
+		pushoff_dur = 0.036
 	if arch == Archetype.REFLEX_FOOT_BLOCK:
 		pushoff_dur = 0.03
 	var air_time_to_touch := clampf(t_avail - pushoff_dur, 0.16, 0.56)
 
 	# Vertical parabolic launch velocity vz FIRST, so higher dives naturally trade horizontal velocity!
 	# Low dives drop the center of mass aggressively during push-off (collapse-and-drive, NOT jumping UP over a ground shot!).
+	# Snappier asymmetric dive gravity (higher g_up / g_down on power dives) eliminates floaty moon-gravity hang time!
 	var pelvis_z0 := 0.74 if (arch == Archetype.POWER_DIVE_LOW or arch == Archetype.COLLAPSE_SAVE) else 0.84
 	var target_pelvis_z := 0.42
+	var dive_g_up := GRAVITY
+	var dive_g_down := 11.2
 	match arch:
 		Archetype.POWER_DIVE_LOW:
 			target_pelvis_z = clampf(commit_z + 0.12, 0.28, 0.48)
+			dive_g_up = GRAVITY
+			dive_g_down = 12.2
 		Archetype.COLLAPSE_SAVE:
 			target_pelvis_z = clampf(commit_z + 0.08, 0.28, 0.52)
+			dive_g_up = GRAVITY
+			dive_g_down = 12.2
 		Archetype.POWER_DIVE_MID:
-			target_pelvis_z = clampf(commit_z - 0.30, 0.48, 0.92)
+			target_pelvis_z = clampf(commit_z - 0.32, 0.48, 0.90)
+			dive_g_up = 10.4
+			dive_g_down = 14.2
 		Archetype.POWER_DIVE_HIGH:
-			target_pelvis_z = clampf(commit_z - 0.56, 1.08, 1.50)
+			# Athletic top-corner apex (~1.34..1.42m) with crisp post-touch landing gravity (no floaty hang!)
+			target_pelvis_z = clampf(commit_z - 0.58, 1.08, 1.42)
+			dive_g_up = 10.2
+			dive_g_down = 15.8
 		Archetype.SET_CATCH_TOP, Archetype.TIP_OVER:
 			target_pelvis_z = clampf(commit_z - 0.92, 1.00, 1.38)
+			dive_g_up = GRAVITY
+			dive_g_down = 11.2
 		_:
 			target_pelvis_z = pelvis_z0
 
@@ -616,23 +698,23 @@ static func plan_save(
 	var t_to_peak := 0.24
 	if is_ballistic:
 		if arch in [Archetype.POWER_DIVE_HIGH, Archetype.SET_CATCH_TOP, Archetype.TIP_OVER]:
-			# Exact ballistic apex at target_pelvis_z: vz = sqrt(2*g*h), t_apex = vz / g!
-			var h_up := maxf(0.24, target_pelvis_z - pelvis_z0)
-			var vz_apex := sqrt(2.0 * GRAVITY * h_up)
+			# Exact ballistic apex at target_pelvis_z: vz = sqrt(2*g_up*h), t_apex = vz / g_up!
+			var h_up := maxf(0.22, target_pelvis_z - pelvis_z0)
+			var vz_apex := sqrt(2.0 * dive_g_up * h_up)
 			if arch == Archetype.POWER_DIVE_HIGH:
-				launch_vz = clampf(vz_apex, 2.55, 3.85)
+				launch_vz = clampf(vz_apex, 2.50, 3.60)
 			else:
 				launch_vz = clampf(vz_apex, 2.25, 3.65)
-			t_to_peak = launch_vz / GRAVITY
+			t_to_peak = launch_vz / dive_g_up
 		elif arch == Archetype.POWER_DIVE_MID:
-			var h_mid := maxf(0.14, target_pelvis_z - pelvis_z0)
-			launch_vz = clampf(sqrt(2.0 * GRAVITY * h_mid), 1.65, 2.55)
-			t_to_peak = launch_vz / GRAVITY
+			var h_mid := maxf(0.12, target_pelvis_z - pelvis_z0)
+			launch_vz = clampf(sqrt(2.0 * dive_g_up * h_mid), 1.55, 2.35)
+			t_to_peak = launch_vz / dive_g_up
 		else:
-			# POWER_DIVE_LOW / COLLAPSE_SAVE: full extension along grass takes ~0.23..0.26s
-			t_to_peak = 0.26 if arch == Archetype.POWER_DIVE_LOW else 0.22
+			# POWER_DIVE_LOW / COLLAPSE_SAVE: full extension along grass takes ~0.22..0.25s
+			t_to_peak = 0.25 if arch == Archetype.POWER_DIVE_LOW else 0.22
 			var t_par := clampf(minf(air_time_to_touch, t_to_peak), 0.16, t_to_peak)
-			launch_vz = (target_pelvis_z - pelvis_z0 + 0.5 * GRAVITY * t_par * t_par) / t_par
+			launch_vz = (target_pelvis_z - pelvis_z0 + 0.5 * dive_g_down * t_par * t_par) / t_par
 			# Allow negative vz (driving DOWN toward turf) so keeper never hops OVER a low corner shot!
 			launch_vz = clampf(launch_vz, -0.85, 0.45)
 	else:
@@ -658,26 +740,45 @@ static func plan_save(
 	var max_lat_v := max_horiz_from_impulse
 	if is_ballistic:
 		var land_z := 0.78 if (arch == Archetype.SET_CATCH_TOP or arch == Archetype.TIP_OVER) else 0.22
-		var t_up := maxf(0.0, launch_vz) / GRAVITY
+		var t_up := maxf(0.0, launch_vz) / dive_g_up
 		var z_peak := pelvis_z0 + 0.5 * maxf(0.0, launch_vz) * t_up
 		var t_flight_raw := 0.25
 		if launch_vz >= 0.0:
-			var t_down := sqrt(maxf(0.02, 2.0 * maxf(0.0, z_peak - land_z) / GRAVITY))
-			var down_factor := 0.72 if arch == Archetype.POWER_DIVE_HIGH else 1.0
+			var t_down := sqrt(maxf(0.02, 2.0 * maxf(0.0, z_peak - land_z) / dive_g_down))
+			var down_factor := 0.78 if arch == Archetype.POWER_DIVE_HIGH else 1.0
 			t_flight_raw = maxf(0.22, t_up + t_down * down_factor)
 		else:
-			var disc_neg := maxf(0.0, launch_vz * launch_vz + 2.0 * GRAVITY * maxf(0.0, pelvis_z0 - land_z))
-			t_flight_raw = maxf(0.20, (launch_vz + sqrt(disc_neg)) / GRAVITY)
+			var disc_neg := maxf(0.0, launch_vz * launch_vz + 2.0 * dive_g_down * maxf(0.0, pelvis_z0 - land_z))
+			t_flight_raw = maxf(0.20, (launch_vz + sqrt(disc_neg)) / dive_g_down)
 		var t_flight_eff := t_flight_raw
 		var max_air_dist := 2.45
 		match arch:
 			Archetype.POWER_DIVE_HIGH:
 				max_air_dist = lerpf(1.95, 2.38, gk_skill)
+				if is_penalty and penalty_guessed_right:
+					max_air_dist = lerpf(2.35, 2.86, gk_skill) * (1.0 if penalty_exact_band else 0.96)
 			Archetype.POWER_DIVE_MID:
 				max_air_dist = lerpf(1.75, 2.18, gk_skill)
+				if is_penalty and penalty_guessed_right:
+					max_air_dist = lerpf(2.22, 2.75, gk_skill) * (1.0 if penalty_exact_band else 0.94)
 			Archetype.POWER_DIVE_LOW:
-				max_air_dist = lerpf(1.30, 1.66, gk_skill)
-				max_lat_v = minf(max_lat_v, lerpf(3.00, 3.50, gk_skill))
+				if is_penalty and penalty_guessed_right:
+					# Pre-loaded guessed-right low penalty dive reaches all the way into the bottom corner
+					# (~3.30-3.45m with outstretched arm!), instead of open-play's curler-balanced low cap!
+					max_air_dist = lerpf(2.05, 2.58, gk_skill) * (1.0 if penalty_exact_band else 0.93)
+					max_lat_v = minf(max_lat_v, lerpf(4.65, 5.25, gk_skill) * (1.0 if penalty_exact_band else 0.93))
+				elif penalty_same_side_high_miss:
+					# Guessed HIGH on right side while striker shot LOW: launches IMMEDIATELY at the kick
+					# into a low dive (zero awkward pause!), but shorter off-balance lunge so corner shots pass!
+					max_air_dist = lerpf(0.76, 0.96, gk_skill)
+					max_lat_v = minf(max_lat_v, lerpf(1.75, 2.15, gk_skill))
+				elif is_penalty and penalty_zone >= 0:
+					# Wrong-side / dive-under penalty dive still commits sharply & dynamically into the bottom corner!
+					max_air_dist = lerpf(1.85, 2.30, gk_skill)
+					max_lat_v = minf(max_lat_v, lerpf(4.30, 4.95, gk_skill))
+				else:
+					max_air_dist = lerpf(1.30, 1.66, gk_skill)
+					max_lat_v = minf(max_lat_v, lerpf(3.00, 3.50, gk_skill))
 			Archetype.COLLAPSE_SAVE:
 				max_air_dist = 1.25
 			Archetype.SET_CATCH_TOP, Archetype.TIP_OVER:
@@ -689,11 +790,16 @@ static func plan_save(
 			max_lat_v *= rush_scale
 		max_lat_v = minf(max_lat_v, max_air_dist / t_flight_eff)
 
-	# Account for root displacement already covered during PUSH_OFF (0.5 * push_scale * lv * pushoff_dur)
+	# Account for root displacement already covered during explosive ease-out PUSH_OFF (~0.74 * push_scale * lv * pushoff_dur)
 	# so outstretched hands arrive RIGHT on the ball instead of overshooting and letting the chest take the hit!
-	var push_scale_est := 0.62 if arch >= Archetype.POWER_DIVE_LOW else 0.32
-	var eff_travel_t := air_time_eff + (0.5 * push_scale_est * pushoff_dur if is_ballistic else 0.0)
+	var push_scale_est := 0.70 if arch >= Archetype.POWER_DIVE_LOW else 0.36
+	var eff_travel_t := air_time_eff + (0.74 * push_scale_est * pushoff_dur if is_ballistic else 0.0)
 	var req_lat_v := desired_root_lat / maxf(0.16, eff_travel_t)
+	# On guessed-right corner penalties, commit with full athletic horizontal drive (never sluggish on wide corners!)
+	if is_penalty and penalty_guessed_right and arch in [Archetype.POWER_DIVE_HIGH, Archetype.POWER_DIVE_MID, Archetype.POWER_DIVE_LOW] and abs_lat >= 2.15:
+		var min_pen_v := lerpf(4.05, 4.55, clampf((abs_lat - 2.15) / 1.15, 0.0, 1.0))
+		if absf(req_lat_v) < min_pen_v:
+			req_lat_v = min_pen_v * float(dive_sign)
 	var clamped_lat_v := clampf(req_lat_v, -max_lat_v, max_lat_v)
 	var launch_vel_xy := lat_world_dir * clamped_lat_v
 
@@ -726,7 +832,13 @@ static func plan_save(
 		"dive_yaw": dive_yaw,
 		"pelvis_z0": pelvis_z0,
 		"target_pelvis_z": target_pelvis_z,
+		"dive_g_up": dive_g_up,
+		"dive_g_down": dive_g_down,
+		"is_penalty": is_penalty,
+		"penalty_zone": penalty_zone,
 		"ball_speed": speed_at_cross,
+		"penalty_guessed_right": penalty_guessed_right,
+		"penalty_exact_band": penalty_exact_band,
 		"cfg": cfg.duplicate(),
 		"reason": "%s | lat=%+.2fм z=%.2fм t=%.2fс" % [String(ARCHETYPE_NAMES.get(arch, "?")), commit_lat, commit_z, t_arrival],
 	}
