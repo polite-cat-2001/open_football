@@ -597,9 +597,9 @@ func solve_live_foot_save(
 		var boot_pos: Vector3 = an_tf * Vector3(0.0, -0.06, -0.06)
 		var hip_d := (safe_ball - th_pos).length()
 		var boot_d := (safe_ball - boot_pos).length()
-		if hip_d <= 1.12 and boot_d <= 0.76 and boot_d < best_dist:
-			var g_boot := clampf((0.76 - boot_d) / 0.24, 0.0, 1.0)
-			var g_hip := clampf((1.14 - hip_d) / 0.18, 0.0, 1.0)
+		if hip_d <= 1.18 and boot_d <= 0.92 and boot_d < best_dist:
+			var g_boot := clampf((0.92 - boot_d) / 0.28, 0.0, 1.0)
+			var g_hip := clampf((1.18 - hip_d) / 0.22, 0.0, 1.0)
 			best_dist = boot_d
 			best_side = side
 			best_gate = g_boot * g_hip

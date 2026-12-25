@@ -149,8 +149,12 @@ func commit_plan(new_plan: Dictionary) -> void:
 		return
 
 	var react_s := float(plan.get("reaction_s", 0.0))
+	var app_dur := float(plan.get("approach_dur", 0.0))
 	if react_s > 0.015:
 		state = State.REACT_WAIT
+		state_time = 0.0
+	elif app_dur > 0.045:
+		state = State.APPROACH
 		state_time = 0.0
 	else:
 		_begin_action_from_plan()
@@ -227,12 +231,22 @@ func step(dt: float, stance_target: Dictionary, ball_pos: Vector3, ball_vel: Vec
 			# (pushoff + flight to jump apex) equals remaining ball arrival time!
 			# On cross claims & backpedaling under lobs (TIP_OVER/SET_CATCH_TOP), allow faster recovery run.
 			var app_pos: Vector3 = plan.get("approach_target", stance_target.get("pos", pos))
+			var is_pen_chip_app := bool(plan.get("is_penalty_chip", false))
 			var app_yaw := float(stance_target.get("yaw", yaw))
+			if is_pen_chip_app:
+				var look_pc := Vector2(ball_pos.x - pos.x, ball_pos.y - pos.y)
+				app_yaw = clampf(atan2(look_pc.x, -look_pc.y), -1.15, 1.15) if look_pc.length_squared() > 0.04 else 0.0
+			elif bool(plan.get("is_penalty", false)):
+				app_yaw = 0.0
 			var app_arch := int(plan.get("archetype", _Brain.Archetype.NONE))
-			var app_cap := JOG_MAX_SPEED if app_arch == _Brain.Archetype.CROSS_CLAIM else (
-				5.15 if app_arch == _Brain.Archetype.SET_CATCH_LOW else (
-					3.05 if (app_arch == _Brain.Archetype.TIP_OVER or app_arch == _Brain.Archetype.SET_CATCH_TOP) else (
-						1.30 if absf(ball_spin_z) > 20.0 else 1.85
+			var app_cap := 4.45 if is_pen_chip_app else (
+				1.85 if bool(plan.get("is_penalty", false)) else (
+					JOG_MAX_SPEED if app_arch == _Brain.Archetype.CROSS_CLAIM else (
+						5.15 if app_arch == _Brain.Archetype.SET_CATCH_LOW else (
+							3.05 if (app_arch == _Brain.Archetype.TIP_OVER or app_arch == _Brain.Archetype.SET_CATCH_TOP) else (
+								1.30 if absf(ball_spin_z) > 20.0 else 1.85
+							)
+						)
 					)
 				)
 			)
@@ -357,6 +371,10 @@ func _replan_for_apex_takeoff(ball_pos: Vector3, ball_vel: Vector3, ball_spin_z:
 	cfg_now["ball_spin_z"] = ball_spin_z
 	if bool(plan.get("is_lob", false)):
 		cfg_now["was_lob_plan"] = true
+	if bool(plan.get("is_penalty_chip", false)):
+		cfg_now["was_penalty_chip"] = true
+	if bool(plan.get("penalty_guessed_right", false)):
+		cfg_now["was_penalty_guessed_right"] = true
 	var fresh := _Brain.plan_save(pos, yaw, ball_pos, ball_vel, cfg_now)
 	if bool(fresh.get("valid", false)):
 		var f_arch := int(fresh.get("archetype", _Brain.Archetype.NONE))
