@@ -110,6 +110,8 @@ namespace blunted {
       void Reset();
       void LoadData(std::vector < std::vector<std::string> > &file);
       void Load(const std::string &filename);
+      bool LoadFromDisk(const std::string &filename);
+      void LoadFromLines(const std::string &animName, const std::vector<std::string> &file);
       void Save(const std::string &filename);
       void Mirror();
       std::string GetName() const;

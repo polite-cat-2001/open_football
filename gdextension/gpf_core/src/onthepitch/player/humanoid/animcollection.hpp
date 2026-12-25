@@ -181,6 +181,7 @@ class AnimCollection {
 
     void Clear();
     void Load(const std::string &directory);
+    std::vector<Animation*> LoadExtraAnimFile(const std::string &filepath);
 
     const std::vector < Animation* > &GetAnimations() const;
 

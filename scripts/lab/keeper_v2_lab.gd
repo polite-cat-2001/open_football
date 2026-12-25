@@ -111,6 +111,7 @@ var _arena_stick_slot: int = -1
 var _arena_event_sticks: Dictionary = {} # dev -> Vector2(sx, sy)
 var _arena_last_dir_match := Vector2.ZERO
 var _arena_last_screen_v := Vector2.ZERO
+var _arena_chip_demo: Dictionary = {} # {active, mode, t, slowed, kicked, prev_cam}
 
 var arena_att_pos: Vector3 = Vector3(0.0, -21.5, 0.0)
 var arena_att_vel: Vector3 = Vector3.ZERO
@@ -1000,6 +1001,17 @@ func _ensure_arena_runtime() -> bool:
 		_arena_runtime.set_solo_arena_mode(true, _arena_human_id)
 	else:
 		_arena_runtime.set_solo_dribble_mode(true, _arena_human_id)
+	if _arena_runtime.has_method("load_arena_extra_anim"):
+		for chip_rel in [
+			"res://assets/lab_anims/mixamo/chip_straight_walk.anim",
+			"res://assets/lab_anims/mixamo/chip_straight_sprint.anim",
+			"res://assets/lab_anims/mixamo/chip_straight_idle.anim",
+			"res://assets/lab_anims/mixamo/chip_side_walk.anim",
+			"res://assets/lab_anims/mixamo/chip_side_sprint.anim",
+			"res://assets/lab_anims/mixamo/chip_side_idle.anim",
+		]:
+			if FileAccess.file_exists(chip_rel):
+				_arena_runtime.load_arena_extra_anim(ProjectSettings.globalize_path(chip_rel))
 	_build_dynamic_goal_net()
 	return true
 
@@ -1152,6 +1164,8 @@ func _is_phys_fn_pressed(fn: int) -> bool:
 func _sync_arena_all_inputs() -> void:
 	if _arena_runtime == null or not is_instance_valid(_arena_runtime) or _arena_test_direct_cpp_input:
 		return
+	if bool(_arena_chip_demo.get("active", false)):
+		return
 
 	# 1. Read combined screen-space direction (move_r, move_f) from:
 	#    - Live physical keyboard polling (works on Russian & English layouts, immune to GUI focus!)
@@ -1254,6 +1268,12 @@ func _is_arena_force_rush_pressed() -> bool:
 func reset_arena_run(start_pos_lab: Vector3 = Vector3(0.0, -21.5, 0.0)) -> void:
 	if not _ensure_arena_runtime():
 		return
+	if bool(_arena_chip_demo.get("active", false)):
+		var restore_cam := int(_arena_chip_demo.get("prev_cam", 0))
+		_arena_chip_demo.clear()
+		sim_time_scale = 1.0
+		if arena_cam_mode == 3:
+			arena_cam_mode = restore_cam if restore_cam <= 1 else 0
 	_release_arena_inputs()
 	var m_pos := _lab_pos_to_match(Vector3(start_pos_lab.x, start_pos_lab.y, 0.0))
 	# Place ball 0.65m in front of player toward the +X goal in Match space
@@ -1302,14 +1322,93 @@ func reset_arena_run(start_pos_lab: Vector3 = Vector3(0.0, -21.5, 0.0)) -> void:
 		_update_arena_camera(0.016, true, 1.0)
 
 
+func start_arena_chip_demo(mode: String = "straight") -> void:
+	if mode_tab != 3:
+		_select_mode_tab(3)
+	if not _ensure_arena_runtime():
+		return
+	var prev_cam := arena_cam_mode if arena_cam_mode <= 1 else 0
+	var start_pos := Vector3(0.0, -17.5, 0.0)
+	if mode == "right_flank":
+		start_pos = Vector3(9.5, -17.5, 0.0)
+	elif mode == "left_flank":
+		start_pos = Vector3(-9.5, -17.5, 0.0)
+	reset_arena_run(start_pos)
+	paused = false
+	if _btn_pause != null:
+		_btn_pause.text = "Пауза"
+	sim_time_scale = 1.0
+	arena_cam_mode = 3
+	arena_cam_follow = true
+	_arena_chip_demo = {
+		"active": true,
+		"mode": mode,
+		"t": 0.0,
+		"slowed": false,
+		"kicked": false,
+		"prev_cam": prev_cam,
+	}
+	var label_m := "Прямой (центр)"
+	if mode == "right_flank":
+		label_m = "Боковой (правый фланг -> правая нога)"
+	elif mode == "left_flank":
+		label_m = "Боковой (левый фланг -> левая нога)"
+	shot_outcome_text = "ЧИП-ТЕСТ: %s — разбег..." % label_m
+	_update_arena_camera(0.016, true, 1.0)
+
+
+func _step_arena_chip_demo(dt: float) -> void:
+	if not bool(_arena_chip_demo.get("active", false)) or _arena_runtime == null:
+		return
+	var t := float(_arena_chip_demo.get("t", 0.0)) + dt
+	_arena_chip_demo["t"] = t
+	var mode := String(_arena_chip_demo.get("mode", "straight"))
+
+	# Stage 0 (0.00..0.38s): straight walk-dribble forward (+X match) so striker enters natural stride
+	# Stage 1 (0.38..0.56s): charge Q+D with exact target direction (straight or inward from flank)
+	# Stage 2 (>0.56s): release D (keep Q + aim) -> auto-drop to 0.25x slow-mo right as chip clip starts!
+	var run_dir := Vector2(1.0, 0.0)
+	var aim_dir := Vector2(1.0, 0.0)
+	if mode == "right_flank":
+		# Right flank (match.y = -9.5): aim inward-left (+Y match) toward goal!
+		aim_dir = Vector2(0.76, 0.65).normalized()
+	elif mode == "left_flank":
+		# Left flank (match.y = +9.5): aim inward-right (-Y match) toward goal!
+		aim_dir = Vector2(0.76, -0.65).normalized()
+
+	var cmd_dir := run_dir if t < 0.36 else aim_dir
+	var hold_chip := (t >= 0.36 and t < 1.35)
+	var hold_shot := (t >= 0.38 and t < 0.54)
+
+	if _arena_runtime.has_method("set_keyboard_direction_override"):
+		_arena_runtime.set_keyboard_direction_override(true, cmd_dir)
+	else:
+		_arena_runtime.set_move(cmd_dir.x, cmd_dir.y)
+	# Only drive fn 12 (Chip/Q) and fn 7 (Shot/D) — never loop 4..15 because defense functions share KEY_D/KEY_Q!
+	_arena_runtime.set_button(12, hold_chip)
+	_arena_runtime.set_button(7, hold_shot)
+
+	if not bool(_arena_chip_demo.get("slowed", false)):
+		if t >= 0.54 or _arena_cpp_anim.find("chip_") >= 0 or _arena_cpp_func == 8:
+			_arena_chip_demo["slowed"] = true
+			sim_time_scale = 0.25
+			shot_outcome_text = "ЧИП-ТЕСТ (0.25x): %s | Space=пауза, +10мс=кадр, R=выход" % _arena_cpp_anim
+	elif _arena_cpp_anim.find("chip_") >= 0 and not bool(_arena_chip_demo.get("kicked", false)):
+		if _arena_shot_active:
+			_arena_chip_demo["kicked"] = true
+		shot_outcome_text = "ЧИП-ТЕСТ (0.25x): %s | Space=пауза, +10мс=кадр, R=выход" % _arena_cpp_anim
+
+
 func _step_arena_cpp_tick(dt: float) -> void:
 	if not _ensure_arena_runtime():
 		return
 	_arena_contact_cooldown = maxf(0.0, _arena_contact_cooldown - dt)
 	_arena_rush_grace_timer = maxf(0.0, _arena_rush_grace_timer - dt)
 
-	# Auto-reset ONLY on a scored GOAL or wide MISS behind the goal line (NEVER on saves/parries/catches!)
-	if arena_auto_reset and shot_resolved and not ball_held:
+	var in_chip_demo := bool(_arena_chip_demo.get("active", false))
+
+	# Auto-reset ONLY on a scored GOAL or wide MISS behind the goal line (NEVER on saves/parries/catches or chip demo!)
+	if arena_auto_reset and shot_resolved and not ball_held and not in_chip_demo:
 		arena_reset_timer += dt
 		if arena_reset_timer >= 2.2:
 			reset_arena_run(Vector3(0.0, -21.5, 0.0))
@@ -1319,8 +1418,11 @@ func _step_arena_cpp_tick(dt: float) -> void:
 	_prev_arena_snap = _arena_last_snap
 	_prev_arena_cpp_pose = _arena_cpp_pose
 	_prev_arena_att_pos = arena_att_pos
-	# Recompute exact 360-deg camera-relative Keyboard + Gamepad input EVERY tick as camera orbits!
-	_sync_arena_all_inputs()
+	if in_chip_demo:
+		_step_arena_chip_demo(dt)
+	else:
+		# Recompute exact 360-deg camera-relative Keyboard + Gamepad input EVERY tick as camera orbits!
+		_sync_arena_all_inputs()
 	# Step REAL C++ GameplayFootball engine by exactly 1 fixed tick (10 ms)!
 	_arena_runtime.step_fixed(1)
 
@@ -1545,6 +1647,33 @@ func _step_arena_cpp_tick(dt: float) -> void:
 
 func _update_arena_camera(delta: float, snap: bool = false, alpha: float = 1.0) -> void:
 	if _camera == null:
+		return
+	if arena_cam_mode == 3:
+		# Close boot-level inspection camera for Chip Animation Demo!
+		_camera.fov = 38.0
+		var render_att_c := arena_att_pos
+		if not snap and _prev_arena_att_pos.distance_squared_to(arena_att_pos) < 2.25:
+			render_att_c = _prev_arena_att_pos.lerp(arena_att_pos, alpha)
+		var demo_mode := String(_arena_chip_demo.get("mode", "straight"))
+		var cam_off := Vector3(3.15, 0.35, 0.72) # right side profile at boot height for straight chip
+		var look_off := Vector3(0.0, 0.45, 0.36)
+		if demo_mode == "right_flank":
+			cam_off = Vector3(-2.35, 2.35, 0.92) # front-left 3/4 view showing right foot digging under ball!
+			look_off = Vector3(-0.20, 0.40, 0.36)
+		elif demo_mode == "left_flank":
+			cam_off = Vector3(2.35, 2.35, 0.92)  # front-right 3/4 view showing left foot digging under ball!
+			look_off = Vector3(0.20, 0.40, 0.36)
+		var w_pos_c := RAW_TO_WORLD * (render_att_c + cam_off)
+		var w_look_c := RAW_TO_WORLD * (render_att_c + look_off)
+		if snap or not _arena_cam_look_ready:
+			_camera.global_position = w_pos_c
+			_arena_cam_look_w = w_look_c
+			_arena_cam_look_ready = true
+		else:
+			var dt_cd := clampf(delta, 0.0, 0.05)
+			_camera.global_position = _camera.global_position.lerp(w_pos_c, 1.0 - exp(-12.0 * dt_cd))
+			_arena_cam_look_w = _arena_cam_look_w.lerp(w_look_c, 1.0 - exp(-14.0 * dt_cd))
+		_camera.look_at(_arena_cam_look_w, Vector3.UP)
 		return
 	if arena_cam_mode == 1 and not _arena_last_snap.is_empty():
 		# Exact 1:1 Broadcast Match Camera from the main game (sub-tick interpolated for zero jitter!)
@@ -2347,6 +2476,12 @@ func _build_ui() -> void:
 	r_a_starts.add_child(_btn("Фланг Л", func() -> void: reset_arena_run(Vector3(-11.0, -17.5, 0.0))))
 	r_a_starts.add_child(_btn("Фланг П", func() -> void: reset_arena_run(Vector3(11.0, -17.5, 0.0))))
 	t3.add_child(r_a_starts)
+
+	var r_a_chip := HBoxContainer.new()
+	r_a_chip.add_child(_btn("Чип-тест: Прямой", func() -> void: start_arena_chip_demo("straight")))
+	r_a_chip.add_child(_btn("Чип: Прав.фланг", func() -> void: start_arena_chip_demo("right_flank")))
+	r_a_chip.add_child(_btn("Чип: Лев.фланг", func() -> void: start_arena_chip_demo("left_flank")))
+	t3.add_child(r_a_chip)
 
 	var r_a_cams := HBoxContainer.new()
 	r_a_cams.add_child(_btn("5: Камера Арены (за спиной)", func() -> void: _set_arena_cam_mode(0)))
