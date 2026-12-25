@@ -723,8 +723,9 @@ void Humanoid::Process() {
             currentAnim->originatingCommand.touchInfo.curl = (float)(-teamSide * signSide(latRef));
           }
         } else if (match->IsSoloArenaMode() &&
-                   currentAnim->originatingCommand.touchInfo.shotType == e_ShotType_Normal) {
-          // Arena-only normal shot tuning: apply live kick-frame assisted direction too,
+                   (currentAnim->originatingCommand.touchInfo.shotType == e_ShotType_Normal ||
+                    currentAnim->originatingCommand.touchInfo.shotType == e_ShotType_Chip)) {
+          // Arena-only normal & chip shot tuning: apply live kick-frame assisted direction too,
           // matching the responsiveness of curled shots (main match stays untouched).
           currentAnim->originatingCommand.touchInfo.desiredDirection = ballDirection;
         }
