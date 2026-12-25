@@ -356,6 +356,26 @@ static func plan_save(
 	if is_penalty and penalty_zone >= 0:
 		reaction_s = 0.0 if reaction_scale <= 0.001 else clampf(lerpf(0.075, 0.025, gk_skill) * reaction_scale, 0.02, 0.10)
 
+	# 2b) Dedicated lob / chip-shot handler (open play, high arcing shot aimed at goal):
+	#     On a lob over the keeper's head, NEVER trigger horizontal full-stretch top-corner dives
+	#     (diving_save_9 / dive_high)! Always backpedal & leap vertically upward with outstretched
+	#     hand(s): catch_top_jump / catch_out_jump (catch) or tip_over / gk_miss.anim (tip over bar,
+	#     desperate upward reach as the chip sails over his head, or fingertip graze into goal).
+	if not is_penalty and on_target:
+		var max_arc_z := ball_pos.z
+		for pt in traj:
+			var pp: Vector3 = pt["pos"]
+			if pp.y > GOAL_LINE_Y + 0.10:
+				break
+			max_arc_z = maxf(max_arc_z, pp.z)
+		var v0_horiz := Vector2(ball_vel.x, ball_vel.y).length()
+		var was_lob := bool(cfg.get("was_lob_plan", false))
+		var is_lob_shot := was_lob or (
+			max_arc_z >= 2.42 and v0_horiz <= 20.5 and (v_at_g.z <= -1.2 or max_arc_z >= 2.68)
+		)
+		if is_lob_shot:
+			return _plan_lob_save(keeper_pos, keeper_yaw, traj, cross_g, gk_skill, reaction_s, cfg)
+
 	# Choose true geometric intercept point:
 	# - On penalties: keeper plane Y = keeper_pos.y
 	# - In open play: closest reachable point along the ball trajectory up to the goal line
@@ -709,6 +729,140 @@ static func plan_save(
 		"ball_speed": speed_at_cross,
 		"cfg": cfg.duplicate(),
 		"reason": "%s | lat=%+.2fм z=%.2fм t=%.2fс" % [String(ARCHETYPE_NAMES.get(arch, "?")), commit_lat, commit_z, t_arrival],
+	}
+
+
+static func _plan_lob_save(
+	keeper_pos: Vector3,
+	keeper_yaw: float,
+	traj: Array[Dictionary],
+	cross_g: Dictionary,
+	gk_skill: float,
+	reaction_s: float,
+	cfg: Dictionary
+) -> Dictionary:
+	# Dedicated vertical-reach & backpedal lob solver:
+	# Keeps the keeper upright and reaching UPWARD (catch_top_jump / catch_out_jump / tip_over=gk_miss.anim)
+	# instead of throwing a horizontal full-stretch top-corner dive!
+	var skip_app := bool(cfg.get("skip_approach", false))
+	var back_spd := lerpf(2.45, 3.05, gk_skill)
+	var side_spd := lerpf(3.35, 3.95, gk_skill)
+	var max_reach_z := lerpf(2.58, 2.74, gk_skill)
+	var push_dur := 0.09
+	var nom_jump_t := 0.32
+
+	var best_pt := {}
+	var best_score := 9999.0
+	var best_rem_d := 99.0
+	var fallback_pt := cross_g
+	var fallback_score := 9999.0
+
+	for pt in traj:
+		var t: float = float(pt["t"])
+		var p: Vector3 = pt["pos"]
+		var v: Vector3 = pt["vel"]
+		if p.y > GOAL_LINE_Y + 0.04:
+			break
+		if t < reaction_s + 0.14:
+			continue
+		var d_vec := Vector2(p.x - keeper_pos.x, p.y - keeper_pos.y)
+		var d_xy := d_vec.length()
+		var going_back := (p.y > keeper_pos.y + 0.25)
+		var move_spd := back_spd if going_back else side_spd
+		var t_run := 0.0 if skip_app else maxf(0.0, (t - reaction_s) - (push_dur + nom_jump_t))
+		var rem_d := maxf(0.0, d_xy - t_run * move_spd)
+
+		# Track best desperate upward-reach point even if ball sails over his head ("за шиворот")
+		var fb_sc := rem_d * 1.4 + absf(p.z - 2.45) * 1.6 + (0.6 if v.z > 0.5 else 0.0)
+		if fb_sc < fallback_score and p.z <= 3.65:
+			fallback_score = fb_sc
+			fallback_pt = {"valid": true, "t": t, "pos": p, "vel": v}
+
+		# Reachable vertical-leap intercept candidate (prefer descending phase near comfortable reach!)
+		if p.z > max_reach_z or p.z < 0.25:
+			continue
+		if v.z > 2.2:
+			continue # Still climbing steeply right off the striker's boot
+		var z_pref := absf(p.z - 2.05) * 0.55 + maxf(0.0, p.z - 2.38) * 2.2
+		var sc := rem_d * 1.6 + z_pref
+		if sc < best_score:
+			best_score = sc
+			best_rem_d = rem_d
+			best_pt = {"valid": true, "t": t, "pos": p, "vel": v}
+
+	var chosen := best_pt if (not best_pt.is_empty() and best_rem_d <= 1.35) else fallback_pt
+	var ip: Vector3 = chosen["pos"]
+	var t_arr: float = float(chosen["t"])
+	var v_arr: Vector3 = chosen["vel"]
+	var speed_arr := v_arr.length()
+	var d2 := Vector2(ip.x - keeper_pos.x, ip.y - keeper_pos.y)
+	var d_xy_chosen := d2.length()
+	var left_dir := Vector2(cos(keeper_yaw), sin(keeper_yaw))
+	var lat_proj := d2.dot(left_dir)
+	var dive_sign := 1 if lat_proj >= 0.0 else -1
+
+	# Decide outcome intent:
+	# - Comfortable catch under control -> SET_CATCH_TOP (catch_top_jump / catch_out_jump)
+	# - Stretched / high / sailing over head -> TIP_OVER (gk_miss.anim: upward reach -> tip over bar / graze / miss!)
+	var can_clean_catch := (not best_pt.is_empty()) and best_rem_d <= 0.68 and ip.z >= 1.15 and ip.z <= 2.34 and speed_arr <= 16.5 and ip.y <= GOAL_LINE_Y - 0.18
+	var arch := Archetype.SET_CATCH_TOP if can_clean_catch else Archetype.TIP_OVER
+	var want_catch := can_clean_catch
+	var clip_id := "tip_over" if dive_sign >= 0 else "tip_over_r"
+	if can_clean_catch:
+		clip_id = "catch_out_jump" if (d_xy_chosen > 1.25 and not skip_app) else "catch_top_jump"
+
+	var pelvis_z0 := 0.86
+	var target_pelvis_z := clampf(ip.z - 0.96, 1.05, 1.46)
+	var h_up := maxf(0.24, target_pelvis_z - pelvis_z0)
+	var launch_vz := clampf(sqrt(2.0 * GRAVITY * h_up), 2.35, 3.65)
+	var t_to_peak := launch_vz / GRAVITY
+	var t_avail := maxf(0.16, t_arr - reaction_s)
+	var approach_dur := 0.0
+	if not skip_app:
+		var surplus := t_avail - (push_dur + t_to_peak)
+		if surplus > 0.045:
+			approach_dur = surplus
+	var air_t := t_to_peak if approach_dur > 0.01 else clampf(t_avail - push_dur, 0.18, 0.48)
+
+	# Keep horizontal leap modest & vertical (never a 2.5m horizontal top-corner dive!)
+	var max_air_step := 0.88 if can_clean_catch else 1.02
+	var rem_for_air := maxf(0.0, d_xy_chosen - approach_dur * back_spd * 0.85)
+	var v_horiz := clampf(rem_for_air / maxf(0.18, air_t), 0.0, minf(2.95, max_air_step / maxf(0.25, air_t * 1.75)))
+	var dir_n := d2.normalized() if d_xy_chosen > 0.05 else Vector2(0.0, 1.0)
+	var approach_target := Vector3(
+		clampf(ip.x, -GOAL_HALF_W + 0.30, GOAL_HALF_W - 0.30),
+		clampf(ip.y, GOAL_LINE_Y - 12.5, GOAL_LINE_Y - 0.18),
+		0.0
+	)
+	var cfg_copy := cfg.duplicate()
+	cfg_copy["was_lob_plan"] = true
+
+	return {
+		"valid": true,
+		"is_lob": true,
+		"archetype": arch,
+		"archetype_name": String(ARCHETYPE_NAMES.get(arch, "?")),
+		"clip_id": clip_id,
+		"dive_sign": dive_sign,
+		"want_catch": want_catch,
+		"force_two_hands": want_catch,
+		"is_ballistic": true,
+		"intercept_pos": ip,
+		"commit_target": ip,
+		"t_arrival": t_arr,
+		"reaction_s": reaction_s,
+		"approach_dur": approach_dur,
+		"approach_target": approach_target,
+		"t_to_peak": t_to_peak,
+		"pushoff_dur": push_dur,
+		"air_time_to_touch": air_t,
+		"launch_vel": Vector3(dir_n.x * v_horiz, dir_n.y * v_horiz, launch_vz),
+		"dive_yaw": keeper_yaw,
+		"pelvis_z0": pelvis_z0,
+		"target_pelvis_z": target_pelvis_z,
+		"ball_speed": speed_arr,
+		"cfg": cfg_copy,
+		"reason": "Парашютик: %s | z=%.2fм d=%.1fм" % [String(ARCHETYPE_NAMES.get(arch, "?")), ip.z, d_xy_chosen],
 	}
 
 

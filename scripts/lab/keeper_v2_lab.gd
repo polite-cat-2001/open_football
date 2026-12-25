@@ -444,10 +444,13 @@ func step_sim(dt: float) -> void:
 		if not shot_resolved and prev_ball.y < GOAL_LINE_Y and ball_pos.y >= GOAL_LINE_Y:
 			if absf(ball_pos.x) <= GOAL_HALF_W and ball_pos.z <= GOAL_HEIGHT:
 				shot_resolved = true
-				_record_outcome("ГОЛ (пробил перчатку!)" if _keeper_touched_shot else "ГОЛ!")
+				var goal_lbl := "ГОЛ!"
+				if _keeper_touched_shot:
+					goal_lbl = "ГОЛ (от рук вратаря!)" if bool(_last_contact.get("lob_deflect_in", false)) else "ГОЛ (пробил перчатку!)"
+				_record_outcome(goal_lbl)
 			else:
 				shot_resolved = true
-				_record_outcome("СЕЙВ: перевёл мимо!" if _keeper_touched_shot else "МИМО СТВОРА")
+				_record_outcome("СЕЙВ: перевёл на угловой!" if _keeper_touched_shot else "МИМО СТВОРА")
 		# Stop ball neatly inside goal net or far out
 		if ball_pos.y > GOAL_LINE_Y + GOAL_DEPTH - BALL_RADIUS and absf(ball_pos.x) <= GOAL_HALF_W:
 			ball_pos.y = GOAL_LINE_Y + GOAL_DEPTH - BALL_RADIUS
@@ -1529,12 +1532,15 @@ func _step_arena_cpp_tick(dt: float) -> void:
 			shot_resolved = true
 			_arena_shot_active = false
 			arena_reset_timer = 0.0
-			_record_outcome("ГОЛ (пробил перчатку!)" if _keeper_touched_shot else "ГОЛ!")
+			var goal_lbl_a := "ГОЛ!"
+			if _keeper_touched_shot:
+				goal_lbl_a = "ГОЛ (от рук вратаря!)" if bool(_last_contact.get("lob_deflect_in", false)) else "ГОЛ (пробил перчатку!)"
+			_record_outcome(goal_lbl_a)
 		elif _arena_shot_active:
 			shot_resolved = true
 			_arena_shot_active = false
 			arena_reset_timer = 0.0
-			_record_outcome("СЕЙВ: перевёл мимо!" if _keeper_touched_shot else "МИМО СТВОРА")
+			_record_outcome("СЕЙВ: перевёл на угловой!" if _keeper_touched_shot else "МИМО СТВОРА")
 
 
 func _update_arena_camera(delta: float, snap: bool = false, alpha: float = 1.0) -> void:

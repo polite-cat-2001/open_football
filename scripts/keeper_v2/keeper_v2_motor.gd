@@ -231,7 +231,7 @@ func step(dt: float, stance_target: Dictionary, ball_pos: Vector3, ball_vel: Vec
 			var app_arch := int(plan.get("archetype", _Brain.Archetype.NONE))
 			var app_cap := JOG_MAX_SPEED if app_arch == _Brain.Archetype.CROSS_CLAIM else (
 				5.15 if app_arch == _Brain.Archetype.SET_CATCH_LOW else (
-					3.35 if (app_arch == _Brain.Archetype.TIP_OVER or app_arch == _Brain.Archetype.SET_CATCH_TOP) else (
+					3.05 if (app_arch == _Brain.Archetype.TIP_OVER or app_arch == _Brain.Archetype.SET_CATCH_TOP) else (
 						1.30 if absf(ball_spin_z) > 20.0 else 1.85
 					)
 				)
@@ -355,6 +355,8 @@ func _replan_for_apex_takeoff(ball_pos: Vector3, ball_vel: Vector3, ball_spin_z:
 	cfg_now["reaction_scale"] = 0.0
 	cfg_now["skip_approach"] = true
 	cfg_now["ball_spin_z"] = ball_spin_z
+	if bool(plan.get("is_lob", false)):
+		cfg_now["was_lob_plan"] = true
 	var fresh := _Brain.plan_save(pos, yaw, ball_pos, ball_vel, cfg_now)
 	if bool(fresh.get("valid", false)):
 		var f_arch := int(fresh.get("archetype", _Brain.Archetype.NONE))

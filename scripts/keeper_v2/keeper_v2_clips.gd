@@ -132,7 +132,13 @@ func load_all() -> bool:
 		},
 		{
 			"id": "tip_over", "path": MIXAMO_DIR + "/gk_miss.anim",
-			"category": "tip_over", "mirror": false, "dive_sign": 0, "loop": false,
+			"category": "tip_over", "mirror": false, "dive_sign": 1, "loop": false,
+			"pushoff": 12, "takeoff": 28, "touch": 56, "landing": 92, "getup": 120,
+			"is_catch": false, "needs_getup": false, "body_pitch_bias": 0.0,
+		},
+		{
+			"id": "tip_over_r", "path": MIXAMO_DIR + "/gk_miss.anim",
+			"category": "tip_over", "mirror": true, "dive_sign": -1, "loop": false,
 			"pushoff": 12, "takeoff": 28, "touch": 56, "landing": 92, "getup": 120,
 			"is_catch": false, "needs_getup": false, "body_pitch_bias": 0.0,
 		},

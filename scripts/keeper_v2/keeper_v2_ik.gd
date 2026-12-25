@@ -93,10 +93,12 @@ func solve(
 			_Brain.Archetype.PARRY_CLOSE,
 			_Brain.Archetype.SET_CATCH_LOW,
 			_Brain.Archetype.SET_CATCH_MID,
+			_Brain.Archetype.SET_CATCH_TOP,
+			_Brain.Archetype.TIP_OVER,
 			_Brain.Archetype.RUSH_SMOTHER,
 		]
-		var sh_max := 1.42 if arch == _Brain.Archetype.POWER_DIVE_HIGH else (1.32 if is_wide_ik else 0.98)
-		var pl_max := 1.25 if arch == _Brain.Archetype.POWER_DIVE_HIGH else (1.18 if is_wide_ik else 0.90)
+		var sh_max := 1.48 if (arch == _Brain.Archetype.TIP_OVER or arch == _Brain.Archetype.POWER_DIVE_HIGH) else (1.32 if is_wide_ik else 0.98)
+		var pl_max := 1.32 if (arch == _Brain.Archetype.TIP_OVER or arch == _Brain.Archetype.POWER_DIVE_HIGH) else (1.18 if is_wide_ik else 0.90)
 		var g_sh := clampf((sh_max - sh_d) / 0.36, 0.0, 1.0)
 		var g_pl := clampf((pl_max - pl_d) / 0.36, 0.0, 1.0)
 		var reach_gate := maxf(g_sh * 0.95, g_pl)
@@ -146,6 +148,8 @@ func solve(
 		"arm_weights": arm_weights,
 		"ik_zone": ik_zone,
 		"is_catch": is_catch,
+		"is_lob": bool(plan.get("is_lob", false)),
+		"is_tip_over": (arch == _Brain.Archetype.TIP_OVER),
 		"foot_active": foot_active,
 		"foot_side": foot_side,
 		"foot_weight": foot_weight,

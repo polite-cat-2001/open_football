@@ -97,34 +97,83 @@ static func check_and_resolve(
 	# --- Resolve physical bounce / catch / tip / power-through ---
 	var speed := ball_vel.length()
 	var is_catch_plan := bool(ik_out.get("is_catch", false))
+	var is_lob := bool(ik_out.get("is_lob", false))
+	var is_tip_over := bool(ik_out.get("is_tip_over", false))
 	var skill := clampf(gk_skill, 0.15, 1.0)
 	# Standing/cross catch plans already verified prep-time catchability in Brain; honor them cleanly
 	# so a committed catch animation never bounces off the chest/gloves. Full-stretch dives still parry rockets.
 	var max_catch_speed := (_Brain.get_max_catch_speed(skill, false, 0.55) + 3.0) if is_catch_plan else lerpf(14.5, 20.5, skill)
 
-	# Clean two-hand catch on catchable shots & crosses:
-	# When the keeper is executing a two-hand catch/claim/scoop (is_catch_plan), balls entering the
-	# palm cradle — even if they brush fingertips, torso, or the forward shin/boot right behind the
-	# scooping hands in catch_scoop — are cleanly gathered instead of booted away!
+	# Clean two-hand catch on catchable shots, crosses & lobs:
 	var palm_mid := (l_pl + r_pl) * 0.5
 	var d_mid := _seg_point_dist(prev_pos, cur_pos, palm_mid)
 	var clean_catch_hit := (hit_part == Part.HAND and (two_hands or is_catch_plan)) \
 		or (is_catch_plan and hit_part == Part.FINGERTIP and (two_hands or d_mid <= 0.34 or speed <= 19.0)) \
 		or (is_catch_plan and hit_part == Part.BODY and speed <= max_catch_speed) \
 		or (is_catch_plan and hit_part == Part.FOOT and d_mid <= 0.58 and speed <= max_catch_speed)
-	if clean_catch_hit and speed <= max_catch_speed:
+	if clean_catch_hit and speed <= max_catch_speed and not is_tip_over:
 		return {
 			"hit": true,
 			"caught": true,
 			"powered_through": false,
+			"lob_deflect_in": false,
 			"part": Part.HAND,
 			"part_name": "ЛОВЛЯ (в корпус)" if hit_part == Part.BODY else "ЛОВЛЯ (2 руки)",
 			"hit_pos": palm_mid if d_mid <= 0.35 else hit_pt,
 			"new_vel": Vector3.ZERO,
 		}
 
-	# Deflection vector: push away from goal (-Y) and outward toward nearest touchline!
+	# Dedicated lob / chip-shot deflection outcomes (NO power-through on soft chips!):
+	#   1. Clean palm close to goal or high overhead -> tip UP & OVER the crossbar for a corner!
+	#   2. Clean palm farther out in the box -> knock forward/wide back into play!
+	#   3. Fingertip graze while backpedaling under a dipping lob -> awkward touch that still drops INTO goal!
 	var side_sign := 1.0 if cur_pos.x >= 0.0 else -1.0
+	if is_lob and (hit_part == Part.HAND or hit_part == Part.FINGERTIP):
+		var near_goal := cur_pos.y > (_Brain.GOAL_LINE_Y - 3.8)
+		var grazing_back := (hit_part == Part.FINGERTIP) and near_goal and cur_pos.z < 2.28 and ball_vel.y > 2.0
+		if grazing_back:
+			# Stretched fingertips brush the dipping chip backward — still drops into the net!
+			var in_n_l := ball_vel.normalized() if speed > 0.1 else Vector3(0.0, 1.0, -0.3)
+			var graze_v := Vector3(in_n_l.x * 0.65 + side_sign * 0.18, maxf(0.45, in_n_l.y * 0.80), minf(0.18, in_n_l.z * 0.55 + 0.18)).normalized() * clampf(speed * 0.68, 4.5, 9.5)
+			return {
+				"hit": true,
+				"caught": false,
+				"powered_through": true,
+				"lob_deflect_in": true,
+				"part": Part.FINGERTIP,
+				"part_name": "ЧИРКНУЛ ПАЛЬЦАМИ",
+				"hit_pos": hit_pt,
+				"new_vel": graze_v,
+			}
+		elif near_goal or cur_pos.z >= 2.05:
+			# Athletic fingertip/palm tip UP and OVER the crossbar (2.44m) for a corner kick!
+			var tip_dir := Vector3(side_sign * 0.36, 0.58, 0.78).normalized()
+			var tip_spd := clampf(maxf(speed * 0.72, 7.8), 7.5, 11.8)
+			return {
+				"hit": true,
+				"caught": false,
+				"powered_through": true, # Let goal-line check confirm it cleared the crossbar for a corner!
+				"lob_deflect_in": false,
+				"part": hit_part,
+				"part_name": "ПЕРЕВОД НА УГЛОВОЙ",
+				"hit_pos": hit_pt,
+				"new_vel": tip_dir * tip_spd,
+			}
+		else:
+			# Mid-box upward swat safely away from goal
+			var swat_dir := Vector3(side_sign * 0.55, -0.72, 0.42).normalized()
+			return {
+				"hit": true,
+				"caught": false,
+				"powered_through": false,
+				"lob_deflect_in": false,
+				"part": hit_part,
+				"part_name": "ОТБИЛ В ПОЛЕ",
+				"hit_pos": hit_pt,
+				"new_vel": swat_dir * clampf(speed * 0.58, 5.5, 11.0),
+			}
+
+	# Deflection vector: push away from goal (-Y) and outward toward nearest touchline!
 	var new_vel := Vector3.ZERO
 	var powered_through := false
 	match hit_part:
@@ -133,7 +182,7 @@ static func check_and_resolve(
 			# Fierce strikes arriving at > ~22..24 m/s against a single outstretched palm can power through
 			# (deflecting off the glove into the net!); firm two-hand saves still parry cleanly away.
 			var hand_budget := lerpf(19.5, 25.5, skill) * (1.28 if two_hands else 0.94)
-			if speed > hand_budget and not two_hands and (absf(cur_pos.x) > 1.15 or cur_pos.z > 1.65):
+			if not is_lob and speed > hand_budget and not two_hands and (absf(cur_pos.x) > 1.15 or cur_pos.z > 1.65):
 				powered_through = true
 				var in_n_h := ball_vel.normalized() if speed > 0.1 else Vector3(0.0, 1.0, 0.0)
 				var nudge_h := Vector3(side_sign * 0.42, -0.14, 0.22 if cur_pos.z > 1.4 else 0.08).normalized()
@@ -146,7 +195,7 @@ static func check_and_resolve(
 			# bend slightly off the keeper's fingertips and STILL fly into the net instead of magically bouncing out!
 			var tip_budget := lerpf(14.5, 20.5, skill)
 			var in_n := ball_vel.normalized() if speed > 0.1 else Vector3(0.0, 1.0, 0.0)
-			if speed > tip_budget and (absf(cur_pos.x) > 1.35 or cur_pos.z > 1.50):
+			if not is_lob and speed > tip_budget and (absf(cur_pos.x) > 1.35 or cur_pos.z > 1.50):
 				powered_through = true
 				var graze := Vector3(side_sign * 0.34, -0.06, 0.22 if cur_pos.z > 1.55 else 0.06).normalized()
 				new_vel = (in_n * 0.85 + graze * 0.30).normalized() * (speed * 0.80)
