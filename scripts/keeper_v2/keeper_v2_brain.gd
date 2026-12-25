@@ -395,6 +395,12 @@ static func plan_save(
 		if bool(best_pt["valid"]):
 			cross = best_pt
 
+	# Check early if this is a slow floating Panenka / Chip Penalty so a standing keeper
+	# (stayed Center or guessed right) can run out diagonally to claim it in front of the goal line!
+	var v0_horiz_pen := Vector2(ball_vel.x, ball_vel.y).length()
+	var was_pen_chip := bool(cfg.get("was_penalty_chip", false))
+	var is_penalty_chip := is_penalty and on_target and (was_pen_chip or (float(cross["t"]) >= 0.72 and v0_horiz_pen <= 17.5))
+
 	var intercept_pos: Vector3 = cross["pos"]
 	var t_arrival: float = float(cross["t"])
 	var v_at_cross: Vector3 = cross["vel"]
@@ -439,22 +445,34 @@ static func plan_save(
 		#   - Right side + guessed HIGH vs shot LOW -> instant LOW dive to that side (no pause, never jumps
 		#     over a ground shot!), but shorter off-balance low lunge with no IK magnet -> misses -> GOAL!
 		if penalty_zone == PENALTY_GUESS_CENTER:
-			# Stay Center: only catch/parry if ball comes near center corridor! Otherwise stand & watch naturally!
-			if absf(local_lat) > 1.15 or not on_target:
+			# Stay Center:
+			# - On fast normal corner penalties (|x| > 1.15m): no time to react -> stand & watch cleanly!
+			# - On a slow floating Panenka/chip penalty (t >= 0.72s, v_h <= 17.5 m/s): the standing keeper
+			#   has >1 second to read the slow lob, scramble along the goal line, and dive/catch it!
+			var was_pen_chip_c := bool(cfg.get("was_penalty_chip", false))
+			var slow_pen_chip := on_target and (was_pen_chip_c or (t_arrival >= 0.72 and Vector2(ball_vel.x, ball_vel.y).length() <= 17.5))
+			if (absf(intercept_pos.x) > 1.15 and not slow_pen_chip) or not on_target:
 				return _make_stand_watch_plan(intercept_pos, t_arrival, "Центр — мяч мимо, стоит спокойно")
 			commit_target = intercept_pos
 			commit_lat = local_lat
 			commit_z = local_z
 			penalty_guessed_right = true
-			penalty_exact_band = true
-			reaction_s = 0.0
+			penalty_exact_band = (absf(intercept_pos.x) <= 1.15)
+			if absf(intercept_pos.x) > 1.15 and not was_pen_chip_c:
+				# Realistic human recognition beat (~180..250ms) before scrambling from Center after a corner Panenka!
+				reaction_s = 0.0 if reaction_scale <= 0.001 else clampf(lerpf(0.26, 0.18, gk_skill) * reaction_scale, 0.15, 0.30)
+			else:
+				reaction_s = 0.0
 		else:
 			var is_side_only := (penalty_zone == PENALTY_GUESS_LEFT or penalty_zone == PENALTY_GUESS_RIGHT)
 			var z_side := 1.0 if (penalty_zone == PENALTY_GUESS_LEFT or (not is_side_only and penalty_zone <= 2)) else -1.0
 			var z_band := 0 if is_side_only else (penalty_zone % 3) # 0=Low, 1=Mid, 2=High
-			var same_side := (local_lat * z_side > 0.30) and on_target
+			# Evaluate side against GOAL CENTER (intercept_pos.x), NOT post-approach local_lat (which shrinks to 0
+			# once the keeper shuffles onto a slow Panenka during APPROACH — otherwise replan flips same_side to FALSE!).
+			var was_pen_right := bool(cfg.get("was_penalty_guessed_right", false))
+			var same_side := was_pen_right or ((intercept_pos.x * z_side > 0.30) and on_target)
 			var shot_is_high := (local_z >= 1.18)
-			var height_matched := is_side_only \
+			var height_matched := was_pen_right or is_side_only \
 				or (z_band == 0 and not shot_is_high) \
 				or (z_band == 2 and shot_is_high) \
 				or (z_band == 1 and local_z >= 0.55 and local_z <= 1.65)
@@ -498,6 +516,24 @@ static func plan_save(
 		if not on_target:
 			return _make_stand_watch_plan(intercept_pos, t_arrival, "Мимо створа — провожает взглядом")
 
+	# On a slow floating Panenka/chip penalty when the keeper stayed on his feet (Center or guessed right),
+	# actively run out diagonally off the goal line to intercept & claim the ball cleanly IN FRONT of the line
+	# (just like coming out for a floated cross!) instead of waiting on the line and diving late!
+	var pen_chip_runout := false
+	if is_penalty_chip and (penalty_guessed_right or penalty_zone < 0) and not bool(cfg.get("skip_approach", false)):
+		var claim_pt := _find_penalty_chip_runout_intercept(keeper_pos, traj, reaction_s, gk_skill)
+		if bool(claim_pt.get("valid", false)):
+			pen_chip_runout = true
+			intercept_pos = claim_pt["pos"]
+			t_arrival = float(claim_pt["t"])
+			v_at_cross = claim_pt["vel"]
+			speed_at_cross = v_at_cross.length()
+			commit_target = intercept_pos
+			var d_rc := Vector2(intercept_pos.x - keeper_pos.x, intercept_pos.y - keeper_pos.y)
+			var lat_rc := d_rc.dot(left_dir_2d)
+			commit_lat = lat_rc
+			commit_z = clampf(intercept_pos.z, BALL_RADIUS, 3.1)
+
 	var abs_lat := absf(commit_lat)
 	var dive_sign := 1 if commit_lat >= 0.0 else -1
 	var t_avail := maxf(0.16, t_arrival - reaction_s)
@@ -525,17 +561,18 @@ static func plan_save(
 		# Wider low shots (>0.72m) MUST collapse/dive with hands instead of standing frozen in idle!
 		arch = Archetype.REFLEX_FOOT_BLOCK
 		clip_id = "idle"
-	elif abs_lat <= 0.82 or (abs_lat <= 1.08 and commit_z > 1.72):
-		if commit_z > 2.32 or (commit_z > 2.20 and speed_at_cross > 16.5):
+	elif abs_lat <= (0.68 if is_penalty_chip else 0.82) or pen_chip_runout or (abs_lat <= 1.15 and is_penalty_chip and penalty_zone == PENALTY_GUESS_CENTER and not bool(cfg.get("skip_approach", false))) or (not is_penalty_chip and abs_lat <= 1.08 and commit_z > 1.72):
+		if commit_z > (2.35 if is_penalty_chip else 2.32) or (not is_penalty_chip and commit_z > 2.20 and speed_at_cross > 16.5):
 			arch = Archetype.TIP_OVER
 			clip_id = "tip_over"
-		elif commit_z > 1.72:
+		elif commit_z > (1.88 if is_penalty_chip else 1.72):
+			# On a Panenka run-out / central chip, leap cleanly like a cross-claim ONLY when above standing reach (>1.88m)!
 			arch = Archetype.SET_CATCH_TOP
-			clip_id = "catch_top_jump"
-			want_catch = (abs_lat <= 0.82 and speed_at_cross <= max_catch_v * 0.96)
-		elif commit_z > 1.25:
-			# Head-height: catch ONLY when truly catchable; central rockets -> firm TWO-HAND parry; side -> parry_side!
-			if abs_lat <= 0.66 and speed_at_cross <= max_catch_v * 0.96 and t_avail >= 0.22:
+			clip_id = "catch_out_jump" if (pen_chip_runout or (is_penalty_chip and keeper_pos.y < GOAL_LINE_Y - 0.50)) else "catch_top_jump"
+			want_catch = (is_penalty_chip or (abs_lat <= 0.82 and speed_at_cross <= max_catch_v * 0.96))
+		elif commit_z > (1.30 if is_penalty_chip else 1.25):
+			# Head-height: calm standing two-hand catch for central Panenkas & catchable shots!
+			if is_penalty_chip or (abs_lat <= 0.66 and speed_at_cross <= max_catch_v * 0.96 and t_avail >= 0.22):
 				arch = Archetype.SET_CATCH_HEAD
 				clip_id = "catch_head"
 				want_catch = true
@@ -546,11 +583,9 @@ static func plan_save(
 					force_two_hands = true
 				else:
 					clip_id = "parry_side_l" if dive_sign > 0 else "parry_side_r"
-		elif commit_z > 0.58:
-			# Midriff/waist height: catch_middle ONLY when truly catchable;
-			# never use overhead parry_side (z=2.2m) at waist height!
-			# Within <=0.72m -> firm standing TWO-HAND parry/step; beyond 0.72m -> compact collapse_l/r!
-			if abs_lat <= 0.66 and speed_at_cross <= max_catch_v * 0.96 and t_avail >= 0.22:
+		elif commit_z > (0.62 if is_penalty_chip else 0.58):
+			# Midriff/chest height: calm standing two-hand catch for central Panenkas & catchable shots!
+			if is_penalty_chip or (abs_lat <= 0.66 and speed_at_cross <= max_catch_v * 0.96 and t_avail >= 0.22):
 				arch = Archetype.SET_CATCH_MID
 				clip_id = "catch_middle"
 				want_catch = true
@@ -562,9 +597,8 @@ static func plan_save(
 				arch = Archetype.COLLAPSE_SAVE
 				clip_id = "collapse_l" if dive_sign > 0 else "collapse_r"
 		else:
-			# Low ground shot: use catch_scoop ONLY for genuinely catchable rolling/soft low balls!
-			# Fast low rockets are blocked with a reflex foot-block or compact collapse save!
-			if abs_lat <= (0.78 if speed_at_cross <= 14.8 else 0.60) and speed_at_cross <= max_scoop_v * 0.96 and t_avail >= 0.24:
+			# Low ground shot: calm scoop catch for soft low Panenkas & rolling balls!
+			if is_penalty_chip or (abs_lat <= (0.78 if speed_at_cross <= 14.8 else 0.60) and speed_at_cross <= max_scoop_v * 0.96 and t_avail >= 0.24):
 				arch = Archetype.SET_CATCH_LOW
 				clip_id = "catch_scoop"
 				want_catch = true
@@ -582,18 +616,22 @@ static func plan_save(
 		# Close-to-mid collapse save: quick drop onto side meeting the ball with hands (never overshooting with chest!)
 		arch = Archetype.COLLAPSE_SAVE
 		clip_id = "collapse_l" if dive_sign > 0 else "collapse_r"
+		want_catch = is_penalty_chip and speed_at_cross <= 16.5
 	elif commit_z <= 0.65:
 		arch = Archetype.POWER_DIVE_LOW
 		clip_id = "dive_low_l" if dive_sign > 0 else "dive_low_r"
+		want_catch = is_penalty_chip and penalty_guessed_right and speed_at_cross <= 16.5
 	elif commit_z <= 1.52:
 		arch = Archetype.POWER_DIVE_MID
 		clip_id = "dive_mid_l" if dive_sign > 0 else "dive_mid_r"
+		want_catch = is_penalty_chip and penalty_guessed_right and speed_at_cross <= 16.5
 	else:
 		arch = Archetype.POWER_DIVE_HIGH
 		if use_gpf_high:
 			clip_id = "dive_high_gpf_l" if dive_sign > 0 else "dive_high_gpf_r"
 		else:
 			clip_id = "dive_high_mixamo_l" if dive_sign > 0 else "dive_high_mixamo_r"
+		want_catch = is_penalty_chip and penalty_guessed_right and speed_at_cross <= 15.5
 
 	# --- Compute physical ballistic dive trajectory (coupled 3D leg-push impulse + total flight range cap) ---
 	var penalty_same_side_high_miss := is_penalty and (penalty_zone == 2 or penalty_zone == 5) and (not penalty_guessed_right) and (local_lat * (1.0 if penalty_zone == 2 else -1.0) > 0.30) and on_target and (local_z < 1.18)
@@ -718,13 +756,23 @@ static func plan_save(
 			# Allow negative vz (driving DOWN toward turf) so keeper never hops OVER a low corner shot!
 			launch_vz = clampf(launch_vz, -0.85, 0.45)
 	else:
-		t_to_peak = 0.34 if arch == Archetype.SET_CATCH_LOW else 0.18
+		if arch == Archetype.SET_CATCH_LOW:
+			t_to_peak = 0.42 if is_penalty_chip else 0.34
+		elif arch == Archetype.SET_CATCH_HEAD:
+			t_to_peak = 0.32 if is_penalty_chip else 0.22
+		elif arch == Archetype.SET_CATCH_MID:
+			t_to_peak = 0.26 if is_penalty_chip else 0.18
+		else:
+			t_to_peak = 0.18
 
 	# Timing takeoff to peak amplitude:
 	# If the ball arrives later than (reaction_s + pushoff_dur + t_to_peak), DO NOT jump early and fall
 	# before the ball gets there! Use the surplus time (approach_dur) to run/step toward the intercept on foot,
 	# then launch right on cue so peak jump amplitude coincides with ball arrival!
-	var allow_approach := (not is_penalty) and (not bool(cfg.get("skip_approach", false)))
+	# On a slow Panenka / Chip Penalty when the keeper GUESSED RIGHT (or stayed Center), ALSO time
+	# takeoff to the late chip arrival (while wrong guesses still dive immediately at t=0!).
+	var allow_approach := ((not is_penalty) or (is_penalty_chip and (penalty_guessed_right or penalty_zone < 0))) \
+		and (not bool(cfg.get("skip_approach", false)))
 	var approach_dur := 0.0
 	if allow_approach:
 		var surplus := (t_arrival - reaction_s) - (pushoff_dur + t_to_peak)
@@ -809,6 +857,21 @@ static func plan_save(
 		clampf(intercept_pos.y, GOAL_LINE_Y - 14.5, GOAL_LINE_Y - 0.14),
 		0.0
 	)
+	if is_penalty and is_penalty_chip:
+		if pen_chip_runout:
+			# Run straight out diagonally to meet and claim the floating Panenka IN FRONT of the goal line!
+			approach_target = Vector3(
+				clampf(intercept_pos.x, -GOAL_HALF_W + 0.35, GOAL_HALF_W - 0.35),
+				clampf(intercept_pos.y, GOAL_LINE_Y - 3.2, GOAL_LINE_Y - 0.25),
+				0.0
+			)
+		else:
+			# Far-post chip out of run-out reach: still drive briskly diagonally toward the ball before diving!
+			approach_target = Vector3(
+				clampf(intercept_pos.x * 0.72, -GOAL_HALF_W + 0.45, GOAL_HALF_W - 0.45),
+				clampf(GOAL_LINE_Y - 0.65, GOAL_LINE_Y - 1.2, GOAL_LINE_Y - 0.20),
+				0.0
+			)
 
 	return {
 		"valid": true,
@@ -835,6 +898,7 @@ static func plan_save(
 		"dive_g_up": dive_g_up,
 		"dive_g_down": dive_g_down,
 		"is_penalty": is_penalty,
+		"is_penalty_chip": is_penalty_chip,
 		"penalty_zone": penalty_zone,
 		"ball_speed": speed_at_cross,
 		"penalty_guessed_right": penalty_guessed_right,
@@ -1053,6 +1117,49 @@ static func _evaluate_cross_claim(keeper_pos: Vector3, traj: Array[Dictionary], 
 			"reason": "Навес: выход %.1fм z=%.2fм t=%.2fс" % [horiz_dist, p.z, t],
 		}
 	return {"valid": false}
+
+
+static func _find_penalty_chip_runout_intercept(
+	keeper_pos: Vector3,
+	traj: Array[Dictionary],
+	reaction_s: float,
+	gk_skill: float
+) -> Dictionary:
+	# Find the best point IN FRONT of the goal line where the keeper can briskly run out
+	# diagonally (like a cross-claim!) and catch a slow floating Panenka cleanly with both hands!
+	var run_spd := lerpf(3.45, 4.35, gk_skill)
+	var best: Dictionary = {"valid": false}
+	var best_score := -999.0
+	for pt in traj:
+		var p: Vector3 = pt["pos"]
+		var t: float = float(pt["t"])
+		var v: Vector3 = pt["vel"]
+		if p.y > GOAL_LINE_Y - 0.18:
+			break
+		if p.y < GOAL_LINE_Y - 3.20:
+			continue
+		if p.z < 0.30 or p.z > 2.38:
+			continue
+		if absf(p.x) > GOAL_HALF_W + 0.15:
+			continue
+		var prep_t := 0.30 if p.z > 1.88 else (0.28 if p.z > 1.30 else 0.24)
+		var avail_run_t := t - reaction_s - prep_t
+		if avail_run_t < 0.05:
+			continue
+		var d2 := Vector2(p.x - keeper_pos.x, p.y - keeper_pos.y).length()
+		var req_run_t := maxf(0.0, d2 - 0.22) / run_spd
+		if req_run_t > avail_run_t:
+			continue
+		# Strongly prefer catching comfortably standing (0.75..1.85m) and cleanly 0.6..1.8m in front of goal line!
+		var margin_s := avail_run_t - req_run_t
+		var off_line := GOAL_LINE_Y - p.y
+		var height_bonus := 1.4 if (p.z >= 0.65 and p.z <= 1.85) else (0.55 if p.z <= 2.25 else 0.15)
+		var line_bonus := clampf(off_line / 1.4, 0.0, 1.0) * 0.90
+		var score := height_bonus + line_bonus + minf(margin_s, 0.35) * 1.2 - maxf(0.0, off_line - 2.1) * 0.6
+		if score > best_score:
+			best_score = score
+			best = {"valid": true, "pos": p, "vel": v, "t": t}
+	return best
 
 
 static func _find_best_open_play_intercept(

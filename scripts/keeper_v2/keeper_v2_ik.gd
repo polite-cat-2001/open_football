@@ -124,12 +124,27 @@ func solve(
 			fk = fl["fk"]
 
 	# 3. Leg / Foot Save IK (standing ReflexFootBlock OR mid-air trailing-leg kick-save!)
+	# Unlike Arm IK (which never cheats on wrong penalty guesses), trailing-leg Foot Save IK always
+	# tracks the REAL ball crossing — strictly gated by anatomical boot reach (<=0.76m) inside
+	# solve_live_foot_save(), so a keeper diving away can still catch a central low penalty with a trailing boot!
 	if enable_foot_ik and is_saving and not ball_held:
-		var try_foot := (arch == _Brain.Archetype.REFLEX_FOOT_BLOCK) or (arm_weight < 0.28 and target_ball.z <= 1.25)
+		var foot_target: Vector3 = plan.get("intercept_pos", ball_pos)
+		var foot_t_to_impact := t_to_impact
+		if ball_vel.y > 1.5:
+			var dt_f := (motor.pos.y - ball_pos.y) / ball_vel.y
+			if dt_f >= -0.04 and dt_f <= 0.30:
+				var dt_fc := clampf(dt_f, 0.0, 0.28)
+				var live_f := ball_pos + ball_vel * dt_fc
+				if ball_pos.z > _Brain.BALL_RADIUS + 0.02 or ball_vel.z > 0.05:
+					live_f.z -= 0.5 * _Brain.GRAVITY * dt_fc * dt_fc
+				live_f.z = maxf(_Brain.BALL_RADIUS, live_f.z)
+				foot_target = live_f
+				foot_t_to_impact = dt_f
+		var try_foot := (arch == _Brain.Archetype.REFLEX_FOOT_BLOCK) or ((wrong_pen_guess or arm_weight < 0.28) and foot_target.z <= 1.25)
 		if try_foot:
-			var synth_frame := 50.0 - t_to_impact * 100.0
+			var synth_frame := 50.0 - foot_t_to_impact * 100.0
 			arm_ik.enabled = true
-			var leg_res := arm_ik.solve_live_foot_save(pose, synth_frame, 50, target_ball)
+			var leg_res := arm_ik.solve_live_foot_save(pose, synth_frame, 50, foot_target)
 			if bool(leg_res.get("active", false)):
 				pose = leg_res["pose"]
 				fk = KeeperArmIk.compute_fk(pose)
