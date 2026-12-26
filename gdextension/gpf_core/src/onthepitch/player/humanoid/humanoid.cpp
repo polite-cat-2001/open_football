@@ -705,6 +705,10 @@ void Humanoid::Process() {
         }
 
         if (currentAnim->originatingCommand.touchInfo.shotType == e_ShotType_Curl) {
+          if (match->IsSoloArenaMode()) {
+            const int touchedSpv = atoi(currentAnim->anim->GetVariable("specialvar2").c_str());
+            lastArenaCurlWasMixamo = (touchedSpv == 5);
+          }
           // Apply the live kick-frame assisted direction & curl sign so late stick/key adjustments
           // steer curled finesse shots cleanly into the aimed corner, while keeping the spin sign
           // physically consistent with the kicking foot's inside-of-foot animation (right foot ->
@@ -1861,6 +1865,12 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
                              command.touchInfo.shotType == e_ShotType_Chip &&
                              !command.useSpecialVar2;
 
+  const bool arenaCurlAnim = match->IsSoloArenaMode() &&
+                             !arenaSetPieceKickAnim &&
+                             command.desiredFunctionType == e_FunctionType_Shot &&
+                             command.touchInfo.shotType == e_ShotType_Curl &&
+                             !command.useSpecialVar2;
+
   DataSet dataSet;
   DataSet chipFallbackDataSet;
   if (arenaSetPieceKickAnim) {
@@ -1989,6 +1999,45 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
     } else if (!isArenaPenaltyChip) {
       query.properties.Set("specialvar2", 0);
       anims->CrudeSelection(chipFallbackDataSet, query);
+    }
+  } else if (arenaCurlAnim) {
+    // Arena 1v1 open-play curl ("щёчка с закруткой"): alternate cleanly between our
+    // Mixamo wide-arm inside-foot clips (specialvar2=5) and native GPF curl shots
+    // (specialvar2=0), keeping the other pool as fallback so every shot stays snappy!
+    const float predBallZ = currentMentalImage->GetBallPrediction(220).coords[2];
+    DataSet mixamoCurlSet;
+    if (predBallZ <= 0.35f) {
+      const e_Foot curlFoot = wantCurlFoot ? desiredCurlFoot : query.strongFoot;
+      auto curlQuery = query;
+      curlQuery.incomingBodyDirection_ForceLinearity = false;
+      curlQuery.byFoot = false;
+      curlQuery.heedForcedFoot = true;
+      curlQuery.strongFoot = curlFoot;
+      curlQuery.incomingVelocity_Strict = true;
+      curlQuery.properties.Set("specialvar2", 5);
+      anims->CrudeSelection(mixamoCurlSet, curlQuery);
+
+      if (mixamoCurlSet.empty()) {
+        curlQuery.incomingVelocity_Strict = false;
+        anims->CrudeSelection(mixamoCurlSet, curlQuery);
+      }
+    }
+
+    DataSet nativeCurlSet;
+    auto nativeQuery = query;
+    nativeQuery.properties.Set("specialvar2", 0);
+    anims->CrudeSelection(nativeCurlSet, nativeQuery);
+    if (nativeCurlSet.empty()) {
+      nativeQuery.incomingBodyDirection_ForceLinearity = false;
+      anims->CrudeSelection(nativeCurlSet, nativeQuery);
+    }
+
+    if (!lastArenaCurlWasMixamo && !mixamoCurlSet.empty()) {
+      dataSet = mixamoCurlSet;
+    } else if (!nativeCurlSet.empty()) {
+      dataSet = nativeCurlSet;
+    } else {
+      dataSet = mixamoCurlSet;
     }
   } else {
     anims->CrudeSelection(dataSet, query);
@@ -2766,13 +2815,20 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
   const Match::PenaltyDiveDebugConfig &penDbg = match->GetPenaltyDiveDebug();
   const bool usePenaltyBestFit =
       (functionType == e_FunctionType_Deflect) && touchInfo.useSyntheticBallTarget && penDbg.bestFitClip;
+  const bool useArenaCurlBestFit =
+      match->IsSoloArenaMode() &&
+      functionType == e_FunctionType_Shot &&
+      touchInfo.shotType == e_ShotType_Curl &&
+      !sortedDataSet.empty() &&
+      atoi(anims->GetAnim(*sortedDataSet.begin())->GetVariable("specialvar2").c_str()) == 5;
+  const bool useBestFit = usePenaltyBestFit || useArenaCurlBestFit;
   float bestPenaltyScore = 1e9f;
   std::vector<Vector3> bestPositions;
   radian bestRotationSmuggle = 0;
   radian bestPredictedAngle = 0;
   Vector3 bestAdaptedOutgoingMovement;
 
-  while (iter != sortedDataSet.end() && (found == false || usePenaltyBestFit)) {
+  while (iter != sortedDataSet.end() && (found == false || useBestFit)) {
 
     Animation *anim = anims->GetAnim(*iter);
     if (touchInfo.useSyntheticBallTarget) {
@@ -3011,14 +3067,19 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
             }
           }
         }
-        // Arena 1v1: grant natural stride-adjustment reach (+0.55m) for Mixamo chip (specialvar2=1/2)
-        // and set-piece run-up kick (specialvar2=3, usable on Shot/Pass/Cross) clips.
+        // Arena 1v1: grant natural stride-adjustment reach for Mixamo chip (specialvar2=1/2),
+        // set-piece run-up kick (specialvar2=3/4), and open-play curl (specialvar2=5) clips.
         if ((functionType == e_FunctionType_Shot ||
              functionType == e_FunctionType_ShortPass ||
              functionType == e_FunctionType_LongPass ||
              functionType == e_FunctionType_HighPass) &&
-            match->IsSoloArenaMode() && atof(anim->GetVariable("specialvar2").c_str()) > 0.5) {
-          radiusCheatOffset += 0.55f;
+            match->IsSoloArenaMode()) {
+          const int spv = atoi(anim->GetVariable("specialvar2").c_str());
+          if (spv == 5) {
+            radiusCheatOffset += 0.36f;
+          } else if (spv > 0) {
+            radiusCheatOffset += 0.55f;
+          }
         }
 
         if ((functionType == e_FunctionType_Trap || functionType == e_FunctionType_BallControl) && preferPassAndShot == true) {
@@ -3082,6 +3143,17 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
             } else {
               bestPenaltyScore = score;
             }
+          } else if (useArenaCurlBestFit) {
+            // Pick the Mixamo curl stride length (short vs long) & speed clip whose natural foot
+            // placement lands closest to the live dribbling ball with minimal foot skating.
+            const float smuggleLen = actionSmuggleVec2D.GetLength();
+            const float velDiff = fabs(anim->GetIncomingVelocity() - spatialState.floatVelocity);
+            float score = smuggleLen + velDiff * 0.08f + (float)animTouchFrame * 0.004f;
+            if (score >= bestPenaltyScore) {
+              accept = false;
+            } else {
+              bestPenaltyScore = score;
+            }
           }
 
           if (accept) {
@@ -3092,7 +3164,7 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
             bestTouchMovementAbs = touchMovement.GetRotated2D(spatialState.angle);
             animTouchFrame_ret = animTouchFrame;
             radiusOffset_ret = 1000.0f;//radiusOffset; todo? is this still in use?
-            if (usePenaltyBestFit) {
+            if (useBestFit) {
               bestPositions = positions_ret;
               bestRotationSmuggle = rotationSmuggle_ret_tmp;
               bestPredictedAngle = predictedAngle;
@@ -3108,7 +3180,7 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
   }
 
   if (found) {
-    if (usePenaltyBestFit) {
+    if (useBestFit) {
       positions_ret = bestPositions;
       rotationSmuggle_ret_tmp = bestRotationSmuggle;
       predictedAngle = bestPredictedAngle;

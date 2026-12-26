@@ -68,10 +68,11 @@ const ARENA_CORNER_SPOTS := [
 ]
 
 const CAM_PRESETS := [
-	{"name": "Бьющий",     "pivot": Vector3(0.0, 1.25, 0.4),  "yaw": 0.0,   "pitch": 0.16, "dist": 13.8},
-	{"name": "Спереди",    "pivot": Vector3(0.0, 1.15, 0.2),  "yaw": 0.0,   "pitch": 0.12, "dist": 7.4},
-	{"name": "Сбоку",      "pivot": Vector3(0.0, 1.10, 0.1),  "yaw": 1.52,  "pitch": 0.08, "dist": 8.4},
-	{"name": "За воротами","pivot": Vector3(0.0, 1.25, -0.4), "yaw": 3.14,  "pitch": 0.20, "dist": 6.4},
+	{"name": "Бьющий",     "pivot": Vector3(0.0, 1.25, 0.4),  "yaw": 0.0,   "pitch": 0.16, "dist": 13.8, "fov": 44.0},
+	{"name": "Спереди",    "pivot": Vector3(0.0, 1.15, 0.2),  "yaw": 0.0,   "pitch": 0.12, "dist": 7.4,  "fov": 44.0},
+	{"name": "Сбоку",      "pivot": Vector3(0.0, 1.10, 0.1),  "yaw": 1.52,  "pitch": 0.08, "dist": 8.4,  "fov": 44.0},
+	{"name": "За воротами","pivot": Vector3(0.0, 1.25, -0.4), "yaw": 3.14,  "pitch": 0.20, "dist": 6.4,  "fov": 44.0},
+	{"name": "Трансляция", "pivot": Vector3(0.0, 0.90, -9.5), "yaw": -1.57, "pitch": 0.48, "dist": 32.0, "fov": 36.0},
 ]
 
 # Keeper v2 core modules
@@ -143,11 +144,15 @@ var arena_auto_rush: bool = true
 var arena_rush_dist: float = 11.5
 var arena_auto_reset: bool = true
 var arena_reset_timer: float = 0.0
-var arena_cam_mode: int = 0 # 0 = FIFA Arena behind player, 1 = Match Broadcast (exact main game!), 2 = Fixed (1-4)
+var arena_cam_mode: int = 0 # 0 = FIFA Arena behind player (3rd person), 1 = TV Broadcast (side-top), 2 = Fixed (1-4)
 var arena_cam_follow: bool = true
 var arena_cam_dist: float = 8.8
 var arena_cam_yaw_offset: float = 0.0
 var arena_cam_pitch: float = 0.24
+var arena_broadcast_dist: float = 36.0
+var _cam_preset_idx: int = 0
+var _btn_cam_toggle: Button = null
+var _btn_arena_cam_toggle: Button = null
 var arena_force_rush_override: bool = false
 var _ball_roll_rot: Quaternion = Quaternion.IDENTITY
 var ball_pos: Vector3 = Vector3(0.0, -10.45, BALL_RADIUS)
@@ -770,11 +775,15 @@ static func _solve_lob_shot_velocity(origin: Vector3, target: Vector3, apex_z: f
 func _unhandled_input(event: InputEvent) -> void:
 	if not initialized:
 		return
-	if event is InputEventJoypadButton and mode_tab == 3 and _arena_runtime != null:
+	if event is InputEventJoypadButton:
 		var jb := event as InputEventJoypadButton
-		if jb.pressed and jb.button_index == JOY_BUTTON_BACK:
-			reset_arena_run(Vector3(0.0, -21.5, 0.0))
-		return
+		if jb.pressed and jb.button_index == JOY_BUTTON_LEFT_STICK:
+			toggle_camera_view()
+			return
+		if mode_tab == 3 and _arena_runtime != null:
+			if jb.pressed and jb.button_index == JOY_BUTTON_BACK:
+				reset_arena_run(Vector3(0.0, -21.5, 0.0))
+			return
 	if event is InputEventJoypadMotion and mode_tab == 3 and _arena_runtime != null:
 		var jm := event as InputEventJoypadMotion
 		if jm.axis == JOY_AXIS_LEFT_X or jm.axis == JOY_AXIS_LEFT_Y:
@@ -793,6 +802,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			if mode_tab == 3 and arena_cam_mode == 0:
 				arena_cam_dist = clampf(arena_cam_dist * 0.88, 4.5, 28.0)
+			elif mode_tab == 3 and arena_cam_mode == 1:
+				arena_broadcast_dist = clampf(arena_broadcast_dist * 0.90, 20.0, 52.0)
 			else:
 				_cam_dist = clampf(_cam_dist * 0.86, 3.0, 65.0)
 				_update_camera()
@@ -800,6 +811,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			if mode_tab == 3 and arena_cam_mode == 0:
 				arena_cam_dist = clampf(arena_cam_dist * 1.14, 4.5, 28.0)
+			elif mode_tab == 3 and arena_cam_mode == 1:
+				arena_broadcast_dist = clampf(arena_broadcast_dist * 1.11, 20.0, 52.0)
 			else:
 				_cam_dist = clampf(_cam_dist * 1.16, 3.0, 65.0)
 				_update_camera()
@@ -880,12 +893,19 @@ func _unhandled_input(event: InputEvent) -> void:
 				arena_cam_follow = false
 				if _chk_arena_cam != null: _chk_arena_cam.button_pressed = false
 				_apply_cam_preset(3)
+			KEY_TAB:
+				toggle_camera_view()
+				get_viewport().set_input_as_handled()
 			KEY_5:
 				if mode_tab == 3:
 					_set_arena_cam_mode(0)
+				else:
+					_apply_cam_preset(0)
 			KEY_6:
 				if mode_tab == 3:
 					_set_arena_cam_mode(1)
+				else:
+					_apply_cam_preset(4)
 
 
 func _try_click_shoot_in_goal(screen_pos: Vector2) -> void:
@@ -1079,6 +1099,11 @@ func _ensure_arena_runtime() -> bool:
 			"res://assets/lab_anims/mixamo/chip_side_idle.anim",
 			"res://assets/lab_anims/mixamo/setpiece_penalty_kick.anim",
 			"res://assets/lab_anims/mixamo/setpiece_power_kick.anim",
+			"res://assets/lab_anims/mixamo/curl_walk_short.anim",
+			"res://assets/lab_anims/mixamo/curl_walk_long.anim",
+			"res://assets/lab_anims/mixamo/curl_sprint_short.anim",
+			"res://assets/lab_anims/mixamo/curl_sprint_long.anim",
+			"res://assets/lab_anims/mixamo/curl_idle.anim",
 		]:
 			if FileAccess.file_exists(extra_rel):
 				_arena_runtime.load_arena_extra_anim(ProjectSettings.globalize_path(extra_rel))
@@ -1186,11 +1211,30 @@ func _set_arena_cam_mode(mode: int) -> void:
 	arena_cam_mode = clampi(mode, 0, 2)
 	arena_cam_follow = (arena_cam_mode != 2)
 	arena_cam_yaw_offset = 0.0
+	_arena_cam_look_ready = false
 	if _chk_arena_cam != null:
 		_chk_arena_cam.button_pressed = (arena_cam_mode == 0)
 	if arena_cam_mode != 2:
 		_update_arena_camera(0.016, true)
+	_update_cam_toggle_labels()
 	_sync_arena_all_inputs()
+
+
+func toggle_camera_view() -> void:
+	if mode_tab == 3:
+		_set_arena_cam_mode(1 if arena_cam_mode != 1 else 0)
+	else:
+		_apply_cam_preset(4 if _cam_preset_idx != 4 else 0)
+		_update_cam_toggle_labels()
+
+
+func _update_cam_toggle_labels() -> void:
+	var is_broadcast := (arena_cam_mode == 1) if mode_tab == 3 else (_cam_preset_idx == 4)
+	var label_txt := "Камера: Трансляция [Tab / L3]" if is_broadcast else "Камера: От 3-го лица [Tab / L3]"
+	if _btn_cam_toggle != null:
+		_btn_cam_toggle.text = label_txt
+	if _btn_arena_cam_toggle != null:
+		_btn_arena_cam_toggle.text = "Вид: Трансляция → 3-е лицо (Tab)" if is_broadcast else "Вид: 3-е лицо → Трансляция (Tab)"
 
 
 func _route_arena_key_to_cpp(keycode: int, pressed: bool) -> bool:
@@ -1289,10 +1333,7 @@ func _sync_arena_all_inputs() -> void:
 			_arena_runtime.set_button(0, screen_v.y > 0.16)
 			_arena_runtime.set_button(2, screen_v.y < -0.16)
 	elif screen_v.length_squared() > 0.01:
-		if arena_cam_mode == 1:
-			# Match Broadcast camera (side-on): 1:1 native match axes (+X = right toward goal, +Y = up across pitch)
-			dir_match = screen_v.normalized()
-		elif _camera != null:
+		if _camera != null:
 			var cam_b := _camera.global_transform.basis
 			var fwd_w := Vector3(-cam_b.z.x, 0.0, -cam_b.z.z)
 			fwd_w = fwd_w.normalized() if fwd_w.length_squared() > 1e-4 else Vector3(0.0, 0.0, 1.0)
@@ -1945,9 +1986,9 @@ func _update_arena_camera(delta: float, snap: bool = false, alpha: float = 1.0) 
 			_arena_cam_look_w = _arena_cam_look_w.lerp(w_look_c, 1.0 - exp(-14.0 * dt_cd))
 		_camera.look_at(_arena_cam_look_w, Vector3.UP)
 		return
-	var use_cpp_sp_cam := (_arena_set_piece_kind in [3, 4, 6]) and (int(_arena_last_snap.get("presentation_type", 0)) in [3, 4, 6] or _arena_sp_cam_hold > 0.0)
-	if (arena_cam_mode == 1 or use_cpp_sp_cam) and not _arena_last_snap.is_empty():
-		# Exact 1:1 Broadcast Match Camera from the main game (sub-tick interpolated for zero jitter!)
+	var use_cpp_sp_cam := (arena_cam_mode == 0) and (_arena_set_piece_kind in [3, 4, 6]) and (int(_arena_last_snap.get("presentation_type", 0)) in [3, 4, 6] or _arena_sp_cam_hold > 0.0)
+	if use_cpp_sp_cam and not _arena_last_snap.is_empty():
+		# Dedicated C++ behind-taker camera for Penalty / Free Kick / Corner when in 3rd-person mode
 		var raw_pos_m: Vector3 = _arena_last_snap.get("camera_pos", Vector3.ZERO)
 		var raw_rot_m: Quaternion = _arena_last_snap.get("camera_rot", Quaternion.IDENTITY)
 		if not snap and not _prev_arena_snap.is_empty():
@@ -1962,6 +2003,37 @@ func _update_arena_camera(delta: float, snap: bool = false, alpha: float = 1.0) 
 		var w_basis := RAW_TO_WORLD * Basis(lab_rot)
 		_camera.global_transform = Transform3D(w_basis, w_pos)
 		_camera.fov = clampf(float(_arena_last_snap.get("camera_fov", 45.0)), 18.0, 85.0)
+		return
+	if arena_cam_mode == 1:
+		# TV Broadcast Camera (Tele-Broadcast side-top view: player attacks LEFT -> RIGHT toward goal)
+		_camera.fov = 40.0
+		var render_att_b := arena_att_pos
+		if not snap and _prev_arena_att_pos.distance_squared_to(arena_att_pos) < 2.25:
+			render_att_b = _prev_arena_att_pos.lerp(arena_att_pos, alpha)
+		var render_ball_b := ball_pos
+		if not snap and _prev_ball_pos.distance_squared_to(ball_pos) < 4.0:
+			render_ball_b = _prev_ball_pos.lerp(ball_pos, alpha)
+		var goal_pull := lerpf(0.28, 0.40, clampf(inverse_lerp(-32.0, -8.0, render_ball_b.y), 0.0, 1.0))
+		var raw_focus := render_ball_b * 0.62 + render_att_b * 0.38
+		raw_focus = raw_focus.lerp(Vector3(0.0, GOAL_LINE_Y - 2.5, 0.90), goal_pull)
+		raw_focus.x = clampf(raw_focus.x, -16.0, 16.0)
+		raw_focus.y = clampf(raw_focus.y, -46.0, -4.5)
+		raw_focus.z = clampf(render_ball_b.z * 0.32 + 0.75, 0.75, 2.4)
+		var b_dist := arena_broadcast_dist
+		var cam_x := maxf(raw_focus.x + b_dist * 0.88, 24.0)
+		var cam_z := b_dist * 0.48
+		var cam_y := clampf(raw_focus.y - 2.4, -50.0, -6.5)
+		var w_pos_b := RAW_TO_WORLD * Vector3(cam_x, cam_y, cam_z)
+		var w_look_b := RAW_TO_WORLD * raw_focus
+		if snap or not _arena_cam_look_ready:
+			_camera.global_position = w_pos_b
+			_arena_cam_look_w = w_look_b
+			_arena_cam_look_ready = true
+		else:
+			var dt_b := clampf(delta, 0.0, 0.05)
+			_camera.global_position = _camera.global_position.lerp(w_pos_b, 1.0 - exp(-6.5 * dt_b))
+			_arena_cam_look_w = _arena_cam_look_w.lerp(w_look_b, 1.0 - exp(-10.5 * dt_b))
+		_camera.look_at(_arena_cam_look_w, Vector3.UP)
 		return
 	_camera.fov = 44.0
 	var render_att := arena_att_pos
@@ -2103,12 +2175,16 @@ func _render_frame(alpha: float = 1.0) -> void:
 
 
 func _apply_cam_preset(idx: int) -> void:
-	var p: Dictionary = CAM_PRESETS[clampi(idx, 0, CAM_PRESETS.size() - 1)]
+	_cam_preset_idx = clampi(idx, 0, CAM_PRESETS.size() - 1)
+	var p: Dictionary = CAM_PRESETS[_cam_preset_idx]
 	_cam_pivot = p["pivot"]
 	_cam_yaw = float(p["yaw"])
 	_cam_pitch = float(p["pitch"])
 	_cam_dist = float(p["dist"])
+	if _camera != null:
+		_camera.fov = float(p.get("fov", 44.0))
 	_update_camera()
+	_update_cam_toggle_labels()
 
 
 func _update_camera() -> void:
@@ -2570,6 +2646,16 @@ func _build_ui() -> void:
 	_lbl_banner.add_theme_color_override("font_color", Color(0.98, 0.90, 0.35))
 	top.add_child(_lbl_banner)
 
+	# Quick top-center camera toggle button (3rd person <-> TV Broadcast)
+	_btn_cam_toggle = _btn("Камера: От 3-го лица [Tab / L3]", toggle_camera_view)
+	_btn_cam_toggle.anchor_left = 0.5
+	_btn_cam_toggle.anchor_right = 0.5
+	_btn_cam_toggle.offset_left = -145
+	_btn_cam_toggle.offset_right = 145
+	_btn_cam_toggle.offset_top = 48
+	_btn_cam_toggle.offset_bottom = 78
+	_ui_layer.add_child(_btn_cam_toggle)
+
 	# Floating open-play shot charge bar anchored under the real C++ player's feet
 	_charge_bar_bg = ColorRect.new()
 	_charge_bar_bg.size = Vector2(92.0, 14.0)
@@ -2764,7 +2850,7 @@ func _build_ui() -> void:
 		+ "• Q + D (L1 + удар) — ПАРАШЮТИК (чип)!\n"
 		+ "• C + D (L2/R2 + удар) — КРУЧЁНЫЙ удар!\n"
 		+ "• A (B/○) — навес | S (A/×) — пас | V — выход ГК | R — сброс\n"
-		+ "• P — ПЕНАЛЬТИ | F — ШТРАФНОЙ (4 точки) | K — УГЛОВОЙ | L — Правша/Левша"
+		+ "• P — ПЕНАЛЬТИ | F — ШТРАФНОЙ | K — УГЛОВОЙ | L — Нога | Tab/L3 — Камера"
 	)
 	a_help.add_theme_font_size_override("font_size", 11)
 	a_help.add_theme_color_override("font_color", Color(0.84, 0.90, 0.96))
@@ -2798,9 +2884,11 @@ func _build_ui() -> void:
 	t3.add_child(r_a_sp2)
 
 	var r_a_cams := HBoxContainer.new()
-	r_a_cams.add_child(_btn("5: Камера Арены (за спиной)", func() -> void: _set_arena_cam_mode(0)))
-	r_a_cams.add_child(_btn("6: Камера матча (сбоку)", func() -> void: _set_arena_cam_mode(1)))
+	r_a_cams.add_child(_btn("5: От 3-го лица", func() -> void: _set_arena_cam_mode(0)))
+	r_a_cams.add_child(_btn("6: Трансляция", func() -> void: _set_arena_cam_mode(1)))
 	t3.add_child(r_a_cams)
+	_btn_arena_cam_toggle = _btn("Вид: 3-е лицо → Трансляция (Tab)", toggle_camera_view)
+	t3.add_child(_btn_arena_cam_toggle)
 
 	t3.add_child(_chk("Авто-выход вратаря 1 на 1 при сближении", arena_auto_rush, func(on: bool) -> void: arena_auto_rush = on))
 	_lbl_rush_dist = Label.new()
@@ -2848,7 +2936,7 @@ func _build_ui() -> void:
 	v.add_child(row_sp)
 
 	var row_cam := HBoxContainer.new()
-	for i in CAM_PRESETS.size():
+	for i in 4:
 		var ci: int = i
 		row_cam.add_child(_btn("%d:%s" % [ci + 1, CAM_PRESETS[ci]["name"]], func() -> void:
 			arena_cam_mode = 2
@@ -2856,13 +2944,17 @@ func _build_ui() -> void:
 			if _chk_arena_cam != null: _chk_arena_cam.button_pressed = false
 			_apply_cam_preset(ci)
 		))
-	row_cam.add_child(_btn("5:Арена", func() -> void:
+	row_cam.add_child(_btn("5:3-е лицо", func() -> void:
 		if mode_tab == 3:
 			_set_arena_cam_mode(0)
+		else:
+			_apply_cam_preset(0)
 	))
-	row_cam.add_child(_btn("6:Матч", func() -> void:
+	row_cam.add_child(_btn("6:Трансл.", func() -> void:
 		if mode_tab == 3:
 			_set_arena_cam_mode(1)
+		else:
+			_apply_cam_preset(4)
 	))
 	v.add_child(row_cam)
 
