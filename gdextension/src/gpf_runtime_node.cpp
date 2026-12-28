@@ -354,12 +354,16 @@ void GpfRuntimeNode::_bind_methods() {
                          &GpfRuntimeNode::set_solo_dribble_mode, DEFVAL(-1));
     ClassDB::bind_method(D_METHOD("set_solo_arena_mode", "enabled", "player_id"),
                          &GpfRuntimeNode::set_solo_arena_mode, DEFVAL(-1));
+    ClassDB::bind_method(D_METHOD("set_solo_arena_duel_mode", "enabled", "human_player_id", "ai_player_id"),
+                         &GpfRuntimeNode::set_solo_arena_duel_mode, DEFVAL(-1), DEFVAL(-1));
     ClassDB::bind_method(D_METHOD("set_solo_arena_hold_player", "hold"),
                          &GpfRuntimeNode::set_solo_arena_hold_player);
     ClassDB::bind_method(D_METHOD("load_arena_extra_anim", "abs_path"),
                          &GpfRuntimeNode::load_arena_extra_anim);
     ClassDB::bind_method(D_METHOD("debug_reset_solo_dribble", "player_pos", "ball_offset"),
                          &GpfRuntimeNode::debug_reset_solo_dribble);
+    ClassDB::bind_method(D_METHOD("debug_reset_arena_duel", "human_pos", "ai_pos", "ball_offset"),
+                         &GpfRuntimeNode::debug_reset_arena_duel);
     ClassDB::bind_method(D_METHOD("debug_start_arena_set_piece", "set_piece_type", "ball_pos"),
                          &GpfRuntimeNode::debug_start_arena_set_piece);
     ClassDB::bind_method(D_METHOD("debug_set_player_left_footed", "left_footed"),
@@ -1459,6 +1463,7 @@ bool GpfRuntimeNode::start_match_prepare() {
     solo_dribble_mode = false;
     solo_arena_mode = false;
     solo_dribble_player_id = -1;
+    solo_arena_opponent_id = -1;
     sim_time_scale = 1.0;
     replay_active = false;
     replay_moment_pending = false;
@@ -1661,6 +1666,7 @@ void GpfRuntimeNode::stop_match() {
     solo_dribble_mode = false;
     solo_arena_mode = false;
     solo_dribble_player_id = -1;
+    solo_arena_opponent_id = -1;
     sim_time_scale = 1.0;
     replay_active = false;
     replay_moment_pending = false;
@@ -1748,16 +1754,19 @@ void GpfRuntimeNode::step_one_tick() {
             (match->GetSetPieceType() == e_SetPiece_Penalty ||
              match->GetSetPieceType() == e_SetPiece_FreeKick ||
              match->GetSetPieceType() == e_SetPiece_Corner);
+        const bool duel_mode = solo_arena_mode && solo_arena_opponent_id >= 0;
         // Keep the ball gently inside the pitch so throw-ins/corners never interrupt practice.
         // In solo_arena_mode, allow shots all the way into the +X goal (X = 55.0..57.4) and allow
         // the corner spot (Y = +-36.0) during an active Arena corner set piece.
+        // In defender duel mode, allow the ball to cross real touchlines (+-36.0) so the lab detects out-of-bounds.
         blunted::Vector3 bpos = match->GetBall()->Predict(0);
         blunted::Vector3 bmom = match->GetBall()->GetMovement();
         bool bounced = false;
         const float max_x = solo_arena_mode ? 57.35f : 50.5f;
-        const float max_y = (allow_arena_sp && match->GetSetPieceType() == e_SetPiece_Corner) ? 36.2f : 32.5f;
+        const float min_x = duel_mode ? -55.0f : -50.5f;
+        const float max_y = duel_mode ? 40.0f : ((allow_arena_sp && match->GetSetPieceType() == e_SetPiece_Corner) ? 36.2f : 32.5f);
         if (bpos.coords[0] > max_x) { bpos.coords[0] = max_x; bmom.coords[0] = -std::abs(bmom.coords[0]) * (solo_arena_mode ? 0.18f : 0.45f); bounced = true; }
-        else if (bpos.coords[0] < -50.5f) { bpos.coords[0] = -50.5f; bmom.coords[0] = std::abs(bmom.coords[0]) * 0.45f; bounced = true; }
+        else if (bpos.coords[0] < min_x) { bpos.coords[0] = min_x; bmom.coords[0] = std::abs(bmom.coords[0]) * 0.45f; bounced = true; }
         if (bpos.coords[1] > max_y) { bpos.coords[1] = max_y; bmom.coords[1] = -std::abs(bmom.coords[1]) * 0.45f; bounced = true; }
         else if (bpos.coords[1] < -max_y) { bpos.coords[1] = -max_y; bmom.coords[1] = std::abs(bmom.coords[1]) * 0.45f; bounced = true; }
         if (bounced) {
@@ -2670,6 +2679,7 @@ void GpfRuntimeNode::set_solo_dribble_mode(bool enabled, int player_id) {
     solo_dribble_mode = enabled;
     solo_arena_mode = false;
     solo_dribble_player_id = player_id;
+    solo_arena_opponent_id = -1;
     if (!runtime_ready || !match) {
         return;
     }
@@ -2681,6 +2691,7 @@ void GpfRuntimeNode::set_solo_arena_mode(bool enabled, int player_id) {
     solo_dribble_mode = enabled;
     solo_arena_mode = enabled;
     solo_dribble_player_id = player_id;
+    solo_arena_opponent_id = -1;
     if (enabled && using_godot_audio) {
         drain_audio_commands();
         for (auto &kv : audio_voices) {
@@ -2696,8 +2707,38 @@ void GpfRuntimeNode::set_solo_arena_mode(bool enabled, int player_id) {
     if (!runtime_ready || !match) {
         return;
     }
+    apply_controller_setup();
+    match->UpdateControllerSetup();
     match->SetSoloArenaMode(enabled);
+    match->SetSoloArenaOpponentId(-1);
     match->DebugParkAllExceptHuman(enabled, player_id);
+}
+
+void GpfRuntimeNode::set_solo_arena_duel_mode(bool enabled, int human_player_id, int ai_player_id) {
+    solo_dribble_mode = enabled;
+    solo_arena_mode = enabled;
+    solo_dribble_player_id = human_player_id;
+    solo_arena_opponent_id = enabled ? ai_player_id : -1;
+    if (enabled && using_godot_audio) {
+        drain_audio_commands();
+        for (auto &kv : audio_voices) {
+            if (!kv.second.loop) {
+                continue;
+            }
+            if (AudioStreamPlayer *player = Object::cast_to<AudioStreamPlayer>(ObjectDB::get_instance(kv.second.player_id))) {
+                player->stop();
+                player->set_volume_linear(0.0f);
+            }
+        }
+    }
+    if (!runtime_ready || !match) {
+        return;
+    }
+    apply_controller_setup();
+    match->UpdateControllerSetup();
+    match->SetSoloArenaMode(enabled);
+    match->SetSoloArenaOpponentId(solo_arena_opponent_id);
+    match->DebugParkAllExceptHuman(enabled, human_player_id);
 }
 
 void GpfRuntimeNode::set_solo_arena_hold_player(bool hold) {
@@ -2725,6 +2766,22 @@ void GpfRuntimeNode::debug_reset_solo_dribble(const Vector3 &player_pos, const V
     match->DebugResetSoloDribble(
         pid,
         blunted::Vector3((float)player_pos.x, (float)player_pos.y, (float)player_pos.z),
+        blunted::Vector3((float)ball_offset.x, (float)ball_offset.y, (float)ball_offset.z));
+}
+
+void GpfRuntimeNode::debug_reset_arena_duel(const Vector3 &human_pos, const Vector3 &ai_pos, const Vector3 &ball_offset) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    int hpid = solo_dribble_player_id;
+    if (hpid < 0) {
+        hpid = get_human_player_id();
+    }
+    match->DebugResetArenaDuel(
+        hpid,
+        blunted::Vector3((float)human_pos.x, (float)human_pos.y, (float)human_pos.z),
+        solo_arena_opponent_id,
+        blunted::Vector3((float)ai_pos.x, (float)ai_pos.y, (float)ai_pos.z),
         blunted::Vector3((float)ball_offset.x, (float)ball_offset.y, (float)ball_offset.z));
 }
 
@@ -2863,6 +2920,7 @@ Dictionary GpfRuntimeNode::get_dribble_debug_info() const {
         out["player_speed_mps"] = (double)p->GetMovement().GetLength();
         out["player_enum_vel"] = (int)p->GetEnumVelocity();
         out["has_possession"] = p->HasPossession();
+        out["has_best_possession"] = p->HasBestPossession();
         const Anim *ca = p->GetCurrentAnim();
         out["anim"] = (ca && ca->anim) ? String(ca->anim->GetName().c_str()) : String("");
         out["function"] = (int)p->GetCurrentFunctionType();
@@ -2871,11 +2929,61 @@ Dictionary GpfRuntimeNode::get_dribble_debug_info() const {
         out["smuggle_m"] = ca ? (double)ca->actionSmuggle.GetLength() : 0.0;
         out["smuggle_offset_m"] = ca ? (double)ca->actionSmuggleOffset.GetLength() : 0.0;
     }
+    if (solo_arena_opponent_id >= 0) {
+        Player *opp = nullptr;
+        for (int t = 0; t < 2 && !opp; ++t) {
+            std::vector<Player *> players;
+            match->GetActiveTeamPlayers(t, players);
+            for (size_t i = 0; i < players.size(); ++i) {
+                if (players[i]->GetID() == solo_arena_opponent_id) {
+                    opp = players[i];
+                    break;
+                }
+            }
+        }
+        if (opp) {
+            out["opp_id"] = opp->GetID();
+            out["opp_pos"] = to_godot(opp->GetPosition());
+            out["opp_vel"] = to_godot(opp->GetMovement());
+            out["opp_speed_mps"] = (double)opp->GetMovement().GetLength();
+            out["opp_has_possession"] = opp->HasPossession();
+            out["opp_has_best_possession"] = opp->HasBestPossession();
+            const Anim *oca = opp->GetCurrentAnim();
+            out["opp_anim"] = (oca && oca->anim) ? String(oca->anim->GetName().c_str()) : String("");
+            out["opp_function"] = (int)opp->GetCurrentFunctionType();
+            out["opp_frame"] = opp->GetFrameNum();
+        }
+    }
+    Player *desig = match->GetDesignatedPossessionPlayer();
+    out["designated_player_id"] = desig ? desig->GetID() : -1;
     out["ball_pos_sim"] = to_godot(match->GetBall()->Predict(0));
     out["ball_vel"] = to_godot(match->GetBall()->GetMovement());
     out["ball_speed_mps"] = (double)match->GetBall()->GetMovement().GetLength();
     const blunted::Quaternion rq = match->GetBall()->GetRotation_ms();
     out["ball_spin_z"] = 2.0 * std::atan2((double)rq.elements[2], (double)rq.elements[3]) * 1000.0;
+    PackedInt32Array wall_ids;
+    blunted::Vector3 wall_center(0.0f, 0.0f, 0.0f);
+    bool wall_active = false;
+    for (int t = 0; t < 2; ++t) {
+        Team *team = match->GetTeam(t);
+        if (!team || !team->GetController()) {
+            continue;
+        }
+        const std::vector<Player *> &wall = team->GetController()->GetFreeKickWallPlayers();
+        if (!wall.empty()) {
+            wall_center = team->GetController()->GetFreeKickWallCenter();
+            wall_active = team->GetController()->IsFreeKickWallActive();
+            for (size_t i = 0; i < wall.size(); ++i) {
+                if (wall[i]) {
+                    wall_ids.append(wall[i]->GetID());
+                }
+            }
+        }
+    }
+    out["wall_player_ids"] = wall_ids;
+    out["wall_center"] = to_godot(wall_center);
+    out["wall_active"] = wall_active;
+    out["last_body_collision_ms"] = (int)match->GetLastBodyBallCollisionTime_ms();
     out["tick"] = get_tick();
     out["sim_time_scale"] = sim_time_scale;
     return out;

@@ -40,6 +40,9 @@ const GRASS_SKID_FRICTION := 11.5  # m/s^2 realistic diving grass deceleration (
 const REST_PELVIS_Z := 0.96
 const SHUFFLE_MAX_SPEED := 2.90    # m/s exact natural speed of gk_sidestep.anim (1:1 foot grip!)
 const JOG_MAX_SPEED := 4.85        # m/s responsive directional jog / run repositioning
+const DISTRIBUTE_SAFE_LINE_MARGIN := 0.95 # m in front of GOAL_LINE_Y so arm windup never crosses goal line
+const DISTRIBUTE_MAX_YAW := 1.396         # ±80 deg: forbid throwing backward into own goal
+const DISTRIBUTE_STEP_OUT_SPEED := 2.45   # m/s calm forward steps off goal line before throwing
 
 var clips: _Clips
 
@@ -82,6 +85,8 @@ var distribute_target: Vector3 = Vector3.ZERO
 var distribute_released: bool = false
 var distribute_just_released: bool = false
 var _distribute_prev_root_xy: Vector2 = Vector2.ZERO
+var _distribute_step_out: bool = false
+var _distribute_clip_id: String = "throw_roll"
 
 # Tunables exposed to lab UI
 var grass_friction: float = GRASS_SKID_FRICTION
@@ -122,6 +127,8 @@ func reset_at(start_pos: Vector3, start_yaw: float = 0.0) -> void:
 	distribute_released = false
 	distribute_just_released = false
 	_distribute_prev_root_xy = Vector2.ZERO
+	_distribute_step_out = false
+	_distribute_clip_id = "throw_roll"
 	_prev_pose = clips.sample_pose_local("idle", 0.0)
 	_last_pose_local = _Clips.clone_pose(_prev_pose)
 	_last_pose_world = _build_world_pose(_prev_pose)
@@ -133,6 +140,7 @@ func can_commit_now() -> bool:
 
 func commit_plan(new_plan: Dictionary) -> void:
 	_hold_ball_after_recover = false
+	_distribute_step_out = false
 	urgent_recover = false
 	plan = new_plan
 	time_since_plan = 0.0
@@ -179,8 +187,12 @@ func is_action_active() -> bool:
 	return state in [State.REACT_WAIT, State.APPROACH, State.PUSH_OFF, State.AIRBORNE, State.LANDING_SKID, State.RECOVER, State.DISTRIBUTE]
 
 
+func is_distribute_windup() -> bool:
+	return state == State.DISTRIBUTE and not _distribute_step_out
+
+
 func start_distribute(target_pos: Vector3, use_overhand: bool = false) -> void:
-	distribute_target = target_pos
+	distribute_target = _sanitize_distribute_target(target_pos)
 	distribute_released = false
 	distribute_just_released = false
 	_hold_ball_after_recover = false
@@ -188,10 +200,36 @@ func start_distribute(target_pos: Vector3, use_overhand: bool = false) -> void:
 	vel = Vector3.ZERO
 	state = State.DISTRIBUTE
 	state_time = 0.0
-	var look := Vector2(target_pos.x - pos.x, target_pos.y - pos.y)
+	_distribute_clip_id = "throw_overhand" if (use_overhand and clips.entries.has("throw_overhand")) else "throw_roll"
+	var safe_y := _Brain.GOAL_LINE_Y - DISTRIBUTE_SAFE_LINE_MARGIN
+	if pos.y > safe_y:
+		# Step forward off the goal line holding the ball in front of the chest before arm windup.
+		_distribute_step_out = true
+		_transition_clip("run_fwd", 0.0, 0.14)
+	else:
+		_begin_distribute_throw()
+
+
+func _sanitize_distribute_target(target_pos: Vector3) -> Vector3:
+	var dx := target_pos.x - pos.x
+	var dy := target_pos.y - pos.y
+	var dist := maxf(8.0, Vector2(dx, dy).length())
+	if absf(dx) < 0.25 and dy >= -0.35:
+		return Vector3(pos.x, pos.y - dist, 0.0)
+	var raw_yaw := atan2(dx, -dy) if (dx * dx + dy * dy) > 0.04 else 0.0
+	if dy > -0.35 or absf(raw_yaw) > DISTRIBUTE_MAX_YAW:
+		var clamped_yaw := clampf(raw_yaw, -DISTRIBUTE_MAX_YAW, DISTRIBUTE_MAX_YAW)
+		return Vector3(pos.x + sin(clamped_yaw) * dist, pos.y - cos(clamped_yaw) * dist, 0.0)
+	return Vector3(target_pos.x, target_pos.y, 0.0)
+
+
+func _begin_distribute_throw() -> void:
+	_distribute_step_out = false
+	distribute_target = _sanitize_distribute_target(distribute_target)
+	var look := Vector2(distribute_target.x - pos.x, distribute_target.y - pos.y)
 	if look.length_squared() > 0.04:
-		yaw = atan2(look.x, -look.y)
-	var cid := "throw_overhand" if (use_overhand and clips.entries.has("throw_overhand")) else "throw_roll"
+		yaw = clampf(atan2(look.x, -look.y), -DISTRIBUTE_MAX_YAW, DISTRIBUTE_MAX_YAW)
+	var cid := _distribute_clip_id
 	if not clips.entries.has(cid):
 		cid = "idle_ball"
 	var r0 := clips.sample_authored_root(cid, 0.0)
@@ -266,9 +304,8 @@ func step(dt: float, stance_target: Dictionary, ball_pos: Vector3, ball_vel: Vec
 		State.HOLDING_BALL:
 			vel = Vector3.ZERO
 			active_frame += dt * 100.0
-			var look := Vector2(ball_pos.x - pos.x, ball_pos.y - pos.y)
-			if look.length_squared() > 0.04:
-				yaw = lerp_angle(yaw, clampf(atan2(look.x, -look.y), -1.15, 1.15), clampf(dt * 5.0, 0.0, 1.0))
+			# Square chest gently toward the pitch (away from own goal line) while holding the ball.
+			yaw = lerp_angle(yaw, clampf(yaw, -0.45, 0.45), clampf(dt * 4.5, 0.0, 1.0))
 		State.DISTRIBUTE:
 			_step_distribute(dt)
 
@@ -282,6 +319,14 @@ func step(dt: float, stance_target: Dictionary, ball_pos: Vector3, ball_vel: Vec
 
 	# Sample & cross-fade local pose
 	var cur_local := clips.sample_pose_local(active_clip_id, active_frame)
+
+	# During pre-distribute step-out off the goal line, drive legs with run_fwd while keeping
+	# torso & both hands cradling the ball in idle_ball pose!
+	if state == State.DISTRIBUTE and _distribute_step_out:
+		var hold_ref := clips.sample_pose_local("idle_ball", state_time * 100.0)
+		for ub in ["middle", "neck", "left_shoulder", "right_shoulder", "left_elbow", "right_elbow"]:
+			if cur_local.has(ub) and hold_ref.has(ub):
+				cur_local[ub]["rot"] = hold_ref[ub]["rot"]
 
 	# Smooth coordinated upper-body blend during lateral strafe (keeps shoulders & elbows
 	# aligned with spine tilt without sharp world-space counter-twist twitching)
@@ -695,10 +740,14 @@ func _step_recover(dt: float, ball_pos: Vector3) -> void:
 	var rec_speed := 1.38 if urgent_recover else 1.0
 	active_frame = minf(end_f, active_frame + dt * 100.0 * rec_speed)
 
-	# Smoothly turn back toward the ball as keeper finishes rising
-	var look := Vector2(ball_pos.x - pos.x, ball_pos.y - pos.y)
-	if look.length_squared() > 0.04 and active_frame > end_f * 0.65:
-		yaw = lerp_angle(yaw, clampf(atan2(look.x, -look.y), -1.15, 1.15), clampf(dt * 4.5, 0.0, 1.0))
+	# Smoothly turn back toward the pitch (when holding ball) or live ball as keeper finishes rising
+	if _hold_ball_after_recover:
+		if active_frame > end_f * 0.55:
+			yaw = lerp_angle(yaw, clampf(yaw, -0.45, 0.45), clampf(dt * 5.0, 0.0, 1.0))
+	else:
+		var look := Vector2(ball_pos.x - pos.x, ball_pos.y - pos.y)
+		if look.length_squared() > 0.04 and active_frame > end_f * 0.65:
+			yaw = lerp_angle(yaw, clampf(atan2(look.x, -look.y), -1.15, 1.15), clampf(dt * 4.5, 0.0, 1.0))
 
 	if active_frame >= end_f - 0.5:
 		plan = {}
@@ -716,13 +765,32 @@ func _step_recover(dt: float, ball_pos: Vector3) -> void:
 
 func _step_distribute(dt: float) -> void:
 	distribute_just_released = false
+	if _distribute_step_out:
+		var safe_y := _Brain.GOAL_LINE_Y - DISTRIBUTE_SAFE_LINE_MARGIN
+		var look_s := Vector2(distribute_target.x - pos.x, distribute_target.y - pos.y)
+		var step_yaw := clampf(atan2(look_s.x, -look_s.y), -0.42, 0.42) if look_s.length_squared() > 0.04 else 0.0
+		yaw = lerp_angle(yaw, step_yaw, clampf(dt * 10.0, 0.0, 1.0))
+		var step_dir := Vector3(sin(yaw), -cos(yaw), 0.0)
+		if step_dir.y > -0.75:
+			step_dir = Vector3(step_dir.x * 0.4, -1.0, 0.0).normalized()
+		vel = vel.lerp(step_dir * DISTRIBUTE_STEP_OUT_SPEED, clampf(dt * 14.0, 0.0, 1.0))
+		pos.x += vel.x * dt
+		pos.y += vel.y * dt
+		var nat_spd := float(clips.get_entry(active_clip_id).get("natural_speed", 3.95))
+		var spd_ratio := clampf(Vector2(vel.x, vel.y).length() / maxf(0.8, nat_spd), 0.55, 1.35)
+		active_frame += dt * 100.0 * spd_ratio
+		if pos.y <= safe_y:
+			_begin_distribute_throw()
+		return
+
 	var rec := clips.get_entry(active_clip_id)
 	var touch_f := float(rec.get("touch", 74))
 	var end_f := float(maxi(1, int(rec.get("frame_count", 136)) - 1))
 
 	var look := Vector2(distribute_target.x - pos.x, distribute_target.y - pos.y)
 	if not distribute_released and look.length_squared() > 0.04:
-		yaw = lerp_angle(yaw, atan2(look.x, -look.y), clampf(dt * 8.0, 0.0, 1.0))
+		var target_yaw := clampf(atan2(look.x, -look.y), -DISTRIBUTE_MAX_YAW, DISTRIBUTE_MAX_YAW)
+		yaw = lerp_angle(yaw, target_yaw, clampf(dt * 8.0, 0.0, 1.0))
 
 	active_frame = minf(end_f, active_frame + dt * 100.0 * 1.10)
 	# Apply clip's authentic forward step root displacement (rotated by keeper yaw) so feet grip turf!

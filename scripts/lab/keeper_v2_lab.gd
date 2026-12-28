@@ -97,6 +97,9 @@ var _open_play_ball_origin: Vector3 = Vector3(5.5, -14.5, BALL_RADIUS)
 # Arena 1v1 (REAL C++ GpfRuntimeNode footballer vs Keeper v2!)
 var _arena_runtime: Node = null
 var _arena_human_id: int = -1
+var _arena_striker_id: int = -1
+var _arena_defender_id: int = -1
+var arena_defender_mode: bool = false
 var _arena_input_slots: Dictionary = {}
 var _arena_held_dirs := {0: false, 1: false, 2: false, 3: false}
 var _arena_kb_actions: Dictionary = {} # fn (4..15) -> bool
@@ -105,7 +108,20 @@ var _arena_last_snap: Dictionary = {}
 var _prev_arena_snap: Dictionary = {}
 var _arena_cpp_pose: Dictionary = {}
 var _prev_arena_cpp_pose: Dictionary = {}
+var _arena_opp_pose: Dictionary = {}
+var _prev_arena_opp_pose: Dictionary = {}
 var _prev_arena_att_pos: Vector3 = Vector3(0.0, -21.5, 0.0)
+var arena_def_pos: Vector3 = Vector3(0.0, -21.0, 0.0)
+var _prev_arena_def_pos: Vector3 = Vector3(0.0, -21.0, 0.0)
+var arena_def_vel: Vector3 = Vector3.ZERO
+var _arena_opp_anim: String = ""
+var _arena_opp_func: int = 0
+var _def_hold_timer: float = 0.0
+var defender_hold_target: float = 2.5
+var _def_last_touch_player_id: int = -1
+var _def_round_outcome: String = ""
+var _def_reset_delay: float = 1.5
+var _def_spawn_preset: String = "center"
 var _prev_ball_pos: Vector3 = Vector3(0.0, -10.45, BALL_RADIUS)
 var _prev_ball_rot: Quaternion = Quaternion.IDENTITY
 var _prev_keeper_pose: Dictionary = {}
@@ -128,8 +144,13 @@ var _arena_last_screen_v := Vector2.ZERO
 var _arena_chip_demo: Dictionary = {} # {active, mode, t, slowed, kicked, prev_cam}
 var _arena_set_piece_kind: int = 0 # 0 = open play, 6 = Penalty (P), 3 = Free Kick (F), 4 = Corner (K)
 var _arena_fk_spot_idx: int = 0
+var _arena_fk_last_match_pos: Vector3 = Vector3(35.0, 0.0, 0.0)
 var _arena_corner_spot_idx: int = 0
 var _arena_sp_cam_hold: float = 0.0
+var _arena_wall_ids: PackedInt32Array = PackedInt32Array()
+var _arena_wall_poses: Array[Dictionary] = []
+var _prev_arena_wall_poses: Array[Dictionary] = []
+var _arena_last_body_collision_ms: int = 0
 var arena_pen_gk_mode: int = -1 # -1 = AI guess, -3 = Always guess right, -2 = Auto reaction
 var arena_player_left_footed: bool = false
 var _arena_reticle: MeshInstance3D = null
@@ -153,6 +174,10 @@ var arena_broadcast_dist: float = 36.0
 var _cam_preset_idx: int = 0
 var _btn_cam_toggle: Button = null
 var _btn_arena_cam_toggle: Button = null
+var _btn_defender_toggle: Button = null
+var _lbl_arena_help: Label = null
+var _row_striker_starts: HBoxContainer = null
+var _row_defender_starts: HBoxContainer = null
 var arena_force_rush_override: bool = false
 var _ball_roll_rot: Quaternion = Quaternion.IDENTITY
 var ball_pos: Vector3 = Vector3(0.0, -10.45, BALL_RADIUS)
@@ -160,6 +185,7 @@ var ball_vel: Vector3 = Vector3.ZERO
 var ball_spin_z: float = 0.0
 var ball_in_flight: bool = false
 var ball_held: bool = false
+var _held_goal_scored: bool = false
 var shot_resolved: bool = false
 var shot_outcome_text: String = "Готов (кликни в ворота для удара)"
 var shot_counter: int = 0
@@ -201,6 +227,11 @@ var _attacker_root: Node3D
 var _attacker_skeleton: Skeleton3D
 var _att_bone_indices: Dictionary = {}
 var _attacker_ring: MeshInstance3D
+var _defender_root: Node3D
+var _defender_skeleton: Skeleton3D
+var _def_bone_indices: Dictionary = {}
+var _defender_ring: MeshInstance3D
+var _wall_rigs: Array[Dictionary] = []
 var _ball_node: Node3D
 var _static_net_nodes: Array[MeshInstance3D] = []
 var _dyn_goal_net: MeshInstance3D = null
@@ -264,6 +295,8 @@ func _ready() -> void:
 	_build_pitch_and_goal()
 	_build_keeper_rig()
 	_build_attacker_rig()
+	_build_defender_rig()
+	_build_wall_rigs()
 	_build_ball_and_debug()
 	_build_ui()
 
@@ -399,6 +432,8 @@ func step_sim(dt: float) -> void:
 
 	# 1. Step ball kinematics & check goal / woodwork / out-of-bounds
 	var prev_ball := ball_pos
+	if not ball_held:
+		_held_goal_scored = false
 	if ball_held:
 		if not _last_ik_out.is_empty():
 			var fk_h: Dictionary = _last_ik_out["fk"]
@@ -407,6 +442,11 @@ func step_sim(dt: float) -> void:
 			ball_pos = (lp + rp) * 0.5
 			ball_pos.z = maxf(BALL_RADIUS, ball_pos.z)
 		ball_vel = Vector3.ZERO
+		# Realistic Law 10 check: if catching momentum carries the held ball across the goal line, it is a goal!
+		if not _held_goal_scored and ball_pos.y >= GOAL_LINE_Y and absf(ball_pos.x) <= GOAL_HALF_W and ball_pos.z <= GOAL_HEIGHT:
+			_held_goal_scored = true
+			shot_resolved = true
+			_record_outcome("ГОЛ (вратарь занёс мяч в ворота!)")
 	elif ball_in_flight:
 		var bs := _Brain.step_ball(ball_pos, ball_vel, dt, ball_spin_z)
 		ball_pos = bs["pos"]
@@ -782,7 +822,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if mode_tab == 3 and _arena_runtime != null:
 			if jb.pressed and jb.button_index == JOY_BUTTON_BACK:
-				reset_arena_run(Vector3(0.0, -21.5, 0.0))
+				if arena_defender_mode:
+					reset_defender_duel(_def_spawn_preset)
+				else:
+					reset_arena_run(Vector3(0.0, -21.5, 0.0))
 			return
 	if event is InputEventJoypadMotion and mode_tab == 3 and _arena_runtime != null:
 		var jm := event as InputEventJoypadMotion
@@ -855,9 +898,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				step_sim(SIM_DT)
 			KEY_R:
 				if mode_tab == 3:
-					reset_arena_run(Vector3(0.0, -21.5, 0.0))
+					if arena_defender_mode:
+						reset_defender_duel(_def_spawn_preset)
+					else:
+						reset_arena_run(Vector3(0.0, -21.5, 0.0))
 				else:
 					_repeat_last_shot()
+			KEY_G:
+				toggle_defender_mode()
+				get_viewport().set_input_as_handled()
 			KEY_P:
 				if mode_tab == 3:
 					start_arena_penalty()
@@ -963,6 +1012,12 @@ func _reset_for_mode() -> void:
 		_attacker_root.visible = (mode_tab == 3)
 	if _attacker_ring != null:
 		_attacker_ring.visible = (mode_tab == 3)
+	if _defender_root != null:
+		_defender_root.visible = (mode_tab == 3 and arena_defender_mode)
+	if _defender_ring != null:
+		_defender_ring.visible = (mode_tab == 3 and arena_defender_mode)
+	if mode_tab != 3:
+		_hide_wall_rigs()
 	if mode_tab == 0:
 		ball_pos = Vector3(0.0, -10.45, BALL_RADIUS)
 		motor.reset_at(Vector3(0.0, GOAL_LINE_Y - 0.14, 0.0), 0.0)
@@ -976,6 +1031,8 @@ func _reset_for_mode() -> void:
 		var st := _Brain.compute_stance_target(ball_pos, false)
 		motor.reset_at(st["pos"], float(st["yaw"]))
 		shot_outcome_text = "Навесы: выбери тип навеса слева"
+	elif arena_defender_mode:
+		reset_defender_duel(_def_spawn_preset)
 	else:
 		reset_arena_run(Vector3(0.0, -21.5, 0.0))
 
@@ -984,6 +1041,13 @@ func _select_mode_tab(idx: int) -> void:
 	var target_tab := clampi(idx, 0, 3)
 	var changed := (target_tab != mode_tab) or (not initialized)
 	mode_tab = target_tab
+	if mode_tab != 3 and arena_defender_mode:
+		arena_defender_mode = false
+		if _arena_runtime != null and is_instance_valid(_arena_runtime) and _arena_striker_id >= 0:
+			var applied := InputSetup.apply_to_runtime(_arena_runtime, [InputSetup.default_entry()])
+			_arena_input_slots = applied.get("slots", {})
+			_arena_human_id = _arena_striker_id
+			_arena_runtime.set_solo_arena_mode(true, _arena_striker_id)
 	for i in _tab_containers.size():
 		_tab_containers[i].visible = (i == mode_tab)
 	for i in _tab_buttons.size():
@@ -992,6 +1056,13 @@ func _select_mode_tab(idx: int) -> void:
 		_attacker_root.visible = (mode_tab == 3)
 	if _attacker_ring != null:
 		_attacker_ring.visible = (mode_tab == 3)
+	if _defender_root != null:
+		_defender_root.visible = (mode_tab == 3 and arena_defender_mode)
+	if _defender_ring != null:
+		_defender_ring.visible = (mode_tab == 3 and arena_defender_mode)
+	_update_defender_mode_ui()
+	if mode_tab != 3:
+		_hide_wall_rigs()
 	if mode_tab != 0:
 		_auto_series = false
 		if _chk_auto != null: _chk_auto.button_pressed = false
@@ -1070,18 +1141,28 @@ func _ensure_arena_runtime() -> bool:
 		return false
 
 	var all_ids: Array = _arena_runtime.get_player_ids()
-	_arena_human_id = int(_arena_runtime.get_human_player_id())
-	var valid_human := false
+	_arena_striker_id = int(_arena_runtime.get_human_player_id())
+	var valid_striker := false
 	for entry in all_ids:
-		if int(entry.get("id", -1)) == _arena_human_id and String(entry.get("role", "")) != "goalkeeper":
-			valid_human = true
+		if int(entry.get("id", -1)) == _arena_striker_id and int(entry.get("team", -1)) == 0 and String(entry.get("role", "")) != "goalkeeper":
+			valid_striker = true
 			break
-	if not valid_human:
+	if not valid_striker:
+		_arena_striker_id = -1
 		for entry in all_ids:
 			if int(entry.get("team", -1)) == 0 and String(entry.get("role", "")) != "goalkeeper":
-				_arena_human_id = int(entry.get("id", -1))
+				_arena_striker_id = int(entry.get("id", -1))
 				break
-	if _arena_human_id < 0:
+	_arena_defender_id = -1
+	for entry in all_ids:
+		if int(entry.get("team", -1)) == 1 and String(entry.get("role", "")) != "goalkeeper":
+			var r_str := String(entry.get("role", "")).to_lower()
+			if _arena_defender_id < 0 or r_str.find("cb") >= 0 or r_str.find("def") >= 0:
+				_arena_defender_id = int(entry.get("id", -1))
+				if r_str.find("cb") >= 0 or r_str.find("def") >= 0:
+					break
+	_arena_human_id = _arena_defender_id if (arena_defender_mode and _arena_defender_id >= 0) else _arena_striker_id
+	if _arena_striker_id < 0:
 		push_error("KeeperV2Lab: no outfield player found in C++ match")
 		return false
 
@@ -1235,6 +1316,181 @@ func _update_cam_toggle_labels() -> void:
 		_btn_cam_toggle.text = label_txt
 	if _btn_arena_cam_toggle != null:
 		_btn_arena_cam_toggle.text = "Вид: Трансляция → 3-е лицо (Tab)" if is_broadcast else "Вид: 3-е лицо → Трансляция (Tab)"
+
+
+func toggle_defender_mode() -> void:
+	set_arena_defender_mode(not arena_defender_mode)
+
+
+func set_arena_defender_mode(enabled: bool) -> void:
+	if enabled:
+		arena_defender_mode = true
+		if mode_tab != 3:
+			_select_mode_tab(3)
+			return
+		if not _ensure_arena_runtime():
+			arena_defender_mode = false
+			_update_defender_mode_ui()
+			return
+		if _arena_defender_id < 0 or _arena_striker_id < 0:
+			push_error("KeeperV2Lab: missing defender/striker player IDs")
+			arena_defender_mode = false
+			_update_defender_mode_ui()
+			return
+		var away_entry := {"side": "away", "kind": "keyboard", "device": InputSetup.KEYBOARD_DEVICE, "name": InputSetup.KEYBOARD_NAME}
+		var applied := InputSetup.apply_to_runtime(_arena_runtime, [away_entry])
+		_arena_input_slots = applied.get("slots", {})
+		_arena_human_id = _arena_defender_id
+		if _arena_runtime.has_method("set_solo_arena_duel_mode"):
+			_arena_runtime.set_solo_arena_duel_mode(true, _arena_defender_id, _arena_striker_id)
+		_update_defender_mode_ui()
+		reset_defender_duel(_def_spawn_preset)
+	else:
+		arena_defender_mode = false
+		if _arena_runtime != null and is_instance_valid(_arena_runtime) and _arena_striker_id >= 0:
+			var applied := InputSetup.apply_to_runtime(_arena_runtime, [InputSetup.default_entry()])
+			_arena_input_slots = applied.get("slots", {})
+			_arena_human_id = _arena_striker_id
+			_arena_runtime.set_solo_arena_mode(true, _arena_striker_id)
+		_update_defender_mode_ui()
+		if mode_tab == 3:
+			reset_arena_run(Vector3(0.0, -21.5, 0.0))
+
+
+func _update_defender_mode_ui() -> void:
+	var active_def := (mode_tab == 3 and arena_defender_mode)
+	if _defender_root != null:
+		_defender_root.visible = active_def
+	if _defender_ring != null:
+		_defender_ring.visible = active_def
+	if _btn_defender_toggle != null:
+		_btn_defender_toggle.text = "Режим: ЗАЩИТНИК ✓ [G]" if active_def else "Режим: Защитник [G]"
+		_btn_defender_toggle.modulate = Color(0.55, 1.0, 0.72) if active_def else Color.WHITE
+	if _row_striker_starts != null:
+		_row_striker_starts.visible = not active_def
+	if _row_defender_starts != null:
+		_row_defender_starts.visible = active_def
+	if _lbl_arena_help != null:
+		if active_def:
+			_lbl_arena_help.text = (
+				"РЕЖИМ ЗАЩИТНИКА (1v1, синий — ты, красный — ИИ-нападающий):\n"
+				+ "• ←↑↓→ или левый стик геймпада — бег и позиционирование\n"
+				+ "• E / Shift (R1) — спринт | C (R2) — дриблинг / стойка\n"
+				+ "• S (A/×) — отбор / прессинг (Interfere)\n"
+				+ "• A (B/○) — ПОДКАТ (Sliding)\n"
+				+ "• Удержи мяч %.1f с после отбора (или выбей / мяч ушёл / гол) → сброс\n" % defender_hold_target
+				+ "• R / Back — сброс дуэли | G — назад в Атаку | Tab/L3 — Камера"
+			)
+		else:
+			_lbl_arena_help.text = (
+				"Реальный игрок и физика из основной игры (C++):\n"
+				+ "• ←↑↓→ или левый стик геймпада — бег и дриблинг\n"
+				+ "• E / Shift (R1) — спринт | C (L2) — плотный дриблинг\n"
+				+ "• D (X/□) удерживать — УДАР со шкалой силы!\n"
+				+ "• Q + D (L1 + удар) — ПАРАШЮТИК (чип)!\n"
+				+ "• C + D (L2/R2 + удар) — КРУЧЁНЫЙ удар!\n"
+				+ "• A (B/○) — навес | S (A/×) — пас | V — выход ГК | R — сброс\n"
+				+ "• P — ПЕНАЛЬТИ | F — ШТРАФНОЙ (с места мяча + стенка) | K — УГЛОВОЙ | L — Нога | Tab/L3 — Камера"
+			)
+
+
+func reset_defender_duel(preset: String = "center") -> void:
+	if not _ensure_arena_runtime():
+		return
+	if _arena_defender_id < 0 or _arena_striker_id < 0:
+		return
+	if bool(_arena_chip_demo.get("active", false)):
+		_arena_chip_demo.clear()
+		sim_time_scale = 1.0
+		if arena_cam_mode == 3:
+			arena_cam_mode = 0
+	_def_spawn_preset = preset
+	_arena_set_piece_kind = 0
+	_arena_sp_cam_hold = 0.0
+	_hide_wall_rigs()
+	if _arena_runtime.has_method("set_solo_arena_hold_player"):
+		_arena_runtime.set_solo_arena_hold_player(false)
+	if _arena_reticle != null:
+		_arena_reticle.visible = false
+	_release_arena_inputs()
+
+	var away_entry := {"side": "away", "kind": "keyboard", "device": InputSetup.KEYBOARD_DEVICE, "name": InputSetup.KEYBOARD_NAME}
+	var applied := InputSetup.apply_to_runtime(_arena_runtime, [away_entry])
+	_arena_input_slots = applied.get("slots", {})
+	_arena_human_id = _arena_defender_id
+	if _arena_runtime.has_method("set_solo_arena_duel_mode"):
+		_arena_runtime.set_solo_arena_duel_mode(true, _arena_defender_id, _arena_striker_id)
+
+	var att_lab := Vector3(0.0, -32.0, 0.0)
+	var def_lab := Vector3(0.0, -21.0, 0.0)
+	match preset:
+		"close":
+			att_lab = Vector3(0.0, -25.0, 0.0)
+			def_lab = Vector3(0.0, -16.0, 0.0)
+		"left_flank":
+			att_lab = Vector3(-12.0, -28.0, 0.0)
+			def_lab = Vector3(-7.0, -18.5, 0.0)
+		"right_flank":
+			att_lab = Vector3(12.0, -28.0, 0.0)
+			def_lab = Vector3(7.0, -18.5, 0.0)
+
+	var def_m := _lab_pos_to_match(def_lab)
+	var att_m := _lab_pos_to_match(att_lab)
+	_arena_runtime.debug_reset_arena_duel(def_m, att_m, Vector3(0.65, 0.0, BALL_RADIUS))
+	_arena_runtime.step_fixed(1)
+
+	var snap: Dictionary = _arena_runtime.get_snapshot()
+	var info: Dictionary = _arena_runtime.get_dribble_debug_info()
+	_arena_last_snap = snap
+	_prev_arena_snap = snap
+	_arena_cpp_pose = _arena_runtime.get_player_pose(_arena_defender_id)
+	_prev_arena_cpp_pose = _arena_cpp_pose
+	_arena_opp_pose = _arena_runtime.get_player_pose(_arena_striker_id)
+	_prev_arena_opp_pose = _arena_opp_pose
+	var lt: Dictionary = info.get("last_touch", {})
+	_arena_last_touch_tick = int(lt.get("tick", -1))
+
+	arena_def_pos = _match_pos_to_lab(info.get("player_pos", def_m))
+	arena_def_pos.z = 0.0
+	_prev_arena_def_pos = arena_def_pos
+	arena_def_vel = Vector3.ZERO
+	arena_att_pos = _match_pos_to_lab(info.get("opp_pos", att_m))
+	arena_att_pos.z = 0.0
+	_prev_arena_att_pos = arena_att_pos
+	arena_att_vel = Vector3.ZERO
+
+	_def_hold_timer = 0.0
+	_def_last_touch_player_id = _arena_striker_id
+	_def_round_outcome = ""
+	_def_reset_delay = 1.5
+	arena_has_ball = false
+	_arena_shot_active = false
+	_arena_contact_cooldown = 0.0
+	_arena_rush_grace_timer = 0.0
+	_arena_charge_ratio = 0.0
+	_arena_shooter_telegraphed = false
+	_arena_last_shot_speed = 0.0
+	arena_reset_timer = 0.0
+	ball_in_flight = false
+	ball_held = false
+	shot_resolved = false
+	_keeper_touched_shot = false
+	_last_contact = {}
+	_ball_preview_pts.clear()
+
+	ball_pos = _match_pos_to_lab(info.get("ball_pos_sim", att_m + Vector3(0.65, 0.0, BALL_RADIUS)))
+	_prev_ball_pos = ball_pos
+	_prev_ball_rot = _ball_roll_rot
+	ball_vel = Vector3.ZERO
+	ball_spin_z = 0.0
+	var st := _Brain.compute_stance_target(ball_pos, false)
+	motor.reset_at(st["pos"], float(st["yaw"]))
+	_prev_keeper_pose = {}
+	_arena_cam_look_ready = false
+	_update_defender_mode_ui()
+	shot_outcome_text = "ЗАЩИТНИК 1v1: отбери и удержи мяч %.1f с | S (A/×) отбор | A (B/○) подкат | E/Shift спринт" % defender_hold_target
+	if arena_cam_mode != 2:
+		_update_arena_camera(0.016, true, 1.0)
 
 
 func _route_arena_key_to_cpp(keycode: int, pressed: bool) -> bool:
@@ -1417,6 +1673,8 @@ func reset_arena_run(start_pos_lab: Vector3 = Vector3(0.0, -21.5, 0.0)) -> void:
 	_prev_arena_snap = snap
 	_arena_cpp_pose = _arena_runtime.get_player_pose(_arena_human_id)
 	_prev_arena_cpp_pose = _arena_cpp_pose
+	_sync_arena_wall_poses(info, true)
+	_arena_last_body_collision_ms = int(info.get("last_body_collision_ms", 0))
 	var lt: Dictionary = info.get("last_touch", {})
 	_arena_last_touch_tick = int(lt.get("tick", -1))
 
@@ -1454,6 +1712,8 @@ func reset_arena_run(start_pos_lab: Vector3 = Vector3(0.0, -21.5, 0.0)) -> void:
 
 
 func start_arena_chip_demo(mode: String = "straight") -> void:
+	if arena_defender_mode:
+		set_arena_defender_mode(false)
 	if mode_tab != 3:
 		_select_mode_tab(3)
 	if not _ensure_arena_runtime():
@@ -1555,14 +1815,15 @@ func set_arena_player_left_footed(left_footed: bool) -> void:
 		if mode_tab == 3 and _arena_set_piece_kind == 6 and not _arena_shot_active:
 			start_arena_penalty()
 		elif mode_tab == 3 and _arena_set_piece_kind == 3 and not _arena_shot_active:
-			var replay_idx := (_arena_fk_spot_idx - 1 + ARENA_FK_SPOTS.size()) % ARENA_FK_SPOTS.size()
-			start_arena_free_kick(replay_idx)
+			start_arena_free_kick(-1, _arena_fk_last_match_pos)
 		elif mode_tab == 3 and _arena_set_piece_kind == 4 and not _arena_shot_active:
 			var replay_c := (_arena_corner_spot_idx - 1 + ARENA_CORNER_SPOTS.size()) % ARENA_CORNER_SPOTS.size()
 			start_arena_corner(replay_c)
 
 
 func start_arena_penalty() -> void:
+	if arena_defender_mode:
+		set_arena_defender_mode(false)
 	if mode_tab != 3:
 		_select_mode_tab(3)
 	if not _ensure_arena_runtime():
@@ -1584,7 +1845,9 @@ func start_arena_penalty() -> void:
 	_sync_arena_after_set_piece_start("ПЕНАЛЬТИ [%s] (P, L — нога): ←↑↓→ прицел | D удар / Q+D Паненка | R = Арена" % foot_lbl, true)
 
 
-func start_arena_free_kick(spot_idx: int = -1) -> void:
+func start_arena_free_kick(spot_idx: int = -1, custom_match_pos: Variant = null) -> void:
+	if arena_defender_mode:
+		set_arena_defender_mode(false)
 	if mode_tab != 3:
 		_select_mode_tab(3)
 	if not _ensure_arena_runtime():
@@ -1597,22 +1860,39 @@ func start_arena_free_kick(spot_idx: int = -1) -> void:
 	_release_arena_inputs()
 	if _arena_runtime.has_method("debug_set_player_left_footed"):
 		_arena_runtime.debug_set_player_left_footed(arena_player_left_footed)
-	if spot_idx >= 0:
+	var m_pos: Vector3
+	if custom_match_pos is Vector3:
+		m_pos = custom_match_pos as Vector3
+	elif spot_idx >= 0:
 		_arena_fk_spot_idx = spot_idx % ARENA_FK_SPOTS.size()
-	var spot_rec: Dictionary = ARENA_FK_SPOTS[_arena_fk_spot_idx]
-	_arena_fk_spot_idx = (_arena_fk_spot_idx + 1) % ARENA_FK_SPOTS.size()
+		m_pos = ARENA_FK_SPOTS[_arena_fk_spot_idx]["match_pos"]
+		_arena_fk_spot_idx = (_arena_fk_spot_idx + 1) % ARENA_FK_SPOTS.size()
+	elif _arena_set_piece_kind == 3 and (ball_pos.y >= GOAL_LINE_Y - 0.5 or ball_held):
+		m_pos = _arena_fk_last_match_pos
+	else:
+		m_pos = _lab_pos_to_match(ball_pos)
+	m_pos = Vector3(
+		clampf(m_pos.x, -48.0, MATCH_GOAL_X - 1.5),
+		clampf(m_pos.y, -32.0, 32.0),
+		0.0
+	)
+	_arena_fk_last_match_pos = m_pos
 	_arena_set_piece_kind = 3
 	_arena_sp_cam_hold = 1.8
-	_arena_runtime.debug_start_arena_set_piece(3, spot_rec["match_pos"])
+	_arena_runtime.debug_start_arena_set_piece(3, m_pos)
 	_arena_runtime.step_fixed(5)
 	var foot_lbl := "ЛЕВША" if arena_player_left_footed else "ПРАВША"
+	var dist_g := Vector2(MATCH_GOAL_X - m_pos.x, m_pos.y).length()
+	var wall_cnt := (_arena_runtime.get_dribble_debug_info().get("wall_player_ids", PackedInt32Array()) as PackedInt32Array).size()
 	_sync_arena_after_set_piece_start(
-		"ШТРАФНОЙ [%s] (%s, F — точка, L — нога): ←→ прицел | D удар / A навес + ←→ подкрутка" % [foot_lbl, String(spot_rec["name"])],
+		"ШТРАФНОЙ [%s] (%.1fм, стенка: %d, L — нога): ←→ прицел | D удар / A навес + ←→ подкрутка | R = Арена" % [foot_lbl, dist_g, wall_cnt],
 		false
 	)
 
 
 func start_arena_corner(spot_idx: int = -1) -> void:
+	if arena_defender_mode:
+		set_arena_defender_mode(false)
 	if mode_tab != 3:
 		_select_mode_tab(3)
 	if not _ensure_arena_runtime():
@@ -1649,6 +1929,8 @@ func _sync_arena_after_set_piece_start(banner_txt: String, is_pen: bool) -> void
 	_prev_arena_snap = snap
 	_arena_cpp_pose = _arena_runtime.get_player_pose(_arena_human_id)
 	_prev_arena_cpp_pose = _arena_cpp_pose
+	_sync_arena_wall_poses(info, true)
+	_arena_last_body_collision_ms = int(info.get("last_body_collision_ms", 0))
 	var lt: Dictionary = info.get("last_touch", {})
 	_arena_last_touch_tick = int(lt.get("tick", -1))
 
@@ -1697,15 +1979,21 @@ func _step_arena_cpp_tick(dt: float) -> void:
 	var in_chip_demo := bool(_arena_chip_demo.get("active", false))
 
 	# Auto-reset ONLY on a scored GOAL or wide MISS (or Penalty/FreeKick save!) — NEVER on open-play saves!
-	if arena_auto_reset and shot_resolved and (not ball_held or _arena_set_piece_kind != 0) and not in_chip_demo:
+	# In Defender mode, auto-reset after retaining the ball, ball going out, goal, or keeper catch.
+	if arena_defender_mode:
+		if arena_auto_reset and shot_resolved:
+			arena_reset_timer += dt
+			if arena_reset_timer >= _def_reset_delay:
+				reset_defender_duel(_def_spawn_preset)
+				return
+	elif arena_auto_reset and shot_resolved and (not ball_held or _arena_set_piece_kind != 0) and not in_chip_demo:
 		arena_reset_timer += dt
 		if arena_reset_timer >= 2.2:
 			if _arena_set_piece_kind == 6:
 				start_arena_penalty()
 			elif _arena_set_piece_kind == 3:
-				# Replay same spot on auto-reset (press F to advance to next spot!)
-				var replay_idx := (_arena_fk_spot_idx - 1 + ARENA_FK_SPOTS.size()) % ARENA_FK_SPOTS.size()
-				start_arena_free_kick(replay_idx)
+				# Replay same free-kick spot on auto-reset
+				start_arena_free_kick(-1, _arena_fk_last_match_pos)
 			elif _arena_set_piece_kind == 4:
 				var replay_c := (_arena_corner_spot_idx - 1 + ARENA_CORNER_SPOTS.size()) % ARENA_CORNER_SPOTS.size()
 				start_arena_corner(replay_c)
@@ -1716,7 +2004,9 @@ func _step_arena_cpp_tick(dt: float) -> void:
 	var prev_ball := ball_pos
 	_prev_arena_snap = _arena_last_snap
 	_prev_arena_cpp_pose = _arena_cpp_pose
+	_prev_arena_opp_pose = _arena_opp_pose
 	_prev_arena_att_pos = arena_att_pos
+	_prev_arena_def_pos = arena_def_pos
 	if in_chip_demo:
 		_step_arena_chip_demo(dt)
 	else:
@@ -1729,35 +2019,51 @@ func _step_arena_cpp_tick(dt: float) -> void:
 	var info: Dictionary = _arena_runtime.get_dribble_debug_info()
 	_arena_last_snap = snap
 	_arena_cpp_pose = _arena_runtime.get_player_pose(_arena_human_id)
+	if arena_defender_mode and _arena_striker_id >= 0:
+		_arena_opp_pose = _arena_runtime.get_player_pose(_arena_striker_id)
+	_sync_arena_wall_poses(info, false)
 	_arena_charge_ratio = maxf(float(snap.get("charge_ratio", 0.0)), float(snap.get("set_piece_charge", 0.0)))
 	var sp_pres_now := int(snap.get("presentation_type", 0))
 	if _arena_set_piece_kind != 0 and sp_pres_now == 0 and _arena_sp_cam_hold > 0.0:
 		_arena_sp_cam_hold = maxf(0.0, _arena_sp_cam_hold - dt)
 	_arena_cpp_anim = String(info.get("anim", ""))
 	_arena_cpp_func = int(info.get("function", 0))
-	var winding_up_now := (_arena_charge_ratio > 0.04) or (_arena_cpp_func == 8)
+	_arena_opp_anim = String(info.get("opp_anim", ""))
+	_arena_opp_func = int(info.get("opp_function", 0))
+	var winding_up_now := (_arena_opp_func == 8) if arena_defender_mode else ((_arena_charge_ratio > 0.04) or (_arena_cpp_func == 8))
 	if winding_up_now:
 		_arena_shooter_telegraphed = true
-	elif not _arena_shot_active and _arena_charge_ratio <= 0.01 and _arena_cpp_func != 8:
+	elif not _arena_shot_active and _arena_charge_ratio <= 0.01 and (not arena_defender_mode and _arena_cpp_func != 8 or arena_defender_mode and _arena_opp_func != 8):
 		_arena_shooter_telegraphed = false
 
-	arena_att_pos = _match_pos_to_lab(info.get("player_pos", Vector3.ZERO))
-	arena_att_pos.z = 0.0
-	arena_att_vel = _match_vec_to_lab(info.get("player_vel", Vector3.ZERO))
+	if arena_defender_mode:
+		arena_def_pos = _match_pos_to_lab(info.get("player_pos", Vector3.ZERO))
+		arena_def_pos.z = 0.0
+		arena_def_vel = _match_vec_to_lab(info.get("player_vel", Vector3.ZERO))
+		arena_att_pos = _match_pos_to_lab(info.get("opp_pos", Vector3.ZERO))
+		arena_att_pos.z = 0.0
+		arena_att_vel = _match_vec_to_lab(info.get("opp_vel", Vector3.ZERO))
+	else:
+		arena_att_pos = _match_pos_to_lab(info.get("player_pos", Vector3.ZERO))
+		arena_att_pos.z = 0.0
+		arena_att_vel = _match_vec_to_lab(info.get("player_vel", Vector3.ZERO))
 
 	# After catching cleanly, once keeper stands up in HOLDING_BALL for ~0.55s, throw/roll the ball right back to our player!
-	if ball_held and motor.state == _Motor.State.HOLDING_BALL and motor.state_time >= 0.55:
+	# (In Defender mode, or if the keeper carried the ball into his own goal, do not distribute.)
+	if not arena_defender_mode and not _held_goal_scored and ball_held and motor.state == _Motor.State.HOLDING_BALL and motor.state_time >= 0.55:
 		var throw_tgt := arena_att_pos
-		if Vector2(throw_tgt.x - motor.pos.x, throw_tgt.y - motor.pos.y).length() < 6.0:
+		if Vector2(throw_tgt.x - motor.pos.x, throw_tgt.y - motor.pos.y).length() < 6.0 or throw_tgt.y > motor.pos.y - 2.5:
 			throw_tgt = Vector3(clampf(arena_att_pos.x, -8.0, 8.0), minf(motor.pos.y - 11.5, -13.5), 0.0)
 		var dist_t := Vector2(throw_tgt.x - motor.pos.x, throw_tgt.y - motor.pos.y).length()
 		motor.start_distribute(throw_tgt, dist_t > 16.5)
 		shot_outcome_text = "Вратарь бросает мяч игроку — игра продолжается!"
 
+	if not ball_held:
+		_held_goal_scored = false
 	if ball_held:
 		if not _last_ik_out.is_empty():
 			var fk_h: Dictionary = _last_ik_out["fk"]
-			if motor.state == _Motor.State.DISTRIBUTE:
+			if motor.is_distribute_windup():
 				# Pin ball to right throwing hand during windup!
 				ball_pos = (fk_h["right_palm"] as Transform3D).origin
 			else:
@@ -1767,6 +2073,16 @@ func _step_arena_cpp_tick(dt: float) -> void:
 			ball_pos.z = maxf(BALL_RADIUS, ball_pos.z)
 		ball_vel = Vector3.ZERO
 		ball_spin_z = 0.0
+		# Realistic Law 10 check: if momentum or anything carries the held ball over the goal line, score a goal!
+		if not _held_goal_scored and ball_pos.y >= GOAL_LINE_Y and absf(ball_pos.x) <= GOAL_HALF_W and ball_pos.z <= GOAL_HEIGHT:
+			_held_goal_scored = true
+			shot_resolved = true
+			_arena_shot_active = false
+			arena_reset_timer = 0.0
+			if arena_defender_mode:
+				_def_round_outcome = "GOAL"
+				_def_reset_delay = 1.8
+			_record_outcome("ГОЛ (вратарь занёс мяч в ворота!)")
 		# Park C++ ball safely above the keeper while held so C++ trap/interfere never kicks it out of his gloves!
 		_arena_runtime.debug_set_ball(_lab_pos_to_match(Vector3(ball_pos.x, ball_pos.y, 4.2)), Vector3.ZERO)
 	else:
@@ -1781,6 +2097,9 @@ func _step_arena_cpp_tick(dt: float) -> void:
 	var lt_tick := int(lt.get("tick", -1))
 	if not ball_held and lt_tick != _arena_last_touch_tick and lt_tick > 0:
 		_arena_last_touch_tick = lt_tick
+		var lt_pid := int(lt.get("player_id", -1))
+		if arena_defender_mode and lt_pid >= 0:
+			_def_last_touch_player_id = lt_pid
 		var lt_func := int(lt.get("function", 0))
 		var bspd := ball_vel.length()
 		var is_kick_func := lt_func in [4, 5, 6, 7, 8] # ShortPass, LongPass, HighPass, Header, Shot
@@ -1792,10 +2111,12 @@ func _step_arena_cpp_tick(dt: float) -> void:
 				_arena_runtime.set_solo_arena_hold_player(true)
 			arena_has_ball = false
 			ball_in_flight = true
-			shot_resolved = false
+			if not arena_defender_mode:
+				shot_resolved = false
 			_keeper_touched_shot = false
 			_stand_watch_recheck_t = 0.0
-			arena_reset_timer = 0.0
+			if not shot_resolved:
+				arena_reset_timer = 0.0
 			shot_counter += 1
 			_arena_last_shot_speed = bspd
 			var traj := _Brain.predict_ball(ball_pos, ball_vel, 2.4, ball_spin_z)
@@ -1803,7 +2124,8 @@ func _step_arena_cpp_tick(dt: float) -> void:
 			for i in range(0, traj.size(), 2):
 				_ball_preview_pts.append(traj[i]["pos"])
 			var kick_lbl := "Удар" if lt_func == 8 else ("Навес/Чип" if lt_func == 6 else "Удар")
-			shot_outcome_text = "%s C++! v=%.1f м/с | подкрутка %+.0f рад/с" % [kick_lbl, bspd, ball_spin_z]
+			if not shot_resolved:
+				shot_outcome_text = "%s ИИ! v=%.1f м/с" % [kick_lbl, bspd] if arena_defender_mode else ("%s C++! v=%.1f м/с | подкрутка %+.0f рад/с" % [kick_lbl, bspd, ball_spin_z])
 			if motor.can_commit_now():
 				_deferred_plan_pending = false
 				_plan_for_live_ball()
@@ -1815,7 +2137,33 @@ func _step_arena_cpp_tick(dt: float) -> void:
 			arena_has_ball = true
 			_arena_shot_active = false
 			ball_in_flight = false
-			shot_resolved = false
+			if not arena_defender_mode:
+				shot_resolved = false
+
+	# Detect C++ free-kick wall block / deflection!
+	var body_col_ms := int(info.get("last_body_collision_ms", 0))
+	if body_col_ms != _arena_last_body_collision_ms:
+		_arena_last_body_collision_ms = body_col_ms
+		if _arena_set_piece_kind == 3 and _arena_shot_active and not shot_resolved and not ball_held:
+			if ball_vel.y > 1.8 and ball_pos.y < GOAL_LINE_Y - 0.3:
+				var defl_traj := _Brain.predict_ball(ball_pos, ball_vel, 2.4, ball_spin_z)
+				_ball_preview_pts.clear()
+				for i in range(0, defl_traj.size(), 2):
+					_ball_preview_pts.append(defl_traj[i]["pos"])
+				shot_outcome_text = "Рикошет от стенки! v=%.1f м/с" % ball_vel.length()
+				if motor.can_commit_now():
+					_deferred_plan_pending = false
+					_plan_for_live_ball(false)
+				else:
+					_deferred_plan_pending = true
+					motor.urgent_recover = true
+			else:
+				_arena_shot_active = false
+				ball_in_flight = false
+				shot_resolved = true
+				arena_reset_timer = 0.0
+				_ball_preview_pts.clear()
+				_record_outcome("БЛОК СТЕНКОЙ!")
 
 	# Check whether player currently controls/dribbles the ball (close & not a live shot)
 	var d_att_ball := Vector2(arena_att_pos.x - ball_pos.x, arena_att_pos.y - ball_pos.y).length()
@@ -1827,7 +2175,8 @@ func _step_arena_cpp_tick(dt: float) -> void:
 		if motor.can_commit_now():
 			_plan_for_live_ball(true)
 	var in_sp_mode := (_arena_set_piece_kind != 0)
-	var is_dribbling := (not in_sp_mode) and (not _arena_shot_active) and (not ball_held) and (d_att_ball < 3.6) and (_arena_rush_grace_timer <= 0.0)
+	var att_beat_defender := (not arena_defender_mode) or (arena_def_pos.y < arena_att_pos.y - 1.0)
+	var is_dribbling := (not in_sp_mode) and (not _arena_shot_active) and (not ball_held) and (d_att_ball < 3.6) and (_arena_rush_grace_timer <= 0.0) and att_beat_defender
 	arena_has_ball = is_dribbling
 
 	# 2. Step Keeper v2 Motor: Goal-line stance on Penalty, bisector stance on Free Kick, 1v1 Rush-Out in open play!
@@ -1865,7 +2214,11 @@ func _step_arena_cpp_tick(dt: float) -> void:
 		_ball_preview_pts.clear()
 		var to_att := Vector3(arena_att_pos.x - ball_pos.x, arena_att_pos.y - ball_pos.y, 0.0)
 		var d_throw := to_att.length()
-		var dir_t := (to_att / d_throw) if d_throw > 0.2 else Vector3(0.0, -1.0, 0.0)
+		var dir_t := (to_att / d_throw) if d_throw > 0.2 else Vector3(sin(motor.yaw), -cos(motor.yaw), 0.0)
+		# Never throw backward toward own goal if striker ran behind the keeper during windup!
+		if dir_t.y > -cos(_Motor.DISTRIBUTE_MAX_YAW):
+			dir_t = Vector3(sin(motor.yaw), -cos(motor.yaw), 0.0).normalized()
+			d_throw = maxf(d_throw, 12.0)
 		var is_overhand := (motor.active_clip_id == "throw_overhand")
 		var release_pos := ball_pos + dir_t * 0.30
 		release_pos.z = clampf(release_pos.z, BALL_RADIUS, 1.95) if is_overhand else BALL_RADIUS + 0.05
@@ -1895,7 +2248,7 @@ func _step_arena_cpp_tick(dt: float) -> void:
 		_maybe_recheck_curving_stand_watch(dt)
 
 	# 3. Solve Full-Body IK
-	_last_ik_out = ik.solve(raw_pose, motor, ball_pos, ball_vel, ball_held and motor.state != _Motor.State.DISTRIBUTE)
+	_last_ik_out = ik.solve(raw_pose, motor, ball_pos, ball_vel, ball_held and not motor.is_distribute_windup())
 
 	# 4. Exact Post-IK Swept Capsule Contact -> writes save / smother / hold straight back into REAL C++ Ball!
 	if not ball_held and _arena_contact_cooldown <= 0.0 and motor.state != _Motor.State.DISTRIBUTE:
@@ -1911,15 +2264,18 @@ func _step_arena_cpp_tick(dt: float) -> void:
 				if not _arena_shot_active:
 					shot_counter += 1
 				if bool(contact.get("caught", false)):
-					# Caught cleanly: on Penalty/FreeKick resolve immediately; in open play keeper throws ball back!
+					# Caught cleanly: on Penalty/FreeKick or Defender duel resolve immediately; in open play keeper throws ball back!
 					ball_held = true
 					ball_in_flight = false
 					_arena_shot_active = false
-					shot_resolved = (_arena_set_piece_kind != 0)
+					shot_resolved = (_arena_set_piece_kind != 0) or arena_defender_mode
 					arena_reset_timer = 0.0
+					if arena_defender_mode:
+						_def_round_outcome = "KEEPER_SAVE"
+						_def_reset_delay = 1.6
 					motor.enter_holding_ball()
 					_arena_runtime.debug_set_ball(_lab_pos_to_match(ball_pos), Vector3.ZERO)
-					var lbl_c := ("СЕЙВ: ПОЙМАЛ (%s)!" % String(contact["part_name"])) if _arena_set_piece_kind != 0 else ("СЕЙВ 1v1: ЗАБРАЛ (сейчас кинет мяч!)" if is_dribbling else ("СЕЙВ: %s (сейчас кинет мяч!)" % String(contact["part_name"])))
+					var lbl_c := ("СЕЙВ ВРАТАРЯ! Атака отбита — сброс..." if arena_defender_mode else (("СЕЙВ: ПОЙМАЛ (%s)!" % String(contact["part_name"])) if _arena_set_piece_kind != 0 else ("СЕЙВ 1v1: ЗАБРАЛ (сейчас кинет мяч!)" if is_dribbling else ("СЕЙВ: %s (сейчас кинет мяч!)" % String(contact["part_name"])))))
 					_record_outcome(lbl_c)
 				else:
 					# Parried / blocked / smothered: on Penalty/FreeKick resolve; in open play keep live rebound!
@@ -1945,15 +2301,57 @@ func _step_arena_cpp_tick(dt: float) -> void:
 			shot_resolved = true
 			_arena_shot_active = false
 			arena_reset_timer = 0.0
-			var goal_lbl_a := "ГОЛ!"
+			if arena_defender_mode:
+				_def_round_outcome = "GOAL"
+				_def_reset_delay = 1.8
+			var goal_lbl_a := "ГОЛ! Атакующий забил" if arena_defender_mode else "ГОЛ!"
 			if _keeper_touched_shot:
 				goal_lbl_a = "ГОЛ (от рук вратаря!)" if bool(_last_contact.get("lob_deflect_in", false)) else "ГОЛ (пробил перчатку!)"
 			_record_outcome(goal_lbl_a)
-		elif _arena_shot_active:
+		elif _arena_shot_active or arena_defender_mode:
 			shot_resolved = true
 			_arena_shot_active = false
 			arena_reset_timer = 0.0
-			_record_outcome("СЕЙВ: перевёл на угловой!" if _keeper_touched_shot else "МИМО СТВОРА")
+			if arena_defender_mode:
+				_def_round_outcome = "BALL_OUT"
+				_def_reset_delay = 1.4
+				_record_outcome("МЯЧ УШЁЛ ЗА ЛИЦЕВУЮ — сброс...")
+			else:
+				_record_outcome("СЕЙВ: перевёл на угловой!" if _keeper_touched_shot else "МИМО СТВОРА")
+
+	# 6. Defender Duel end conditions: ball out of pitch bounds OR defender retained ball for N seconds!
+	if arena_defender_mode and not ball_held and not shot_resolved:
+		if absf(ball_pos.x) > 36.0 or ball_pos.y >= GOAL_LINE_Y + 0.15 or ball_pos.y < GOAL_LINE_Y - 52.0:
+			shot_resolved = true
+			_arena_shot_active = false
+			arena_reset_timer = 0.0
+			_def_round_outcome = "BALL_OUT"
+			_def_reset_delay = 1.4
+			var out_lbl := "МЯЧ ВЫБИТ ЗА ЦЕНТР — сброс..." if ball_pos.y < GOAL_LINE_Y - 52.0 else "МЯЧ УШЁЛ ЗА ПОЛЕ — сброс..."
+			_record_outcome(out_lbl)
+		else:
+			var human_has_pos := bool(info.get("has_possession", false))
+			var human_best := bool(info.get("has_best_possession", false))
+			var opp_has_pos := bool(info.get("opp_has_possession", false))
+			var opp_best := bool(info.get("opp_has_best_possession", false))
+			var d_def_ball := Vector2(arena_def_pos.x - ball_pos.x, arena_def_pos.y - ball_pos.y).length()
+			var def_owns_ball := (_def_last_touch_player_id == _arena_defender_id) and (not opp_best) and (not _arena_shot_active) and (
+				human_has_pos or human_best or (d_def_ball < 3.2 and d_def_ball < d_att_ball + 0.35)
+			)
+			if def_owns_ball:
+				_def_hold_timer += dt
+				shot_outcome_text = "МЯЧ ОТОБРАН! Удерживай: %.1f / %.1f с" % [minf(_def_hold_timer, defender_hold_target), defender_hold_target]
+				if _def_hold_timer >= defender_hold_target:
+					shot_resolved = true
+					_arena_shot_active = false
+					arena_reset_timer = 0.0
+					_def_round_outcome = "HOLD_WIN"
+					_def_reset_delay = 1.3
+					_record_outcome("ОТБОР! Мяч удержан (%.1f с) — сброс..." % defender_hold_target)
+			elif opp_has_pos or (_def_last_touch_player_id == _arena_striker_id and d_att_ball < 2.2):
+				if _def_hold_timer > 0.0:
+					_def_hold_timer = 0.0
+					shot_outcome_text = "Атакующий вернул мяч! Отбери снова"
 
 
 func _update_arena_camera(delta: float, snap: bool = false, alpha: float = 1.0) -> void:
@@ -2015,6 +2413,11 @@ func _update_arena_camera(delta: float, snap: bool = false, alpha: float = 1.0) 
 			render_ball_b = _prev_ball_pos.lerp(ball_pos, alpha)
 		var goal_pull := lerpf(0.28, 0.40, clampf(inverse_lerp(-32.0, -8.0, render_ball_b.y), 0.0, 1.0))
 		var raw_focus := render_ball_b * 0.62 + render_att_b * 0.38
+		if arena_defender_mode:
+			var render_def_b := arena_def_pos
+			if not snap and _prev_arena_def_pos.distance_squared_to(arena_def_pos) < 2.25:
+				render_def_b = _prev_arena_def_pos.lerp(arena_def_pos, alpha)
+			raw_focus = render_ball_b * 0.50 + render_def_b * 0.28 + render_att_b * 0.22
 		raw_focus = raw_focus.lerp(Vector3(0.0, GOAL_LINE_Y - 2.5, 0.90), goal_pull)
 		raw_focus.x = clampf(raw_focus.x, -16.0, 16.0)
 		raw_focus.y = clampf(raw_focus.y, -46.0, -4.5)
@@ -2036,6 +2439,38 @@ func _update_arena_camera(delta: float, snap: bool = false, alpha: float = 1.0) 
 		_camera.look_at(_arena_cam_look_w, Vector3.UP)
 		return
 	_camera.fov = 44.0
+	if arena_defender_mode:
+		var render_def := arena_def_pos
+		if not snap and _prev_arena_def_pos.distance_squared_to(arena_def_pos) < 2.25:
+			render_def = _prev_arena_def_pos.lerp(arena_def_pos, alpha)
+		var render_ball_d := ball_pos
+		if not snap and _prev_ball_pos.distance_squared_to(ball_pos) < 4.0:
+			render_ball_d = _prev_ball_pos.lerp(ball_pos, alpha)
+		# Keep camera on the goal side behind our defender looking toward the oncoming attacker/ball
+		# without ever whipping 180 degrees if the attacker cuts past us.
+		var from_ball := Vector2(render_def.x - render_ball_d.x, render_def.y - render_ball_d.y)
+		if from_ball.length_squared() < 0.25:
+			from_ball = Vector2(0.0, 1.0)
+		else:
+			from_ball = from_ball.normalized()
+		var back_d := Vector2(from_ball.x * 0.45, maxf(0.65, from_ball.y * 0.45 + 0.65)).normalized()
+		back_d = back_d.rotated(arena_cam_yaw_offset)
+		var cam_z_d := 1.55 + arena_cam_dist * sin(arena_cam_pitch)
+		var cam_horiz_d := arena_cam_dist * cos(arena_cam_pitch)
+		var raw_cam_d := Vector3(render_def.x + back_d.x * cam_horiz_d, render_def.y + back_d.y * cam_horiz_d, cam_z_d)
+		var raw_look_d := render_def.lerp(render_ball_d, 0.42) + Vector3(0.0, 0.0, 0.90)
+		var w_pos_d := RAW_TO_WORLD * raw_cam_d
+		var w_look_d := RAW_TO_WORLD * raw_look_d
+		if snap or not _arena_cam_look_ready:
+			_camera.global_position = w_pos_d
+			_arena_cam_look_w = w_look_d
+			_arena_cam_look_ready = true
+		else:
+			var dt_dc := clampf(delta, 0.0, 0.05)
+			_camera.global_position = _camera.global_position.lerp(w_pos_d, 1.0 - exp(-9.0 * dt_dc))
+			_arena_cam_look_w = _arena_cam_look_w.lerp(w_look_d, 1.0 - exp(-13.0 * dt_dc))
+		_camera.look_at(_arena_cam_look_w, Vector3.UP)
+		return
 	var render_att := arena_att_pos
 	if not snap and _prev_arena_att_pos.distance_squared_to(arena_att_pos) < 2.25:
 		render_att = _prev_arena_att_pos.lerp(arena_att_pos, alpha)
@@ -2105,28 +2540,30 @@ func _render_frame(alpha: float = 1.0) -> void:
 		_ball_node.quaternion = render_brot
 	_update_dynamic_goal_net()
 
-	if mode_tab == 3 and _attacker_skeleton != null and not _arena_cpp_pose.is_empty():
-		var bones: Array = _arena_cpp_pose.get("bones", [])
-		var prev_bones: Array = _prev_arena_cpp_pose.get("bones", [])
-		var use_att_interp := (prev_bones.size() == bones.size()) and alpha < 0.999 and _prev_arena_att_pos.distance_squared_to(arena_att_pos) < 2.25
-		for bi in bones.size():
-			var bone: Dictionary = bones[bi]
-			var bname: String = String(bone.get("name", ""))
-			var aidx: int = _att_bone_indices.get(bname, -1)
-			if aidx < 0:
-				continue
-			var bpos: Vector3 = bone.get("pos", Vector3.ZERO)
-			var brot: Quaternion = bone.get("rot", Quaternion.IDENTITY)
-			if use_att_interp:
-				var pbone: Dictionary = prev_bones[bi]
-				if String(pbone.get("name", "")) == bname:
-					bpos = (pbone.get("pos", bpos) as Vector3).lerp(bpos, alpha)
-					brot = (pbone.get("rot", brot) as Quaternion).slerp(brot, alpha)
-			if bname == "player":
-				bpos = _match_pos_to_lab(bpos)
-				brot = (MATCH_TO_LAB_ROT * brot).normalized()
-			_attacker_skeleton.set_bone_pose_position(aidx, bpos)
-			_attacker_skeleton.set_bone_pose_rotation(aidx, brot)
+	if mode_tab == 3:
+		if arena_defender_mode:
+			if _defender_skeleton != null and not _arena_cpp_pose.is_empty():
+				_apply_cpp_pose_to_skeleton(_defender_skeleton, _def_bone_indices, _arena_cpp_pose, _prev_arena_cpp_pose, alpha)
+			if _attacker_skeleton != null and not _arena_opp_pose.is_empty():
+				_apply_cpp_pose_to_skeleton(_attacker_skeleton, _att_bone_indices, _arena_opp_pose, _prev_arena_opp_pose, alpha)
+			if _defender_ring != null:
+				var rdef := arena_def_pos
+				if alpha < 0.999 and _prev_arena_def_pos.distance_squared_to(arena_def_pos) < 2.25:
+					rdef = _prev_arena_def_pos.lerp(arena_def_pos, alpha)
+				_defender_ring.position = Vector3(rdef.x, rdef.y, 0.018)
+		elif _attacker_skeleton != null and not _arena_cpp_pose.is_empty():
+			_apply_cpp_pose_to_skeleton(_attacker_skeleton, _att_bone_indices, _arena_cpp_pose, _prev_arena_cpp_pose, alpha)
+	for wi in _wall_rigs.size():
+		var wr: Dictionary = _wall_rigs[wi]
+		var wroot := wr.get("root") as Node3D
+		var wskel := wr.get("skeleton") as Skeleton3D
+		var widx: Dictionary = wr.get("bone_indices", {})
+		var show_w := (mode_tab == 3 and wi < _arena_wall_poses.size() and not _arena_wall_poses[wi].is_empty())
+		if wroot != null:
+			wroot.visible = show_w
+		if show_w and wskel != null:
+			var prev_wp: Dictionary = _prev_arena_wall_poses[wi] if wi < _prev_arena_wall_poses.size() else {}
+			_apply_cpp_pose_to_skeleton(wskel, widx, _arena_wall_poses[wi], prev_wp, alpha)
 	if _attacker_ring != null and mode_tab == 3:
 		_attacker_ring.position = Vector3(arena_att_pos.x, arena_att_pos.y, 0.015)
 	if _arena_reticle != null:
@@ -2211,22 +2648,32 @@ func _update_ui() -> void:
 			_lbl_open_stage.text = "Этап 2/2: Удар!\n←↑↓→ переставить мяч | ЛКМ по воротам — удар ещё раз"
 			_lbl_open_stage.add_theme_color_override("font_color", Color(1.0, 0.86, 0.40))
 	if _lbl_arena_info != null and mode_tab == 3:
-		var d_goal_a := Vector2(arena_att_pos.x, GOAL_LINE_Y - arena_att_pos.y).length()
-		var d_gk_a := Vector2(arena_att_pos.x - motor.pos.x, arena_att_pos.y - motor.pos.y).length()
-		var rush_txt := "ВЫХОДИТ НА ТЕБЯ!" if motor.is_rushing_1v1 else ("В воротах (%.1fм от линии)" % (GOAL_LINE_Y - motor.pos.y))
-		var chg_txt := (" | Шкала: %.0f%%" % (_arena_charge_ratio * 100.0)) if _arena_charge_ratio > 0.01 else (" | Посл. удар: %.1f м/с" % _arena_last_shot_speed if _arena_last_shot_speed > 0.5 else "")
-		var pad_cnt := Input.get_connected_joypads().size()
-		var pad_txt := ("Геймпад: подключён" if pad_cnt > 0 else "Геймпад: не найден")
-		var in_txt := ("Ввод: (%+.1f, %+.1f)" % [_arena_last_screen_v.x, _arena_last_screen_v.y]) if _arena_last_screen_v.length_squared() > 0.01 else "Ввод: 0"
-		_lbl_arena_info.text = "C++ игрок | До ворот: %.1fм | До ГК: %.1fм%s\nВратарь: %s | %s | %s" % [d_goal_a, d_gk_a, chg_txt, rush_txt, pad_txt, in_txt]
-		_lbl_arena_info.add_theme_color_override("font_color", Color(1.0, 0.45, 0.35) if motor.is_rushing_1v1 else Color(0.55, 0.98, 0.65))
+		if arena_defender_mode:
+			var d_att_def := Vector2(arena_att_pos.x - arena_def_pos.x, arena_att_pos.y - arena_def_pos.y).length()
+			var d_def_ball_ui := Vector2(arena_def_pos.x - ball_pos.x, arena_def_pos.y - ball_pos.y).length()
+			var hold_txt := ("Удержание: %.1f / %.1f с" % [minf(_def_hold_timer, defender_hold_target), defender_hold_target]) if _def_hold_timer > 0.01 else "Мяч у атаки"
+			var def_anim_s := _arena_cpp_anim.get_file() if not _arena_cpp_anim.is_empty() else "—"
+			var att_anim_s := _arena_opp_anim.get_file() if not _arena_opp_anim.is_empty() else "—"
+			_lbl_arena_info.text = "ЗАЩИТНИК (1v1) | До атаки: %.1fм | До мяча: %.1fм | %s\nЗащ. аним: %s | Атака аним: %s" % [d_att_def, d_def_ball_ui, hold_txt, def_anim_s, att_anim_s]
+			_lbl_arena_info.add_theme_color_override("font_color", Color(0.45, 0.95, 1.0) if _def_hold_timer > 0.01 else Color(0.95, 0.85, 0.45))
+		else:
+			var d_goal_a := Vector2(arena_att_pos.x, GOAL_LINE_Y - arena_att_pos.y).length()
+			var d_gk_a := Vector2(arena_att_pos.x - motor.pos.x, arena_att_pos.y - motor.pos.y).length()
+			var rush_txt := "ВЫХОДИТ НА ТЕБЯ!" if motor.is_rushing_1v1 else ("В воротах (%.1fм от линии)" % (GOAL_LINE_Y - motor.pos.y))
+			var chg_txt := (" | Шкала: %.0f%%" % (_arena_charge_ratio * 100.0)) if _arena_charge_ratio > 0.01 else (" | Посл. удар: %.1f м/с" % _arena_last_shot_speed if _arena_last_shot_speed > 0.5 else "")
+			var pad_cnt := Input.get_connected_joypads().size()
+			var pad_txt := ("Геймпад: подключён" if pad_cnt > 0 else "Геймпад: не найден")
+			var in_txt := ("Ввод: (%+.1f, %+.1f)" % [_arena_last_screen_v.x, _arena_last_screen_v.y]) if _arena_last_screen_v.length_squared() > 0.01 else "Ввод: 0"
+			_lbl_arena_info.text = "C++ игрок | До ворот: %.1fм | До ГК: %.1fм%s\nВратарь: %s | %s | %s" % [d_goal_a, d_gk_a, chg_txt, rush_txt, pad_txt, in_txt]
+			_lbl_arena_info.add_theme_color_override("font_color", Color(1.0, 0.45, 0.35) if motor.is_rushing_1v1 else Color(0.55, 0.98, 0.65))
 
 	# Live C++ shot power charge bar anchored under the footballer's feet (just like main match!)
 	if _charge_bar_bg != null and _camera != null:
 		var show_bar := (mode_tab == 3 and _arena_charge_ratio > 0.01)
 		_charge_bar_bg.visible = show_bar
 		if show_bar:
-			var feet_w := RAW_TO_WORLD * Vector3(arena_att_pos.x, arena_att_pos.y, 0.05)
+			var bar_anchor := arena_def_pos if arena_defender_mode else arena_att_pos
+			var feet_w := RAW_TO_WORLD * Vector3(bar_anchor.x, bar_anchor.y, 0.05)
 			if not _camera.is_position_behind(feet_w):
 				var sp := _camera.unproject_position(feet_w)
 				_charge_bar_bg.position = Vector2(sp.x - 46.0, sp.y + 14.0)
@@ -2513,6 +2960,191 @@ func _build_attacker_rig() -> void:
 		_Hands.attach_to_skeleton(_attacker_skeleton, false, skin_mat)
 
 
+func _build_defender_rig() -> void:
+	var packed := load(BODY_SCENE) as PackedScene
+	if packed == null:
+		return
+	_defender_root = packed.instantiate() as Node3D
+	_defender_root.name = "ArenaDefender"
+	_defender_root.visible = false
+	_stage.add_child(_defender_root)
+
+	var found := _defender_root.find_children("*", "Skeleton3D", true, false)
+	if not found.is_empty():
+		_defender_skeleton = found[0] as Skeleton3D
+		for i in _defender_skeleton.get_bone_count():
+			_def_bone_indices[_defender_skeleton.get_bone_name(i)] = i
+
+	var kit_tex := load(OUTFIELD_KIT) as Texture2D
+	var skin_tex := load(SKIN_TEX) as Texture2D
+	var hair_tex := load(HAIR_TEX) as Texture2D
+	var skin_mat: StandardMaterial3D = null
+	for node in _defender_root.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var nname := String(mi.name)
+		if nname.begins_with("part_hair_"):
+			mi.visible = (nname == "part_hair_short01")
+			if not mi.visible:
+				continue
+		for surf in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(surf)
+			if src == null:
+				continue
+			var dup := src.duplicate() as StandardMaterial3D
+			if dup == null:
+				continue
+			match src.resource_name:
+				"gpf_kit":
+					if kit_tex != null: dup.albedo_texture = kit_tex
+					dup.albedo_color = Color(0.18, 0.48, 0.96)
+					mi.set_surface_override_material(surf, dup)
+				"gpf_skin", "gpf_arm", "gpf_knee":
+					if skin_tex != null: dup.albedo_texture = skin_tex
+					mi.set_surface_override_material(surf, dup)
+					if src.resource_name == "gpf_skin" or skin_mat == null:
+						skin_mat = dup
+				"gpf_hair":
+					if hair_tex != null: dup.albedo_texture = hair_tex
+					dup.cull_mode = BaseMaterial3D.CULL_DISABLED
+					mi.set_surface_override_material(surf, dup)
+	if _defender_skeleton != null:
+		_Hands.attach_to_skeleton(_defender_skeleton, false, skin_mat)
+
+	# Ground selection ring under the human-controlled defender
+	_defender_ring = MeshInstance3D.new()
+	_defender_ring.name = "ArenaDefenderRing"
+	var ring_m := TorusMesh.new()
+	ring_m.inner_radius = 0.40
+	ring_m.outer_radius = 0.48
+	ring_m.rings = 24
+	ring_m.ring_segments = 8
+	_defender_ring.mesh = ring_m
+	_defender_ring.rotation.x = PI * 0.5
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.albedo_color = Color(0.25, 0.88, 1.0, 0.85)
+	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_defender_ring.material_override = ring_mat
+	_defender_ring.visible = false
+	_stage.add_child(_defender_ring)
+
+
+func _build_wall_rigs() -> void:
+	var packed := load(BODY_SCENE) as PackedScene
+	if packed == null:
+		return
+	var kit_tex := load(OUTFIELD_KIT) as Texture2D
+	var skin_tex := load(SKIN_TEX) as Texture2D
+	var hair_tex := load(HAIR_TEX) as Texture2D
+	for wi in 4:
+		var wroot := packed.instantiate() as Node3D
+		wroot.name = "ArenaWallPlayer_%d" % wi
+		wroot.visible = false
+		_stage.add_child(wroot)
+
+		var wskel: Skeleton3D = null
+		var widx: Dictionary = {}
+		var found := wroot.find_children("*", "Skeleton3D", true, false)
+		if not found.is_empty():
+			wskel = found[0] as Skeleton3D
+			for bi in wskel.get_bone_count():
+				widx[wskel.get_bone_name(bi)] = bi
+
+		var skin_mat: StandardMaterial3D = null
+		for node in wroot.find_children("*", "MeshInstance3D", true, false):
+			var mi := node as MeshInstance3D
+			if mi == null or mi.mesh == null:
+				continue
+			var nname := String(mi.name)
+			if nname.begins_with("part_hair_"):
+				mi.visible = (nname == "part_hair_short01")
+				if not mi.visible:
+					continue
+			for surf in mi.mesh.get_surface_count():
+				var src := mi.mesh.surface_get_material(surf)
+				if src == null:
+					continue
+				var dup := src.duplicate() as StandardMaterial3D
+				if dup == null:
+					continue
+				match src.resource_name:
+					"gpf_kit":
+						if kit_tex != null: dup.albedo_texture = kit_tex
+						dup.albedo_color = Color(0.20, 0.44, 0.92)
+						mi.set_surface_override_material(surf, dup)
+					"gpf_skin", "gpf_arm", "gpf_knee":
+						if skin_tex != null: dup.albedo_texture = skin_tex
+						mi.set_surface_override_material(surf, dup)
+						if src.resource_name == "gpf_skin" or skin_mat == null:
+							skin_mat = dup
+					"gpf_hair":
+						if hair_tex != null: dup.albedo_texture = hair_tex
+						dup.cull_mode = BaseMaterial3D.CULL_DISABLED
+						mi.set_surface_override_material(surf, dup)
+		if wskel != null:
+			_Hands.attach_to_skeleton(wskel, false, skin_mat)
+		_wall_rigs.append({"root": wroot, "skeleton": wskel, "bone_indices": widx})
+
+
+func _hide_wall_rigs() -> void:
+	for wr in _wall_rigs:
+		var wroot := wr.get("root") as Node3D
+		if wroot != null:
+			wroot.visible = false
+
+
+func _sync_arena_wall_poses(info: Dictionary, snap_prev: bool = false) -> void:
+	var new_ids: PackedInt32Array = info.get("wall_player_ids", PackedInt32Array())
+	if snap_prev or new_ids != _arena_wall_ids:
+		_prev_arena_wall_poses.clear()
+	else:
+		_prev_arena_wall_poses = _arena_wall_poses.duplicate()
+	_arena_wall_ids = new_ids
+	_arena_wall_poses.clear()
+	if _arena_runtime != null and is_instance_valid(_arena_runtime):
+		for pid in _arena_wall_ids:
+			_arena_wall_poses.append(_arena_runtime.get_player_pose(int(pid)))
+	if snap_prev:
+		_prev_arena_wall_poses = _arena_wall_poses.duplicate()
+
+
+func _apply_cpp_pose_to_skeleton(skel: Skeleton3D, bone_indices: Dictionary, cur_pose: Dictionary, prev_pose: Dictionary, alpha: float) -> void:
+	var bones: Array = cur_pose.get("bones", [])
+	var prev_bones: Array = prev_pose.get("bones", [])
+	var use_interp := (prev_bones.size() == bones.size()) and alpha < 0.999
+	if use_interp:
+		for bi in bones.size():
+			var b: Dictionary = bones[bi]
+			if String(b.get("name", "")) == "player":
+				var pb: Dictionary = prev_bones[bi]
+				if String(pb.get("name", "")) == "player":
+					var p0: Vector3 = pb.get("pos", Vector3.ZERO)
+					var p1: Vector3 = b.get("pos", Vector3.ZERO)
+					if p0.distance_squared_to(p1) >= 2.25:
+						use_interp = false
+				break
+	for bi in bones.size():
+		var bone: Dictionary = bones[bi]
+		var bname: String = String(bone.get("name", ""))
+		var idx: int = bone_indices.get(bname, -1)
+		if idx < 0:
+			continue
+		var bpos: Vector3 = bone.get("pos", Vector3.ZERO)
+		var brot: Quaternion = bone.get("rot", Quaternion.IDENTITY)
+		if use_interp:
+			var pbone: Dictionary = prev_bones[bi]
+			if String(pbone.get("name", "")) == bname:
+				bpos = (pbone.get("pos", bpos) as Vector3).lerp(bpos, alpha)
+				brot = (pbone.get("rot", brot) as Quaternion).slerp(brot, alpha)
+		if bname == "player":
+			bpos = _match_pos_to_lab(bpos)
+			brot = (MATCH_TO_LAB_ROT * brot).normalized()
+		skel.set_bone_pose_position(idx, bpos)
+		skel.set_bone_pose_rotation(idx, brot)
+
+
 func _build_ball_and_debug() -> void:
 	var ball_scene := load(BALL_SCENE) as PackedScene
 	if ball_scene != null:
@@ -2646,15 +3278,24 @@ func _build_ui() -> void:
 	_lbl_banner.add_theme_color_override("font_color", Color(0.98, 0.90, 0.35))
 	top.add_child(_lbl_banner)
 
-	# Quick top-center camera toggle button (3rd person <-> TV Broadcast)
+	# Quick top-center bar: camera toggle + Defender mode toggle
+	var top_bar := HBoxContainer.new()
+	top_bar.anchor_left = 0.5
+	top_bar.anchor_right = 0.5
+	top_bar.offset_left = -290
+	top_bar.offset_right = 290
+	top_bar.offset_top = 48
+	top_bar.offset_bottom = 78
+	top_bar.add_theme_constant_override("separation", 10)
+	_ui_layer.add_child(top_bar)
+
 	_btn_cam_toggle = _btn("Камера: От 3-го лица [Tab / L3]", toggle_camera_view)
-	_btn_cam_toggle.anchor_left = 0.5
-	_btn_cam_toggle.anchor_right = 0.5
-	_btn_cam_toggle.offset_left = -145
-	_btn_cam_toggle.offset_right = 145
-	_btn_cam_toggle.offset_top = 48
-	_btn_cam_toggle.offset_bottom = 78
-	_ui_layer.add_child(_btn_cam_toggle)
+	_btn_cam_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_bar.add_child(_btn_cam_toggle)
+
+	_btn_defender_toggle = _btn("Режим: Защитник [G]", toggle_defender_mode)
+	_btn_defender_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_bar.add_child(_btn_defender_toggle)
 
 	# Floating open-play shot charge bar anchored under the real C++ player's feet
 	_charge_bar_bg = ColorRect.new()
@@ -2841,28 +3482,27 @@ func _build_ui() -> void:
 	_lbl_arena_info.add_theme_font_size_override("font_size", 12)
 	t3.add_child(_lbl_arena_info)
 
-	var a_help := Label.new()
-	a_help.text = (
-		"Реальный игрок и физика из основной игры (C++):\n"
-		+ "• ←↑↓→ или левый стик геймпада — бег и дриблинг\n"
-		+ "• E / Shift (R1) — спринт | C (L2) — плотный дриблинг\n"
-		+ "• D (X/□) удерживать — УДАР со шкалой силы!\n"
-		+ "• Q + D (L1 + удар) — ПАРАШЮТИК (чип)!\n"
-		+ "• C + D (L2/R2 + удар) — КРУЧЁНЫЙ удар!\n"
-		+ "• A (B/○) — навес | S (A/×) — пас | V — выход ГК | R — сброс\n"
-		+ "• P — ПЕНАЛЬТИ | F — ШТРАФНОЙ | K — УГЛОВОЙ | L — Нога | Tab/L3 — Камера"
-	)
-	a_help.add_theme_font_size_override("font_size", 11)
-	a_help.add_theme_color_override("font_color", Color(0.84, 0.90, 0.96))
-	a_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	t3.add_child(a_help)
+	_lbl_arena_help = Label.new()
+	_lbl_arena_help.add_theme_font_size_override("font_size", 11)
+	_lbl_arena_help.add_theme_color_override("font_color", Color(0.84, 0.90, 0.96))
+	_lbl_arena_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	t3.add_child(_lbl_arena_help)
 
-	var r_a_starts := HBoxContainer.new()
-	r_a_starts.add_child(_btn("Центр 21м", func() -> void: reset_arena_run(Vector3(0.0, -21.5, 0.0))))
-	r_a_starts.add_child(_btn("Выход 15м", func() -> void: reset_arena_run(Vector3(0.5, -15.0, 0.0))))
-	r_a_starts.add_child(_btn("Фланг Л", func() -> void: reset_arena_run(Vector3(-11.0, -17.5, 0.0))))
-	r_a_starts.add_child(_btn("Фланг П", func() -> void: reset_arena_run(Vector3(11.0, -17.5, 0.0))))
-	t3.add_child(r_a_starts)
+	_row_striker_starts = HBoxContainer.new()
+	_row_striker_starts.add_child(_btn("Центр 21м", func() -> void: reset_arena_run(Vector3(0.0, -21.5, 0.0))))
+	_row_striker_starts.add_child(_btn("Выход 15м", func() -> void: reset_arena_run(Vector3(0.5, -15.0, 0.0))))
+	_row_striker_starts.add_child(_btn("Фланг Л", func() -> void: reset_arena_run(Vector3(-11.0, -17.5, 0.0))))
+	_row_striker_starts.add_child(_btn("Фланг П", func() -> void: reset_arena_run(Vector3(11.0, -17.5, 0.0))))
+	t3.add_child(_row_striker_starts)
+
+	_row_defender_starts = HBoxContainer.new()
+	_row_defender_starts.add_child(_btn("Дуэль Центр", func() -> void: reset_defender_duel("center")))
+	_row_defender_starts.add_child(_btn("Ближе 25м", func() -> void: reset_defender_duel("close")))
+	_row_defender_starts.add_child(_btn("Фланг Л", func() -> void: reset_defender_duel("left_flank")))
+	_row_defender_starts.add_child(_btn("Фланг П", func() -> void: reset_defender_duel("right_flank")))
+	_row_defender_starts.visible = false
+	t3.add_child(_row_defender_starts)
+	_update_defender_mode_ui()
 
 	var r_a_chip := HBoxContainer.new()
 	r_a_chip.add_child(_btn("Чип-тест: Прямой", func() -> void: start_arena_chip_demo("straight")))

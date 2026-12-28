@@ -166,6 +166,8 @@ class Match {
     void DebugParkAllExceptHuman(bool park, int keepPlayerId = -1);
     // Dribble Lab: reset one player + ball in open play at the given position.
     void DebugResetSoloDribble(int playerId, const Vector3 &playerPos, const Vector3 &ballOffset);
+    // Arena 1v1 Defender Duel: reset human defender + AI attacker + ball in open play.
+    void DebugResetArenaDuel(int humanPlayerId, const Vector3 &humanPos, int aiPlayerId, const Vector3 &aiPos, const Vector3 &ballOffsetFromAi);
 
     struct BallTouchDebugConfig {
       bool syncHumanoidSmoother = true;             // Step 1: feed TemporalSmoother every 10ms tick
@@ -227,8 +229,12 @@ class Match {
       if (!enabled) {
         soloArenaForcedTaker = nullptr;
         soloArenaHoldTaker = false;
+        soloArenaOpponentId = -1;
       }
     }
+    bool IsSoloArenaDefenderDuel() const { return soloArenaMode && soloArenaOpponentId >= 0; }
+    int GetSoloArenaOpponentId() const { return soloArenaOpponentId; }
+    void SetSoloArenaOpponentId(int playerId) { soloArenaOpponentId = playerId; }
     bool IsSoloArenaHoldTaker() const { return soloArenaMode && soloArenaHoldTaker; }
     void SetSoloArenaHoldTaker(bool hold) { soloArenaHoldTaker = hold; }
     Player *GetSoloArenaForcedTaker() const { return soloArenaForcedTaker; }
@@ -236,6 +242,7 @@ class Match {
     void DebugStartArenaSetPiece(int playerId, e_SetPiece setPiece, const Vector3 &ballPos);
     void DebugSetPlayerLeftFooted(int playerId, bool leftFooted);
     bool DebugIsPlayerLeftFooted(int playerId) const;
+    unsigned int GetLastBodyBallCollisionTime_ms() const { return lastBodyBallCollisionTime_ms; }
     const PenaltyDefense &GetPenaltyDefense(int teamID) const { return penaltyDefense[teamID == 1 ? 1 : 0]; }
     bool HasPenaltyDiveAnimStarted(int teamID) const { return penaltyDefense[teamID == 1 ? 1 : 0].diveAnimStarted; }
     void DebugNextShootoutKick();
@@ -815,6 +822,7 @@ class Match {
     float matchDifficulty;
     bool soloArenaMode = false;
     bool soloArenaHoldTaker = false;
+    int soloArenaOpponentId = -1;
     Player *soloArenaForcedTaker = nullptr;
 
     // ── Penalty shootout state ───────────────────────────────────────────────────────────────────

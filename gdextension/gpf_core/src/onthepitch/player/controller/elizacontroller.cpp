@@ -168,6 +168,21 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
   }
 
 
+  // Arena 1v1 sandbox: free-kick wall defenders hold their wall spot facing the ball (Humanoid
+  // still prepends the forced wall jump when UpdateFreeKickWallJump fires as the ball arrives).
+  if (match->IsSoloArenaMode() && team->GetController()->IsFreeKickWallPlayer(CastPlayer())) {
+    PlayerCommand wallStand;
+    wallStand.desiredFunctionType = e_FunctionType_Movement;
+    wallStand.useDesiredMovement = true;
+    wallStand.desiredDirection = player->GetDirectionVec();
+    wallStand.desiredVelocityFloat = idleVelocity;
+    wallStand.useDesiredLookAt = true;
+    wallStand.desiredLookAt = match->GetBall()->Predict(0).Get2D();
+    commandQueue.push_back(wallStand);
+    return;
+  }
+
+
   // set piece taking
 
   else if ((match->IsInSetPiece() && team->GetController()->GetPieceTaker() == player) || match->GetBallRetainer() == player) {
@@ -357,7 +372,12 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
   // default strategies for defensively, midfielders and offensively positioned players
 
   else if (match->IsInPlay() && !match->IsInSetPiece() && match->GetBallRetainer() != player && match->GetDesignatedPossessionPlayer() != player && CastPlayer()->GetFormationEntry().role != e_PlayerRole_GK) { //(match->GetDesignatedPossessionPlayer() != player || (CastPlayer()->GetFormationEntry().role == e_PlayerRole_GK && !CastPlayer()->HasPossession()))) {
-    if      (CastPlayer()->GetFormationEntry().role == e_PlayerRole_LB ||
+    if (match->IsSoloArenaDefenderDuel()) {
+      Vector3 ballTarget = _mentalImage->GetBallPrediction(120).Get2D();
+      rawInputDirection = (ballTarget - player->GetPosition()).GetNormalized(Vector3(-team->GetSide(), 0.0f, 0.0f));
+      rawInputVelocityFloat = sprintVelocity;
+    }
+    else if (CastPlayer()->GetFormationEntry().role == e_PlayerRole_LB ||
              CastPlayer()->GetFormationEntry().role == e_PlayerRole_CB ||
              CastPlayer()->GetFormationEntry().role == e_PlayerRole_RB) {
       defenseStrategy->RequestInput(_mentalImage, rawInputDirection, rawInputVelocityFloat);
@@ -380,7 +400,7 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
 
   // dribble, pass, etcetera
   else if (match->IsInPlay() && !match->IsInSetPiece() && match->GetDesignatedPossessionPlayer() == player && team->GetHumanGamerCount() == 0 && CastPlayer()->GetFormationEntry().role != e_PlayerRole_GK) {
-    if (CastPlayer()->GetTimeNeededToGetToBall_ms() < 1000) {
+    if (CastPlayer()->GetTimeNeededToGetToBall_ms() < 1000 || match->IsSoloArenaDefenderDuel()) {
       GetOnTheBallCommands(commandQueue, rawInputDirection, rawInputVelocityFloat);
     }
     extraHaste = false; // todo: extra haste when touch anim is queued?
@@ -457,6 +477,12 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
       ((team->GetController()->GetEndApplyTeamPressure_ms() > match->GetActualTime_ms() && team->GetController()->GetTeamPressurePlayer() == player) /*|| (player == team->GetDesignatedTeamPossessionPlayer() && ballDistance < 8.0f && CastPlayer()->GetManMarkingID() == -1) */) &&
       !teamHasBestPossession && match->GetDesignatedPossessionPlayer() != player && CastPlayer()->GetFormationEntry().role != e_PlayerRole_GK) {
     forceMagnet = true;
+  }
+
+  if (match->IsSoloArenaDefenderDuel() && match->IsInPlay() && !match->IsInSetPiece() &&
+      match->GetDesignatedPossessionPlayer() != player && CastPlayer()->GetFormationEntry().role != e_PlayerRole_GK) {
+    forceMagnet = true;
+    extraHaste = true;
   }
 
   _SetInput(rawInputDirection, rawInputVelocityFloat);
@@ -966,6 +992,15 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand> &commandQu
 
   std::vector<PlayerImage> opponentPlayerImages;
   _mentalImage->GetTeamPlayerImages(abs(team->GetID() - 1), -1, opponentPlayerImages);
+  if (match->IsSoloArenaDefenderDuel()) {
+    std::vector<PlayerImage> activeOpps;
+    for (unsigned int i = 0; i < opponentPlayerImages.size(); i++) {
+      if (fabs(opponentPlayerImages.at(i).position.coords[0]) <= pitchHalfW + 8.0f) {
+        activeOpps.push_back(opponentPlayerImages.at(i));
+      }
+    }
+    opponentPlayerImages = activeOpps;
+  }
 
 
   // DECIDE WHAT TO DO
@@ -1021,6 +1056,7 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand> &commandQu
   bestMateRating.player = 0;
   bestMateRating.passRating = 0.0f;
   bestMateRating.passType = e_FunctionType_ShortPass;
+  if (!match->IsSoloArenaDefenderDuel()) {
   for (unsigned int i = 0; i < mates.size(); i++) {
 
     if (mates.at(i) != CastPlayer()) {
@@ -1072,10 +1108,11 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand> &commandQu
 
     } // !self
   }
+  } // !IsSoloArenaDefenderDuel
 
   // panic
   float mindSet = AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role);
-  if (mindSet < 0.25f) {
+  if (!match->IsSoloArenaDefenderDuel() && mindSet < 0.25f) {
     float panicProneness = 1.0f - mindSet * 2.0f;
     float goalCloseness = 1.0f - NormalizedClamp((CastPlayer()->GetPosition() - Vector3(pitchHalfW * CastPlayer()->GetTeam()->GetSide(), 0, 0)).GetLength(), 2.0f, 16.0f);//8.0f, 32.0f);
     if (CastPlayer()->GetDynamicFormationEntry().role != e_PlayerRole_GK) {
@@ -1124,8 +1161,52 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand> &commandQu
   }
 
 
-  e_Velocity enumVelocity = e_Velocity_Idle;
-  AI_GetBestDribbleMovement(match, player->GetID(), _mentalImage, rawInputDirection, rawInputVelocityFloat, team->GetTeamData()->GetTactics());
+  if (match->IsSoloArenaDefenderDuel()) {
+    // Arena 1v1 Defender Duel: drive forward toward goal, juking laterally around the human defender
+    // instead of retreating backward (normal AI forcefield retreats when 1v1 without teammates).
+    const Vector3 myPos = player->GetPosition();
+    const float attackDirX = -float(team->GetSide());
+    const Vector3 goalPos(attackDirX * pitchHalfW, clamp(myPos.coords[1] * 0.45f, -6.5f, 6.5f), 0.0f);
+    Vector3 toGoal = (goalPos - myPos).GetNormalized(Vector3(attackDirX, 0.0f, 0.0f));
+    Vector3 dir = toGoal;
+    float vel = sprintVelocity;
+
+    if (!opponentPlayerImages.empty()) {
+      const PlayerImage &defImg = opponentPlayerImages.at(0);
+      const Vector3 defPos = defImg.position + defImg.movement * 0.18f;
+      const Vector3 toDef = defPos - myPos;
+      const float defDist = toDef.GetLength();
+      const float fwdDot = (defDist > 0.05f) ? (toDef / defDist).GetDotProduct(toGoal) : 1.0f;
+
+      if (defDist < 9.5f && fwdDot > -0.15f) {
+        const float dy = myPos.coords[1] - defPos.coords[1];
+        float evadeY = 1.0f;
+        if (myPos.coords[1] > 18.0f) {
+          evadeY = -1.0f;
+        } else if (myPos.coords[1] < -18.0f) {
+          evadeY = 1.0f;
+        } else if (fabs(dy) > 0.35f) {
+          evadeY = (dy > 0.0f) ? 1.0f : -1.0f;
+        } else {
+          evadeY = (myPos.coords[1] >= 0.0f) ? -1.0f : 1.0f;
+        }
+        const float evadeWeight = clamp(1.0f - defDist / 9.5f, 0.0f, 1.0f) * 0.85f;
+        dir = (toGoal + Vector3(0.0f, evadeY * evadeWeight, 0.0f)).GetNormalized(toGoal);
+        if (dir.coords[0] * attackDirX < 0.35f) {
+          dir.coords[0] = attackDirX * 0.35f;
+          dir.Normalize(toGoal);
+        }
+        if (defDist < 5.5f && fwdDot > 0.2f) {
+          vel = walkVelocity + (sprintVelocity - walkVelocity) * 0.45f;
+        }
+      }
+    }
+    rawInputDirection = dir;
+    rawInputVelocityFloat = RangeVelocity(vel);
+  } else {
+    e_Velocity enumVelocity = e_Velocity_Idle;
+    AI_GetBestDribbleMovement(match, player->GetID(), _mentalImage, rawInputDirection, rawInputVelocityFloat, team->GetTeamData()->GetTactics());
+  }
 }
 
 void ElizaController::_AddPass(std::vector<PlayerCommand> &commandQueue, Player *target, e_FunctionType passType) {

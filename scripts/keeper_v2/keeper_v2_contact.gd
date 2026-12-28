@@ -145,19 +145,40 @@ static func check_and_resolve(
 				"hit_pos": hit_pt,
 				"new_vel": graze_v,
 			}
-		elif near_goal or cur_pos.z >= 2.05:
-			# Athletic fingertip/palm tip UP and OVER the crossbar (2.44m) for a corner kick!
-			var tip_dir := Vector3(side_sign * 0.36, 0.58, 0.78).normalized()
-			var tip_spd := clampf(maxf(speed * 0.72, 7.8), 7.5, 11.8)
+		elif hit_part == Part.HAND and cur_pos.z < 1.85 and ball_vel.z < 1.5:
+			# Solid palm contact at chest/head height: swat safely forward/wide instead of punching backward under the bar!
+			var swat_low := Vector3(side_sign * 0.55, -0.72, 0.42).normalized()
 			return {
 				"hit": true,
 				"caught": false,
-				"powered_through": true, # Let goal-line check confirm it cleared the crossbar for a corner!
+				"powered_through": false,
 				"lob_deflect_in": false,
 				"part": hit_part,
-				"part_name": "ПЕРЕВОД НА УГЛОВОЙ",
+				"part_name": "ОТБИЛ В ПОЛЕ",
 				"hit_pos": hit_pt,
-				"new_vel": tip_dir * tip_spd,
+				"new_vel": swat_low * clampf(speed * 0.58, 5.5, 11.0),
+			}
+		elif near_goal or cur_pos.z >= 2.05:
+			# Physical ballistic tip over the crossbar (2.44m) capped by real palm/fingertip impulse:
+			# clean overhead touches clear the bar for a corner, while awkward/low late touches can still
+			# hit the crossbar or drop into the net organically!
+			var dist_to_line := maxf(0.18, _Brain.GOAL_LINE_Y - cur_pos.y)
+			var vy_out := clampf(maxf(ball_vel.y * 0.62, 4.5), 4.5, 8.0)
+			var t_line := dist_to_line / vy_out
+			var vz_needed := (_Brain.GOAL_HEIGHT + 0.30 - cur_pos.z + 0.5 * _Brain.GRAVITY * t_line * t_line) / t_line
+			var max_tip_vz := lerpf(7.8, 10.6, skill) if hit_part == Part.HAND else lerpf(5.8, 8.2, skill)
+			var vz_out := clampf(vz_needed, 5.2, max_tip_vz)
+			var vx_out := ball_vel.x * 0.55 + side_sign * clampf(2.4 + speed * 0.08, 2.2, 4.2)
+			var short_of_bar := vz_out < (vz_needed - 0.35)
+			return {
+				"hit": true,
+				"caught": false,
+				"powered_through": true, # Let real goal-line & crossbar physics decide corner vs goal!
+				"lob_deflect_in": short_of_bar,
+				"part": hit_part,
+				"part_name": ("ЧИРКНУЛ ПОД ПЕРЕКЛАДИНУ" if short_of_bar else "ПЕРЕВОД НА УГЛОВОЙ"),
+				"hit_pos": hit_pt,
+				"new_vel": Vector3(vx_out, vy_out, vz_out),
 			}
 		else:
 			# Mid-box upward swat safely away from goal

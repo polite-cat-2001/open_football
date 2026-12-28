@@ -481,5 +481,111 @@ func _initialize() -> void:
 		return
 	print("  ok: weak wide-aimed curled tap triggered live mid-flight dive reaction (%s)" % String(r_wcurl["outcome"]))
 
+	# 16. Goal-line distribution safety (step-out + yaw guard) & Option B held-ball goal detection:
+	#     Starting only 14cm off the goal line and throwing to extreme flank/byline/behind targets must
+	#     step forward first so the windup hand NEVER carries the ball across GOAL_LINE_Y!
+	lab._select_mode_tab(3)
+	lab.arena_auto_reset = false
+	var dist_cases := [
+		{"name": "roll_right_flank",  "tgt": Vector3(-12.0, -4.0, 0.0),  "over": false},
+		{"name": "roll_right_byline", "tgt": Vector3(-12.0,  0.5, 0.0),  "over": false},
+		{"name": "roll_left_flank",   "tgt": Vector3( 12.0, -4.0, 0.0),  "over": false},
+		{"name": "over_right_flank",  "tgt": Vector3(-18.0, -10.0, 0.0), "over": true},
+		{"name": "roll_behind_goal",  "tgt": Vector3(  0.0,  3.0, 0.0),  "over": false},
+	]
+	for dc in dist_cases:
+		lab.reset_arena_run(Vector3(0.0, -18.0, 0.0))
+		lab.motor.reset_at(Vector3(0.0, _Brain.GOAL_LINE_Y - 0.14, 0.0), -0.95)
+		lab.ball_held = true
+		lab._held_goal_scored = false
+		lab.shot_resolved = false
+		lab.motor.enter_holding_ball()
+		lab.step_sim(0.01)
+		lab.motor.start_distribute(dc["tgt"], bool(dc["over"]))
+		var max_held_y := -99.0
+		var saw_step_out := false
+		var saw_release := false
+		for _t in 260:
+			if lab.motor.state == _Motor.State.DISTRIBUTE and not lab.motor.is_distribute_windup():
+				saw_step_out = true
+			lab.step_sim(0.01)
+			if lab.ball_held:
+				max_held_y = maxf(max_held_y, lab.ball_pos.y)
+			elif lab.motor.distribute_released:
+				saw_release = true
+				break
+		if not saw_step_out:
+			_fail("Distribute case %s did not step forward off goal line first!" % String(dc["name"]))
+			return
+		if not saw_release:
+			_fail("Distribute case %s never released the ball!" % String(dc["name"]))
+			return
+		if max_held_y >= _Brain.GOAL_LINE_Y - 0.05 or lab._held_goal_scored:
+			_fail("Distribute case %s carried ball across goal line! max_y=%.3f (line=%.2f)" % [
+				String(dc["name"]), max_held_y, _Brain.GOAL_LINE_Y
+			])
+			return
+		if lab.ball_vel.y >= -1.5:
+			_fail("Distribute case %s released ball backward/sideways (vel=%s)" % [String(dc["name"]), str(lab.ball_vel)])
+			return
+	print("  ok: goal-line distribution step-out & yaw guard verified across all 5 extreme flank/byline/behind angles")
+
+	# 16b. Option B realism check: carrying a held ball across GOAL_LINE_Y during skid MUST score a goal!
+	lab._select_mode_tab(1)
+	lab.motor.reset_at(Vector3(0.0, _Brain.GOAL_LINE_Y + 0.70, 0.0), 0.0)
+	lab.ball_held = true
+	lab._held_goal_scored = false
+	lab.shot_resolved = false
+	lab.motor.enter_holding_ball()
+	for _t in 15:
+		lab.step_sim(0.01)
+	if not lab._held_goal_scored or not lab.shot_outcome_text.contains("ГОЛ"):
+		_fail("Held ball carried behind GOAL_LINE_Y did not register a goal (scored=%s, text=%s)" % [
+			str(lab._held_goal_scored), lab.shot_outcome_text
+		])
+		return
+	print("  ok: held ball carried over goal line realistically scores goal (%s)" % lab.shot_outcome_text)
+
+	# 16c. Physical ballistic tip_over check: chest-high palm contact swats forward, high palm clears crossbar!
+	var ContactCls := preload("res://scripts/keeper_v2/keeper_v2_contact.gd")
+	var fk_mock := {
+		"left_shoulder": Transform3D(Basis.IDENTITY, Vector3(0.2, 0.25, 1.4)),
+		"right_shoulder": Transform3D(Basis.IDENTITY, Vector3(-0.2, 0.25, 1.4)),
+		"left_elbow": Transform3D(Basis.IDENTITY, Vector3(0.2, 0.25, 1.6)),
+		"right_elbow": Transform3D(Basis.IDENTITY, Vector3(-0.2, 0.25, 1.6)),
+		"left_palm": Transform3D(Basis.IDENTITY, Vector3(0.15, 0.25, 1.70)),
+		"right_palm": Transform3D(Basis.IDENTITY, Vector3(-0.15, 0.25, 1.70)),
+		"body": Transform3D(Basis.IDENTITY, Vector3(0.0, 0.25, 0.96)),
+		"middle": Transform3D(Basis.IDENTITY, Vector3(0.0, 0.25, 1.11)),
+		"neck": Transform3D(Basis.IDENTITY, Vector3(0.0, 0.25, 1.61)),
+		"left_thigh": Transform3D(Basis.IDENTITY, Vector3(0.1, 0.25, 0.9)),
+		"right_thigh": Transform3D(Basis.IDENTITY, Vector3(-0.1, 0.25, 0.9)),
+		"left_knee": Transform3D(Basis.IDENTITY, Vector3(0.1, 0.25, 0.5)),
+		"right_knee": Transform3D(Basis.IDENTITY, Vector3(-0.1, 0.25, 0.5)),
+		"left_boot": Transform3D(Basis.IDENTITY, Vector3(0.1, 0.25, 0.05)),
+		"right_boot": Transform3D(Basis.IDENTITY, Vector3(-0.1, 0.25, 0.05)),
+	}
+	var ik_lob := {"is_catch": false, "is_lob": true, "is_tip_over": true}
+	var res_low_lob: Dictionary = ContactCls.check_and_resolve(
+		Vector3(0.15, 0.15, 1.74), Vector3(0.15, 0.25, 1.70), Vector3(0.0, 8.0, -2.5), fk_mock, ik_lob, 0.85
+	)
+	if not bool(res_low_lob.get("hit", false)) or (res_low_lob["new_vel"] as Vector3).y >= 0.0:
+		_fail("Solid palm contact on chest-high lob swatted backward toward goal: " + str(res_low_lob))
+		return
+	fk_mock["left_palm"] = Transform3D(Basis.IDENTITY, Vector3(0.15, 0.25, 2.15))
+	fk_mock["left_elbow"] = Transform3D(Basis.IDENTITY, Vector3(0.15, 0.25, 1.85))
+	var res_hi_lob: Dictionary = ContactCls.check_and_resolve(
+		Vector3(0.15, 0.15, 2.18), Vector3(0.15, 0.25, 2.15), Vector3(0.0, 8.0, -1.5), fk_mock, ik_lob, 0.85
+	)
+	var v_hi: Vector3 = res_hi_lob.get("new_vel", Vector3.ZERO)
+	var t_bar := (_Brain.GOAL_LINE_Y - 0.25) / maxf(0.1, v_hi.y)
+	var z_bar := 2.15 + v_hi.z * t_bar - 0.5 * _Brain.GRAVITY * t_bar * t_bar
+	if not bool(res_hi_lob.get("hit", false)) or z_bar <= _Brain.GOAL_HEIGHT:
+		_fail("High palm tip_over failed to clear crossbar (z_bar=%.2f): %s" % [z_bar, str(res_hi_lob)])
+		return
+	print("  ok: physical lob tip_over verified (low palm -> swat out vy=%.1f; high palm -> clears bar z=%.2fm)" % [
+		(res_low_lob["new_vel"] as Vector3).y, z_bar
+	])
+
 	print("CHECK PASS: keeper_v2")
 	quit(0)

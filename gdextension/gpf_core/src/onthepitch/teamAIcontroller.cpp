@@ -1025,6 +1025,12 @@ bool TeamAIController::IsFreeKickWallPlayer(Player *player) const {
   return false;
 }
 
+void TeamAIController::ClearFreeKickWall() {
+  freeKickWallPlayers.clear();
+  freeKickWallCenter = Vector3(0);
+  freeKickWallActive = false;
+}
+
 void TeamAIController::UpdateFreeKickWallJump() {
   // Height-independent wall jump (spec §10, #34): once the ball flies at the wall and is about
   // `freeKickWallJumpTime / 2` away, issue one forced Special command to the whole wall, then never

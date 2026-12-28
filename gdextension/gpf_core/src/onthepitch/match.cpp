@@ -743,26 +743,46 @@ bool Match::LoadArenaExtraAnim(const std::string &filepath) {
 
 void Match::DebugParkAllExceptHuman(bool park, int keepPlayerId) {
   Player *keep = nullptr;
+  Team *keepTeam = nullptr;
+  Player *keepOpp = nullptr;
+  const int oppId = (soloArenaMode && soloArenaOpponentId >= 0) ? soloArenaOpponentId : -1;
   for (int t = 0; t < 2; t++) {
     const std::vector<Player*> &players = teams[t]->GetAllPlayers();
     for (unsigned int p = 0; p < players.size(); p++) {
       Player *player = players.at(p);
       if (!player->IsActive()) continue;
       if (keepPlayerId >= 0) {
-        if (player->GetID() == keepPlayerId) keep = player;
+        if (player->GetID() == keepPlayerId) {
+          keep = player;
+          keepTeam = teams[t];
+        }
       } else if (player->GetExternalController() != nullptr) {
         keep = player;
+        keepTeam = teams[t];
+      }
+      if (oppId >= 0 && player->GetID() == oppId) {
+        keepOpp = player;
       }
     }
   }
+  if (park && soloArenaMode && keep && keepTeam &&
+      keepTeam->GetHumanGamerCount() > 0 && !keepTeam->IsHumanControlled(keep->GetID())) {
+    keepTeam->SelectPlayer(keep);
+  }
+  const bool duelMode = (park && soloArenaMode && keepOpp != nullptr);
   int slot = 0;
   for (int t = 0; t < 2; t++) {
     const std::vector<Player*> &players = teams[t]->GetAllPlayers();
+    TeamAIController *teamCtrl = teams[t]->GetController();
     for (unsigned int p = 0; p < players.size(); p++) {
       Player *player = players.at(p);
-      if (!player->IsActive() || player == keep) continue;
+      if (!player->IsActive() || player == keep || player == keepOpp) continue;
+      if (park && soloArenaMode && teamCtrl && teamCtrl->IsFreeKickWallPlayer(player)) continue;
       if (park) {
-        player->ResetPosition(Vector3(85.0f + t * 5.0f, -45.0f + slot * 3.5f, 0.0f), Vector3(85.0f + t * 5.0f, 0.0f, 0.0f));
+        // In Defender Duel mode, park non-duel players far behind the opposite goal (-X)
+        // so none of them can ever be closer to the attacking +X goal than the two duelists.
+        const float parkX = duelMode ? (-95.0f - t * 5.0f) : (85.0f + t * 5.0f);
+        player->ResetPosition(Vector3(parkX, -45.0f + slot * 3.5f, 0.0f), Vector3(parkX, 0.0f, 0.0f));
       } else {
         Vector3 basePos = player->GetFormationEntry().position * Vector3(-teams[t]->GetSide() * pitchHalfW * 0.7f, -teams[t]->GetSide() * pitchHalfH * 0.7f, 0.0f);
         player->ResetPosition(basePos, Vector3(0, 0, 0));
@@ -773,6 +793,7 @@ void Match::DebugParkAllExceptHuman(bool park, int keepPlayerId) {
 }
 
 void Match::DebugResetSoloDribble(int playerId, const Vector3 &playerPos, const Vector3 &ballOffset) {
+  soloArenaOpponentId = -1;
   Player *target = nullptr;
   int targetTeam = -1;
   for (int t = 0; t < 2 && !target; t++) {
@@ -791,6 +812,11 @@ void Match::DebugResetSoloDribble(int playerId, const Vector3 &playerPos, const 
 
   SetMatchPhase(e_MatchPhase_1stHalf);
   StopSetPiece();
+  for (int t = 0; t < 2; t++) {
+    if (teams[t] && teams[t]->GetController()) {
+      teams[t]->GetController()->ClearFreeKickWall();
+    }
+  }
   soloArenaForcedTaker = nullptr;
   if (setPiecePresentation) setPiecePresentation->ResetCameraForShootout();
   SetGoalScored(false);
@@ -812,8 +838,67 @@ void Match::DebugResetSoloDribble(int playerId, const Vector3 &playerPos, const 
   ball->SetRotation(0.0f, 0.0f, 0.0f, 1.0f);
 }
 
+void Match::DebugResetArenaDuel(int humanPlayerId, const Vector3 &humanPos, int aiPlayerId, const Vector3 &aiPos, const Vector3 &ballOffsetFromAi) {
+  Player *human = nullptr;
+  Player *ai = nullptr;
+  int humanTeam = -1;
+  int aiTeam = -1;
+  for (int t = 0; t < 2; t++) {
+    const std::vector<Player*> &players = teams[t]->GetAllPlayers();
+    for (unsigned int p = 0; p < players.size(); p++) {
+      Player *player = players.at(p);
+      if (!player->IsActive()) continue;
+      if (player->GetID() == humanPlayerId) {
+        human = player;
+        humanTeam = t;
+      }
+      if (player->GetID() == aiPlayerId) {
+        ai = player;
+        aiTeam = t;
+      }
+    }
+  }
+  if (!human || !ai) return;
+
+  SetMatchPhase(e_MatchPhase_1stHalf);
+  StopSetPiece();
+  for (int t = 0; t < 2; t++) {
+    if (teams[t] && teams[t]->GetController()) {
+      teams[t]->GetController()->ClearFreeKickWall();
+    }
+  }
+  soloArenaForcedTaker = nullptr;
+  soloArenaHoldTaker = false;
+  soloArenaOpponentId = ai->GetID();
+  if (setPiecePresentation) setPiecePresentation->ResetCameraForShootout();
+  SetGoalScored(false);
+  SetBallRetainer(nullptr);
+  StartPlay();
+
+  Vector3 aiLookAt = Vector3(-teams[aiTeam]->GetSide() * pitchHalfW, aiPos.coords[1] * 0.4f, 0.0f);
+  human->ResetPosition(humanPos, aiPos);
+  ai->ResetPosition(aiPos, aiLookAt);
+  if (human->GetController()) human->GetController()->Reset();
+  if (ai->GetController()) ai->GetController()->Reset();
+  if (humanTeam >= 0) {
+    teams[humanTeam]->SelectPlayer(human);
+  }
+  DebugParkAllExceptHuman(true, human->GetID());
+
+  Vector3 ballPos = aiPos + ballOffsetFromAi;
+  if (ballPos.coords[2] < 0.11f) ballPos.coords[2] = 0.11f;
+  ball->ResetSituation(Vector3(ballPos.coords[0], ballPos.coords[1], 0.0f));
+  ball->SetPosition(ballPos);
+  ball->SetMomentum(Vector3(0.0f, 0.0f, 0.0f));
+  ball->SetRotation(0.0f, 0.0f, 0.0f, 1.0f);
+  if (aiTeam >= 0) {
+    teams[aiTeam]->SetLastTouchPlayer(ai, e_TouchType_Intentional_Nonkicked);
+  }
+}
+
 void Match::DebugStartArenaSetPiece(int playerId, e_SetPiece setPiece, const Vector3 &ballPos) {
   if (!soloArenaMode || setPiece == e_SetPiece_None) return;
+  soloArenaOpponentId = -1;
   Player *target = nullptr;
   int targetTeam = -1;
   for (int t = 0; t < 2 && !target; t++) {
@@ -3797,7 +3882,7 @@ void Match::CheckBallCollisions() {
         printf("onlyWhenDirectionChangedUnexpectedly: %i, directionChangedUnexpectedly: %i\n", onlyWhenDirectionChangedUnexpectedly, directionChangedUnexpectedly);
       }
 
-      if (collisionAnim && !players[i]->HasUniquePossession() && (onlyWhenDirectionChangedUnexpectedly == directionChangedUnexpectedly)) {
+      if (collisionAnim && ((soloArenaMode && freeKickWallBlock) || !players[i]->HasUniquePossession()) && (onlyWhenDirectionChangedUnexpectedly == directionChangedUnexpectedly)) {
 
         float boundingBoxSizeOffset = -0.1f; // fake a big AABB for more blocking fun, or a small one for less bouncy bounce
         if (!players[i]->HasPossession()) boundingBoxSizeOffset += 0.03f; else
@@ -3821,7 +3906,7 @@ void Match::CheckBallCollisions() {
             if (objAABB.Intersects(ball->Predict(0), ballRadius)) {
               if (Verbose()) printf("HIT: %s\n", (*objIter)->GetName().c_str());
 
-              if (players[i] == players[i]->GetTeam()->GetDesignatedTeamPossessionPlayer() && GetLastTouchBias(200) < 0.01f) { // todo: use reaction time stat
+              if (!(soloArenaMode && freeKickWallBlock) && players[i] == players[i]->GetTeam()->GetDesignatedTeamPossessionPlayer() && GetLastTouchBias(200) < 0.01f) { // todo: use reaction time stat
 
                 players[i]->TriggerControlledBallCollision();
 

@@ -362,7 +362,10 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
 
   } else if (actionMode == 1) {
 
-    if (hid->GetButton(actionButton)) {
+    const bool bufferedArenaSlide = match->IsSoloArenaDefenderDuel() &&
+        actionButton == e_ButtonFunction_Sliding &&
+        arenaSlideBuffer_ms > 0;
+    if (hid->GetButton(actionButton) || bufferedArenaSlide) {
 
       if (actionButton == e_ButtonFunction_Sliding) {
 
@@ -463,7 +466,7 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
   // movement
   bool forceMagnet = false;
   bool extraHaste = false;
-  const bool arenaOffBall = match->IsSoloArenaMode() && !hasBestPossession && match->GetBallRetainer() != player;
+  const bool arenaOffBall = match->IsSoloArenaMode() && !match->IsSoloArenaDefenderDuel() && !hasBestPossession && match->GetBallRetainer() != player;
   if (actionMode != 2 && hid->GetButton(e_ButtonFunction_Pressure)) {
     forceMagnet = true;
     extraHaste = true;
@@ -574,6 +577,16 @@ void HumanController::Process() {
 
   // action?
 
+  if (arenaSlideBuffer_ms > 0) {
+    arenaSlideBuffer_ms = std::max(0, arenaSlideBuffer_ms - 10);
+  }
+  if (match->IsSoloArenaDefenderDuel() && actionMode == 1 &&
+      actionButton == e_ButtonFunction_Sliding &&
+      CastPlayer()->GetCurrentFunctionType() == e_FunctionType_Sliding) {
+    actionMode = 0;
+    arenaSlideBuffer_ms = 0;
+  }
+
   if (actionMode == 0 && (!match->IsInSetPiece() || team->GetController()->GetPieceTaker() == player)) {
 
     // todo: clean this up
@@ -593,6 +606,18 @@ void HumanController::Process() {
       if (hid->GetButton(e_ButtonFunction_TeamPressure)) possessionContext -= 0.15f;
 
       if (match->GetBall()->Predict(0).coords[2] > 1.5f) possessionContext += 0.2f;
+    }
+
+    // Arena 1v1 Defender Duel: when the opponent last touched the ball (even if they pushed
+    // it slightly ahead so our defender temporarily becomes DesignatedPossessionPlayer) or
+    // the ball is loose > 1.35m away, keep defensive button context so A/B triggers Sliding
+    // instead of kicking a HighPass!
+    if (match->IsSoloArenaDefenderDuel()) {
+      const bool oppLastTouched = (match->GetLastTouchTeamID() != team->GetID());
+      const float distToBall = (match->GetBall()->Predict(0).Get2D() - player->GetPosition()).GetLength();
+      if (oppLastTouched || distToBall > 1.35f) {
+        possessionContext = -1.0f;
+      }
     }
 
     if (possessionContext < 0.0f) {
@@ -616,6 +641,9 @@ void HumanController::Process() {
       if (hid->GetButton(e_ButtonFunction_Sliding) && !hid->GetPreviousButtonState(e_ButtonFunction_Sliding) && allowSliding) { // we don't want high passes to turn into slidings
         actionMode = 1;
         actionButton = e_ButtonFunction_Sliding;
+        if (match->IsSoloArenaDefenderDuel()) {
+          arenaSlideBuffer_ms = 140;
+        }
       }
 
       if (hid->GetButton(e_ButtonFunction_TeamPressure) && !hid->GetPreviousButtonState(e_ButtonFunction_TeamPressure) && allowTeamPressure) {
@@ -759,6 +787,7 @@ void HumanController::Reset() {
   gauge_ms = 0;
   actionButton = e_ButtonFunction_ShortPass;
   actionBufferTime_ms = 0;
+  arenaSlideBuffer_ms = 0;
   pendingShotType = e_ShotType_Normal;
 
   keeperClearArmed = false;

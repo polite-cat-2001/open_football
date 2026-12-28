@@ -58,6 +58,9 @@ class TeamAIController {
     // True while this player is standing in the live free-kick wall (#34). The ball collision code
     // uses it to let the wall block a shot even after the shooter's short touch-bias window expired.
     bool IsFreeKickWallPlayer(Player *player) const;
+    const Vector3 &GetFreeKickWallCenter() const { return freeKickWallCenter; }
+    bool IsFreeKickWallActive() const { return freeKickWallActive; }
+    void ClearFreeKickWall();
     void ApplyAttackingRun(Player *manualPlayer = 0);
     void ApplyTeamPressure();
     void ApplyKeeperRush();

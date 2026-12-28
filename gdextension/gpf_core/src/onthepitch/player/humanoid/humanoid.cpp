@@ -393,7 +393,9 @@ void Humanoid::Process() {
   float lastTouchBias = CastPlayer()->GetLastTouchBias(1500);
   float oppLastTouchBias = match->GetTeam(abs(team->GetID() - 1))->GetLastTouchBias(240);
 
-  if (CastPlayer() == match->GetDesignatedPossessionPlayer() &&
+  const bool arenaWallPlayer = match->IsSoloArenaMode() &&
+      team->GetController()->IsFreeKickWallPlayer(CastPlayer());
+  if (!arenaWallPlayer && CastPlayer() == match->GetDesignatedPossessionPlayer() &&
     (
       (lastTouchBias <= 0.01f && oppLastTouchBias <= 0.01f && currentAnim->functionType == e_FunctionType_Movement &&
        ballDistanceNow < 0.6f && ballDistanceFuture > 0.65f && ballDistanceFuture > ballDistanceNow) // 0.5 / 0.6

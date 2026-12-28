@@ -46,6 +46,7 @@ private:
     bool solo_dribble_mode = false;
     bool solo_arena_mode = false;
     int solo_dribble_player_id = -1;
+    int solo_arena_opponent_id = -1;
     double sim_time_scale = 1.0;
     bool replay_active = false;
     bool replay_moment_pending = false;
@@ -242,9 +243,11 @@ public:
     bool toggle_debug_park_opponents();
     void set_solo_dribble_mode(bool enabled, int player_id = -1);
     void set_solo_arena_mode(bool enabled, int player_id = -1);
+    void set_solo_arena_duel_mode(bool enabled, int human_player_id = -1, int ai_player_id = -1);
     void set_solo_arena_hold_player(bool hold);
     bool load_arena_extra_anim(const String &abs_path);
     void debug_reset_solo_dribble(const Vector3 &player_pos, const Vector3 &ball_offset);
+    void debug_reset_arena_duel(const Vector3 &human_pos, const Vector3 &ai_pos, const Vector3 &ball_offset);
     void debug_start_arena_set_piece(int set_piece_type, const Vector3 &ball_pos);
     void debug_set_player_left_footed(bool left_footed);
     bool debug_is_player_left_footed() const;
