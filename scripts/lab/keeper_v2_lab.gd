@@ -152,6 +152,7 @@ var _arena_sp_low_shot: bool = false
 var _arena_sp_committed: bool = false
 var _arena_was_in_sp_aim: bool = false
 var _arena_wall_ids: PackedInt32Array = PackedInt32Array()
+var _arena_wall_center_lab: Vector3 = Vector3.ZERO
 var _arena_wall_poses: Array[Dictionary] = []
 var _prev_arena_wall_poses: Array[Dictionary] = []
 var _arena_last_body_collision_ms: int = 0
@@ -187,6 +188,7 @@ var _ball_roll_rot: Quaternion = Quaternion.IDENTITY
 var ball_pos: Vector3 = Vector3(0.0, -10.45, BALL_RADIUS)
 var ball_vel: Vector3 = Vector3.ZERO
 var ball_spin_z: float = 0.0
+var ball_topspin: float = 0.0
 var ball_in_flight: bool = false
 var ball_held: bool = false
 var _held_goal_scored: bool = false
@@ -774,10 +776,15 @@ func _plan_for_live_ball(in_flight_recheck: bool = false) -> void:
 		"allow_foot_block": allow_foot_block,
 		"reaction_scale": 1.0,
 		"ball_spin_z": ball_spin_z,
+		"ball_topspin": ball_topspin,
+		"is_free_kick": (mode_tab == 3 and _arena_set_piece_kind == 3),
 		"in_flight_recheck": in_flight_recheck,
 		"keeper_vel": motor.vel,
 		"shooter_telegraphed": (mode_tab == 3 and _arena_shooter_telegraphed),
 	}
+	if mode_tab == 3 and _arena_set_piece_kind == 3 and _arena_wall_ids.size() >= 2:
+		cfg["wall_center"] = _arena_wall_center_lab
+		cfg["wall_half_width"] = maxf(0.65, float(_arena_wall_ids.size() - 1) * 0.31 + 0.35)
 	var plan := _Brain.plan_save(motor.pos, motor.yaw, ball_pos, ball_vel, cfg)
 	if bool(plan.get("valid", false)):
 		if in_flight_recheck and int(plan.get("archetype", _Brain.Archetype.NONE)) == _Brain.Archetype.STAND_WATCH:
@@ -814,7 +821,8 @@ func _maybe_recheck_curving_stand_watch(dt: float) -> void:
 	if ball_pos.y >= GOAL_LINE_Y - 0.55 or ball_vel.y <= 1.2:
 		return
 	_stand_watch_recheck_t += dt
-	if _stand_watch_recheck_t >= 0.14:
+	var recheck_interval := 0.06 if (mode_tab == 3 and _arena_set_piece_kind == 3) else 0.14
+	if _stand_watch_recheck_t >= recheck_interval:
 		_stand_watch_recheck_t = 0.0
 		_plan_for_live_ball(true)
 
@@ -1687,6 +1695,7 @@ func reset_defender_duel(preset: String = "center") -> void:
 	_prev_ball_rot = _ball_roll_rot
 	ball_vel = Vector3.ZERO
 	ball_spin_z = 0.0
+	ball_topspin = 0.0
 	var st := _Brain.compute_stance_target(ball_pos, false)
 	motor.reset_at(st["pos"], float(st["yaw"]))
 	_prev_keeper_pose = {}
@@ -1918,6 +1927,7 @@ func reset_arena_run(start_pos_lab: Vector3 = Vector3(0.0, -21.5, 0.0)) -> void:
 	_prev_ball_rot = _ball_roll_rot
 	ball_vel = Vector3.ZERO
 	ball_spin_z = 0.0
+	ball_topspin = 0.0
 	var st := _Brain.compute_stance_target(ball_pos, false)
 	motor.reset_at(st["pos"], float(st["yaw"]))
 	_prev_keeper_pose = {}
@@ -2179,9 +2189,13 @@ func _sync_arena_after_set_piece_start(banner_txt: String, is_pen: bool) -> void
 	_prev_ball_rot = _ball_roll_rot
 	ball_vel = Vector3.ZERO
 	ball_spin_z = 0.0
+	ball_topspin = 0.0
 
 	if is_pen:
 		motor.reset_at(Vector3(0.0, GOAL_LINE_Y - 0.14, 0.0), 0.0)
+	elif _arena_set_piece_kind == 3 and _arena_wall_ids.size() >= 2:
+		var st_fk := _Brain.compute_free_kick_stance_target(ball_pos, _arena_wall_center_lab, _arena_wall_ids.size())
+		motor.reset_at(st_fk["pos"], float(st_fk["yaw"]))
 	else:
 		var st := _Brain.compute_stance_target(ball_pos, false)
 		motor.reset_at(st["pos"], float(st["yaw"]))
@@ -2315,6 +2329,7 @@ func _step_arena_cpp_tick(dt: float) -> void:
 		ball_pos = _match_pos_to_lab(info.get("ball_pos_sim", Vector3.ZERO))
 		ball_vel = _match_vec_to_lab(info.get("ball_vel", Vector3.ZERO))
 		ball_spin_z = float(info.get("ball_spin_z", 0.0))
+		ball_topspin = float(info.get("ball_topspin", 0.0))
 		var b_rot_m: Quaternion = snap.get("ball_rot", Quaternion.IDENTITY)
 		_ball_roll_rot = (MATCH_TO_LAB_ROT * b_rot_m).normalized()
 
@@ -2345,7 +2360,7 @@ func _step_arena_cpp_tick(dt: float) -> void:
 				arena_reset_timer = 0.0
 			shot_counter += 1
 			_arena_last_shot_speed = bspd
-			var traj := _Brain.predict_ball(ball_pos, ball_vel, 2.4, ball_spin_z)
+			var traj := _Brain.predict_ball(ball_pos, ball_vel, 2.4, ball_spin_z, ball_topspin)
 			_ball_preview_pts.clear()
 			for i in range(0, traj.size(), 2):
 				_ball_preview_pts.append(traj[i]["pos"])
@@ -2409,6 +2424,8 @@ func _step_arena_cpp_tick(dt: float) -> void:
 	var stance_t: Dictionary
 	if _arena_set_piece_kind == 6:
 		stance_t = _Brain.compute_stance_target(ball_pos, true)
+	elif _arena_set_piece_kind == 3 and _arena_wall_ids.size() >= 2:
+		stance_t = _Brain.compute_free_kick_stance_target(ball_pos, _arena_wall_center_lab, _arena_wall_ids.size())
 	elif _arena_set_piece_kind in [3, 4]:
 		stance_t = _Brain.compute_stance_target(ball_pos, false)
 	elif is_dribbling:
@@ -3358,6 +3375,10 @@ func _sync_arena_wall_poses(info: Dictionary, snap_prev: bool = false) -> void:
 	else:
 		_prev_arena_wall_poses = _arena_wall_poses.duplicate()
 	_arena_wall_ids = new_ids
+	if _arena_wall_ids.size() >= 2:
+		_arena_wall_center_lab = _match_pos_to_lab(info.get("wall_center", Vector3.ZERO))
+	else:
+		_arena_wall_center_lab = Vector3.ZERO
 	_arena_wall_poses.clear()
 	if _arena_runtime != null and is_instance_valid(_arena_runtime):
 		for pid in _arena_wall_ids:

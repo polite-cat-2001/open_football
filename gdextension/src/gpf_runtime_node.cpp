@@ -2968,6 +2968,16 @@ Dictionary GpfRuntimeNode::get_dribble_debug_info() const {
     out["ball_speed_mps"] = (double)match->GetBall()->GetMovement().GetLength();
     const blunted::Quaternion rq = match->GetBall()->GetRotation_ms();
     out["ball_spin_z"] = 2.0 * std::atan2((double)rq.elements[2], (double)rq.elements[3]) * 1000.0;
+    blunted::Vector3 omega_m;
+    rq.GetAngles(omega_m.coords[0], omega_m.coords[1], omega_m.coords[2]);
+    omega_m *= 1000.0f;
+    const blunted::Vector3 bvel2d = match->GetBall()->GetMovement().Get2D();
+    float topspin = 0.0f;
+    if (bvel2d.GetLength() > 0.5f) {
+        blunted::Vector3 dir2 = bvel2d.GetNormalized();
+        topspin = -omega_m.coords[0] * dir2.coords[1] + omega_m.coords[1] * dir2.coords[0];
+    }
+    out["ball_topspin"] = (double)topspin;
     PackedInt32Array wall_ids;
     blunted::Vector3 wall_center(0.0f, 0.0f, 0.0f);
     bool wall_active = false;

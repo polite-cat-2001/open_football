@@ -296,7 +296,7 @@ bool SetPiecePresentation::PlanSetPieceKick(e_FunctionType functionType, float c
     plan.desiredDirection = dir;
     plan.useLaunch = true;
     if (setPieceLowShot) {
-      float lowSpeed = 20.0f + 17.0f * hold;
+      float lowSpeed = 21.0f + 21.0f * hold;
       plan.launch = dir * lowSpeed;
     } else {
       // Default Arena free-kick: lofted over-wall arc with topspin dip (13..26 deg, 23.5..33.0 m/s)

@@ -71,11 +71,12 @@ static func get_max_catch_speed(gk_skill: float, is_low_scoop: bool = false, t_a
 	return (lerpf(16.0, 22.0, s) if is_low_scoop else lerpf(20.0, 26.5, s)) + prep_bonus
 
 
-# Advances ball kinematics by dt (100 Hz step) with drag, gravity, Magnus curl (spin_z), and turf bounce.
-static func step_ball(pos: Vector3, vel: Vector3, dt: float, spin_z: float = 0.0) -> Dictionary:
+# Advances ball kinematics by dt (100 Hz step) with drag, gravity, 3D Magnus curl+topspin, and turf bounce.
+static func step_ball(pos: Vector3, vel: Vector3, dt: float, spin_z: float = 0.0, topspin: float = 0.0) -> Dictionary:
 	var p := pos
 	var v := vel
 	var sz := spin_z
+	var ts := topspin
 	if p.z > BALL_RADIUS + 0.005 or v.z > 0.05:
 		var speed := v.length()
 		if speed > 0.01:
@@ -83,17 +84,23 @@ static func step_ball(pos: Vector3, vel: Vector3, dt: float, spin_z: float = 0.0
 			var k_d := lerpf(BALL_AIR_DRAG_LOW, BALL_AIR_DRAG_HIGH, re_blend)
 			var next_spd := maxf(0.0, speed - k_d * speed * speed * dt)
 			v *= next_spd / speed
-		# Real Magnus lateral bend from vertical spin_z (rad/s around +Z):
-		# a_magnus = aeroFactor * Cl(S) * |v| * (omega_hat x v)
-		if absf(sz) > 0.1 and speed > 1.5:
-			var spin_ratio := (absf(sz) * BALL_RADIUS) / speed
+		# Real 3D saturating Magnus (lateral sidespin + vertical topspin/backspin dip, matching C++ ball.cpp)
+		var omega_perp := sqrt(sz * sz + ts * ts)
+		if omega_perp > 0.1 and speed > 1.5:
+			var spin_ratio := (omega_perp * BALL_RADIUS) / speed
 			var cl := BALL_MAGNUS_CL_MAX * (spin_ratio / (spin_ratio + BALL_MAGNUS_S0))
-			var sign_s := 1.0 if sz >= 0.0 else -1.0
-			# (+Z x v) = (-v.y, +v.x, 0); multiplied by sign_s gives realistic left/right curl
-			var lat_dir := Vector3(-v.y * sign_s, v.x * sign_s, 0.0)
-			if lat_dir.length_squared() > 1e-4:
-				v += lat_dir.normalized() * (BALL_AERO_FACTOR * cl * speed * speed * dt)
-			sz *= maxf(0.0, 1.0 - BALL_AIR_SPIN_DECAY * dt)
+			var a_mag := BALL_AERO_FACTOR * cl * speed * speed
+			if absf(sz) > 0.05:
+				var sign_s := 1.0 if sz >= 0.0 else -1.0
+				var lat_dir := Vector3(-v.y * sign_s, v.x * sign_s, 0.0)
+				if lat_dir.length_squared() > 1e-4:
+					v += lat_dir.normalized() * (a_mag * (absf(sz) / omega_perp) * dt)
+			if absf(ts) > 0.05:
+				# Positive topspin pushes downward (-Z), negative backspin lifts upward (+Z)
+				v.z -= (a_mag * (ts / omega_perp)) * dt
+			var spin_decay := maxf(0.0, 1.0 - BALL_AIR_SPIN_DECAY * dt)
+			sz *= spin_decay
+			ts *= spin_decay
 		v.z -= GRAVITY * dt
 	else:
 		p.z = BALL_RADIUS
@@ -125,25 +132,29 @@ static func step_ball(pos: Vector3, vel: Vector3, dt: float, spin_z: float = 0.0
 			v.x *= 0.88
 			v.y *= 0.88
 			sz *= 0.72
+			ts *= 0.40
 		else:
 			v.z = 0.0
-	return {"pos": p, "vel": v, "spin_z": sz}
+			ts = 0.0
+	return {"pos": p, "vel": v, "spin_z": sz, "topspin": ts}
 
 
-# Predicts ball trajectory at 100 Hz for up to max_time_s seconds (including Magnus curl).
-static func predict_ball(ball_pos: Vector3, ball_vel: Vector3, max_time_s: float = 2.4, spin_z: float = 0.0) -> Array[Dictionary]:
+# Predicts ball trajectory at 100 Hz for up to max_time_s seconds (including Magnus curl & topspin dip).
+static func predict_ball(ball_pos: Vector3, ball_vel: Vector3, max_time_s: float = 2.4, spin_z: float = 0.0, topspin: float = 0.0) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var p := ball_pos
 	var v := ball_vel
 	var sz := spin_z
+	var ts := topspin
 	var dt := 0.01
 	var steps := int(roundf(max_time_s / dt))
 	out.append({"t": 0.0, "pos": p, "vel": v})
 	for i in range(1, steps + 1):
-		var st := step_ball(p, v, dt, sz)
+		var st := step_ball(p, v, dt, sz, ts)
 		p = st["pos"]
 		v = st["vel"]
 		sz = float(st["spin_z"])
+		ts = float(st["topspin"])
 		out.append({"t": float(i) * dt, "pos": p, "vel": v})
 		if p.y > GOAL_LINE_Y + 3.0:
 			break
@@ -177,6 +188,36 @@ static func compute_stance_target(ball_pos: Vector3, is_penalty: bool) -> Dictio
 	var look := Vector2(ball_pos.x - px, ball_pos.y - py)
 	var yaw := atan2(look.x, -look.y) if look.length_squared() > 0.01 else 0.0
 	yaw = clampf(yaw, -1.15, 1.15)
+	return {
+		"pos": Vector3(px, py, 0.0),
+		"yaw": yaw,
+		"rushing": false,
+	}
+
+
+# Computes realistic goalkeeper positioning on a direct free kick with a defensive wall:
+# the wall protects the near post, so the goalkeeper shifts into the OPEN (far) half of the goal
+# (~1.35..1.65m off-centre opposite the wall) to guard the unguarded corner and see around the wall.
+static func compute_free_kick_stance_target(ball_pos: Vector3, wall_center: Vector3, wall_count: int) -> Dictionary:
+	if wall_count < 2:
+		return compute_stance_target(ball_pos, false)
+	var dy_w := wall_center.y - ball_pos.y
+	var wall_cover_x := wall_center.x
+	if absf(dy_w) > 0.5:
+		var t_g := (GOAL_LINE_Y - ball_pos.y) / dy_w
+		if t_g > 0.0:
+			wall_cover_x = ball_pos.x + (wall_center.x - ball_pos.x) * t_g
+	var wall_side := -1.0 if wall_cover_x < 0.0 else 1.0
+	# Balanced free-kick stance (~0.55..0.72m into the open side): guards the open corner and lets
+	# the keeper genuinely reach & save most lofted top-corner curlers over the wall, while a
+	# full-power driven shot under the jumping wall into the near corner still beats him!
+	var open_shift := clampf(0.55 + float(wall_count - 2) * 0.08, 0.55, 0.72)
+	var px := -wall_side * open_shift
+	var dist := Vector2(ball_pos.x, GOAL_LINE_Y - ball_pos.y).length()
+	var depth := clampf(0.85 + dist * 0.014, 0.85, 1.25)
+	var py := GOAL_LINE_Y - depth
+	var look := Vector2(ball_pos.x - px, ball_pos.y - py)
+	var yaw := clampf(atan2(look.x, -look.y) if look.length_squared() > 0.01 else 0.0, -1.15, 1.15)
 	return {
 		"pos": Vector3(px, py, 0.0),
 		"yaw": yaw,
@@ -304,14 +345,19 @@ static func plan_save(
 	var allow_foot_block := bool(cfg.get("allow_foot_block", true))
 	var reaction_scale := clampf(float(cfg.get("reaction_scale", 1.0)), 0.0, 2.0)
 	var raw_spin_z := float(cfg.get("ball_spin_z", 0.0))
-	# Human keepers cannot read full Magnus bend right off the boot: they judge ~22..52% initially
-	# (so whipped finesse/trivela shots genuinely deceive them!), refine to ~45..70% during flight/takeoff
-	# (still imperfect so pinpoint far-corner curlers beat fingertips rather than being 100% oracle-saved!).
+	var raw_topspin := float(cfg.get("ball_topspin", 0.0))
+	var is_free_kick := bool(cfg.get("is_free_kick", false))
+	# Human keepers cannot read full Magnus bend right off the boot in open play (~15..42% initially),
+	# but on a long direct free kick (~18-30m) they have a full second to read both the curl and
+	# topspin dip so they actively dive toward dipping top-corner free kicks instead of watching!
 	var in_flight_recheck := bool(cfg.get("in_flight_recheck", false))
 	var spin_read_frac := lerpf(0.36, 0.58, gk_skill) if in_flight_recheck else (lerpf(0.34, 0.58, gk_skill) if bool(cfg.get("skip_approach", false)) else lerpf(0.15, 0.42, gk_skill))
+	if is_free_kick and not is_penalty:
+		spin_read_frac = lerpf(0.72, 0.90, gk_skill) if in_flight_recheck else lerpf(0.58, 0.80, gk_skill)
 	var est_spin_z := raw_spin_z * spin_read_frac
+	var est_topspin := raw_topspin * (lerpf(0.82, 0.96, gk_skill) if is_free_kick else lerpf(0.65, 0.88, gk_skill))
 
-	var traj := predict_ball(ball_pos, ball_vel, 2.6, est_spin_z)
+	var traj := predict_ball(ball_pos, ball_vel, 2.6, est_spin_z, est_topspin)
 	if traj.size() < 2:
 		return {"valid": false}
 
@@ -360,6 +406,21 @@ static func plan_save(
 		reaction_s = clampf(lerpf(0.14, 0.09, gk_skill) * reaction_scale, 0.08, 0.16)
 	if is_penalty and (penalty_zone >= 0 or penalty_zone == -3):
 		reaction_s = 0.0 if reaction_scale <= 0.001 else clampf(lerpf(0.075, 0.025, gk_skill) * reaction_scale, 0.02, 0.10)
+
+	# Free-kick wall sight-line occlusion: when a shot flies UNDER or right through the wall's
+	# corridor, the goalkeeper cannot see the strike cleanly until the ball clears the jumping wall!
+	var wall_half_w := float(cfg.get("wall_half_width", 0.0))
+	if not is_penalty and not in_flight_recheck and wall_half_w > 0.1 and reaction_scale > 0.001:
+		var wall_c: Vector3 = cfg.get("wall_center", Vector3.ZERO)
+		if wall_c.y > ball_pos.y + 1.5 and wall_c.y < GOAL_LINE_Y - 1.5:
+			var cross_w := _find_plane_crossing(traj, wall_c.y)
+			if bool(cross_w.get("valid", false)):
+				var pw: Vector3 = cross_w["pos"]
+				var tw: float = float(cross_w["t"])
+				if absf(pw.x - wall_c.x) <= wall_half_w + 0.50:
+					if pw.z <= 0.55:
+						# Under-wall driven shot: hidden behind the jumping wall until it zips under their boots!
+						reaction_s += clampf(tw * 0.85, 0.16, 0.30) * reaction_scale
 
 	# 2b) Dedicated lob / chip-shot handler (open play, high arcing shot aimed at goal):
 	#     On a lob over the keeper's head, NEVER trigger horizontal full-stretch top-corner dives
