@@ -29,6 +29,7 @@ namespace blunted {
     frameCount = 0;
     // all humanoid movies are supposed to have a moving right foot at first (unless mirrored)
     currentFoot = e_Foot_Right;
+    isMirrored = false;
 
     DirtyCache();
   }
@@ -84,6 +85,7 @@ namespace blunted {
     cache_outgoingBodyDirection = src.cache_outgoingBodyDirection;
 
     cache_AnimType = src.cache_AnimType;
+    isMirrored = src.isMirrored;
   }
 
   Animation::~Animation() {
@@ -1222,6 +1224,7 @@ namespace blunted {
 
   void Animation::Mirror() {
     name.append("_mirror");
+    isMirrored = !isMirrored;
     (currentFoot == e_Foot_Right) ? currentFoot = e_Foot_Left : currentFoot = e_Foot_Right;
 
     for (unsigned int i = 0; i < nodeAnimations.size(); i++) {

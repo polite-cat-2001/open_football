@@ -539,6 +539,13 @@ void AnimCollection::CrudeSelection(DataSet &dataSet, const CrudeSelectionQuery 
 
   for (int i = 0; i < animSize; i++) {
 
+    // Exclude keeper_v2-only clips from generic outfield/legacy Humanoid CrudeSelection.
+    const std::string &animName = animations.at(i)->GetName();
+    if (animName.find("keeper_v2/") != std::string::npos ||
+        animName.find("keeper_v2\\") != std::string::npos) {
+      continue;
+    }
+
     const std::string &animType = animations.at(i)->GetAnimType();
 
     bool selectAnim = true;

@@ -34,6 +34,8 @@
 #include "onthepitch/match.hpp"
 #include "onthepitch/player/player.hpp"
 #include "onthepitch/player/playerofficial.hpp"
+#include "onthepitch/player/keeper_v2/keeper_v2_brain.hpp"
+#include "onthepitch/player/keeper_v2/keeper_v2_clips.hpp"
 #include "onthepitch/referee.hpp"
 #include "onthepitch/setpiece/setpiecepresentation.hpp"
 #include "onthepitch/team.hpp"
@@ -346,6 +348,10 @@ void GpfRuntimeNode::_bind_methods() {
                          &GpfRuntimeNode::debug_test_net_fk_input);
     ClassDB::bind_method(D_METHOD("debug_set_player_stat", "player_id", "stat_name", "value"),
                          &GpfRuntimeNode::debug_set_player_stat);
+    ClassDB::bind_method(D_METHOD("debug_keeper_v2_evaluate", "params"),
+                         &GpfRuntimeNode::debug_keeper_v2_evaluate);
+    ClassDB::bind_method(D_METHOD("debug_keeper_v2_clips_summary"),
+                         &GpfRuntimeNode::debug_keeper_v2_clips_summary);
     ClassDB::bind_method(D_METHOD("set_lab_net_enabled", "enabled"), &GpfRuntimeNode::set_lab_net_enabled);
     ClassDB::bind_method(D_METHOD("reset_lab_net"), &GpfRuntimeNode::reset_lab_net);
     ClassDB::bind_method(D_METHOD("get_lab_net_layout"), &GpfRuntimeNode::get_lab_net_layout);
@@ -3569,6 +3575,155 @@ void GpfRuntimeNode::debug_set_player_stat(int player_id, const String &stat_nam
             }
         }
     }
+}
+
+Dictionary GpfRuntimeNode::debug_keeper_v2_evaluate(const Dictionary &params) const {
+    Dictionary out;
+    auto read_vec3 = [&](const char *key, const blunted::Vector3 &fallback) -> blunted::Vector3 {
+        if (!params.has(key)) return fallback;
+        const Variant v = params[key];
+        if (v.get_type() == Variant::VECTOR3) {
+            const Vector3 gv = v;
+            return blunted::Vector3((float)gv.x, (float)gv.y, (float)gv.z);
+        }
+        return fallback;
+    };
+
+    const blunted::Vector3 gk_pos = read_vec3("gk_pos", blunted::Vector3(0.0f, keeper_v2::kGoalLineY - 0.14f, 0.0f));
+    const float gk_yaw = params.has("gk_yaw") ? (float)(double)params["gk_yaw"] : 0.0f;
+    const blunted::Vector3 ball_pos = read_vec3("ball_pos", blunted::Vector3(0.0f, -10.45f, 0.11f));
+    const blunted::Vector3 ball_vel = read_vec3("ball_vel", blunted::Vector3(0.0f, 20.0f, 2.0f));
+
+    keeper_v2::PlanConfig cfg;
+    if (params.has("gk_skill")) cfg.gkSkill = (float)(double)params["gk_skill"];
+    if (params.has("is_penalty")) cfg.isPenalty = (bool)params["is_penalty"];
+    if (params.has("forced_penalty_zone")) {
+        cfg.penaltyZone = (int)params["forced_penalty_zone"];
+    } else if (params.has("penalty_zone")) {
+        cfg.penaltyZone = (int)params["penalty_zone"];
+    }
+    if (params.has("use_gpf_high_dive")) cfg.useGpfHighDive = (bool)params["use_gpf_high_dive"];
+    if (params.has("allow_foot_block")) cfg.allowFootBlock = (bool)params["allow_foot_block"];
+    if (params.has("reaction_scale")) cfg.reactionScale = (float)(double)params["reaction_scale"];
+    if (params.has("spin_z")) cfg.ballSpinZ = (float)(double)params["spin_z"];
+    else if (params.has("ball_spin_z")) cfg.ballSpinZ = (float)(double)params["ball_spin_z"];
+    if (params.has("topspin")) cfg.ballTopspin = (float)(double)params["topspin"];
+    else if (params.has("ball_topspin")) cfg.ballTopspin = (float)(double)params["ball_topspin"];
+    if (params.has("is_free_kick")) cfg.isFreeKick = (bool)params["is_free_kick"];
+    if (params.has("in_flight_recheck")) cfg.inFlightRecheck = (bool)params["in_flight_recheck"];
+    if (params.has("skip_approach")) cfg.skipApproach = (bool)params["skip_approach"];
+    if (params.has("keeper_vel")) cfg.keeperVel = read_vec3("keeper_vel", blunted::Vector3(0.0f));
+    if (params.has("shooter_telegraphed")) cfg.shooterTelegraphed = (bool)params["shooter_telegraphed"];
+    if (params.has("wall_center")) cfg.wallCenter = read_vec3("wall_center", blunted::Vector3(0.0f));
+    if (params.has("wall_half_width")) cfg.wallHalfWidth = (float)(double)params["wall_half_width"];
+    if (params.has("wall_points")) {
+        const Array pts = params["wall_points"];
+        if (pts.size() > 0) {
+            float min_x = 1e9f, max_x = -1e9f;
+            blunted::Vector3 sum(0.0f);
+            int cnt = 0;
+            for (int i = 0; i < pts.size(); ++i) {
+                if (pts[i].get_type() == Variant::VECTOR3) {
+                    const Vector3 p = pts[i];
+                    sum += blunted::Vector3((float)p.x, (float)p.y, (float)p.z);
+                    min_x = std::min(min_x, (float)p.x);
+                    max_x = std::max(max_x, (float)p.x);
+                    cnt++;
+                }
+            }
+            if (cnt > 0) {
+                cfg.wallCenter = sum * (1.0f / (float)cnt);
+                cfg.wallHalfWidth = std::max(0.45f, 0.5f * (max_x - min_x) + 0.28f);
+            }
+        }
+    }
+
+    keeper_v2::SavePlan plan;
+    const String mode = params.has("mode") ? (String)params["mode"] : String("save");
+    if (mode == String("smother")) {
+        const blunted::Vector3 att_vel = read_vec3("attacker_vel", ball_vel);
+        plan = keeper_v2::KeeperV2Brain::Plan1v1Smother(gk_pos, gk_yaw, ball_pos, att_vel, cfg.gkSkill);
+    } else {
+        plan = keeper_v2::KeeperV2Brain::Evaluate(gk_pos, gk_yaw, ball_pos, ball_vel, cfg);
+    }
+
+    out["valid"] = plan.valid;
+    out["archetype"] = (int)plan.archetype;
+    out["archetype_name"] = String(keeper_v2::KeeperV2Brain::ArchetypeName(plan.archetype));
+    out["clip_id"] = String(plan.clipId.c_str());
+    out["dive_sign"] = plan.diveSign;
+    out["want_catch"] = plan.wantCatch;
+    out["force_two_hands"] = plan.forceTwoHands;
+    out["is_ballistic"] = plan.isBallistic;
+    out["is_lob"] = plan.isLob;
+    out["is_penalty_chip"] = plan.isPenaltyChip;
+    out["penalty_guessed_right"] = plan.penaltyGuessedRight;
+    out["penalty_exact_band"] = plan.penaltyExactBand;
+    out["intercept_pos"] = Vector3(plan.interceptPos.coords[0], plan.interceptPos.coords[1], plan.interceptPos.coords[2]);
+    out["commit_target"] = Vector3(plan.commitTarget.coords[0], plan.commitTarget.coords[1], plan.commitTarget.coords[2]);
+    out["t_to_impact"] = (double)plan.tArrival;
+    out["t_arrival"] = (double)plan.tArrival;
+    out["reaction_s"] = (double)plan.reactionS;
+    out["approach_dur"] = (double)plan.approachDur;
+    out["pushoff_dur"] = (double)plan.pushoffDur;
+    out["air_time_to_touch"] = (double)plan.airTimeToTouch;
+    out["launch_vel"] = Vector3(plan.launchVel.coords[0], plan.launchVel.coords[1], plan.launchVel.coords[2]);
+    out["dive_yaw"] = (double)plan.diveYaw;
+    return out;
+}
+
+Dictionary GpfRuntimeNode::debug_keeper_v2_clips_summary() const {
+    Dictionary out;
+    out["bound"] = false;
+    out["total"] = 0;
+    out["resolved"] = 0;
+    out["unresolved"] = Array();
+    out["clips"] = Dictionary();
+    if (!runtime_ready || !match || !match->GetAnimCollection()) {
+        return out;
+    }
+    keeper_v2::KeeperV2Clips clips;
+    const bool bound = clips.BindAnimCollection(*match->GetAnimCollection());
+    out["bound"] = bound;
+    out["total"] = clips.GetClipCount();
+    out["resolved"] = clips.GetResolvedCount();
+    Array unresolved;
+    for (const std::string &id : clips.GetUnresolvedIds()) {
+        unresolved.append(String(id.c_str()));
+    }
+    out["unresolved"] = unresolved;
+    Dictionary cmap;
+    for (const std::string &id : clips.GetOrderedIds()) {
+        const keeper_v2::KeeperClipEntry *e = clips.FindEntry(id);
+        if (!e) continue;
+        Dictionary rec;
+        rec["anim_id"] = e->animId;
+        rec["anim_id_mirror"] = e->animIdMirror;
+        rec["frame_count"] = e->frameCount;
+        rec["mirror"] = e->mirror;
+        rec["is_mirrored_flag"] = e->anim ? e->anim->IsMirrored() : false;
+        rec["half_cycle"] = e->halfCycle;
+        rec["touch"] = e->touch;
+        rec["landing"] = e->landing;
+        rec["getup"] = e->getup;
+        // Smoke-sample mid-frame to ensure sub-frame interpolation returns finite values
+        const keeper_v2::KeeperPose sample = clips.SamplePoseLocal(id, (float)e->frameCount * 0.5f);
+        bool finite = true;
+        for (int b = 0; b < keeper_v2::kBoneCount; ++b) {
+            const blunted::Vector3 &p = sample.bones[b].pos;
+            const blunted::Quaternion &q = sample.bones[b].rot;
+            if (!std::isfinite(p.coords[0]) || !std::isfinite(p.coords[1]) || !std::isfinite(p.coords[2]) ||
+                !std::isfinite(q.elements[0]) || !std::isfinite(q.elements[1]) ||
+                !std::isfinite(q.elements[2]) || !std::isfinite(q.elements[3])) {
+                finite = false;
+                break;
+            }
+        }
+        rec["sample_finite"] = finite;
+        cmap[String(id.c_str())] = rec;
+    }
+    out["clips"] = cmap;
+    return out;
 }
 
 void GpfRuntimeNode::set_lab_net_enabled(bool enabled) {

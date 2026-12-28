@@ -143,6 +143,8 @@ add_library(gpf_core STATIC
     ${GPF_CORE_SRC}/onthepitch/player/humanoid/animcollection.cpp
     ${GPF_CORE_SRC}/onthepitch/player/humanoid/humanoidbase.cpp
     ${GPF_CORE_SRC}/onthepitch/player/humanoid/humanoid.cpp
+    ${GPF_CORE_SRC}/onthepitch/player/keeper_v2/keeper_v2_clips.cpp
+    ${GPF_CORE_SRC}/onthepitch/player/keeper_v2/keeper_v2_brain.cpp
     ${GPF_CORE_SRC}/onthepitch/player/playerofficial.cpp
     ${GPF_CORE_SRC}/onthepitch/player/player.cpp
     ${GPF_CORE_SRC}/onthepitch/player/playerbase.cpp

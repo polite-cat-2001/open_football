@@ -225,6 +225,8 @@ public:
     void debug_apply_remote_ball_snapshot(const Vector3 &ball_pos, int actual_time_ms);
     Dictionary debug_test_net_fk_input(const Vector3 &direction, int buttons_mask);
     void debug_set_player_stat(int player_id, const String &stat_name, float value);
+    Dictionary debug_keeper_v2_evaluate(const Dictionary &params) const;
+    Dictionary debug_keeper_v2_clips_summary() const;
     void set_lab_net_enabled(bool enabled);
     void reset_lab_net();
     Dictionary get_lab_net_layout() const;
