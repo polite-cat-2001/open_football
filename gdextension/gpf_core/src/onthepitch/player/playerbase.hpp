@@ -64,12 +64,13 @@ class PlayerBase {
     blunted::IntrusivePtr<Node> GetFullbodyNode() { return humanoid->GetFullbodyNode(); }
 
     const AnimApplyBuffer &GetAnimApplyBuffer() const { return humanoid->GetAnimApplyBuffer(); }
-  void SetRemotePose(Animation *anim, int frameNum, const Vector3 &position, radian orientation, bool noPos,
-                     bool smooth = true, float smoothFactor = 1.0f) {
+    float GetDirectBodyPitch() const { return humanoid ? humanoid->GetDirectBodyPitch() : 0.0f; }
+    void SetRemotePose(Animation *anim, int frameNum, const Vector3 &position, radian orientation, bool noPos,
+                       bool smooth = true, float smoothFactor = 1.0f, float bodyPitch = 0.0f, bool exactRootZ = false) {
     // Inactive players (e.g. just substituted in, before the relay runs) have no
     // humanoid yet; a snapshot pose must not dereference it.
     if (!humanoid) return;
-    humanoid->SetRemotePose(anim, frameNum, position, orientation, noPos, smooth, smoothFactor);
+    humanoid->SetRemotePose(anim, frameNum, position, orientation, noPos, smooth, smoothFactor, bodyPitch, exactRootZ);
     }
 
     // Remote presentation: peer controlling this player per the host snapshot

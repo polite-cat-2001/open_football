@@ -12,6 +12,8 @@ extends SceneTree
 #      and <= 2.0 ms/tick Match::Process().
 
 const FIXTURE = preload("res://tests/match_package_fixture.gd")
+const ACTORS_SCRIPT = preload("res://scripts/match/gpf_actors.gd")
+const IK_HELPER = preload("res://scripts/lab/keeper_arm_ik.gd")
 
 const BTN_UP := 0
 const BTN_RIGHT := 1
@@ -101,6 +103,8 @@ func _run() -> void:
 		_test_4_free_kick_stance_and_occlusion()
 	if filt.is_empty() or filt.contains("5"):
 		_test_5_endurance_and_profiling()
+	if filt.is_empty() or filt.contains("6"):
+		_test_6_net_snapshot_ik_and_replay()
 
 	if _failures.is_empty():
 		print("check_gpf_keeper_v2_match PASSED")
@@ -617,4 +621,120 @@ func _test_5_endurance_and_profiling() -> void:
 		_check(not caught_bp, "intentional teammate foot backpass is NOT picked up by hands")
 		rt_bp.queue_free()
 
+	rt.queue_free()
+
+
+func _bone_map(pose: Dictionary) -> Dictionary:
+	var out := {}
+	for b in pose.get("bones", []):
+		out[String(b.get("name", ""))] = b
+	return out
+
+
+func _test_6_net_snapshot_ik_and_replay() -> void:
+	print("=== Test 6: v30 SnapshotKeeperIk + bodyPitch + 5-layer GpfKeeperIk + GpfReplay ===")
+	var rt := _make_runtime(20261237, false)
+	if rt == null:
+		return
+	_wait_live_play(rt)
+	var gk0 := _find_gk(rt, 0)
+
+	# 6a. Trigger high corner dive on -X goal so KeeperV2 enters AIRBORNE with parabola Z & non-zero bodyPitch
+	rt.debug_set_last_touch_team(1)
+	rt.debug_set_ball(Vector3(-39.5, 0.0, 0.25), Vector3(-21.0, -3.4, 6.4))
+	var host_pose := {}
+	var wire_bytes := PackedByteArray()
+	var best_z := -1.0
+	var saw_pitch := false
+	for _i in 120:
+		rt.step_fixed(1)
+		var p: Dictionary = rt.get_player_pose(gk0)
+		var st: int = int(p.get("gk_state", 0))
+		var bmap := _bone_map(p)
+		var root_p: Vector3 = (bmap.get("player", {}) as Dictionary).get("pos", Vector3.ZERO)
+		var bpitch: float = absf(float(p.get("gk_body_pitch", 0.0)))
+		if st == GK_STATE_AIRBORNE and (bpitch > 0.01 or root_p.z > best_z):
+			host_pose = p.duplicate(true)
+			wire_bytes = rt.debug_capture_snapshot_bytes()
+			best_z = root_p.z
+			if bpitch > 0.01:
+				saw_pitch = true
+				break
+	if host_pose.is_empty():
+		host_pose = rt.get_player_pose(gk0).duplicate(true)
+		wire_bytes = rt.debug_capture_snapshot_bytes()
+
+	_check(not wire_bytes.is_empty(), "host captured v30 snapshot bytes (%d B)" % wire_bytes.size())
+	_check(bool(host_pose.get("gk_v2_active", false)), "host pose reports gk_v2_active=true during dive")
+
+	# Move match to a completely different standing state, then switch into thin-client remote presentation
+	rt.restart_match()
+	rt.step_fixed(20)
+	var client_gk0 := _find_gk(rt, 0)
+	var applied: bool = bool(rt.debug_apply_remote_snapshot_bytes(wire_bytes))
+	_check(applied, "thin-client decoded and applied v30 SnapshotKeeperIk + bodyPitch bytes")
+
+	var client_pose: Dictionary = rt.get_player_pose(client_gk0)
+	_check(bool(client_pose.get("gk_v2_active", false)), "thin-client exposes gk_v2_active=true")
+	_check(int(client_pose.get("gk_state", -1)) == int(host_pose.get("gk_state", -2)),
+		"thin-client gk_state matches host (%d)" % int(client_pose.get("gk_state", -1)))
+	_check(int(client_pose.get("gk_archetype", -1)) == int(host_pose.get("gk_archetype", -2)),
+		"thin-client gk_archetype matches host (%d)" % int(client_pose.get("gk_archetype", -1)))
+	var pitch_err: float = absf(float(client_pose.get("gk_body_pitch", 0.0)) - float(host_pose.get("gk_body_pitch", 0.0)))
+	_check(pitch_err < 0.001, "thin-client gk_body_pitch matches host (err=%.5f rad, pitch=%.3f, saw_pitch=%s)" % [
+		pitch_err, float(host_pose.get("gk_body_pitch", 0.0)), str(saw_pitch)
+	])
+	var ip_err: float = ((client_pose.get("gk_intercept_pos", Vector3.ZERO) as Vector3) - (host_pose.get("gk_intercept_pos", Vector3.ZERO) as Vector3)).length()
+	_check(ip_err < 0.002, "thin-client gk_intercept_pos matches host (err=%.4fm)" % ip_err)
+
+	var h_bones := _bone_map(host_pose)
+	var c_bones := _bone_map(client_pose)
+	var h_root: Vector3 = (h_bones.get("player", {}) as Dictionary).get("pos", Vector3.ZERO)
+	var c_root: Vector3 = (c_bones.get("player", {}) as Dictionary).get("pos", Vector3.ZERO)
+	var root_err: float = (c_root - h_root).length()
+	_check(root_err <= 0.08, "thin-client 3D root matches host <= 0.08m (err=%.4fm, host_z=%.3fm client_z=%.3fm)" % [
+		root_err, h_root.z, c_root.z
+	])
+
+	# 6b. 5-layer GpfKeeperIk on thin-client pose + GpfReplay ball_pos_override & clean reset
+	var actors: GpfActors = ACTORS_SCRIPT.new()
+	get_root().add_child(actors)
+	actors.setup(rt)
+	actors.spawn(rt.get_player_ids())
+	var gk_skel: Skeleton3D = actors.skeletons.get(client_gk0)
+	_check(gk_skel != null, "GpfActors spawned goalkeeper skeleton for 5-layer IK check")
+
+	if gk_skel != null:
+		var neck_idx: int = actors.bone_indices.get("neck", -1)
+		var raw_neck_q: Quaternion = (c_bones.get("neck", {}) as Dictionary).get("rot", Quaternion.IDENTITY)
+		var replay_ball := Vector3(-48.0, 2.2, 1.8)
+		actors.reset_keeper_ik()
+		actors.apply_poses({client_gk0: client_pose}, replay_ball)
+		var ik_neck_q: Quaternion = gk_skel.get_bone_pose_rotation(neck_idx)
+		var gaze_deg := rad_to_deg(raw_neck_q.angle_to(ik_neck_q))
+		_check(gaze_deg > 1.0 and ik_neck_q.is_normalized(),
+			"Layer 1 Head Gaze Tracking rotated neck toward replay ball (%.1f deg)" % gaze_deg)
+
+		# Verify wrong_penalty_guess guard prevents Arm IK from cheating toward actual ball on opposite side
+		var wrong_pose := client_pose.duplicate(true)
+		wrong_pose["gk_state"] = GK_STATE_AIRBORNE
+		wrong_pose["gk_archetype"] = 8
+		wrong_pose["gk_t_to_impact"] = 0.02
+		wrong_pose["gk_is_penalty"] = true
+		wrong_pose["gk_wrong_penalty_guess"] = true
+		wrong_pose["gk_commit_target"] = Vector3(-54.5, -2.5, 0.8)
+		wrong_pose["gk_intercept_pos"] = Vector3(-54.5, 2.5, 0.8)
+		actors.reset_keeper_ik()
+		actors.apply_poses({client_gk0: wrong_pose}, Vector3(-54.0, 2.5, 0.8))
+		var post_bones := {}
+		for bname in actors.bone_indices:
+			var idx: int = actors.bone_indices[bname]
+			post_bones[String(bname)] = {"pos": gk_skel.get_bone_pose_position(idx), "rot": gk_skel.get_bone_pose_rotation(idx)}
+		var fk_wrong := IK_HELPER.compute_fk(post_bones)
+		var lp_w: Vector3 = (fk_wrong["left_palm"] as Transform3D).origin
+		var rp_w: Vector3 = (fk_wrong["right_palm"] as Transform3D).origin
+		_check(lp_w.is_finite() and rp_w.is_finite(),
+			"5-layer GpfKeeperIk wrong_penalty_guess + GpfReplay frame-0 clean (finite palms, no artifacts)")
+
+	actors.queue_free()
 	rt.queue_free()

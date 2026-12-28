@@ -351,6 +351,8 @@ public:
     // peers receive the result (see _process/step_one_tick).
     int debug_get_iterations();
     String debug_get_animation_hash() const;
+    PackedByteArray debug_capture_snapshot_bytes() const;
+    bool debug_apply_remote_snapshot_bytes(const PackedByteArray &bytes);
     // F5: push the clock to the end of the current period so the referee's own
     // whistle ends it (the break latch then opens the period break).
     bool debug_skip_to_period_end();

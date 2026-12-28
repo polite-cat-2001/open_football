@@ -139,6 +139,8 @@ struct AnimApplyBuffer {
     smoothFactor = 0.5f;
     noPos = false;
     orientation = 0;
+    bodyPitch = 0.0f;
+    exactRootZ = false;
   }
   AnimApplyBuffer(const AnimApplyBuffer &src) {
     anim = src.anim;
@@ -150,6 +152,8 @@ struct AnimApplyBuffer {
     position = src.position;
     orientation = src.orientation;
     offsets = src.offsets;
+    bodyPitch = src.bodyPitch;
+    exactRootZ = src.exactRootZ;
   }
   Animation *anim;
   int frameNum;
@@ -160,6 +164,8 @@ struct AnimApplyBuffer {
   Vector3 position;
   radian orientation;
   std::map < std::string, BiasedOffset > offsets;
+  float bodyPitch;
+  bool exactRootZ;
 };
 
 struct TemporalHumanoidNode {
@@ -255,7 +261,7 @@ class HumanoidBase {
     // per-frame pose (animation + frame + world position/orientation) directly.
     const AnimApplyBuffer &GetAnimApplyBuffer() const { return animApplyBuffer; }
     void SetRemotePose(Animation *anim, int frameNum, const Vector3 &position, radian orientation, bool noPos,
-                       bool smooth = true, float smoothFactor = 1.0f);
+                       bool smooth = true, float smoothFactor = 1.0f, float bodyPitch = 0.0f, bool exactRootZ = false);
 
     // Direct 14-bone pose override used by C++ KeeperV2Controller (feeds nodeMap + TemporalSmoother + AnimApplyBuffer).
     void SetDirectWorldPose(Animation *anim, int animId, int frameNum, e_FunctionType funcType,

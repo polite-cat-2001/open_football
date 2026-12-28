@@ -54,7 +54,8 @@
 //      clears its prepared flag instead of leaving the series startable.
 // v28: open-play action charge ratio/slot per team in snapshots.
 // v29: free-kick low-shot flag and curl accumulator in snapshots.
-const int net_protocolVersion = 29;
+// v30: Keeper v2 bodyPitch on SnapshotPlayer + SnapshotKeeperIk[2] in Snapshot.
+const int net_protocolVersion = 30;
 const uint16_t net_defaultPort = 27015;
 const int net_maxPlayers = 4;
 const int net_maxHumansPerTeam = 2;

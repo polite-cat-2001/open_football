@@ -750,6 +750,22 @@ void HumanoidBase::SampleTemporalPose(AnimApplyBuffer &buf) {
     }
   } else {
     buf.anim->Apply(nodeMap, buf.frameNum, -1, buf.smooth, buf.smoothFactor, buf.position, buf.orientation, buf.offsets, &movementHistory, timeDiff_ms, buf.noPos, false);
+    if (buf.exactRootZ) {
+      auto itPlayer = nodeMap.find("player");
+      if (itPlayer != nodeMap.end()) {
+        itPlayer->second->SetPosition(buf.position, false);
+      }
+    }
+    if (std::fabs(buf.bodyPitch) > 1e-5f) {
+      auto itBody = nodeMap.find("body");
+      if (itBody != nodeMap.end()) {
+        Quaternion qYaw, qPitch;
+        qYaw.SetAngleAxis(buf.orientation, Vector3(0.0f, 0.0f, 1.0f));
+        qPitch.SetAngleAxis(buf.bodyPitch, Vector3(0.0f, 1.0f, 0.0f));
+        Quaternion curRot = itBody->second->GetRotation();
+        itBody->second->SetRotation((qYaw * qPitch * qYaw.GetInverse() * curRot).GetNormalized(), false);
+      }
+    }
   }
 
   humanoidNode->RecursiveUpdateSpatialData(e_SpatialDataType_Both);
@@ -831,6 +847,22 @@ void HumanoidBase::Put() {
     }
   } else {
     fetchedbuf_animApplyBuffer.anim->Apply(nodeMap, fetchedbuf_animApplyBuffer.frameNum, -1, fetchedbuf_animApplyBuffer.smooth, fetchedbuf_animApplyBuffer.smoothFactor, fetchedbuf_animApplyBuffer.position, fetchedbuf_animApplyBuffer.orientation, fetchedbuf_animApplyBuffer.offsets, &movementHistory, timeDiff_ms, fetchedbuf_animApplyBuffer.noPos, false);
+    if (fetchedbuf_animApplyBuffer.exactRootZ) {
+      auto itPlayer = nodeMap.find("player");
+      if (itPlayer != nodeMap.end()) {
+        itPlayer->second->SetPosition(fetchedbuf_animApplyBuffer.position, false);
+      }
+    }
+    if (std::fabs(fetchedbuf_animApplyBuffer.bodyPitch) > 1e-5f) {
+      auto itBody = nodeMap.find("body");
+      if (itBody != nodeMap.end()) {
+        Quaternion qYaw, qPitch;
+        qYaw.SetAngleAxis(fetchedbuf_animApplyBuffer.orientation, Vector3(0.0f, 0.0f, 1.0f));
+        qPitch.SetAngleAxis(fetchedbuf_animApplyBuffer.bodyPitch, Vector3(0.0f, 1.0f, 0.0f));
+        Quaternion curRot = itBody->second->GetRotation();
+        itBody->second->SetRotation((qYaw * qPitch * qYaw.GetInverse() * curRot).GetNormalized(), false);
+      }
+    }
   }
 
   humanoidNode->RecursiveUpdateSpatialData(e_SpatialDataType_Both);
@@ -856,8 +888,12 @@ void HumanoidBase::Put() {
 }
 
 void HumanoidBase::SetRemotePose(Animation *anim, int frameNum, const Vector3 &position, radian orientation, bool noPos,
-                                 bool smooth, float smoothFactor) {
+                                 bool smooth, float smoothFactor, float bodyPitch, bool exactRootZ) {
   if (!anim) return;
+  directPoseOverride = false;
+  directBodyPitch = bodyPitch;
+  spatialState.position = Vector3(position.coords[0], position.coords[1], 0.0f);
+  spatialState.angle = orientation;
   animApplyBuffer.anim = anim;
   animApplyBuffer.frameNum = frameNum;
   animApplyBuffer.position = position;
@@ -869,6 +905,8 @@ void HumanoidBase::SetRemotePose(Animation *anim, int frameNum, const Vector3 &p
   animApplyBuffer.smooth = smooth;
   animApplyBuffer.smoothFactor = smoothFactor;
   animApplyBuffer.offsets.clear();
+  animApplyBuffer.bodyPitch = bodyPitch;
+  animApplyBuffer.exactRootZ = exactRootZ;
 }
 
 void HumanoidBase::SetDirectWorldPose(Animation *anim, int animId, int frameNum, e_FunctionType funcType,

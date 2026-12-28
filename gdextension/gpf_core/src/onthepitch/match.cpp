@@ -688,9 +688,9 @@ void Match::DebugParkAllExceptHuman(bool park, int keepPlayerId) {
       if (!player->IsActive() || player == keep || player == keepOpp) continue;
       if (park && soloArenaMode && teamCtrl && teamCtrl->IsFreeKickWallPlayer(player)) continue;
       if (park) {
-        // In Defender Duel mode, park non-duel players far behind the opposite goal (-X)
-        // so none of them can ever be closer to the attacking +X goal than the two duelists.
-        const float parkX = duelMode ? (-95.0f - t * 5.0f) : (85.0f + t * 5.0f);
+        // In Defender Duel mode or non-arena solo shot drills, park non-active players far behind
+        // the opposite goal (-X) so parked teammates are never ahead of an AI striker toward +X goal.
+        const float parkX = (duelMode || !soloArenaMode) ? (-95.0f - t * 5.0f) : (85.0f + t * 5.0f);
         player->ResetPosition(Vector3(parkX, -45.0f + slot * 3.5f, 0.0f), Vector3(parkX, 0.0f, 0.0f));
       } else {
         Vector3 basePos = player->GetFormationEntry().position * Vector3(-teams[t]->GetSide() * pitchHalfW * 0.7f, -teams[t]->GetSide() * pitchHalfH * 0.7f, 0.0f);
@@ -2418,6 +2418,32 @@ void Match::ApplyRemoteSnapshot(const Snapshot &snapshot) {
   }
 
   ApplySnapshot(this, snapshot, remoteAnimTable);
+
+  // Store relayed Keeper v2 IK & FSM telemetry for thin-client GpfKeeperIk (v30).
+  for (int t = 0; t < 2; ++t) {
+    keeper_v2::KeeperIkTelemetry tel;
+    const SnapshotKeeperIk &kik = snapshot.keeperIk[t];
+    if (kik.playerSlot >= 0 && teams[t]) {
+      const std::vector<Player*> &all = teams[t]->GetAllPlayers();
+      if (kik.playerSlot < (int)all.size() && all.at(kik.playerSlot) && all.at(kik.playerSlot)->IsActive()) {
+        Player *gk = all.at(kik.playerSlot);
+        tel.active = true;
+        tel.playerId = gk->GetID();
+        tel.gkState = kik.gkState;
+        tel.archetype = kik.archetype;
+        tel.wantCatch = (kik.flags & 1u) != 0;
+        tel.forceTwoHands = (kik.flags & 2u) != 0;
+        tel.isPenalty = (kik.flags & 4u) != 0;
+        tel.wrongPenaltyGuess = (kik.flags & 8u) != 0;
+        tel.ballHeld = (kik.flags & 16u) != 0;
+        tel.tToImpact = kik.tToImpact;
+        tel.interceptPosWorld = kik.interceptPos;
+        tel.commitTargetWorld = kik.commitTarget;
+        tel.bodyPitchRad = gk->GetDirectBodyPitch();
+      }
+    }
+    remoteKeeperIk[t] = tel;
+  }
 
   // Possession players drive the name captions; without Process() those fields
   // are frozen on the client, so point them at the action.

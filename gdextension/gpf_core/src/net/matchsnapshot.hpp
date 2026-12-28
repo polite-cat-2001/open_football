@@ -22,7 +22,7 @@ namespace blunted { class Animation; }
 // and may be offset (e.g. after a local match). team 0/1 = Home/Away squad slot;
 // team 2 = officials (referee, linesman north, linesman south).
 struct SnapshotPlayer {
-  SnapshotPlayer() : team(-1), slot(-1), ownerId(-1), animID(-1), frameNum(0), noPos(false), smooth(true), smoothFactor(1.0f), position(), orientation(0), fatigue(1.0f) {}
+  SnapshotPlayer() : team(-1), slot(-1), ownerId(-1), animID(-1), frameNum(0), noPos(false), smooth(true), smoothFactor(1.0f), position(), orientation(0), fatigue(1.0f), bodyPitch(0.0f) {}
 
   int team;
   int slot;
@@ -39,6 +39,26 @@ struct SnapshotPlayer {
   // 1.0 = fully rested, down to 0.01 = exhausted. The client never runs the
   // simulation, so without this the game plan would show everyone as fresh.
   float fatigue;
+  // Keeper v2 airborne torso pitch (radians, 0.0f for outfielders) (v30).
+  float bodyPitch;
+};
+
+// Compact Keeper v2 IK & FSM state per team (v30), relayed in raw C++ match
+// coordinates so thin clients run identical 5-layer GpfKeeperIk without running
+// KeeperV2Controller. Flags: bit0=wantCatch, bit1=forceTwoHands, bit2=isPenalty,
+// bit3=wrongPenaltyGuess, bit4=ballHeld.
+struct SnapshotKeeperIk {
+  SnapshotKeeperIk()
+      : playerSlot(-1), gkState(0), archetype(0), flags(0), tToImpact(0.0f),
+        interceptPos(0.0f, 0.0f, 0.0f), commitTarget(0.0f, 0.0f, 0.0f) {}
+
+  int32_t playerSlot;
+  uint8_t gkState;
+  uint8_t archetype;
+  uint8_t flags;
+  float tToImpact;
+  blunted::Vector3 interceptPos;
+  blunted::Vector3 commitTarget;
 };
 
 // Substitution applied on the host, relayed so the thin client can run the same
@@ -210,6 +230,7 @@ struct Snapshot {
 
   std::vector<SnapshotPlayer> players;
   std::vector<SnapshotPlayer> officials;
+  SnapshotKeeperIk keeperIk[2];
 
   blunted::Vector3 ballPosition;
   blunted::Quaternion ballOrientation;

@@ -457,6 +457,8 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("debug_skip_to_period_end"), &GpfRuntimeNode::debug_skip_to_period_end);
     ClassDB::bind_method(D_METHOD("debug_get_iterations"), &GpfRuntimeNode::debug_get_iterations);
     ClassDB::bind_method(D_METHOD("debug_get_animation_hash"), &GpfRuntimeNode::debug_get_animation_hash);
+    ClassDB::bind_method(D_METHOD("debug_capture_snapshot_bytes"), &GpfRuntimeNode::debug_capture_snapshot_bytes);
+    ClassDB::bind_method(D_METHOD("debug_apply_remote_snapshot_bytes", "bytes"), &GpfRuntimeNode::debug_apply_remote_snapshot_bytes);
 
     ADD_PROPERTY(PropertyInfo(Variant::STRING, "data_root"), "set_data_root", "get_data_root");
     ADD_PROPERTY(PropertyInfo(Variant::INT, "seed"), "set_seed", "get_seed");
@@ -2250,7 +2252,10 @@ Dictionary GpfRuntimeNode::build_player(int player_id) const {
         result["gk_retain_in"] = String(cur_anim->anim->GetVariable("incoming_retain_state").c_str());
         result["gk_drop_frame"] = atoi(cur_anim->anim->GetVariable("drop_frame").c_str());
         result["gk_has_ball"] = (match->GetBallRetainer() == actor);
-        result["gk_ball_pos"] = to_godot(match->GetBall()->Predict(0));
+        const blunted::Vector3 gk_ball_pos = match->IsRemotePresentation()
+            ? match->GetBall()->GetStatePosition()
+            : match->GetBall()->Predict(0);
+        result["gk_ball_pos"] = to_godot(gk_ball_pos);
         result["gk_ball_vel"] = to_godot(match->GetBall()->GetMovement());
         blunted::Vector3 anim_touch_pos(0.0f, 0.0f, 0.0f);
         if (touch_frame >= 0) {
@@ -2281,23 +2286,34 @@ Dictionary GpfRuntimeNode::build_player(int player_id) const {
         result["gk_touch_pos"] = to_godot(live_touch_pos);
         result["gk_anim_touch_pos"] = to_godot(anim_touch_pos);
 
-        // C++ Keeper v2 live IK & FSM telemetry
-        const keeper_v2::KeeperV2Controller *kv2 = (team_id >= 0 && team_id <= 1)
-            ? match->GetKeeperV2Controller(team_id) : nullptr;
-        if (kv2 && kv2->IsControlling(static_cast<const Player *>(actor))) {
-            const keeper_v2::KeeperIkTelemetry &tel = kv2->GetIkTelemetry();
+        // C++ Keeper v2 live IK & FSM telemetry (host simulation OR thin-client v30 SnapshotKeeperIk)
+        const keeper_v2::KeeperIkTelemetry *active_tel = nullptr;
+        if (match->IsRemotePresentation()) {
+            const keeper_v2::KeeperIkTelemetry *rtel = (team_id >= 0 && team_id <= 1)
+                ? match->GetRemoteKeeperIk(team_id) : nullptr;
+            if (rtel && rtel->active && rtel->playerId == actor->GetID()) {
+                active_tel = rtel;
+            }
+        } else {
+            const keeper_v2::KeeperV2Controller *kv2 = (team_id >= 0 && team_id <= 1)
+                ? match->GetKeeperV2Controller(team_id) : nullptr;
+            if (kv2 && kv2->IsControlling(static_cast<const Player *>(actor))) {
+                active_tel = &kv2->GetIkTelemetry();
+            }
+        }
+        if (active_tel) {
             result["gk_v2_active"] = true;
-            result["gk_state"] = (int)tel.gkState;
-            result["gk_archetype"] = (int)tel.archetype;
-            result["gk_t_to_impact"] = (double)tel.tToImpact;
-            result["gk_intercept_pos"] = to_godot(tel.interceptPosWorld);
-            result["gk_commit_target"] = to_godot(tel.commitTargetWorld);
-            result["gk_want_catch"] = tel.wantCatch;
-            result["gk_force_two_hands"] = tel.forceTwoHands;
-            result["gk_is_penalty"] = tel.isPenalty;
-            result["gk_wrong_penalty_guess"] = tel.wrongPenaltyGuess;
-            result["gk_has_ball"] = tel.ballHeld;
-            result["gk_body_pitch"] = (double)tel.bodyPitchRad;
+            result["gk_state"] = (int)active_tel->gkState;
+            result["gk_archetype"] = (int)active_tel->archetype;
+            result["gk_t_to_impact"] = (double)active_tel->tToImpact;
+            result["gk_intercept_pos"] = to_godot(active_tel->interceptPosWorld);
+            result["gk_commit_target"] = to_godot(active_tel->commitTargetWorld);
+            result["gk_want_catch"] = active_tel->wantCatch;
+            result["gk_force_two_hands"] = active_tel->forceTwoHands;
+            result["gk_is_penalty"] = active_tel->isPenalty;
+            result["gk_wrong_penalty_guess"] = active_tel->wrongPenaltyGuess;
+            result["gk_has_ball"] = active_tel->ballHeld;
+            result["gk_body_pitch"] = (double)active_tel->bodyPitchRad;
         } else {
             result["gk_v2_active"] = false;
             result["gk_body_pitch"] = 0.0;
@@ -4243,6 +4259,44 @@ bool GpfRuntimeNode::debug_skip_to_period_end() {
 
 String GpfRuntimeNode::debug_get_animation_hash() const {
     return String(NetGetAnimationHash().c_str());
+}
+
+PackedByteArray GpfRuntimeNode::debug_capture_snapshot_bytes() const {
+    PackedByteArray out;
+    if (!runtime_ready || !match) return out;
+    NetBuffer buf;
+    match->CaptureRemoteSnapshot(buf);
+    const std::vector<uint8_t> &raw = buf.Data();
+    out.resize((int64_t)raw.size());
+    if (!raw.empty()) {
+        std::memcpy(out.ptrw(), raw.data(), raw.size());
+    }
+    return out;
+}
+
+bool GpfRuntimeNode::debug_apply_remote_snapshot_bytes(const PackedByteArray &bytes) {
+    if (!runtime_ready || !match || bytes.is_empty()) return false;
+    match->SetRemotePresentation(true);
+    if (!match->HasRemoteAnimTable() && match->GetAnims()) {
+        const std::vector<blunted::Animation*> &anims = match->GetAnims()->GetAnimations();
+        std::vector<std::string> names;
+        names.reserve(anims.size());
+        for (blunted::Animation *a : anims) {
+            names.push_back(a ? a->GetName() : std::string());
+        }
+        match->ResolveRemoteAnimTable(names);
+    }
+    NetBuffer buf;
+    buf.Data().resize((size_t)bytes.size());
+    std::memcpy(buf.Data().data(), bytes.ptr(), (size_t)bytes.size());
+    buf.ResetRead();
+    match->ApplyRemoteSnapshot(buf);
+    const unsigned long t_ms = match->GetActualTime_ms();
+    match->SetPresentationClock(true, t_ms, t_ms);
+    match->PreparePutBuffers();
+    match->FetchPutBuffers();
+    match->Put();
+    return true;
 }
 
 // Module-shutdown hook (register_types.cpp): stop the original runtime once at

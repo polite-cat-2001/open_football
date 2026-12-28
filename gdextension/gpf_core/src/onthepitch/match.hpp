@@ -354,6 +354,11 @@ class Match {
     int GetRemoteChargeSlot(int team) const {
         return (team >= 0 && team < 2) ? remoteChargeSlot[team] : -1;
     }
+    // Thin-client relayed Keeper v2 IK & FSM telemetry (v30).
+    const keeper_v2::KeeperIkTelemetry *GetRemoteKeeperIk(int teamID) const {
+        return (teamID >= 0 && teamID < 2) ? &remoteKeeperIk[teamID] : nullptr;
+    }
+
     // The host's sent-off players (team, database id), relayed in snapshots.
     void SetRemoteRedCards(const std::vector<std::pair<int, int>> &cards) {
         remoteRedCards = cards;
@@ -931,6 +936,7 @@ class Match {
     int remoteRefereeTeam;
     unsigned long remoteRefereePrepareTime_ms;
     std::vector<Animation*> remoteAnimTable;
+    keeper_v2::KeeperIkTelemetry remoteKeeperIk[2];
 };
 
 #endif
