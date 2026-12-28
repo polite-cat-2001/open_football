@@ -530,21 +530,66 @@ func _initialize() -> void:
 			return
 	print("  ok: goal-line distribution step-out & yaw guard verified across all 5 extreme flank/byline/behind angles")
 
-	# 16b. Option B realism check: carrying a held ball across GOAL_LINE_Y during skid MUST score a goal!
-	lab._select_mode_tab(1)
-	lab.motor.reset_at(Vector3(0.0, _Brain.GOAL_LINE_Y + 0.70, 0.0), 0.0)
+	# 16b. Option B realism check: carrying a held ball fully past GOAL_LINE_Y + BALL_RADIUS MUST score a goal
+	#      AND in open-play Arena with auto-reset enabled it MUST auto-reset (never deadlock frozen on the line!).
+	lab._select_mode_tab(3)
+	lab.arena_auto_reset = true
+	lab.reset_arena_run(Vector3(0.0, -18.0, 0.0))
+	lab.motor.reset_at(Vector3(0.0, _Brain.GOAL_LINE_Y + 0.85, 0.0), 0.0)
 	lab.ball_held = true
 	lab._held_goal_scored = false
 	lab.shot_resolved = false
 	lab.motor.enter_holding_ball()
-	for _t in 15:
+	var saw_held_goal := false
+	var saw_auto_reset := false
+	for _t in 260:
 		lab.step_sim(0.01)
-	if not lab._held_goal_scored or not lab.shot_outcome_text.contains("ГОЛ"):
-		_fail("Held ball carried behind GOAL_LINE_Y did not register a goal (scored=%s, text=%s)" % [
-			str(lab._held_goal_scored), lab.shot_outcome_text
+		if lab._held_goal_scored:
+			saw_held_goal = true
+		if saw_held_goal and not lab.ball_held and not lab._held_goal_scored:
+			saw_auto_reset = true
+			break
+	if not saw_held_goal or not saw_auto_reset:
+		_fail("Held ball carried behind goal line failed to score+auto-reset (scored=%s, reset=%s, text=%s)" % [
+			str(saw_held_goal), str(saw_auto_reset), lab.shot_outcome_text
 		])
 		return
-	print("  ok: held ball carried over goal line realistically scores goal (%s)" % lab.shot_outcome_text)
+	print("  ok: held ball carried over goal line scores goal AND auto-resets without deadlocking")
+
+	# 16d. Regression: catching during PARRY_CLOSE (idle LANDING_SKID) MUST transition to HOLDING_BALL -> DISTRIBUTE
+	#      (never drop _hold_ball_after_recover and freeze in SET_STANCE on the goal line!).
+	lab._select_mode_tab(3)
+	lab.arena_auto_reset = false
+	lab.reset_arena_run(Vector3(0.0, -18.0, 0.0))
+	lab.motor.reset_at(Vector3(0.0, _Brain.GOAL_LINE_Y - 0.14, 0.0), 0.0)
+	lab.motor.commit_plan({
+		"valid": true,
+		"archetype": _Brain.Archetype.PARRY_CLOSE,
+		"clip_id": "idle",
+		"is_ballistic": false,
+		"reaction_s": 0.0,
+		"approach_dur": 0.0,
+		"launch_vel": Vector3.ZERO,
+	})
+	lab.ball_held = true
+	lab._held_goal_scored = false
+	lab.shot_resolved = false
+	lab.motor.enter_holding_ball() # Sets _hold_ball_after_recover while in PARRY_CLOSE LANDING_SKID!
+	var parry_reached_hold := false
+	var parry_released := false
+	for _t in 280:
+		lab.step_sim(0.01)
+		if lab.motor.state == _Motor.State.HOLDING_BALL:
+			parry_reached_hold = true
+		if parry_reached_hold and lab.motor.distribute_released and not lab.ball_held:
+			parry_released = true
+			break
+	if not parry_reached_hold or not parry_released:
+		_fail("Catch during PARRY_CLOSE froze instead of entering HOLDING_BALL -> DISTRIBUTE (hold=%s, rel=%s, state=%d)" % [
+			str(parry_reached_hold), str(parry_released), lab.motor.state
+		])
+		return
+	print("  ok: catch during PARRY_CLOSE transitions cleanly to HOLDING_BALL -> step-out -> DISTRIBUTE")
 
 	# 16c. Physical ballistic tip_over check: chest-high palm contact swats forward, high palm clears crossbar!
 	var ContactCls := preload("res://scripts/keeper_v2/keeper_v2_contact.gd")

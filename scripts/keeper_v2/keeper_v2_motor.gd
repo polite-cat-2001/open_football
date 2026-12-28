@@ -179,6 +179,7 @@ func enter_holding_ball() -> void:
 	state = State.HOLDING_BALL
 	state_time = 0.0
 	vel = Vector3.ZERO
+	plan = {}
 	_hold_ball_after_recover = false
 	_transition_clip("idle_ball", 0.0, 0.18)
 
@@ -254,7 +255,10 @@ func step(dt: float, stance_target: Dictionary, ball_pos: Vector3, ball_vel: Vec
 
 	match state:
 		State.SET_STANCE, State.SHUFFLE, State.JOG:
-			_step_locomotion(dt, stance_target, false)
+			if _hold_ball_after_recover:
+				enter_holding_ball()
+			else:
+				_step_locomotion(dt, stance_target, false)
 		State.REACT_WAIT:
 			_step_locomotion(dt, stance_target, true)
 			if state_time >= float(plan.get("reaction_s", 0.0)):
@@ -718,9 +722,16 @@ func _step_landing_skid(dt: float) -> void:
 	var arch := int(plan.get("archetype", _Brain.Archetype.NONE))
 	if arch == _Brain.Archetype.REFLEX_FOOT_BLOCK or (arch == _Brain.Archetype.PARRY_CLOSE and active_clip_id == "idle"):
 		if state_time >= 0.42:
-			state = State.SET_STANCE
-			state_time = 0.0
 			plan = {}
+			if _hold_ball_after_recover:
+				_hold_ball_after_recover = false
+				state = State.HOLDING_BALL
+				state_time = 0.0
+				vel = Vector3.ZERO
+				_transition_clip("idle_ball", 0.0, 0.18)
+			else:
+				state = State.SET_STANCE
+				state_time = 0.0
 		return
 
 	if active_frame >= getup_f or active_frame >= end_f - 0.5:

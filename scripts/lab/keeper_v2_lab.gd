@@ -479,8 +479,8 @@ func step_sim(dt: float) -> void:
 			ball_pos = (lp + rp) * 0.5
 			ball_pos.z = maxf(BALL_RADIUS, ball_pos.z)
 		ball_vel = Vector3.ZERO
-		# Realistic Law 10 check: if catching momentum carries the held ball across the goal line, it is a goal!
-		if not _held_goal_scored and ball_pos.y >= GOAL_LINE_Y and absf(ball_pos.x) <= GOAL_HALF_W and ball_pos.z <= GOAL_HEIGHT:
+		# Realistic Law 10 check: whole ball (center >= GOAL_LINE_Y + BALL_RADIUS) carried across the goal line!
+		if not _held_goal_scored and ball_pos.y >= GOAL_LINE_Y + BALL_RADIUS and absf(ball_pos.x) <= GOAL_HALF_W and ball_pos.z <= GOAL_HEIGHT:
 			_held_goal_scored = true
 			shot_resolved = true
 			_record_outcome("ГОЛ (вратарь занёс мяч в ворота!)")
@@ -2221,7 +2221,7 @@ func _step_arena_cpp_tick(dt: float) -> void:
 			if arena_reset_timer >= _def_reset_delay:
 				reset_defender_duel(_def_spawn_preset)
 				return
-	elif arena_auto_reset and shot_resolved and (not ball_held or _arena_set_piece_kind != 0) and not in_chip_demo:
+	elif arena_auto_reset and shot_resolved and (not ball_held or _held_goal_scored or _arena_set_piece_kind != 0) and not in_chip_demo:
 		arena_reset_timer += dt
 		if arena_reset_timer >= 2.2:
 			if _arena_set_piece_kind == 6:
@@ -2288,9 +2288,13 @@ func _step_arena_cpp_tick(dt: float) -> void:
 		arena_att_pos.z = 0.0
 		arena_att_vel = _match_vec_to_lab(info.get("player_vel", Vector3.ZERO))
 
-	# After catching cleanly, once keeper stands up in HOLDING_BALL for ~0.55s, throw/roll the ball right back to our player!
-	# (In Defender mode, or if the keeper carried the ball into his own goal, do not distribute.)
-	if not arena_defender_mode and not _held_goal_scored and ball_held and motor.state == _Motor.State.HOLDING_BALL and motor.state_time >= 0.55:
+	# Safety invariant: never let ball_held desync from motor FSM into idle stance forever.
+	if ball_held and not motor.is_action_active() and motor.state != _Motor.State.HOLDING_BALL:
+		motor.enter_holding_ball()
+
+	# After catching cleanly in open play, once keeper stands up in HOLDING_BALL for ~0.55s, throw/roll the ball right back!
+	# (In Defender mode, on set pieces waiting for reset, or if keeper carried ball into own goal, do not distribute.)
+	if not arena_defender_mode and _arena_set_piece_kind == 0 and not _held_goal_scored and ball_held and motor.state == _Motor.State.HOLDING_BALL and motor.state_time >= 0.55:
 		var throw_tgt := arena_att_pos
 		if Vector2(throw_tgt.x - motor.pos.x, throw_tgt.y - motor.pos.y).length() < 6.0 or throw_tgt.y > motor.pos.y - 2.5:
 			throw_tgt = Vector3(clampf(arena_att_pos.x, -8.0, 8.0), minf(motor.pos.y - 11.5, -13.5), 0.0)
@@ -2313,8 +2317,8 @@ func _step_arena_cpp_tick(dt: float) -> void:
 			ball_pos.z = maxf(BALL_RADIUS, ball_pos.z)
 		ball_vel = Vector3.ZERO
 		ball_spin_z = 0.0
-		# Realistic Law 10 check: if momentum or anything carries the held ball over the goal line, score a goal!
-		if not _held_goal_scored and ball_pos.y >= GOAL_LINE_Y and absf(ball_pos.x) <= GOAL_HALF_W and ball_pos.z <= GOAL_HEIGHT:
+		# Realistic Law 10 check: whole ball (center >= GOAL_LINE_Y + BALL_RADIUS) carried across the goal line!
+		if not _held_goal_scored and ball_pos.y >= GOAL_LINE_Y + BALL_RADIUS and absf(ball_pos.x) <= GOAL_HALF_W and ball_pos.z <= GOAL_HEIGHT:
 			_held_goal_scored = true
 			shot_resolved = true
 			_arena_shot_active = false
