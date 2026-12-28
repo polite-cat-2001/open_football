@@ -219,7 +219,7 @@ void SetPiecePresentation::UpdateSetPieceAim(float stickX, bool hasInput, bool c
   }
 }
 
-void SetPiecePresentation::UpdateArenaSetPieceInput(float stickX, float stickY, bool buttonHeld, bool actionActive, unsigned long now) {
+void SetPiecePresentation::UpdateFreeKickInput(float stickX, float stickY, bool buttonHeld, bool actionActive, unsigned long now) {
   if (!setpiecelogic::SetPieceAimingUsed(type) || !CameraTaker()) return;
 
   if (!setPieceAimInitialized) {
@@ -276,6 +276,29 @@ void SetPiecePresentation::UpdateArenaSetPieceInput(float stickX, float stickY, 
   setPieceWasButtonHeld = buttonHeld;
 }
 
+void SetPiecePresentation::SetAIFreeKickPlan(const Vector3 &heading, bool lowShot, float curl) {
+  if (type != e_SetPiece_FreeKick) return;
+  Player *kickTaker = match->IsRemotePresentation() ? taker : match->GetRefereeBuffer().taker;
+  if (!kickTaker) return;
+  const int side = kickTaker->GetTeam()->GetSide();
+  const Vector3 spot = CameraSpot();
+  const Vector3 base = setpiecelogic::SetPieceBaseHeading(e_SetPiece_FreeKick, spot, side).Get2D().GetNormalized(Vector3(-side, 0.0f, 0.0f));
+  const Vector3 h = heading.Get2D().GetNormalized(base);
+  const float angle = std::atan2(base.coords[0] * h.coords[1] - base.coords[1] * h.coords[0],
+                                 base.coords[0] * h.coords[0] + base.coords[1] * h.coords[1]);
+  setPieceAimType = e_SetPiece_FreeKick;
+  setPieceAim.angle = clamp(angle, -setpiecelogic::SetPieceAimArc(e_SetPiece_FreeKick),
+                            setpiecelogic::SetPieceAimArc(e_SetPiece_FreeKick));
+  setPieceLowShot = lowShot;
+  setPieceCurl = clamp(curl, -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
+  setPieceAimInitialized = true;
+}
+
+void SetPiecePresentation::SetRemoteFreeKickState(bool lowShot, float curl) {
+  setPieceLowShot = lowShot;
+  setPieceCurl = clamp(curl, -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
+}
+
 bool SetPiecePresentation::PlanSetPieceKick(e_FunctionType functionType, float charge, float stickY, setpiecelogic::SetPieceKickPlan &plan) const {
   if (!setpiecelogic::SetPieceAimingUsed(type)) return false;
   Player *kickTaker = match->IsRemotePresentation() ? taker : match->GetRefereeBuffer().taker;
@@ -286,11 +309,11 @@ bool SetPiecePresentation::PlanSetPieceKick(e_FunctionType functionType, float c
   Vector3 heading = setpiecelogic::SetPieceAimHeading(base, setPieceAim);
   plan = setpiecelogic::PlanSetPieceKick(type, heading, spot, side, functionType, charge, stickY, setPieceCurl);
 
-  // Lab Arena-only free-kick shot tuning (main match stays 100% untouched):
+  // Free-kick shot tuning (all matches):
   // - Pure aimed heading (no goal-centre magnet pulling shots back into the wall).
   // - Stick-down under-wall driven shot: flat along the grass (vz = 0) with charge-scaled speed
-  //   from 20 m/s (tap) up to a thunderous 37 m/s (full gauge) passing cleanly under the jumping wall.
-  if (match->IsSoloArenaMode() && type == e_SetPiece_FreeKick && functionType == e_FunctionType_Shot) {
+  //   from 21 m/s (tap) up to 42 m/s (full gauge) passing cleanly under the jumping wall.
+  if (type == e_SetPiece_FreeKick && functionType == e_FunctionType_Shot) {
     float hold = clamp(charge, 0.0f, 1.0f);
     Vector3 dir = heading.Get2D().GetNormalized(heading.Get2D());
     plan.desiredDirection = dir;
@@ -498,8 +521,13 @@ void SetPiecePresentation::UpdateRemoteSetPieceAim() {
   remoteKickHeld = charging;
   remoteKickWasShot = charging && shotHeld;
 
-  bool hasInput = fabs(rawX) >= _default_SetPiece_AimDeadzone;
-  UpdateSetPieceAim(rawX, hasInput, charging, match->GetActualTime_ms());
+  if (type == e_SetPiece_FreeKick) {
+    float rawY = localDevice->GetButtonValue(e_ButtonFunction_Up) - localDevice->GetButtonValue(e_ButtonFunction_Down);
+    UpdateFreeKickInput(rawX, rawY, charging, charging || setPieceKickCommitted, match->GetActualTime_ms());
+  } else {
+    bool hasInput = fabs(rawX) >= _default_SetPiece_AimDeadzone;
+    UpdateSetPieceAim(rawX, hasInput, charging, match->GetActualTime_ms());
+  }
 }
 
 void SetPiecePresentation::ResetCameraForShootout() {

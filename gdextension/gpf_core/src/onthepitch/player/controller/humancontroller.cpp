@@ -846,7 +846,7 @@ void HumanController::_UpdateSetPieceAim() {
   // Raw stick axis (GetDirection is normalized and already deadzoned): the aim turns on its own
   // 0.15 deadzone (spec §6), so small stick drift below it neither turns nor is fed as input.
   float rawX = hid->GetButtonValue(e_ButtonFunction_Right) - hid->GetButtonValue(e_ButtonFunction_Left);
-  if (match->IsSoloArenaMode()) {
+  if (team->GetController()->GetSetPieceType() == e_SetPiece_FreeKick) {
     float rawY = hid->GetButtonValue(e_ButtonFunction_Up) - hid->GetButtonValue(e_ButtonFunction_Down);
     if (hid->GetDeviceType() == e_HIDeviceType_Keyboard) {
       Vector3 ov;
@@ -858,7 +858,7 @@ void HumanController::_UpdateSetPieceAim() {
     }
     bool actionActive = (actionMode == 2);
     bool buttonHeld = actionActive && hid->GetButton(actionButton);
-    match->GetSetPiecePresentation()->UpdateArenaSetPieceInput(rawX, rawY, buttonHeld, actionActive, match->GetActualTime_ms());
+    match->GetSetPiecePresentation()->UpdateFreeKickInput(rawX, rawY, buttonHeld, actionActive, match->GetActualTime_ms());
     return;
   }
   bool hasInput = fabs(rawX) >= _default_SetPiece_AimDeadzone;

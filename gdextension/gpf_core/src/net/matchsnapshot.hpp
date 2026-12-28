@@ -74,6 +74,8 @@ struct Snapshot {
     setPieceType = e_SetPiece_None;
     setPieceTakerTeam = -1;
     setPieceTakerSlot = -1;
+    setPieceLowShot = false;
+    setPieceCurl = 0.0f;
     pause = false;
     bestPossessionTeamID = -1;
     goalScored = false;
@@ -129,6 +131,8 @@ struct Snapshot {
   int setPieceType;
   int setPieceTakerTeam;
   int setPieceTakerSlot;
+  bool setPieceLowShot;
+  float setPieceCurl;
   bool pause;
   int bestPossessionTeamID; // lets the client's camera pan like the host's
   bool goalScored; // synced so the goal replay triggers on every peer

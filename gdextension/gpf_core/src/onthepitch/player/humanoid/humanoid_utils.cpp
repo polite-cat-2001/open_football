@@ -754,8 +754,8 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
     worstCaseFactor *= (0.28f + 0.55f * arenaSpinTurn);
   }
   // a penalty goes exactly to the sampled reticle point (the spread is applied there), so the
-  // skill-based worst-case deviation is skipped. Arena free kicks also launch cleanly on target.
-  const bool arenaFreeKick = match && match->IsSoloArenaMode() && useSetPieceLaunch;
+  // skill-based worst-case deviation is skipped. Free kicks use dedicated soft skill spread below.
+  const bool arenaFreeKick = useSetPieceLaunch;
   const bool arenaFreeKickLow = arenaFreeKick && (fabs(desiredShot.coords[2]) < 0.05f);
   if (useAimTarget || arenaFreeKick) worstCaseFactor = 0.0f;
 
@@ -806,10 +806,10 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
     yRot = random(-3.0f, 3.0f) * randomCurveFactor;
   }
 
-  // Natural subtle lateral curve on normal shots ONLY (skip on penalty reticle and on planned curl
-  // so we never double-rotate aim before planned curl).
+  // Natural subtle lateral curve on normal shots ONLY (skip on penalty reticle, free kicks,
+  // and planned curl so free kicks launch strictly along heading + soft skill spread).
   zRot = 0.0f;
-  if (!useAimTarget && plannedCurl == 0.0f) {
+  if (!useAimTarget && !arenaFreeKick && plannedCurl == 0.0f) {
     radian bodyTouchAngle = spatialState.bodyDirectionVec.GetAngle2D(shot) / pi;
     if (fabs(bodyTouchAngle) > 0.5f) bodyTouchAngle = (1.0f - fabs(bodyTouchAngle)) * signSide(bodyTouchAngle);
     bodyTouchAngle *= 2.0f;
@@ -1037,8 +1037,31 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
     }
   }
 
+  // Soft skill-based free-kick spread in main match (!IsSoloArenaMode):
+  // replaces old coarse worstCaseShot while preserving 0.0f determinism in Lab Arena.
+  if (arenaFreeKick && match && !match->IsSoloArenaMode()) {
+    const float fkSkill = clamp(player->GetStat("technical_shot"), 0.0f, 1.0f);
+    const float inacc = 1.0f - fkSkill;
+    const float yawJitter = random(-1.0f, 1.0f) * (0.005f + 0.015f * inacc);
+    const float speedScale = 1.0f + random(-1.0f, 1.0f) * (0.005f + 0.015f * inacc);
+    shot.Rotate2D(yawJitter);
+    if (!arenaFreeKickLow) {
+      const float elevJitter = random(-1.0f, 1.0f) * (0.004f + 0.010f * inacc);
+      float horizLen = shot.Get2D().GetLength();
+      float totalSpd = shot.GetLength();
+      if (horizLen > 1.0f && totalSpd > 1.0f) {
+        float curPitch = std::atan2(shot.coords[2], horizLen);
+        float newPitch = clamp(curPitch + elevJitter, 0.02f, 50.0f * pi / 180.0f);
+        Vector3 hDir = shot.Get2D().GetNormalized(aimDir);
+        shot = hDir * (totalSpd * std::cos(newPitch)) + Vector3(0.0f, 0.0f, totalSpd * std::sin(newPitch));
+      }
+    }
+    shot *= speedScale;
+    if (arenaFreeKickLow) shot.coords[2] = 0.0f;
+  }
+
   // Flat turf foot drives & low ground curlers stay hugging the grass.
-  if (flatTurfShot || flatTurfCurl || flatTurfNormal) shot.coords[2] = 0.0f;
+  if (flatTurfShot || flatTurfCurl || flatTurfNormal || arenaFreeKickLow) shot.coords[2] = 0.0f;
 
   //SetRedDebugPilon(match->GetBall()->Predict(0).Get2D() + touchVec.Get2D() * 0.4f);
 

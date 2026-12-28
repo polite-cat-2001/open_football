@@ -24,6 +24,7 @@
 #include "session/gpf_session_state.hpp"
 #include "data/tacticschemes.hpp"
 #include "net/matchsnapshot.hpp"
+#include "net/nethiddevice.hpp"
 #include "net/netassets.hpp"
 #include "net/netbuffer.hpp"
 #include "net/netclient.hpp"
@@ -341,6 +342,10 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_goal_net_layout"), &GpfRuntimeNode::get_goal_net_layout);
     ClassDB::bind_method(D_METHOD("debug_apply_remote_ball_snapshot", "ball_pos", "actual_time_ms"),
                          &GpfRuntimeNode::debug_apply_remote_ball_snapshot);
+    ClassDB::bind_method(D_METHOD("debug_test_net_fk_input", "direction", "buttons_mask"),
+                         &GpfRuntimeNode::debug_test_net_fk_input);
+    ClassDB::bind_method(D_METHOD("debug_set_player_stat", "player_id", "stat_name", "value"),
+                         &GpfRuntimeNode::debug_set_player_stat);
     ClassDB::bind_method(D_METHOD("set_lab_net_enabled", "enabled"), &GpfRuntimeNode::set_lab_net_enabled);
     ClassDB::bind_method(D_METHOD("reset_lab_net"), &GpfRuntimeNode::reset_lab_net);
     ClassDB::bind_method(D_METHOD("get_lab_net_layout"), &GpfRuntimeNode::get_lab_net_layout);
@@ -2334,6 +2339,8 @@ Dictionary GpfRuntimeNode::get_snapshot() const {
     result["set_piece_role"] = (int)set_piece_hud.role;
     result["set_piece_aim_point"] = to_godot(set_piece_hud.aimPoint);
     result["set_piece_charge"] = set_piece_hud.chargeRatio;
+    result["set_piece_low_shot"] = presentation ? presentation->IsSetPieceLowShot() : false;
+    result["set_piece_curl"] = presentation ? (double)presentation->GetSetPieceCurl() : 0.0;
     result["set_piece_local_taker"] = presentation && presentation->IsLocalTaker() &&
         presentation->GetType() != e_SetPiece_KickOff;
     result["set_piece_taker_menu_available"] = is_set_piece_taker_menu_available();
@@ -3504,6 +3511,64 @@ void GpfRuntimeNode::debug_apply_remote_ball_snapshot(const Vector3 &ball_pos, i
     match->SetPresentationClock(true, sim_time_ms, sim_time_ms);
     match->PreparePutBuffers();
     gameTask->PutPhase();
+}
+
+Dictionary GpfRuntimeNode::debug_test_net_fk_input(const Vector3 &direction, int buttons_mask) {
+    Dictionary out;
+    if (!runtime_ready || !match) {
+        return out;
+    }
+    NetHIDDevice dev("test_net_hid", e_HIDeviceType_Gamepad, 1);
+    NetInputFrame frame;
+    frame.buttons = (uint32_t)buttons_mask;
+    frame.direction = to_blunted(direction);
+    frame.takerSlot = -1;
+    dev.SetInput(frame);
+    dev.Process();
+
+    const float raw_x = dev.GetButtonValue(e_ButtonFunction_Right) - dev.GetButtonValue(e_ButtonFunction_Left);
+    const float raw_y = dev.GetButtonValue(e_ButtonFunction_Up) - dev.GetButtonValue(e_ButtonFunction_Down);
+    out["raw_x"] = (double)raw_x;
+    out["raw_y"] = (double)raw_y;
+    out["btn_down_val"] = (double)dev.GetButtonValue(e_ButtonFunction_Down);
+
+    SetPiecePresentation *pres = match->GetSetPiecePresentation();
+    if (pres) {
+        pres->UpdateFreeKickInput(raw_x, raw_y, false, false, match->GetActualTime_ms());
+        out["host_low_shot"] = pres->IsSetPieceLowShot();
+        out["host_curl"] = (double)pres->GetSetPieceCurl();
+
+        Snapshot captured = CaptureSnapshot(match);
+        NetBuffer buf;
+        WriteSnapshot(buf, captured);
+        buf.ResetRead();
+        Snapshot decoded = ReadSnapshot(buf);
+        out["snapshot_low_shot"] = decoded.setPieceLowShot;
+        out["snapshot_curl"] = (double)decoded.setPieceCurl;
+
+        pres->SetRemoteFreeKickState(false, 0.0f);
+        pres->SetRemoteFreeKickState(decoded.setPieceLowShot, decoded.setPieceCurl);
+        out["client_low_shot"] = pres->IsSetPieceLowShot();
+        out["client_curl"] = (double)pres->GetSetPieceCurl();
+    }
+    return out;
+}
+
+void GpfRuntimeNode::debug_set_player_stat(int player_id, const String &stat_name, float value) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    const std::string key = to_std_string(stat_name);
+    for (int t = 0; t < 2; ++t) {
+        std::vector<Player *> all;
+        match->GetAllTeamPlayers(t, all);
+        for (size_t i = 0; i < all.size(); ++i) {
+            if (all[i]->GetID() == player_id && all[i]->GetPlayerData()) {
+                all[i]->GetPlayerData()->SetStat(key.c_str(), value);
+                return;
+            }
+        }
+    }
 }
 
 void GpfRuntimeNode::set_lab_net_enabled(bool enabled) {

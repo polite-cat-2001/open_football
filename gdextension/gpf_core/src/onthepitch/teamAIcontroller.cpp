@@ -45,6 +45,7 @@ TeamAIController::TeamAIController(Team *team) : team(team) {
 
   freeKickWallCenter = Vector3(0);
   freeKickWallActive = false;
+  freeKickWallBlockUntil_ms = 0;
 
   offsideTrapX = 0;
 
@@ -691,6 +692,7 @@ void TeamAIController::PrepareSetPiece(e_SetPiece setPiece, int takerTeamID, Pla
   freeKickWallPlayers.clear();
   freeKickWallCenter = Vector3(0);
   freeKickWallActive = false;
+  freeKickWallBlockUntil_ms = 0;
 
   std::vector<Player*> players;
   team->GetActivePlayers(players);
@@ -1029,27 +1031,40 @@ bool TeamAIController::IsFreeKickWallPlayer(Player *player) const {
   return false;
 }
 
+bool TeamAIController::IsFreeKickWallBlocking(Player *player) const {
+  if (!IsFreeKickWallPlayer(player)) return false;
+  if (match->IsSoloArenaMode()) return true;
+  if (freeKickWallActive || match->IsInSetPiece()) return true;
+  if (match->GetActualTime_ms() < freeKickWallBlockUntil_ms) return true;
+  return player->GetCurrentFunctionType() == e_FunctionType_Special;
+}
+
 void TeamAIController::ClearFreeKickWall() {
   freeKickWallPlayers.clear();
   freeKickWallCenter = Vector3(0);
   freeKickWallActive = false;
+  freeKickWallBlockUntil_ms = 0;
 }
 
 void TeamAIController::UpdateFreeKickWallJump() {
-  // Height-independent wall jump (spec §10, #34): once the ball flies at the wall and is about
-  // `freeKickWallJumpTime / 2` away, issue one forced Special command to the whole wall, then never
-  // again. Before the kick the ball is (almost) still, so the speed gate keeps the wall grounded.
+  // Predictive synchronized wall jump (spec §5.3.1): 000_jump_wall.anim crouches for ~250ms and
+  // reaches peak height at ~500ms. Estimate flight time to the wall and trigger ONLY on direct
+  // free-kick shots (e_FunctionType_Shot) when (timeToKick + estFlightToWall) <= 0.50s so the wall
+  // peaks as the ball arrives (and never jumps on a ShortPass or HighPass).
   if (!freeKickWallActive) return;
   if (freeKickWallPlayers.empty()) { freeKickWallActive = false; return; }
 
-  // Lab Arena-only wall jump timing: 000_jump_wall.anim crouches for ~250ms and reaches peak height
-  // at ~500ms. Estimate flight time to the wall and trigger when (timeToKick + estFlightToWall)
-  // reaches ~500ms so the wall ALWAYS peaks right as the ball passes (whether a 20 m/s soft roll,
-  // a 37 m/s thunderbolt under the wall, or a lofted free kick aimed over/into the wall).
-  if (match->IsSoloArenaMode() && match->GetSetPiecePresentation()) {
-    const float wallPeak_s = 0.50f;
-    Player *fkTaker = match->GetSetPiecePresentation()->GetTaker();
-    if (fkTaker && fkTaker->GetCurrentFunctionType() == e_FunctionType_Shot && fkTaker->TouchPending()) {
+  Player *fkTaker = match->GetSetPiecePresentation() ? match->GetSetPiecePresentation()->GetTaker() : 0;
+  if (fkTaker) {
+    const e_FunctionType takerFn = fkTaker->GetCurrentFunctionType();
+    if (fkTaker->TouchPending()) {
+      if (takerFn != e_FunctionType_Shot) {
+        if (takerFn == e_FunctionType_ShortPass || takerFn == e_FunctionType_LongPass || takerFn == e_FunctionType_HighPass) {
+          freeKickWallActive = false;
+        }
+        return;
+      }
+      const float wallPeak_s = 0.50f;
       int framesToTouch = fkTaker->GetTouchFrame() - fkTaker->GetCurrentFrame();
       if (framesToTouch >= 0) {
         float timeToKick_s = framesToTouch * 0.01f;
@@ -1064,6 +1079,7 @@ void TeamAIController::UpdateFreeKickWallJump() {
         }
         if (timeToKick_s + estFlight_s <= wallPeak_s) {
           freeKickWallActive = false;
+          freeKickWallBlockUntil_ms = match->GetActualTime_ms() + 1500;
           for (unsigned int i = 0; i < freeKickWallPlayers.size(); i++) {
             freeKickWallPlayers.at(i)->TriggerFreeKickWallJump();
           }
@@ -1071,6 +1087,12 @@ void TeamAIController::UpdateFreeKickWallJump() {
         }
       }
     }
+  }
+
+  // Fallback after the strike: only jump on a direct shot, never on a pass.
+  if (fkTaker && fkTaker->GetCurrentFunctionType() != e_FunctionType_Shot) {
+    if (!match->IsInSetPiece()) freeKickWallActive = false;
+    return;
   }
 
   Vector3 ballMovement = match->GetBall()->GetMovement().Get2D();
@@ -1083,10 +1105,11 @@ void TeamAIController::UpdateFreeKickWallJump() {
   if (along <= 0.0f) return; // ball not closing on the wall yet (curl may still turn it in)
 
   float timeToWall = along / speed;
-  float triggerWindow = match->IsSoloArenaMode() ? 0.40f : (freeKickWallJumpTime * 0.5f);
+  const float triggerWindow = 0.40f;
   if (timeToWall > triggerWindow) return;
 
   freeKickWallActive = false;
+  freeKickWallBlockUntil_ms = match->GetActualTime_ms() + 1500;
   for (unsigned int i = 0; i < freeKickWallPlayers.size(); i++) {
     freeKickWallPlayers.at(i)->TriggerFreeKickWallJump();
   }
@@ -1196,6 +1219,7 @@ void TeamAIController::Reset() {
   freeKickWallPlayers.clear();
   freeKickWallCenter = Vector3(0);
   freeKickWallActive = false;
+  freeKickWallBlockUntil_ms = 0;
 
   offsideTrapX = 0;
 

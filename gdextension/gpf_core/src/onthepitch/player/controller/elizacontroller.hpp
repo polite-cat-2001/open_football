@@ -73,6 +73,14 @@ class ElizaController : public PlayerController {
     float penaltyHeight;
     float penaltySpeed;
 
+    unsigned long freeKickPlanStartTime_ms;
+    bool freeKickPlanReady;
+    bool freeKickDirectShot;
+    bool freeKickLowShot;
+    Vector3 freeKickHeading;
+    float freeKickCurl;
+    float freeKickCharge;
+
 };
 
 #endif

@@ -230,9 +230,9 @@ void Humanoid::Process() {
     }
   }
 
-  // Lab Arena-only: fire the wall jump immediately on the exact trigger tick so all wall players
+  // Fire the wall jump immediately on the exact trigger tick so all wall players
   // leap synchronously and peak right as a fast free-kick arrives (no 80ms/end-of-idle lag).
-  if (match->IsSoloArenaMode() && freeKickWallJumpPending && interruptAnim == e_InterruptAnim_None) {
+  if (freeKickWallJumpPending && interruptAnim == e_InterruptAnim_None) {
     interruptAnim = e_InterruptAnim_ReQueue;
   }
 
@@ -411,9 +411,8 @@ void Humanoid::Process() {
   float lastTouchBias = CastPlayer()->GetLastTouchBias(1500);
   float oppLastTouchBias = match->GetTeam(abs(team->GetID() - 1))->GetLastTouchBias(240);
 
-  const bool arenaWallPlayer = match->IsSoloArenaMode() &&
-      team->GetController()->IsFreeKickWallPlayer(CastPlayer());
-  if (!arenaWallPlayer && CastPlayer() == match->GetDesignatedPossessionPlayer() &&
+  const bool wallBlocking = team->GetController()->IsFreeKickWallBlocking(CastPlayer());
+  if (!wallBlocking && CastPlayer() == match->GetDesignatedPossessionPlayer() &&
     (
       (lastTouchBias <= 0.01f && oppLastTouchBias <= 0.01f && currentAnim->functionType == e_FunctionType_Movement &&
        ballDistanceNow < 0.6f && ballDistanceFuture > 0.65f && ballDistanceFuture > ballDistanceNow) // 0.5 / 0.6
@@ -672,7 +671,7 @@ void Humanoid::Process() {
           float extraChargeLift = (currentAnim->functionType == e_FunctionType_HighPass) ? (clamp(ballPower, 0.0f, 1.0f) * 5.0f) : 0.0f;
           touchVec.coords[2] += std::sqrt(2.0f * _default_Shot_Gravity * currentAnim->originatingCommand.touchInfo.aimHeight) + extraChargeLift;
         }
-        if (match->IsSoloArenaMode() && setPiecePass && match->GetSetPiecePresentation()) {
+        if (setPiecePass && match->GetSetPiecePresentation()) {
           currentAnim->originatingCommand.touchInfo.curl = clamp(
               match->GetSetPiecePresentation()->GetSetPieceCurl() * _default_SetPiece_CurlScale,
               -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
@@ -757,10 +756,9 @@ void Humanoid::Process() {
           // Normal & chip shot tuning: apply live kick-frame assisted direction for human players,
           // matching the responsiveness of curled shots.
           currentAnim->originatingCommand.touchInfo.desiredDirection = ballDirection;
-        } else if (match->IsSoloArenaMode() &&
-                   currentAnim->originatingCommand.touchInfo.useSetPieceLaunch &&
+        } else if (currentAnim->originatingCommand.touchInfo.useSetPieceLaunch &&
                    match->GetSetPiecePresentation()) {
-          // Arena-only free-kick curl: pull the live stick curl accumulated during the run-up
+          // Free-kick curl: pull the live stick curl accumulated during the run-up
           // right up to the exact boot-to-ball contact frame!
           currentAnim->originatingCommand.touchInfo.curl = clamp(
               match->GetSetPiecePresentation()->GetSetPieceCurl() * _default_SetPiece_CurlScale,
@@ -1175,8 +1173,7 @@ void Humanoid::Process() {
     animApplyBuffer.noPos = false;
   }
 
-  if (match->IsSoloArenaMode() &&
-      currentAnim->functionType == e_FunctionType_Special &&
+  if (currentAnim->functionType == e_FunctionType_Special &&
       currentAnim->originatingCommand.useSpecialVar1 &&
       currentAnim->originatingCommand.specialVar1 == freeKickWallJumpSpecialVar1 &&
       currentAnim->frameNum >= 26 && currentAnim->frameNum <= 68) {

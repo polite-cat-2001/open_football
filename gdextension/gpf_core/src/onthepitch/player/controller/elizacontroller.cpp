@@ -25,6 +25,7 @@
 #include "../../AIsupport/AIfunctions.hpp"
 
 #include "../../setpiece/setpiecelogic.hpp"
+#include "../../setpiece/setpiecepresentation.hpp"
 
 #include "../humanoid/humanoid_utils.hpp"
 
@@ -45,6 +46,13 @@ ElizaController::ElizaController(Match *match) : PlayerController(match) {
   penaltyLateral = 0.0f;
   penaltyHeight = 0.0f;
   penaltySpeed = 0.0f;
+  freeKickPlanStartTime_ms = 0;
+  freeKickPlanReady = false;
+  freeKickDirectShot = false;
+  freeKickLowShot = false;
+  freeKickHeading = Vector3(1.0f, 0.0f, 0.0f);
+  freeKickCurl = 0.0f;
+  freeKickCharge = 0.45f;
 }
 
 ElizaController::~ElizaController() {
@@ -272,12 +280,84 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
                                         player->GetPosition().coords[1] * 0.5f, 0.0f);
 
       } else if (setPieceType == e_SetPiece_FreeKick) {
-        if (random(0.0f, 1.0f) > 0.5f) {
-          actionCommand.desiredFunctionType = e_FunctionType_HighPass;
-          desiredTargetPosition = Vector3(pitchHalfW * -team->GetSide(), random(-10.0f, 10.0f), 0.0f);
-        } else {
-          actionCommand.desiredFunctionType = e_FunctionType_ShortPass;
-          desiredTargetPosition = player->GetPosition() + Vector3(-team->GetSide() * 10.0f, random(-10.0f, 10.0f), 0.0f);
+        const Vector3 spot = match->GetBall()->Predict(0).Get2D();
+        const float attackX = (float)(-team->GetSide());
+        const Vector3 goalPos(attackX * pitchHalfW, 0.0f, 0.0f);
+        const float distToGoal = (goalPos - spot).GetLength();
+        const unsigned long fkStartTime_ms = match->GetRefereeBuffer().startTime;
+
+        if (!freeKickPlanReady || freeKickPlanStartTime_ms != fkStartTime_ms) {
+          freeKickPlanStartTime_ms = fkStartTime_ms;
+          freeKickPlanReady = true;
+          freeKickDirectShot = false;
+          freeKickLowShot = false;
+          freeKickCurl = 0.0f;
+          freeKickCharge = 0.45f;
+          freeKickHeading = (goalPos - spot).Get2D().GetNormalized(Vector3(attackX, 0.0f, 0.0f));
+
+          if (distToGoal <= 32.0f && std::fabs(spot.coords[1]) <= 18.0f) {
+            const float shotProb = (distToGoal <= 26.0f) ? 0.75f : 0.45f;
+            if (random(0.0f, 1.0f) < shotProb) {
+              freeKickDirectShot = true;
+              const float techShot = clamp(player->GetStat("technical_shot"), 0.01f, 1.0f);
+              TeamAIController *defCtrl = match->GetTeam(abs(team->GetID() - 1))->GetController();
+              float wallSideSign = (spot.coords[1] < 0.0f) ? -1.0f : 1.0f;
+              if (defCtrl && !defCtrl->GetFreeKickWallPlayers().empty()) {
+                const Vector3 wallC = defCtrl->GetFreeKickWallCenter();
+                if (std::fabs(wallC.coords[1] - spot.coords[1]) > 0.05f) {
+                  wallSideSign = (wallC.coords[1] >= spot.coords[1]) ? 1.0f : -1.0f;
+                } else {
+                  wallSideSign = (wallC.coords[1] >= 0.0f) ? 1.0f : -1.0f;
+                }
+              }
+
+              if (distToGoal <= 24.0f && techShot >= 0.60f && random(0.0f, 1.0f) < 0.15f) {
+                // ~15%: sneaky low driven shot under the jumping wall.
+                freeKickLowShot = true;
+                const float targetY = wallSideSign * random(1.2f, 2.7f);
+                freeKickHeading = (Vector3(attackX * pitchHalfW, targetY, 0.0f) - spot).Get2D().GetNormalized(Vector3(attackX, 0.0f, 0.0f));
+                freeKickCurl = random(-0.25f, 0.25f);
+                freeKickCharge = random(0.45f, 0.72f);
+              } else {
+                // ~85%: curling strike over the wall into near top corner (65%) or far corner (35%).
+                freeKickLowShot = false;
+                const float cornerSign = (random(0.0f, 1.0f) < 0.65f) ? wallSideSign : -wallSideSign;
+                const float aimY = cornerSign * random(3.8f, 4.7f);
+                freeKickHeading = (Vector3(attackX * pitchHalfW, aimY, 0.0f) - spot).Get2D().GetNormalized(Vector3(attackX, 0.0f, 0.0f));
+                freeKickCurl = (cornerSign * attackX) * random(0.45f, 0.90f);
+                freeKickCharge = clamp((distToGoal - 14.0f) / 24.0f, 0.28f, 0.68f) + random(-0.06f, 0.06f);
+                freeKickCharge = clamp(freeKickCharge, 0.24f, 0.74f);
+              }
+            }
+          }
+        }
+
+        if (freeKickDirectShot && match->GetSetPiecePresentation()) {
+          SetPiecePresentation *pres = match->GetSetPiecePresentation();
+          pres->SetAIFreeKickPlan(freeKickHeading, freeKickLowShot, freeKickCurl);
+          setpiecelogic::SetPieceKickPlan plan;
+          if (pres->PlanSetPieceKick(e_FunctionType_Shot, freeKickCharge, 0.0f, plan)) {
+            actionCommand.desiredFunctionType = e_FunctionType_Shot;
+            actionCommand.touchInfo.desiredDirection = plan.desiredDirection;
+            actionCommand.touchInfo.desiredPower = plan.desiredPower;
+            actionCommand.touchInfo.shotType = e_ShotType_Normal;
+            actionCommand.touchInfo.curl = plan.curl;
+            actionCommand.touchInfo.useSetPieceLaunch = plan.useLaunch;
+            actionCommand.touchInfo.setPieceLaunch = plan.launch;
+            actionCommand.touchInfo.autoDirectionBias = 0.0f;
+            commandQueue.push_back(actionCommand);
+            doCommand = false;
+          }
+        }
+
+        if (doCommand) {
+          if (random(0.0f, 1.0f) > 0.5f) {
+            actionCommand.desiredFunctionType = e_FunctionType_HighPass;
+            desiredTargetPosition = Vector3(pitchHalfW * -team->GetSide(), random(-10.0f, 10.0f), 0.0f);
+          } else {
+            actionCommand.desiredFunctionType = e_FunctionType_ShortPass;
+            desiredTargetPosition = player->GetPosition() + Vector3(-team->GetSide() * 10.0f, random(-10.0f, 10.0f), 0.0f);
+          }
         }
 
       } else if (team->GetController()->GetSetPieceType() == e_SetPiece_Corner) {
@@ -982,6 +1062,10 @@ void ElizaController::Reset() {
   lastDesiredVelocity = 0;
   penaltyPlanStartTime_ms = 0;
   penaltyPlanReady = false;
+  freeKickPlanStartTime_ms = 0;
+  freeKickPlanReady = false;
+  freeKickDirectShot = false;
+  freeKickLowShot = false;
 }
 
 void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand> &commandQueue, Vector3 &rawInputDirection, float &rawInputVelocityFloat) {

@@ -547,6 +547,11 @@ func _sync_taker_ui(snap: Dictionary, display_player_id: int) -> void:
 				rows.append({"key": keys["pass"], "label": "pass"})
 				rows.append({"key": keys["shot"], "label": "shot"})
 				rows.append({"key": keys["cross"], "label": "cross"})
+				if piece == 3:
+					rows.append({"key": keys["fk_down"], "label": "UNDER WALL"})
+					rows.append({"key": keys["fk_curl"], "label": "CURL ON RUN-UP"})
+					if bool(snap.get("set_piece_low_shot", false)):
+						rows.append({"key": "LOW SHOT", "label": "ACTIVE", "accent": true})
 		elif piece == 6:
 			var human_team := _human_team_of(snap, display_player_id)
 			if human_team >= 0 and int(snap.get("referee_team", -1)) != human_team:
@@ -569,8 +574,14 @@ func _human_team_of(snap: Dictionary, display_player_id: int) -> int:
 
 func _action_keys(snap: Dictionary) -> Dictionary:
 	if _taker_owner_kind(snap) == "gamepad":
-		return {"pass": "A", "shot": "X", "cross": "B", "panenka": "LB + X"}
-	return {"pass": "S", "shot": "D", "cross": "A", "panenka": "Q + D"}
+		return {
+			"pass": "A", "shot": "X", "cross": "B", "panenka": "LB + X",
+			"fk_down": "LS DOWN", "fk_curl": "LS L/R",
+		}
+	return {
+		"pass": "S", "shot": "D", "cross": "A", "panenka": "Q + D",
+		"fk_down": "DOWN", "fk_curl": "LEFT/RIGHT",
+	}
 
 
 func _taker_owner_kind(snap: Dictionary) -> String:

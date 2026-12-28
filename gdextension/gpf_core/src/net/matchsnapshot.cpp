@@ -9,6 +9,7 @@
 #include "onthepitch/player/player.hpp"
 #include "onthepitch/player/playerbase.hpp"
 #include "onthepitch/player/controller/humancontroller.hpp"
+#include "onthepitch/setpiece/setpiecepresentation.hpp"
 
 #include "utils/animation.hpp"
 
@@ -41,6 +42,8 @@ Snapshot CaptureSnapshot(Match *match) {
   snapshot.setPieceType = (int)match->GetSetPieceType();
   snapshot.setPieceTakerTeam = -1;
   snapshot.setPieceTakerSlot = -1;
+  snapshot.setPieceLowShot = match->GetSetPiecePresentation() ? match->GetSetPiecePresentation()->IsSetPieceLowShot() : false;
+  snapshot.setPieceCurl = match->GetSetPiecePresentation() ? match->GetSetPiecePresentation()->GetSetPieceCurl() : 0.0f;
   if (match->IsInSetPiece()) {
     const RefereeBuffer &refBuffer = match->GetRefereeBuffer();
     if (refBuffer.taker && refBuffer.teamID >= 0 && refBuffer.teamID <= 1) {
@@ -240,6 +243,8 @@ void WriteSnapshot(NetBuffer &buffer, const Snapshot &snapshot) {
   buffer.PutU32((uint32_t)snapshot.setPieceType);
   buffer.PutU32((uint32_t)snapshot.setPieceTakerTeam);
   buffer.PutU32((uint32_t)snapshot.setPieceTakerSlot);
+  buffer.PutBool(snapshot.setPieceLowShot);
+  buffer.PutFloat(snapshot.setPieceCurl);
   buffer.PutBool(snapshot.pause);
   buffer.PutU32((uint32_t)snapshot.bestPossessionTeamID);
   buffer.PutBool(snapshot.goalScored);
@@ -342,6 +347,8 @@ Snapshot ReadSnapshot(NetBuffer &buffer) {
   snapshot.setPieceType = (int)buffer.GetU32();
   snapshot.setPieceTakerTeam = (int)buffer.GetU32();
   snapshot.setPieceTakerSlot = (int)buffer.GetU32();
+  snapshot.setPieceLowShot = buffer.GetBool();
+  snapshot.setPieceCurl = buffer.GetFloat();
   snapshot.pause = buffer.GetBool();
   snapshot.bestPossessionTeamID = (int)buffer.GetU32();
   snapshot.goalScored = buffer.GetBool();

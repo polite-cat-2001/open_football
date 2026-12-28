@@ -500,7 +500,7 @@ void Team::Process() {
         teamController->CalculateManMarking();
         //printf("man marking calc team %i\n", id);
       }
-    } else if (match->IsSoloArenaMode() && match->IsInPlay() && match->IsInSetPiece()) {
+    } else if (match->IsInPlay() && match->IsInSetPiece()) {
       teamController->UpdateFreeKickWallJump();
     }
 

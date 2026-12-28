@@ -2282,6 +2282,7 @@ void Match::ApplyRemoteSnapshot(const Snapshot &snapshot) {
   }
   // Thin client: build the presentation identity from the snapshot (type + actual taker team/slot).
   setPiecePresentation->SetRemoteIdentity(setPieceType, snapshot.setPieceTakerTeam, snapshot.setPieceTakerSlot);
+  setPiecePresentation->SetRemoteFreeKickState(snapshot.setPieceLowShot, snapshot.setPieceCurl);
   // Sent-off players: the client's scoreboard and kickoff banner read this list.
   std::vector<std::pair<int, int>> remoteRedCards;
   for (unsigned int i = 0; i < snapshot.redCards.size(); i++) {
@@ -3784,7 +3785,7 @@ void Match::CheckBallCollisions() {
     // The free-kick wall (#34) deliberately stands in the shot line: let it block even after the
     // shooter's short touch-bias window has expired (the ball flies ~9.15 m, often longer than the
     // 200 ms window), otherwise every shot sails through the wall.
-    bool freeKickWallBlock = players[i]->GetTeam()->GetController()->IsFreeKickWallPlayer(players[i]);
+    bool freeKickWallBlock = players[i]->GetTeam()->GetController()->IsFreeKickWallBlocking(players[i]);
 
     if (freeKickWallBlock || (lastTouchBias <= 0.01f && oppLastTouchBias > 0.01f/* && ballTowardsPlayer*/)) { // cannot collide if opp didn't recently touch ball (we would be able to predict ball by then), or if player itself already did (to overcome the 'perpetuum collision' problem, and to allow for 'controlled ball collisions' in humanoid class)
 
@@ -3814,7 +3815,7 @@ void Match::CheckBallCollisions() {
         printf("onlyWhenDirectionChangedUnexpectedly: %i, directionChangedUnexpectedly: %i\n", onlyWhenDirectionChangedUnexpectedly, directionChangedUnexpectedly);
       }
 
-      if (collisionAnim && ((soloArenaMode && freeKickWallBlock) || !players[i]->HasUniquePossession()) && (onlyWhenDirectionChangedUnexpectedly == directionChangedUnexpectedly)) {
+      if (collisionAnim && (freeKickWallBlock || !players[i]->HasUniquePossession()) && (onlyWhenDirectionChangedUnexpectedly == directionChangedUnexpectedly)) {
 
         float boundingBoxSizeOffset = -0.1f; // fake a big AABB for more blocking fun, or a small one for less bouncy bounce
         if (!players[i]->HasPossession()) boundingBoxSizeOffset += 0.03f; else
@@ -3838,7 +3839,7 @@ void Match::CheckBallCollisions() {
             if (objAABB.Intersects(ball->Predict(0), ballRadius)) {
               if (Verbose()) printf("HIT: %s\n", (*objIter)->GetName().c_str());
 
-              if (!(soloArenaMode && freeKickWallBlock) && players[i] == players[i]->GetTeam()->GetDesignatedTeamPossessionPlayer() && GetLastTouchBias(200) < 0.01f) { // todo: use reaction time stat
+              if (!freeKickWallBlock && players[i] == players[i]->GetTeam()->GetDesignatedTeamPossessionPlayer() && GetLastTouchBias(200) < 0.01f) { // todo: use reaction time stat
 
                 players[i]->TriggerControlledBallCollision();
 

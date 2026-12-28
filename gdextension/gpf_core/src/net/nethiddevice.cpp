@@ -49,6 +49,16 @@ bool NetHIDDevice::GetButton(e_ButtonFunction buttonFunction) {
 
 float NetHIDDevice::GetButtonValue(e_ButtonFunction buttonFunction) {
   std::unique_lock<std::mutex> lock(mutex);
+  const float dirSq = direction.coords[0] * direction.coords[0] + direction.coords[1] * direction.coords[1];
+  if (dirSq > 1e-4f) {
+    switch (buttonFunction) {
+      case e_ButtonFunction_Left:  return (direction.coords[0] < 0.0f) ? -direction.coords[0] : 0.0f;
+      case e_ButtonFunction_Right: return (direction.coords[0] > 0.0f) ?  direction.coords[0] : 0.0f;
+      case e_ButtonFunction_Up:    return (direction.coords[1] > 0.0f) ?  direction.coords[1] : 0.0f;
+      case e_ButtonFunction_Down:  return (direction.coords[1] < 0.0f) ? -direction.coords[1] : 0.0f;
+      default: break;
+    }
+  }
   return current[buttonFunction] ? 1.0f : 0.0f;
 }
 

@@ -53,6 +53,7 @@ class PlayerData {
     const std::vector<e_PlayerRole> &GetRoles() const;
 
     float GetStat(const char *name);
+    void SetStat(const char *name, float value) { stats.Set(name, value); }
 
     int GetSkinColor() { return raw.skinColor; }
     std::string GetHairStyle() { return raw.hairStyle; }
