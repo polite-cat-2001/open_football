@@ -67,7 +67,7 @@ class Humanoid : public HumanoidBase {
     bool forcedEmotionPending;    // a forced emotion Special command waits to be picked up in Process
     int forcedEmotionType;        // specialvar1: 1 = happy, 2 = sad/inverse
     int forcedEmotionMadeGoal;    // specialvar2: 2 = the scorer's extreme celebration
-    bool lastArenaCurlWasMixamo = false; // Arena-only variety state: alternates Mixamo & native curl clips
+    bool lastCurlWasMixamo = false; // Open-play curl variety state: alternates Mixamo & native curl clips
 
     mutable int stat_GetBodyBallDistanceAdvantage_RadiusDeny;
     mutable int stat_GetBodyBallDistanceAdvantage_DistanceDeny;

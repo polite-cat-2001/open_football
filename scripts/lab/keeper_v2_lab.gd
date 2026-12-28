@@ -1268,24 +1268,9 @@ func _ensure_arena_runtime() -> bool:
 		_arena_runtime.set_solo_arena_mode(true, _arena_human_id)
 	else:
 		_arena_runtime.set_solo_dribble_mode(true, _arena_human_id)
-	if _arena_runtime.has_method("load_arena_extra_anim"):
-		for extra_rel in [
-			"res://assets/lab_anims/mixamo/chip_straight_walk.anim",
-			"res://assets/lab_anims/mixamo/chip_straight_sprint.anim",
-			"res://assets/lab_anims/mixamo/chip_straight_idle.anim",
-			"res://assets/lab_anims/mixamo/chip_side_walk.anim",
-			"res://assets/lab_anims/mixamo/chip_side_sprint.anim",
-			"res://assets/lab_anims/mixamo/chip_side_idle.anim",
-			"res://assets/lab_anims/mixamo/setpiece_penalty_kick.anim",
-			"res://assets/lab_anims/mixamo/setpiece_power_kick.anim",
-			"res://assets/lab_anims/mixamo/curl_walk_short.anim",
-			"res://assets/lab_anims/mixamo/curl_walk_long.anim",
-			"res://assets/lab_anims/mixamo/curl_sprint_short.anim",
-			"res://assets/lab_anims/mixamo/curl_sprint_long.anim",
-			"res://assets/lab_anims/mixamo/curl_idle.anim",
-		]:
-			if FileAccess.file_exists(extra_rel):
-				_arena_runtime.load_arena_extra_anim(ProjectSettings.globalize_path(extra_rel))
+	# The 13 Mixamo chip, curl, and set-piece kick clips now live in
+	# res://gpf_data/media/animations/shot/mixamo_*.anim and are loaded
+	# automatically by AnimCollection::Load() via GpfVfs.
 	if _arena_runtime.has_method("debug_set_player_left_footed"):
 		_arena_runtime.debug_set_player_left_footed(arena_player_left_footed)
 	if _arena_runtime.has_method("set_lab_net_enabled"):

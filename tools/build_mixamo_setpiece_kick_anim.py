@@ -25,8 +25,8 @@ import mixamo_to_gpf_anim as m2g
 
 PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 SRC_FBX = os.path.join(PROJECT_ROOT, "assets", "mixamo_raw", "Soccer Penalty Kick.fbx")
-OUT_SIDEFOOT = os.path.join(PROJECT_ROOT, "assets", "lab_anims", "mixamo", "setpiece_penalty_kick.anim")
-OUT_POWER = os.path.join(PROJECT_ROOT, "assets", "lab_anims", "mixamo", "setpiece_power_kick.anim")
+OUT_SIDEFOOT = os.path.join(PROJECT_ROOT, "gpf_data", "media", "animations", "shot", "mixamo_setpiece_penalty_kick.anim")
+OUT_POWER = os.path.join(PROJECT_ROOT, "gpf_data", "media", "animations", "shot", "mixamo_setpiece_power_kick.anim")
 
 # Measured directly on assets/models/gpf_fullbody.glb part_shoe_right in right_ankle local space:
 #   X: [-0.0527, +0.0531] (medial / inside face "щёчка" is +0.0531)

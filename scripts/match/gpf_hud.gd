@@ -542,6 +542,7 @@ func _sync_taker_ui(snap: Dictionary, display_player_id: int) -> void:
 			var keys := _action_keys(snap)
 			if piece == 6:
 				rows.append({"key": keys["shot"], "label": "shot"})
+				rows.append({"key": keys["panenka"], "label": "PANENKA"})
 			else:
 				rows.append({"key": keys["pass"], "label": "pass"})
 				rows.append({"key": keys["shot"], "label": "shot"})
@@ -568,8 +569,8 @@ func _human_team_of(snap: Dictionary, display_player_id: int) -> int:
 
 func _action_keys(snap: Dictionary) -> Dictionary:
 	if _taker_owner_kind(snap) == "gamepad":
-		return {"pass": "A", "shot": "X", "cross": "B"}
-	return {"pass": "S", "shot": "D", "cross": "A"}
+		return {"pass": "A", "shot": "X", "cross": "B", "panenka": "LB + X"}
+	return {"pass": "S", "shot": "D", "cross": "A", "panenka": "Q + D"}
 
 
 func _taker_owner_kind(snap: Dictionary) -> String:

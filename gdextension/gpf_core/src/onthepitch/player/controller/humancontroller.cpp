@@ -423,10 +423,10 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
     bool knockOn = false;
     if (hid->GetButton(e_ButtonFunction_Dribble)) idleTurnToOpponentGoal = true;
     if (!IsChargingShotVariant() && knockOnArmed) knockOn = true;
-    // Arena 1v1: do NOT auto-pivot while charging a shot (even when holding Dribble/R2 for a
+    // Do NOT auto-pivot while charging a shot (even when holding Dribble/R2 for a
     // curled shot) — keep back-to-goal posture during charge and fire a first-touch turnaround
     // shot immediately upon release!
-    if (match->IsSoloArenaMode() && actionMode == 2 && actionButton == e_ButtonFunction_Shot) {
+    if (actionMode == 2 && actionButton == e_ButtonFunction_Shot) {
       idleTurnToOpponentGoal = false;
     }
 
@@ -736,12 +736,12 @@ void HumanController::Process() {
       if (hid->GetButton(e_ButtonFunction_Shot) && !hid->GetPreviousButtonState(e_ButtonFunction_Shot) && allowShot) {
         actionMode = 2;
         actionButton = e_ButtonFunction_Shot;
-        // chip/curl are not used on a set piece or penalty in the main match;
-        // Arena 1v1 enables Chip (Panenka) penalties with Q/L1 + Shot!
-        if (_IsPenaltyTaker() && match->IsSoloArenaMode()) {
+        // Penalties allow Panenka / Chip (Q+D / LB+X) in addition to normal shots;
+        // other set pieces keep normal shots.
+        if (_IsPenaltyTaker()) {
           pendingShotType = (_SampleShotType() == e_ShotType_Chip) ? e_ShotType_Chip : e_ShotType_Normal;
         } else {
-          pendingShotType = (_IsSetPieceKicker() || _IsPenaltyTaker()) ? e_ShotType_Normal : _SampleShotType();
+          pendingShotType = _IsSetPieceKicker() ? e_ShotType_Normal : _SampleShotType();
         }
       }
 

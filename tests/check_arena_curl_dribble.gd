@@ -102,7 +102,7 @@ func _run_dribble_curl(
 	var smuggle := float(touch_info.get("smuggle_m", 99.0))
 	var ball_dist := float(touch_info.get("ball_dist_m", 99.0))
 	var tf := int(touch_info.get("touch_frame", -1))
-	var is_mixamo := saw_clip.begins_with("curl_")
+	var is_mixamo := saw_clip.begins_with("mixamo_curl_") or saw_clip.begins_with("curl_")
 	print("  ok [%s]: pre_v=%.1fm/s kind=%s clip=%s tf=%d (t+%d) smuggle=%.3fm ball_err=%.3fm ball_v=%.1fm/s" % [
 		label, pre_spd, ("MIXAMO" if is_mixamo else "NATIVE"), saw_clip, tf, touch_offset, smuggle, ball_dist, peak_ball_spd
 	])

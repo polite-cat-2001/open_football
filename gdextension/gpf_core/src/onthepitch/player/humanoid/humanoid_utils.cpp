@@ -450,12 +450,12 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
   float posFactor = 0.78f + 0.22f * positionOffsetPowerFactor;
 
   float shotStat = player->GetStat("physical_shotpower");
-  // Lab Arena-only experimental shot tuning (main match stays 100% untouched!).
-  const bool inArena = match && match->IsSoloArenaMode() && !useAimTarget && !useSetPieceLaunch && !isHeader;
+  // Modern open-play shot tuning (active across both main match and Arena 1v1).
+  const bool inArena = !useAimTarget && !useSetPieceLaunch && !isHeader;
   const bool arenaNormalShot = inArena && (shotType == e_ShotType_Normal);
   const bool arenaCurlShot = inArena && (shotType == e_ShotType_Curl);
   const bool arenaChipShot = inArena && (shotType == e_ShotType_Chip);
-  const bool arenaPenaltyChip = match && match->IsSoloArenaMode() && useAimTarget && (shotType == e_ShotType_Chip);
+  const bool arenaPenaltyChip = useAimTarget && (shotType == e_ShotType_Chip);
   // Recover exact visible charge-bar fill (humancontroller stores desiredPower = pow(gauge, 0.6f)).
   const float visibleGauge = inArena ? std::pow(charge, 1.0f / 0.6f) : charge;
   const float arenaGauge = (arenaNormalShot || arenaChipShot) ? visibleGauge : charge;

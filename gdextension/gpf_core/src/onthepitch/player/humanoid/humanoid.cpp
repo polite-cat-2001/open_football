@@ -219,6 +219,17 @@ void Humanoid::Process() {
     interruptAnim = e_InterruptAnim_ReQueue;
   }
 
+  // Penalty dive: interrupt idle/movement on the exact tick CommitPenaltyDive latches,
+  // instead of waiting up to 250 ms for the current idle cycle to finish while the ball is in flight.
+  if (interruptAnim == e_InterruptAnim_None &&
+      CastPlayer()->GetFormationEntry().role == e_PlayerRole_GK &&
+      currentAnim->functionType == e_FunctionType_Movement) {
+    Vector3 dummyDiveTarget;
+    if (match->GetPenaltyDiveClipTarget(team->GetID(), dummyDiveTarget)) {
+      interruptAnim = e_InterruptAnim_ReQueue;
+    }
+  }
+
   // Lab Arena-only: fire the wall jump immediately on the exact trigger tick so all wall players
   // leap synchronously and peak right as a fast free-kick arrives (no 80ms/end-of-idle lag).
   if (match->IsSoloArenaMode() && freeKickWallJumpPending && interruptAnim == e_InterruptAnim_None) {
@@ -719,10 +730,8 @@ void Humanoid::Process() {
         }
 
         if (currentAnim->originatingCommand.touchInfo.shotType == e_ShotType_Curl) {
-          if (match->IsSoloArenaMode()) {
-            const int touchedSpv = atoi(currentAnim->anim->GetVariable("specialvar2").c_str());
-            lastArenaCurlWasMixamo = (touchedSpv == 5);
-          }
+          const int touchedSpv = atoi(currentAnim->anim->GetVariable("specialvar2").c_str());
+          lastCurlWasMixamo = (touchedSpv == 5);
           // Apply the live kick-frame assisted direction & curl sign so late stick/key adjustments
           // steer curled finesse shots cleanly into the aimed corner, while keeping the spin sign
           // physically consistent with the kicking foot's inside-of-foot animation (right foot ->
@@ -740,13 +749,13 @@ void Humanoid::Process() {
             float latRef = (fabs(curLat) > 0.05f) ? curLat : curFrom.coords[1];
             currentAnim->originatingCommand.touchInfo.curl = (float)(-teamSide * signSide(latRef));
           }
-        } else if (match->IsSoloArenaMode() &&
+        } else if (CastPlayer()->GetExternalController() &&
                    !currentAnim->originatingCommand.touchInfo.useAimTarget &&
                    !currentAnim->originatingCommand.touchInfo.useSetPieceLaunch &&
                    (currentAnim->originatingCommand.touchInfo.shotType == e_ShotType_Normal ||
                     currentAnim->originatingCommand.touchInfo.shotType == e_ShotType_Chip)) {
-          // Arena-only normal & chip shot tuning: apply live kick-frame assisted direction too,
-          // matching the responsiveness of curled shots (main match stays untouched).
+          // Normal & chip shot tuning: apply live kick-frame assisted direction for human players,
+          // matching the responsiveness of curled shots.
           currentAnim->originatingCommand.touchInfo.desiredDirection = ballDirection;
         } else if (match->IsSoloArenaMode() &&
                    currentAnim->originatingCommand.touchInfo.useSetPieceLaunch &&
@@ -1872,7 +1881,6 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
   if (currentAnim->anim->GetVariable("outgoing_special_state").compare("") != 0) query.incomingVelocity = e_Velocity_Idle; // standing up anims always start out idle
 
   const bool isArenaPenaltyChip =
-      match->IsSoloArenaMode() &&
       command.desiredFunctionType == e_FunctionType_Shot &&
       command.touchInfo.shotType == e_ShotType_Chip &&
       match->IsInSetPiece() &&
@@ -1881,7 +1889,6 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
       !command.useSpecialVar2;
 
   const bool arenaSetPieceKickAnim =
-      match->IsSoloArenaMode() &&
       !isArenaPenaltyChip &&
       isKickingAction &&
       match->IsInSetPiece() &&
@@ -1892,14 +1899,12 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
       spatialState.enumVelocity == e_Velocity_Idle &&
       !command.useSpecialVar2;
 
-  const bool arenaChipAnim = match->IsSoloArenaMode() &&
-                             !arenaSetPieceKickAnim &&
+  const bool arenaChipAnim = !arenaSetPieceKickAnim &&
                              command.desiredFunctionType == e_FunctionType_Shot &&
                              command.touchInfo.shotType == e_ShotType_Chip &&
                              !command.useSpecialVar2;
 
-  const bool arenaCurlAnim = match->IsSoloArenaMode() &&
-                             !arenaSetPieceKickAnim &&
+  const bool arenaCurlAnim = !arenaSetPieceKickAnim &&
                              command.desiredFunctionType == e_FunctionType_Shot &&
                              command.touchInfo.shotType == e_ShotType_Curl &&
                              !command.useSpecialVar2;
@@ -2065,7 +2070,7 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
       anims->CrudeSelection(nativeCurlSet, nativeQuery);
     }
 
-    if (!lastArenaCurlWasMixamo && !mixamoCurlSet.empty()) {
+    if (!lastCurlWasMixamo && !mixamoCurlSet.empty()) {
       dataSet = mixamoCurlSet;
     } else if (!nativeCurlSet.empty()) {
       dataSet = nativeCurlSet;
@@ -2075,10 +2080,10 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
   } else {
     anims->CrudeSelection(dataSet, query);
   }
-  // Arena 1v1: shot/idle has no ground 180-deg turnaround clip (only 020, 090, and airborne 180_bicycle),
+  // shot/idle has no ground 180-deg turnaround clip (only 020, 090, and airborne 180_bicycle),
   // so allow walk/180_turn.anim directly from Idle when shooting back-to-goal for an instant first-touch
   // turnaround strike on button release (zero pre-turning during charge, zero stuck charge bar!).
-  if (match->IsSoloArenaMode() && command.desiredFunctionType == e_FunctionType_Shot &&
+  if (command.desiredFunctionType == e_FunctionType_Shot &&
       query.incomingVelocity == e_Velocity_Idle && query.byOutgoingBallDirection) {
     Vector3 relOut2D = query.outgoingBallDirection.Get2D();
     if (relOut2D.GetLength() > 0.05f &&
@@ -2849,7 +2854,6 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
   const bool usePenaltyBestFit =
       (functionType == e_FunctionType_Deflect) && touchInfo.useSyntheticBallTarget && penDbg.bestFitClip;
   const bool useArenaCurlBestFit =
-      match->IsSoloArenaMode() &&
       functionType == e_FunctionType_Shot &&
       touchInfo.shotType == e_ShotType_Curl &&
       !sortedDataSet.empty() &&
@@ -3089,10 +3093,10 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
         if (functionType == e_FunctionType_Shot) {
           radiusFactor *= 1.3f;
           radiusCheatOffset += 0.15f;
-          // Arena 1v1: allow walk/180_turn.anim (authored with a 1.21m walking stride) to trigger
+          // Allow walk/180_turn.anim (authored with a 1.21m walking stride) to trigger
           // immediately as a first-touch turnaround shot from a dead-stop back-to-goal stance
           // (where the stationary ball sits ~0.25-0.75m ahead), instead of hanging or pre-turning!
-          if (match->IsSoloArenaMode() && spatialState.enumVelocity == e_Velocity_Idle) {
+          if (spatialState.enumVelocity == e_Velocity_Idle) {
             Vector3 abDir = GetVectorFromString(anim->GetVariable("balldirection")).Get2D();
             if (abDir.GetLength() > 0.05f &&
                 fabs(Vector3(0.0f, -1.0f, 0.0f).GetAngle2D(abDir.GetNormalized())) > 105.0f * pi / 180.0f) {
@@ -3100,13 +3104,12 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
             }
           }
         }
-        // Arena 1v1: grant natural stride-adjustment reach for Mixamo chip (specialvar2=1/2),
+        // Grant natural stride-adjustment reach for Mixamo chip (specialvar2=1/2),
         // set-piece run-up kick (specialvar2=3/4), and open-play curl (specialvar2=5) clips.
-        if ((functionType == e_FunctionType_Shot ||
-             functionType == e_FunctionType_ShortPass ||
-             functionType == e_FunctionType_LongPass ||
-             functionType == e_FunctionType_HighPass) &&
-            match->IsSoloArenaMode()) {
+        if (functionType == e_FunctionType_Shot ||
+            functionType == e_FunctionType_ShortPass ||
+            functionType == e_FunctionType_LongPass ||
+            functionType == e_FunctionType_HighPass) {
           const int spv = atoi(anim->GetVariable("specialvar2").c_str());
           if (spv == 5) {
             radiusCheatOffset += 0.36f;
@@ -3141,8 +3144,8 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
           radiusFactor *= factor;
           radiusCheatOffset *= factor;
         }
-        // Keep Arena Mixamo chip clips responsive right after a dribble touch (only 4 base clips vs 15+ standard shots).
-        if (functionType == e_FunctionType_Shot && match->IsSoloArenaMode() &&
+        // Keep Mixamo chip clips responsive right after a dribble touch (only 6 base clips vs 15+ standard shots).
+        if (functionType == e_FunctionType_Shot &&
             atof(anim->GetVariable("specialvar2").c_str()) > 0.5) {
           radiusCheatOffset = std::max(radiusCheatOffset, 0.38f);
         }
@@ -3230,7 +3233,7 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
     const int spVar = (bestAnimID >= 0 && anims->GetAnim(bestAnimID))
                           ? atoi(anims->GetAnim(bestAnimID)->GetVariable("specialvar2").c_str())
                           : 0;
-    const bool isArenaSetPieceAnim = match->IsSoloArenaMode() && (spVar == 3 || spVar == 4);
+    const bool isArenaSetPieceAnim = (spVar == 3 || spVar == 4);
 
     if (forceFullActionSmuggleDiscard ||
         (functionType == e_FunctionType_Deflect && touchInfo.useSyntheticBallTarget && penDbg.disableSyntheticSmuggle)) {

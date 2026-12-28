@@ -601,20 +601,14 @@ def main():
     repo_root = os.path.dirname(SCRIPT_DIR)
     fbx_path = os.path.join(repo_root, "assets", "mixamo_raw", "Chip.fbx")
     hp_path = os.path.join(repo_root, "gpf_data", "media", "animations", "highpass", "walk", "000.anim")
-    out_dir = os.path.join(repo_root, "assets", "lab_anims", "mixamo")
+    out_dir = os.path.join(repo_root, "gpf_data", "media", "animations", "shot")
     os.makedirs(out_dir, exist_ok=True)
-
-    # Remove legacy names if present so only the clean 6 clips live in assets/lab_anims/mixamo/
-    for old_name in ("chip_walk_000.anim", "chip_sprint_000.anim", "chip_walk_045.anim", "chip_idle_000.anim"):
-        old_p = os.path.join(out_dir, old_name)
-        if os.path.exists(old_p):
-            os.remove(old_p)
 
     # === 1) STRAIGHT CHIPS (specialvar2 = 1) ===
     # GPF velocity buckets: Idle (<1.8), Walk (4.2..6.5, target 5.0), Sprint (>=6.5, target 7.2)
-    sw, sw_tf, sw_tp = build_straight_variant(hp_path, os.path.join(out_dir, "chip_straight_walk.anim"), xy_scale=2.25, idle_entry=False, max_dev="0.55")
-    build_straight_variant(hp_path, os.path.join(out_dir, "chip_straight_sprint.anim"), xy_scale=3.20, idle_entry=False, max_dev="0.55")
-    build_straight_variant(hp_path, os.path.join(out_dir, "chip_straight_idle.anim"), xy_scale=1.10, idle_entry=True, max_dev="0.60")
+    sw, sw_tf, sw_tp = build_straight_variant(hp_path, os.path.join(out_dir, "mixamo_chip_straight_walk.anim"), xy_scale=2.25, idle_entry=False, max_dev="0.55")
+    build_straight_variant(hp_path, os.path.join(out_dir, "mixamo_chip_straight_sprint.anim"), xy_scale=3.20, idle_entry=False, max_dev="0.55")
+    build_straight_variant(hp_path, os.path.join(out_dir, "mixamo_chip_straight_idle.anim"), xy_scale=1.10, idle_entry=True, max_dev="0.60")
 
     # === 2) SIDEWAYS / FLANK CHIPS (specialvar2 = 2, raw Mixamo Chip.fbx) ===
     # Start at raw f=20 (right foot lifting off grass -> FULL 0.32s backswing up to z=0.72m -> turf dig at f=32!)
@@ -625,9 +619,9 @@ def main():
     raw_samples = m2g.sample_action_to_gpf(arm, act, mapping, yaw_fix)
     print(f"[SRC] Chip.fbx -> {len(raw_samples)-1} frames at 100 Hz (yaw_fix={math.degrees(yaw_fix):.1f} deg)")
 
-    mw, mw_tf, mw_tp = build_sideways_variant(raw_samples, os.path.join(out_dir, "chip_side_walk.anim"), 20, 98, xy_scale=1.35, idle_entry=False, max_dev="0.55")
-    build_sideways_variant(raw_samples, os.path.join(out_dir, "chip_side_sprint.anim"), 20, 96, xy_scale=1.92, idle_entry=False, max_dev="0.55")
-    build_sideways_variant(raw_samples, os.path.join(out_dir, "chip_side_idle.anim"), 20, 94, xy_scale=0.75, idle_entry=True, max_dev="0.60")
+    mw, mw_tf, mw_tp = build_sideways_variant(raw_samples, os.path.join(out_dir, "mixamo_chip_side_walk.anim"), 20, 98, xy_scale=1.35, idle_entry=False, max_dev="0.55")
+    build_sideways_variant(raw_samples, os.path.join(out_dir, "mixamo_chip_side_sprint.anim"), 20, 96, xy_scale=1.92, idle_entry=False, max_dev="0.55")
+    build_sideways_variant(raw_samples, os.path.join(out_dir, "mixamo_chip_side_idle.anim"), 20, 94, xy_scale=0.75, idle_entry=True, max_dev="0.60")
 
     dump_fk_summary("chip_straight_walk", sw, sw_tf, sw_tp)
     dump_fk_summary("chip_side_walk", mw, mw_tf, mw_tp)

@@ -28,7 +28,7 @@ import mixamo_to_gpf_anim as m2g
 
 PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 SRC_FBX = os.path.join(PROJECT_ROOT, "assets", "mixamo_raw", "Soccer Penalty Kick.fbx")
-OUT_DIR = os.path.join(PROJECT_ROOT, "assets", "lab_anims", "mixamo")
+OUT_DIR = os.path.join(PROJECT_ROOT, "gpf_data", "media", "animations", "shot")
 
 # Measured on assets/models/gpf_fullbody.glb part_shoe_right in right_ankle local space:
 R_MEDIAL_LOCAL = Vector((0.053, -0.045, -0.055))   # inside arch ("щёчка")
@@ -275,31 +275,31 @@ def build_all():
 
     build_curl_variant(
         rotated, raw_tf, trim_start=51, trim_end=113,
-        out_name="curl_walk_short.anim",
+        out_name="mixamo_curl_walk_short.anim",
         scale_entry=1.45, scale_plant=1.05, scale_exit=2.60,
         idle_entry=False, exit_yaw_target_deg=18.0, max_dev="0.48",
     )
     build_curl_variant(
         rotated, raw_tf, trim_start=40, trim_end=113,
-        out_name="curl_walk_long.anim",
+        out_name="mixamo_curl_walk_long.anim",
         scale_entry=1.78, scale_plant=1.05, scale_exit=2.60,
         idle_entry=False, exit_yaw_target_deg=18.0, max_dev="0.48",
     )
     build_curl_variant(
         rotated, raw_tf, trim_start=51, trim_end=113,
-        out_name="curl_sprint_short.anim",
+        out_name="mixamo_curl_sprint_short.anim",
         scale_entry=2.12, scale_plant=1.22, scale_exit=3.20,
         idle_entry=False, exit_yaw_target_deg=15.0, max_dev="0.48",
     )
     build_curl_variant(
         rotated, raw_tf, trim_start=40, trim_end=113,
-        out_name="curl_sprint_long.anim",
+        out_name="mixamo_curl_sprint_long.anim",
         scale_entry=2.55, scale_plant=1.22, scale_exit=3.20,
         idle_entry=False, exit_yaw_target_deg=15.0, max_dev="0.48",
     )
     build_curl_variant(
         rotated, raw_tf, trim_start=48, trim_end=115,
-        out_name="curl_idle.anim",
+        out_name="mixamo_curl_idle.anim",
         scale_entry=0.82, scale_plant=0.82, scale_exit=1.00,
         idle_entry=True, exit_yaw_target_deg=18.0, max_dev="0.52",
     )

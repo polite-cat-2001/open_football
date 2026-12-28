@@ -1014,6 +1014,9 @@ void TeamAIController::PositionSetPieceTaker() {
     Vector3 heading = setpiecelogic::SetPieceBaseHeading(headingType, ballPos, team->GetSide());
     Vector3 pos = setpiecelogic::SetPieceTakerPosition(ballPos, heading, taker->IsLeftFooted(),
                                                        _default_SetPiece_RunupDist, _default_SetPiece_RunupFootLateral);
+    // Keep set-piece run-ups inside the stadium ad-board corridor (gpf_stadium.glb) on all 4 corners.
+    pos.coords[0] = clamp(pos.coords[0], -(pitchHalfW + 3.2f), pitchHalfW + 3.2f);
+    pos.coords[1] = clamp(pos.coords[1], -(pitchHalfH + 3.2f), pitchHalfH + 3.2f);
     taker->ResetPosition(pos, ballPos);
   }
   if (setPieceType == e_SetPiece_ThrowIn) taker->SelectRetainAnim();

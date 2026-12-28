@@ -1140,8 +1140,16 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand> &commandQu
     float odds2 = _GetPassingOdds(Vector3((pitchHalfW + 1.0f) * -team->GetSide(),  0.0f, 0), e_FunctionType_Shot, opponentPlayerImages, 3.0f);
     float odds3 = _GetPassingOdds(Vector3((pitchHalfW + 1.0f) * -team->GetSide(),  3.6f, 0), e_FunctionType_Shot, opponentPlayerImages, 3.0f);
     float odds = odds2; float y = 0.0f;
-    if (odds1 > odds) { odds = odds1; y = -3.5f; }
-    if (odds3 > odds) { odds = odds3; y =  3.5f; }
+    // Prefer aiming for the corners when corner odds match center odds (instead of shooting straight at the keeper).
+    if (odds1 >= odds - 0.05f && odds3 >= odds - 0.05f) {
+      if (odds1 > odds3 + 0.05f) { odds = odds1; y = -3.5f; }
+      else if (odds3 > odds1 + 0.05f) { odds = odds3; y = 3.5f; }
+      else { odds = std::max(odds1, odds3); y = (random(0.0f, 1.0f) < 0.5f) ? -3.5f : 3.5f; }
+    } else if (odds1 >= odds - 0.05f) {
+      odds = odds1; y = -3.5f;
+    } else if (odds3 >= odds - 0.05f) {
+      odds = odds3; y = 3.5f;
+    }
 
     odds = std::pow(odds, 0.5f);
     if (Verbose()) printf("ODDS: %f\n", odds);
@@ -1152,10 +1160,16 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand> &commandQu
       command.useDesiredMovement = false;
       command.useDesiredLookAt = false;
       command.desiredVelocityFloat = rawInputVelocityFloat; // this is so we can use sprint/dribble buttons as shot modifiers
-      command.touchInfo.desiredDirection = (Vector3((pitchHalfW + 1.0f) * -team->GetSide(), y + random(-1.0f + player->GetStat("technical_shot"), 1.0f - player->GetStat("technical_shot")), 0) - (CastPlayer()->GetPosition() + CastPlayer()->GetMovement() * 0.2f)).GetNormalized(Vector3(-team->GetSide(), 0, 0));
+      float techShot = clamp(player->GetStat("technical_shot"), 0.01f, 1.0f);
+      // Realistic AI corner aim scatter (no artificial human-stick post magnet).
+      float aimJitter = (2.4f + 1.8f * (1.0f - techShot)) * (0.70f + 0.30f * goalDist);
+      command.touchInfo.desiredDirection = (Vector3((pitchHalfW + 1.0f) * -team->GetSide(), y + random(-aimJitter, aimJitter), 0) - (CastPlayer()->GetPosition() + CastPlayer()->GetMovement() * 0.2f)).GetNormalized(Vector3(-team->GetSide(), 0, 0));
       command.touchInfo.desiredDirection = (command.touchInfo.desiredDirection * 0.7f + -CastPlayer()->GetDirectionVec() * (CastPlayer()->GetFloatVelocity() / sprintVelocity) * 0.3f).GetNormalized();
-      command.touchInfo.autoDirectionBias = 1.0f;
-      command.touchInfo.desiredPower = random(0.7f * (0.6f + goalDist * 0.4f), 1.0f * (0.6f + goalDist * 0.4f));
+      command.touchInfo.autoDirectionBias = 0.0f;
+      float targetGauge = clamp(
+          0.18f + goalDist * 0.42f + random(-0.08f, 0.14f) + (1.0f - techShot) * random(0.0f, 0.12f),
+          0.12f, 0.80f);
+      command.touchInfo.desiredPower = std::pow(targetGauge, 0.6f);
       commandQueue.push_back(command);
     }
   }
