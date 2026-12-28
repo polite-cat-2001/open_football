@@ -301,7 +301,12 @@ void Player::Process() {
 
     desiredTimeToBall_ms = std::max(desiredTimeToBall_ms - 10, 0);
 
-    if (externalController) externalController->Process(); else CastController()->Process();
+    const bool managedByKeeperV2 = match->IsPlayerControlledByKeeperV2(this);
+    if (!managedByKeeperV2) {
+      if (externalController) externalController->Process(); else CastController()->Process();
+    } else if (controller) {
+      static_cast<PlayerController*>(controller)->ClearMentalImage();
+    }
 
     if (match->IsInPlay()) {
       if (match->GetActualTime_ms() % 1000 == 0) {
@@ -309,14 +314,16 @@ void Player::Process() {
         //if (GetDebug()) printf("average velo (5): %f, (50): %f\n", GetAverageVelocity(5), GetAverageVelocity(50));
       }
       if (hasPossession) possessionDuration_ms += 10; else possessionDuration_ms = 0;
-      if ((match->GetActualTime_ms() + GetID() * 10) % 100 == 0) {
+      if (!managedByKeeperV2 && (match->GetActualTime_ms() + GetID() * 10) % 100 == 0) {
         _CalculateTacticalSituation();
       }
     }
 
     Vector3 posBefore = CastHumanoid()->GetPosition();
 
-    CastHumanoid()->Process();
+    if (!managedByKeeperV2) {
+      CastHumanoid()->Process();
+    }
 
     Vector3 posAfter = CastHumanoid()->GetPosition();
 
@@ -518,7 +525,7 @@ void Player::ResetSituation(const Vector3 &focusPos) {
 
 void Player::_CalculateTacticalSituation() {
   const MentalImage *mentalImage = static_cast<PlayerController*>(GetController())->GetMentalImage();
-  assert(mentalImage);
+  if (!mentalImage) return;
   assert(IsActive());
 
   // calculate how free the path forward is

@@ -21,6 +21,7 @@ class PlayerController : public IController {
     Team *GetOppTeam() { return oppTeam; }
 
     const MentalImage *GetMentalImage() { return _mentalImage; }
+    void ClearMentalImage() { _mentalImage = 0; }
 
     virtual int GetReactionTime_ms();
 

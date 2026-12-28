@@ -396,6 +396,7 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   possessionSideHistory = new ValueHistory<float>(6000);
 
   BuildGoalNets();
+  InitKeeperV2Controllers();
 
   Log(e_Notice, "Match", "Match", "Done creating match!");
 
@@ -1198,6 +1199,7 @@ void Match::ResetSituation(const Vector3 &focusPos) {
   teams[0]->ResetSituation(focusPos);
   teams[1]->ResetSituation(focusPos);
   ResetGoalNets();
+  ResetKeeperV2Controllers();
 
   // reset temporalsmoother vars
   // todo: not sure if we may access buf_ vars here
@@ -1220,6 +1222,7 @@ void Match::SetMatchPhase(e_MatchPhase newMatchPhase) {
   if (matchPhase == e_MatchPhase_2ndHalf) {
     teams[0]->RelaxFatigue(0.05f);
     teams[1]->RelaxFatigue(0.05f);
+    ResetKeeperV2Controllers();
   }
 }
 
@@ -1417,6 +1420,7 @@ void Match::SetupShootoutKick() {
   SetGoalScored(false);
   ballIsInGoal = false;
   ResetGoalNets();
+  ResetKeeperV2Controllers();
 
   referee->SetShootoutForcedTaker(shootoutTaker);
   referee->DebugForceSetPiece(e_SetPiece_Penalty, shootoutTakerTeam,
@@ -1892,6 +1896,8 @@ void Match::Process() {
   // Thin LAN client: the host is authoritative, so never simulate locally.
   if (remotePresentation) return;
 
+  const auto processStartTime = std::chrono::steady_clock::now();
+
   // Simulation time is advanced internally (10 ms per Process call); it is not
   // tied to the real-time clock, which makes headless runs deterministic.
 
@@ -1998,9 +2004,12 @@ void Match::Process() {
 
     // Penalty defense (#33): drift the defending keeper along the line while the kick is live,
     // then latch the dive the moment the taker's touch ends the set piece (fresh ball predictions).
-    UpdatePenaltyDefense();
-    if (penaltyBefore == e_SetPiece_Penalty && setPieceType == e_SetPiece_None && penaltyTakerTeam >= 0) {
-      CommitPenaltyDive(penaltyTakerTeam);
+    // Penalty defense (#33): legacy override runs only when C++ KeeperV2 is inactive.
+    if (!IsCppKeeperV2Active()) {
+      UpdatePenaltyDefense();
+      if (penaltyBefore == e_SetPiece_Penalty && setPieceType == e_SetPiece_None && penaltyTakerTeam >= 0) {
+        CommitPenaltyDive(penaltyTakerTeam);
+      }
     }
 
 
@@ -2022,11 +2031,14 @@ void Match::Process() {
     teams[1]->UpdateSwitch();
     teams[0]->Process();
     teams[1]->Process();
+    ProcessKeeperV2Controllers((int)penaltyBefore, penaltyTakerTeam);
     officials->Process();
 
-    // Penalty dive (#33): slide the diving keeper's body at the zone after the players moved.
-    DrivePenaltyDive();
-    TryPenaltyDiveSave();
+    // Penalty dive (#33): legacy drive/save runs only when C++ KeeperV2 is inactive.
+    if (!IsCppKeeperV2Active()) {
+      DrivePenaltyDive();
+      TryPenaltyDiveSave();
+    }
 
     // debug (F2): keep the parked team off the pitch while the toggle is on
     if (debugRemoveOpponents) DebugParkOpponents(true);
@@ -2204,6 +2216,8 @@ void Match::Process() {
   iterations.Lock();
   iterations.data++;
   iterations.Unlock();
+  const auto processEndTime = std::chrono::steady_clock::now();
+  lastMatchProcessUs = std::chrono::duration<double, std::micro>(processEndTime - processStartTime).count();
 }
 
 void Match::ResolveRemoteAnimTable(const std::vector<std::string> &names) {
@@ -3211,6 +3225,13 @@ void Match::TryPenaltyDiveSave() {
 
 void Match::UpdateKeeperState() {
   for (int t = 0; t < 2; t++) {
+    if (IsCppKeeperV2Active() && teamKeepers[t] && teamKeepers[t]->IsControllingActiveGk()) {
+      // C++ KeeperV2Controller owns HOLDING_BALL / DISTRIBUTE / timeouts for this keeper.
+      keeperStates[t] = (GetBallRetainer() && GetBallRetainer() == teams[t]->GetGoalie())
+                            ? e_KeeperState_Hands
+                            : e_KeeperState_None;
+      continue;
+    }
     Player *goalie = teams[t]->GetGoalie();
     if (!goalie || !IsInPlay() || IsInSetPiece()) {
       // The keeper layer is open-play only; set pieces have their own roles (#30, #29).
@@ -3774,6 +3795,11 @@ void Match::CheckBallCollisions() {
   //printf("lasttouchbias: %f, isnul?: %s\n", GetLastTouchBias(200), GetLastTouchBias(200) == 0.0f ? "true" : "false");
   for (int i = 0; i < (signed int)players.size(); i++) {
 
+    // C++ KeeperV2Controller owns swept 14-bone capsule contact — skip BallBodyCollider to prevent double bounce.
+    if (IsPlayerControlledByKeeperV2(players[i])) {
+      continue;
+    }
+
     bool biggestRatio = false;
     int teamID = players[i]->GetTeam()->GetID();
 
@@ -4186,6 +4212,67 @@ void Match::UpdateGoalNetting() {
 }
 
 void Match::UploadGoalNetting() {
+}
+
+void Match::InitKeeperV2Controllers() {
+  if (!anims) return;
+  if (!keeperV2Clips) {
+    keeperV2Clips = std::make_shared<keeper_v2::KeeperV2Clips>();
+    keeperV2Clips->BindAnimCollection(*anims);
+  }
+  for (int t = 0; t < 2; ++t) {
+    teamKeepers[t] = std::make_unique<keeper_v2::KeeperV2Controller>(this, t, keeperV2Clips);
+    teamKeepers[t]->ResetToStance();
+  }
+}
+
+void Match::ResetKeeperV2Controllers() {
+  for (int t = 0; t < 2; ++t) {
+    if (teamKeepers[t]) {
+      teamKeepers[t]->ResetToStance();
+    }
+  }
+}
+
+void Match::SetCppKeeperV2Enabled(bool enabled) {
+  cppKeeperV2ExplicitOverride = true;
+  if (cppKeeperV2Enabled == enabled) return;
+  cppKeeperV2Enabled = enabled;
+  if (enabled) {
+    ResetKeeperV2Controllers();
+  } else {
+    for (int t = 0; t < 2; ++t) {
+      Player *gk = teams[t] ? teams[t]->GetGoalie() : nullptr;
+      if (gk && gk->CastHumanoid()) {
+        gk->CastHumanoid()->ClearDirectPoseOverride();
+      }
+    }
+  }
+}
+
+bool Match::IsPlayerControlledByKeeperV2(const Player *player) const {
+  if (!player || !IsCppKeeperV2Active()) return false;
+  for (int t = 0; t < 2; ++t) {
+    if (teamKeepers[t] && teamKeepers[t]->IsControlling(player)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void Match::ProcessKeeperV2Controllers(int penaltyBeforeSetPiece, int penaltyTakerTeam) {
+  if (!IsCppKeeperV2Active()) {
+    lastKeeperV2StepUs = 0.0;
+    return;
+  }
+  const auto tStart = std::chrono::steady_clock::now();
+  for (int t = 0; t < 2; ++t) {
+    if (teamKeepers[t]) {
+      teamKeepers[t]->Process(penaltyBeforeSetPiece, penaltyTakerTeam);
+    }
+  }
+  const auto tEnd = std::chrono::steady_clock::now();
+  lastKeeperV2StepUs = std::chrono::duration<double, std::micro>(tEnd - tStart).count();
 }
 
 /*

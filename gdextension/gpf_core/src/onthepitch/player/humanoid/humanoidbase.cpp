@@ -668,9 +668,9 @@ void HumanoidBase::Process() {
 
 void HumanoidBase::PreparePutBuffers(unsigned long snapshotTime_ms) {
 
-  // offsets. Skip on a remote client: CalculateGeomOffsets() is simulation-derived
-  // (uses currentMentalImage, spatialState) which don't exist without Process().
-  if (!match->IsRemotePresentation()) {
+  // offsets. Skip on a remote client or direct KeeperV2 pose override: CalculateGeomOffsets()
+  // is simulation-derived (uses currentMentalImage, spatialState) which don't exist without Process().
+  if (!match->IsRemotePresentation() && !directPoseOverride) {
     CalculateGeomOffsets(); // todo: in a perfect world, we don't want to do cpu intensive and/or stuff that uses a lot of mutex locking in this here function
   }
 
@@ -730,7 +730,27 @@ void HumanoidBase::SampleTemporalPose(AnimApplyBuffer &buf) {
 
   humanoidNode->RecursiveUpdateSpatialData(e_SpatialDataType_Both);
 
-  buf.anim->Apply(nodeMap, buf.frameNum, -1, buf.smooth, buf.smoothFactor, buf.position, buf.orientation, buf.offsets, &movementHistory, timeDiff_ms, buf.noPos, false);
+  if (directPoseOverride) {
+    static const char *const kDirectBoneNames[14] = {
+      "player", "body", "middle", "neck",
+      "left_shoulder", "left_elbow", "right_shoulder", "right_elbow",
+      "left_thigh", "left_knee", "left_ankle",
+      "right_thigh", "right_knee", "right_ankle"
+    };
+    auto itPlayer = nodeMap.find("player");
+    if (itPlayer != nodeMap.end()) {
+      itPlayer->second->SetPosition(directRootPos, false);
+      itPlayer->second->SetRotation(QUATERNION_IDENTITY, false);
+    }
+    for (int b = 1; b < 14; ++b) {
+      auto it = nodeMap.find(kDirectBoneNames[b]);
+      if (it != nodeMap.end()) {
+        it->second->SetRotation(directBoneRots[b], false);
+      }
+    }
+  } else {
+    buf.anim->Apply(nodeMap, buf.frameNum, -1, buf.smooth, buf.smoothFactor, buf.position, buf.orientation, buf.offsets, &movementHistory, timeDiff_ms, buf.noPos, false);
+  }
 
   humanoidNode->RecursiveUpdateSpatialData(e_SpatialDataType_Both);
 
@@ -791,7 +811,27 @@ void HumanoidBase::Put() {
 
   //printf("anim ptr: %i\n", fetchedbuf_animApplyBuffer.anim);
   //printf("nodemap size: %i\n", nodeMap.size());
-  fetchedbuf_animApplyBuffer.anim->Apply(nodeMap, fetchedbuf_animApplyBuffer.frameNum, -1, fetchedbuf_animApplyBuffer.smooth, fetchedbuf_animApplyBuffer.smoothFactor, fetchedbuf_animApplyBuffer.position, fetchedbuf_animApplyBuffer.orientation, fetchedbuf_animApplyBuffer.offsets, &movementHistory, timeDiff_ms, fetchedbuf_animApplyBuffer.noPos, false);
+  if (directPoseOverride) {
+    static const char *const kDirectBoneNames[14] = {
+      "player", "body", "middle", "neck",
+      "left_shoulder", "left_elbow", "right_shoulder", "right_elbow",
+      "left_thigh", "left_knee", "left_ankle",
+      "right_thigh", "right_knee", "right_ankle"
+    };
+    auto itPlayer = nodeMap.find("player");
+    if (itPlayer != nodeMap.end()) {
+      itPlayer->second->SetPosition(directRootPos, false);
+      itPlayer->second->SetRotation(QUATERNION_IDENTITY, false);
+    }
+    for (int b = 1; b < 14; ++b) {
+      auto it = nodeMap.find(kDirectBoneNames[b]);
+      if (it != nodeMap.end()) {
+        it->second->SetRotation(directBoneRots[b], false);
+      }
+    }
+  } else {
+    fetchedbuf_animApplyBuffer.anim->Apply(nodeMap, fetchedbuf_animApplyBuffer.frameNum, -1, fetchedbuf_animApplyBuffer.smooth, fetchedbuf_animApplyBuffer.smoothFactor, fetchedbuf_animApplyBuffer.position, fetchedbuf_animApplyBuffer.orientation, fetchedbuf_animApplyBuffer.offsets, &movementHistory, timeDiff_ms, fetchedbuf_animApplyBuffer.noPos, false);
+  }
 
   humanoidNode->RecursiveUpdateSpatialData(e_SpatialDataType_Both);
 
@@ -831,6 +871,82 @@ void HumanoidBase::SetRemotePose(Animation *anim, int frameNum, const Vector3 &p
   animApplyBuffer.offsets.clear();
 }
 
+void HumanoidBase::SetDirectWorldPose(Animation *anim, int animId, int frameNum, e_FunctionType funcType,
+                                      const Vector3 &worldPos, const Vector3 &worldVel, radian worldAngle,
+                                      float bodyPitchRad, const std::array<Quaternion, 14> &boneRots,
+                                      int touchFrame, const Vector3 &touchPos) {
+  directPoseOverride = true;
+  currentMentalImage = 0;
+  directRootPos = Vector3(worldPos.coords[0], worldPos.coords[1], worldPos.coords[2] * zMultiplier);
+  directBoneRots = boneRots;
+  directBodyPitch = bodyPitchRad;
+
+  const Vector3 dirVec = Vector3(0.0f, -1.0f, 0.0f).GetRotated2D(worldAngle);
+  spatialState.position = Vector3(worldPos.coords[0], worldPos.coords[1], 0.0f);
+  spatialState.angle = worldAngle;
+  spatialState.directionVec = dirVec;
+  spatialState.bodyAngle = worldAngle;
+  spatialState.bodyDirectionVec = dirVec;
+  spatialState.relBodyAngle = 0.0f;
+  spatialState.relBodyAngleNonquantized = 0.0f;
+  spatialState.relBodyDirectionVec = Vector3(0.0f, -1.0f, 0.0f);
+  spatialState.relBodyDirectionVecNonquantized = Vector3(0.0f, -1.0f, 0.0f);
+  spatialState.movement = worldVel;
+  spatialState.actualMovement = worldVel;
+  spatialState.physicsMovement = worldVel;
+  spatialState.animMovement = worldVel;
+  spatialState.floatVelocity = worldVel.Get2D().GetLength();
+  spatialState.enumVelocity = FloatToEnumVelocity(spatialState.floatVelocity);
+  previousPosition2D = spatialState.position;
+  startPos = spatialState.position;
+  startAngle = worldAngle;
+  nextStartPos = spatialState.position;
+  nextStartAngle = worldAngle;
+
+  if (currentAnim) {
+    if (anim && currentAnim->anim != anim) {
+      currentAnim->anim = anim;
+      currentAnim->id = animId;
+      currentAnim->positions = match->GetAnimPositionCache(anim);
+    }
+    currentAnim->frameNum = frameNum;
+    currentAnim->functionType = funcType;
+    currentAnim->touchFrame = touchFrame;
+    currentAnim->touchPos = touchPos;
+    currentAnim->positionOffset = Vector3(0.0f);
+  }
+
+  if (anim) {
+    animApplyBuffer.anim = anim;
+  }
+  animApplyBuffer.frameNum = frameNum;
+  animApplyBuffer.position = directRootPos;
+  animApplyBuffer.orientation = worldAngle;
+  animApplyBuffer.noPos = true;
+  animApplyBuffer.smooth = false;
+  animApplyBuffer.smoothFactor = 1.0f;
+  animApplyBuffer.offsets.clear();
+
+  static const char *const kDirectBoneNames[14] = {
+    "player", "body", "middle", "neck",
+    "left_shoulder", "left_elbow", "right_shoulder", "right_elbow",
+    "left_thigh", "left_knee", "left_ankle",
+    "right_thigh", "right_knee", "right_ankle"
+  };
+  auto itPlayer = nodeMap.find("player");
+  if (itPlayer != nodeMap.end()) {
+    itPlayer->second->SetPosition(directRootPos, false);
+    itPlayer->second->SetRotation(QUATERNION_IDENTITY, false);
+  }
+  for (int b = 1; b < 14; ++b) {
+    auto it = nodeMap.find(kDirectBoneNames[b]);
+    if (it != nodeMap.end()) {
+      it->second->SetRotation(directBoneRots[b], false);
+    }
+  }
+  humanoidNode->RecursiveUpdateSpatialData(e_SpatialDataType_Both);
+}
+
 void HumanoidBase::CalculateGeomOffsets() {
   /* todo
   SetOffset("middle", 0.0, QUATERNION_IDENTITY);
@@ -842,6 +958,7 @@ void HumanoidBase::CalculateGeomOffsets() {
   SetOffset("body", 0.0, QUATERNION_IDENTITY);
 
   if (currentAnim->functionType == e_FunctionType_Movement && match->IsInPlay()) {
+    if (!currentMentalImage) return;
 
     // aim a bit towards ball
 

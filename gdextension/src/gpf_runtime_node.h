@@ -227,6 +227,8 @@ public:
     void debug_set_player_stat(int player_id, const String &stat_name, float value);
     Dictionary debug_keeper_v2_evaluate(const Dictionary &params) const;
     Dictionary debug_keeper_v2_clips_summary() const;
+    void set_cpp_keeper_v2_enabled(bool enabled);
+    bool is_cpp_keeper_v2_enabled() const;
     void set_lab_net_enabled(bool enabled);
     void reset_lab_net();
     Dictionary get_lab_net_layout() const;

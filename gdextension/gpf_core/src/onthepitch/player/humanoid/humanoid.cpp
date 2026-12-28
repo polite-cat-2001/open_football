@@ -98,6 +98,7 @@ bool _PassFiddlingEnabled() {
 
 void Humanoid::Process() {
 
+  ClearDirectPoseOverride();
   _cache_AgilityFactor = GetConfiguration()->GetReal("gameplay_agilityfactor", _default_AgilityFactor);
   _cache_AccelerationFactor = GetConfiguration()->GetReal("gameplay_accelerationfactor", _default_AccelerationFactor);
 
@@ -1200,6 +1201,8 @@ void Humanoid::CalculateGeomOffsets() {
   SetOffset("left_elbow", 0.0, QUATERNION_IDENTITY);
   SetOffset("right_elbow", 0.0, QUATERNION_IDENTITY);
   SetOffset("body", 0.0, QUATERNION_IDENTITY);
+
+  if (!currentMentalImage) return;
 
   bool adaptLegsToTrueVelocity = true;
   float adaptLegsToTrueVelocity_influence = 0.7f;

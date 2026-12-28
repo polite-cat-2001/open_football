@@ -5,6 +5,7 @@
 #ifndef _HPP_HUMANOIDBASE
 #define _HPP_HUMANOIDBASE
 
+#include <array>
 #include "base/math/vector3.hpp"
 #include "scene/scene3d/node.hpp"
 
@@ -256,6 +257,15 @@ class HumanoidBase {
     void SetRemotePose(Animation *anim, int frameNum, const Vector3 &position, radian orientation, bool noPos,
                        bool smooth = true, float smoothFactor = 1.0f);
 
+    // Direct 14-bone pose override used by C++ KeeperV2Controller (feeds nodeMap + TemporalSmoother + AnimApplyBuffer).
+    void SetDirectWorldPose(Animation *anim, int animId, int frameNum, e_FunctionType funcType,
+                            const Vector3 &worldPos, const Vector3 &worldVel, radian worldAngle,
+                            float bodyPitchRad, const std::array<Quaternion, 14> &boneRots,
+                            int touchFrame, const Vector3 &touchPos);
+    void ClearDirectPoseOverride() { directPoseOverride = false; directBodyPitch = 0.0f; currentMentalImage = 0; }
+    bool HasDirectPoseOverride() const { return directPoseOverride; }
+    float GetDirectBodyPitch() const { return directBodyPitch; }
+
     virtual void ResetSituation(const Vector3 &focusPos);
 
   protected:
@@ -398,6 +408,11 @@ class HumanoidBase {
     std::vector<radian> preferredDirectionAngles;
 
     MovementHistory movementHistory;
+
+    bool directPoseOverride = false;
+    Vector3 directRootPos;
+    std::array<Quaternion, 14> directBoneRots{};
+    float directBodyPitch = 0.0f;
 
 };
 

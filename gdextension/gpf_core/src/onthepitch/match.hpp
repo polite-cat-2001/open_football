@@ -17,6 +17,7 @@
 #include "AIsupport/mentalimage.hpp"
 #include "keeper/keeperlogic.hpp"
 #include "net/box_net_sim.hpp"
+#include "player/keeper_v2/keeper_v2_controller.hpp"
 
 #include "../session/gpf_session_state.hpp"
 
@@ -226,12 +227,30 @@ class Match {
     bool IsSoloArenaMode() const { return soloArenaMode; }
     void SetSoloArenaMode(bool enabled) {
       soloArenaMode = enabled;
+      if (!cppKeeperV2ExplicitOverride) {
+        cppKeeperV2Enabled = !enabled;
+      }
       if (!enabled) {
         soloArenaForcedTaker = nullptr;
         soloArenaHoldTaker = false;
         soloArenaOpponentId = -1;
       }
     }
+    bool IsCppKeeperV2Active() const { return cppKeeperV2Enabled && !remotePresentation; }
+    bool IsCppKeeperV2Enabled() const { return cppKeeperV2Enabled; }
+    void SetCppKeeperV2Enabled(bool enabled);
+    bool IsPlayerControlledByKeeperV2(const Player *player) const;
+    const keeper_v2::KeeperV2Controller *GetKeeperV2Controller(int teamID) const {
+      if (teamID < 0 || teamID > 1) return nullptr;
+      return teamKeepers[teamID].get();
+    }
+    const Vector3 &GetPreviousBallPos() const { return previousBallPos; }
+    double GetLastKeeperV2StepUs() const { return lastKeeperV2StepUs; }
+    double GetLastMatchProcessUs() const { return lastMatchProcessUs; }
+    void InitKeeperV2Controllers();
+    void ResetKeeperV2Controllers();
+    void ProcessKeeperV2Controllers(int penaltyBeforeSetPiece, int penaltyTakerTeam);
+    bool GetDefenderStick(int teamID, Vector3 &stick);
     bool IsSoloArenaDefenderDuel() const { return soloArenaMode && soloArenaOpponentId >= 0; }
     int GetSoloArenaOpponentId() const { return soloArenaOpponentId; }
     void SetSoloArenaOpponentId(int playerId) { soloArenaOpponentId = playerId; }
@@ -650,8 +669,6 @@ class Match {
     void DrivePenaltyDive();
     // After the slide: resolve the save when the ball reaches the diving keeper.
     void TryPenaltyDiveSave();
-    // Raw stick of the first human gamer on `teamID`, if any (false for an AI team).
-    bool GetDefenderStick(int teamID, Vector3 &stick);
     // Nearest active outfield teammate (keeper excluded) to a position; null when there is none.
     Player *GetNearestOutfieldPlayer(int teamID, const Vector3 &position);
     // On entering Returning, hand control from the human keeper to a field player so the AI runs
@@ -839,6 +856,14 @@ class Match {
     bool soloArenaHoldTaker = false;
     int soloArenaOpponentId = -1;
     Player *soloArenaForcedTaker = nullptr;
+
+    // C++ Keeper v2 (11v11 default ON when !soloArenaMode, OFF in SoloArenaMode lab)
+    bool cppKeeperV2Enabled = true;
+    bool cppKeeperV2ExplicitOverride = false;
+    std::shared_ptr<keeper_v2::KeeperV2Clips> keeperV2Clips;
+    std::unique_ptr<keeper_v2::KeeperV2Controller> teamKeepers[2];
+    double lastKeeperV2StepUs = 0.0;
+    double lastMatchProcessUs = 0.0;
 
     // Two-way coupled XPBD goal nets (0 = raw -X / scene +X, 1 = raw +X / scene -X).
     boxnet::BoxNetSim goalBoxNets[2];

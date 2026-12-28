@@ -352,6 +352,10 @@ void GpfRuntimeNode::_bind_methods() {
                          &GpfRuntimeNode::debug_keeper_v2_evaluate);
     ClassDB::bind_method(D_METHOD("debug_keeper_v2_clips_summary"),
                          &GpfRuntimeNode::debug_keeper_v2_clips_summary);
+    ClassDB::bind_method(D_METHOD("set_cpp_keeper_v2_enabled", "enabled"),
+                         &GpfRuntimeNode::set_cpp_keeper_v2_enabled);
+    ClassDB::bind_method(D_METHOD("is_cpp_keeper_v2_enabled"),
+                         &GpfRuntimeNode::is_cpp_keeper_v2_enabled);
     ClassDB::bind_method(D_METHOD("set_lab_net_enabled", "enabled"), &GpfRuntimeNode::set_lab_net_enabled);
     ClassDB::bind_method(D_METHOD("reset_lab_net"), &GpfRuntimeNode::reset_lab_net);
     ClassDB::bind_method(D_METHOD("get_lab_net_layout"), &GpfRuntimeNode::get_lab_net_layout);
@@ -2276,6 +2280,28 @@ Dictionary GpfRuntimeNode::build_player(int player_id) const {
         }
         result["gk_touch_pos"] = to_godot(live_touch_pos);
         result["gk_anim_touch_pos"] = to_godot(anim_touch_pos);
+
+        // C++ Keeper v2 live IK & FSM telemetry
+        const keeper_v2::KeeperV2Controller *kv2 = (team_id >= 0 && team_id <= 1)
+            ? match->GetKeeperV2Controller(team_id) : nullptr;
+        if (kv2 && kv2->IsControlling(static_cast<const Player *>(actor))) {
+            const keeper_v2::KeeperIkTelemetry &tel = kv2->GetIkTelemetry();
+            result["gk_v2_active"] = true;
+            result["gk_state"] = (int)tel.gkState;
+            result["gk_archetype"] = (int)tel.archetype;
+            result["gk_t_to_impact"] = (double)tel.tToImpact;
+            result["gk_intercept_pos"] = to_godot(tel.interceptPosWorld);
+            result["gk_commit_target"] = to_godot(tel.commitTargetWorld);
+            result["gk_want_catch"] = tel.wantCatch;
+            result["gk_force_two_hands"] = tel.forceTwoHands;
+            result["gk_is_penalty"] = tel.isPenalty;
+            result["gk_wrong_penalty_guess"] = tel.wrongPenaltyGuess;
+            result["gk_has_ball"] = tel.ballHeld;
+            result["gk_body_pitch"] = (double)tel.bodyPitchRad;
+        } else {
+            result["gk_v2_active"] = false;
+            result["gk_body_pitch"] = 0.0;
+        }
     }
 
     Array bones;
@@ -2298,6 +2324,9 @@ Dictionary GpfRuntimeNode::get_snapshot() const {
     }
 
     result["tick"] = get_tick();
+    result["keeper_v2_step_us"] = match->GetLastKeeperV2StepUs();
+    result["match_process_us"] = match->GetLastMatchProcessUs();
+    result["cpp_keeper_v2_active"] = match->IsCppKeeperV2Active();
     result["net_active"] = is_net_active();
     result["net_is_host"] = net_server != nullptr;
     result["net_is_client"] = net_client != nullptr;
@@ -3724,6 +3753,15 @@ Dictionary GpfRuntimeNode::debug_keeper_v2_clips_summary() const {
     }
     out["clips"] = cmap;
     return out;
+}
+
+void GpfRuntimeNode::set_cpp_keeper_v2_enabled(bool enabled) {
+    if (!match) return;
+    match->SetCppKeeperV2Enabled(enabled);
+}
+
+bool GpfRuntimeNode::is_cpp_keeper_v2_enabled() const {
+    return match ? match->IsCppKeeperV2Enabled() : false;
 }
 
 void GpfRuntimeNode::set_lab_net_enabled(bool enabled) {
