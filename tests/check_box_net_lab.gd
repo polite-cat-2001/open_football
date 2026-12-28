@@ -165,6 +165,8 @@ func _run_all() -> void:
 	_check(out_peak_disp >= 0.08, "outside side-net shot visibly ripples net (%.1f cm)" % (out_peak_disp * 100.0))
 
 	# 5. Lab Replay Point-Cache Determinism check (reusing the same lab instance)
+	# Force keeper to guess LowLeft so the right-side penalty actually impacts the net.
+	lab.set("penalty_zone_mode", 0)
 	lab.call("fire_penalty_zone_target", 2.4, 1.2, "Replay Test")
 	for _t in 140:
 		lab.call("step_sim", 0.01)

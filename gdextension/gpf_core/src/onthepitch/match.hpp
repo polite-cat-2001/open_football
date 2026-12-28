@@ -16,7 +16,6 @@
 #include "player/humanoid/animcollection.hpp"
 #include "AIsupport/mentalimage.hpp"
 #include "keeper/keeperlogic.hpp"
-#include "net/netsim.hpp"
 #include "net/box_net_sim.hpp"
 
 #include "../session/gpf_session_state.hpp"
@@ -240,21 +239,34 @@ class Match {
     void SetSoloArenaHoldTaker(bool hold) { soloArenaHoldTaker = hold; }
     Player *GetSoloArenaForcedTaker() const { return soloArenaForcedTaker; }
 
-    // Lab-only two-way coupled European-box net (always disabled in standard matches for parity).
+    // Two-way coupled XPBD European-box goal nets (goal 0 = raw -X, goal 1 = raw +X).
+    void BuildGoalNets();
+    void ResetGoalNets();
+    void ResetGoalNetBallTracking();
+    boxnet::BoxNetSim &GetGoalBoxNet(int goal) { return goalBoxNets[goal == 0 ? 0 : 1]; }
+    const boxnet::BoxNetSim &GetGoalBoxNet(int goal) const { return goalBoxNets[goal == 0 ? 0 : 1]; }
+    bool IsGoalBoxNetSleeping(int goal) const { return goalBoxNetSleeping[goal == 0 ? 0 : 1]; }
+    void SetGoalBoxNetSleeping(int goal, bool sleeping) { goalBoxNetSleeping[goal == 0 ? 0 : 1] = sleeping; }
+    double GetLastGoalBoxNetStepUsec(int goal) const { return goalBoxNetLastStepUsec[goal == 0 ? 0 : 1]; }
+    bool StepGoalBoxNet(int goal, Vector3 &ballRawPos, Vector3 &ballRawVel,
+                        bool ballActive, float dt, bool applyBallFeedback, bool &outTouchedNet);
+    void CollectGoalNetCapsules(int goal, std::vector<boxnet::Capsule> &outCapsules) const;
+
+    // Backwards-compatible lab aliases delegating to goalBoxNets[1] (+X goal).
     void SetLabNetEnabled(bool enabled) {
-      labNetEnabled = enabled;
-      if (enabled && !labBoxNet.IsBuilt()) {
-        labBoxNet.Build(goalHalfWidth * 2.0f, goalHeight, NET_DEPTH);
+      if (enabled && !goalBoxNets[1].IsBuilt()) {
+        BuildGoalNets();
       }
     }
-    bool IsLabNetEnabled() const { return labNetEnabled; }
+    bool IsLabNetEnabled() const { return goalBoxNets[1].IsBuilt(); }
     void ResetLabNet() {
-      if (labBoxNet.IsBuilt()) {
-        labBoxNet.Reset();
+      if (goalBoxNets[1].IsBuilt()) {
+        goalBoxNets[1].Reset();
+        goalBoxNetSleeping[1] = true;
       }
     }
-    boxnet::BoxNetSim &GetLabBoxNet() { return labBoxNet; }
-    const boxnet::BoxNetSim &GetLabBoxNet() const { return labBoxNet; }
+    boxnet::BoxNetSim &GetLabBoxNet() { return goalBoxNets[1]; }
+    const boxnet::BoxNetSim &GetLabBoxNet() const { return goalBoxNets[1]; }
     void SetLabNetCapsules(const std::vector<boxnet::Capsule> &caps) { labNetCapsules = caps; }
     const std::vector<boxnet::Capsule> &GetLabNetCapsules() const { return labNetCapsules; }
     bool LoadArenaExtraAnim(const std::string &filepath);
@@ -822,31 +834,21 @@ class Match {
 
     std::map < Animation*, std::vector<Vector3> > animPositionCache;
 
-    // Procedural goal net (spec §13, #38). One NetSim soft body per goal; `goalNetMeshVertices`
-    // point at the position block of each goal's dynamic mesh in the goals GeometryData, and
-    // `goalNetNodeIndices[v]` maps triangle-soup vertex v to its NetSim node.
-    netsim::Net goalNets[2];
-    netsim::Params goalNetParams;
-    float *goalNetMeshVertices[2];
-    std::vector<int> goalNetNodeIndices;
-    bool goalNetReady;
-    // Ball position at the previous net step (sweep) and its wall-clock time (frame delta).
-    Vector3 goalNetPrevBallPos;
-    unsigned long goalNetPrevTime_ms;
-
-    //blunted::IntrusivePtr<Light> lightTest[100];
-
-    //std::vector<MissingAnim> missingAnims;
-
     float matchDifficulty;
     bool soloArenaMode = false;
     bool soloArenaHoldTaker = false;
     int soloArenaOpponentId = -1;
     Player *soloArenaForcedTaker = nullptr;
 
-    boxnet::BoxNetSim labBoxNet;
-    bool labNetEnabled = false;
+    // Two-way coupled XPBD goal nets (0 = raw -X / scene +X, 1 = raw +X / scene -X).
+    boxnet::BoxNetSim goalBoxNets[2];
+    bool goalBoxNetSleeping[2] = {true, true};
+    double goalBoxNetLastStepUsec[2] = {0.0, 0.0};
     std::vector<boxnet::Capsule> labNetCapsules;
+    // Thin-client presentation ball tracking for teleport-safe local net stepping.
+    Vector3 remoteNetPrevBallPos;
+    bool remoteNetHasPrevBall = false;
+    unsigned long remoteNetPrevTime_ms = 0;
 
     // ── Penalty shootout state ───────────────────────────────────────────────────────────────────
     void BuildShootoutOrder(int teamID);

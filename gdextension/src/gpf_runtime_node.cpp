@@ -23,6 +23,7 @@
 #include "main.hpp"
 #include "session/gpf_session_state.hpp"
 #include "data/tacticschemes.hpp"
+#include "net/matchsnapshot.hpp"
 #include "net/netassets.hpp"
 #include "net/netbuffer.hpp"
 #include "net/netclient.hpp"
@@ -69,21 +70,17 @@ godot::Quaternion to_godot(const blunted::Quaternion &q) {
     return godot::Quaternion(q.elements[0], q.elements[1], q.elements[2], q.elements[3]);
 }
 
-blunted::Vector3 goal_net_ball_to_local(int goal, const blunted::Vector3 &world) {
-    return (goal == 0) ? blunted::Vector3(world.coords[1], world.coords[2], -world.coords[0] - pitchHalfW)
-                       : blunted::Vector3(world.coords[1], world.coords[2],  world.coords[0] - pitchHalfW);
-}
-
-blunted::Vector3 goal_net_dir_to_local(int goal, const blunted::Vector3 &world) {
-    return (goal == 0) ? blunted::Vector3(world.coords[1], world.coords[2], -world.coords[0])
-                       : blunted::Vector3(world.coords[1], world.coords[2],  world.coords[0]);
-}
-
-// The Godot scene places its goals directly in scene space: +X is the raw -X goal,
-// Y is up and Z is pitch width.
+// Right-handed (det = +1) maps from goal-local BoxNetSim coords to Godot scene space.
+//   goal = 0 (raw -X, scene +X): pos = ( pitchHalfW + z, y, -x), dir = ( z, y, -x)
+//   goal = 1 (raw +X, scene -X): pos = (-pitchHalfW - z, y,  x), dir = (-z, y,  x)
 godot::Vector3 goal_net_local_to_scene(int goal, const blunted::Vector3 &p) {
-    return (goal == 0) ? godot::Vector3(pitchHalfW + p.coords[2], p.coords[1], p.coords[0])
+    return (goal == 0) ? godot::Vector3(pitchHalfW + p.coords[2], p.coords[1], -p.coords[0])
                        : godot::Vector3(-pitchHalfW - p.coords[2], p.coords[1], p.coords[0]);
+}
+
+godot::Vector3 goal_net_local_dir_to_scene(int goal, const blunted::Vector3 &d) {
+    return (goal == 0) ? godot::Vector3(d.coords[2], d.coords[1], -d.coords[0])
+                       : godot::Vector3(-d.coords[2], d.coords[1], d.coords[0]);
 }
 
 bool is_existing_file(const std::filesystem::path &path) {
@@ -337,9 +334,13 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_snapshot"), &GpfRuntimeNode::get_snapshot);
     ClassDB::bind_method(D_METHOD("debug_get_plan_order", "team_id"), &GpfRuntimeNode::debug_get_plan_order);
     ClassDB::bind_method(D_METHOD("debug_get_plan", "team_id"), &GpfRuntimeNode::debug_get_plan);
+    ClassDB::bind_method(D_METHOD("get_goal_net_topology"), &GpfRuntimeNode::get_goal_net_topology);
+    ClassDB::bind_method(D_METHOD("get_goal_net_mesh", "goal"), &GpfRuntimeNode::get_goal_net_mesh);
     ClassDB::bind_method(D_METHOD("get_goal_net_positions", "goal"), &GpfRuntimeNode::get_goal_net_positions);
     ClassDB::bind_method(D_METHOD("get_goal_net_edges"), &GpfRuntimeNode::get_goal_net_edges);
     ClassDB::bind_method(D_METHOD("get_goal_net_layout"), &GpfRuntimeNode::get_goal_net_layout);
+    ClassDB::bind_method(D_METHOD("debug_apply_remote_ball_snapshot", "ball_pos", "actual_time_ms"),
+                         &GpfRuntimeNode::debug_apply_remote_ball_snapshot);
     ClassDB::bind_method(D_METHOD("set_lab_net_enabled", "enabled"), &GpfRuntimeNode::set_lab_net_enabled);
     ClassDB::bind_method(D_METHOD("reset_lab_net"), &GpfRuntimeNode::reset_lab_net);
     ClassDB::bind_method(D_METHOD("get_lab_net_layout"), &GpfRuntimeNode::get_lab_net_layout);
@@ -1474,7 +1475,6 @@ bool GpfRuntimeNode::start_match_prepare() {
     sim_time_scale = 1.0;
     replay_active = false;
     replay_moment_pending = false;
-    goal_nets_ready = false;
     last_match_phase = 0;
 
     // Apply the shell's prematch options before Match reads them.
@@ -1624,25 +1624,6 @@ bool GpfRuntimeNode::start_match_finalize() {
         phase_break_next_phase = (int)m->GetMatchPhase();
     });
 
-    goal_net_params.gravity = NET_GRAVITY;
-    goal_net_params.damping = NET_DAMPING;
-    goal_net_params.stiffness = NET_SPRING_STIFFNESS;
-    goal_net_params.shapeReturn = NET_SHAPE_RETURN;
-    goal_net_params.ballRadius = NET_BALL_RADIUS;
-    goal_net_params.ballVelScale = NET_BALL_VEL_SCALE;
-    goal_net_params.ballForce = NET_BALL_FORCE;
-    goal_net_params.ballMinSpeed = NET_BALL_MIN_SPEED;
-    goal_net_params.ballMaxImpact = NET_BALL_MAX_IMPACT;
-    goal_net_params.constraintIterations = NET_CONSTRAINT_ITERATIONS;
-    goal_net_params.constraintStiffness = NET_STIFFNESS;
-    for (int goal = 0; goal < 2; ++goal) {
-        goal_nets[goal] = netsim::BuildBoxNet(goalHalfWidth * 2.0f, goalHeight, NET_DEPTH,
-                                              NET_WIDTH_DIV, NET_HEIGHT_DIV, NET_DEPTH_DIV, NET_SLACK);
-    }
-    goal_net_prev_ball = match->GetBall()->GetBallGeom()->GetPosition();
-    goal_net_prev_time_ms = 0;
-    goal_nets_ready = true;
-
     match->SetPresentationClock(true, TICK_MS, TICK_MS);
     blunted::randomize(seed);
     if (using_godot_audio) {
@@ -1677,7 +1658,6 @@ void GpfRuntimeNode::stop_match() {
     sim_time_scale = 1.0;
     replay_active = false;
     replay_moment_pending = false;
-    goal_nets_ready = false;
     last_match_phase = 0;
 }
 
@@ -1818,32 +1798,6 @@ void GpfRuntimeNode::put_frame(unsigned long put_time_ms) {
     }
     match->SetPresentationClock(true, sim_time_ms, put_time_ms);
     gameTask->PutPhase();
-    update_goal_nets(put_time_ms);
-}
-
-void GpfRuntimeNode::update_goal_nets(unsigned long put_time_ms) {
-    if (!goal_nets_ready) {
-        return;
-    }
-    const blunted::Vector3 ball_world = match->GetBall()->GetBallGeom()->GetPosition();
-    blunted::Vector3 motion = ball_world - goal_net_prev_ball;
-    if (motion.GetLength() > 2.0f) {
-        motion = blunted::Vector3(0.0f);
-    }
-    const blunted::Vector3 ball_prev = ball_world - motion;
-    const unsigned long elapsed = put_time_ms > goal_net_prev_time_ms
-        ? put_time_ms - goal_net_prev_time_ms : 1;
-    const float dt = std::max(0.001f, std::min(0.1f, (float)elapsed * 0.001f));
-    const blunted::Vector3 ball_vel = motion * (1.0f / dt);
-    for (int goal = 0; goal < 2; ++goal) {
-        netsim::Integrate(goal_nets[goal],
-                          goal_net_ball_to_local(goal, ball_world),
-                          goal_net_ball_to_local(goal, ball_prev),
-                          goal_net_dir_to_local(goal, ball_vel),
-                          goal_net_params, NET_SIM_STEP);
-    }
-    goal_net_prev_ball = ball_world;
-    goal_net_prev_time_ms = put_time_ms;
 }
 
 void GpfRuntimeNode::step_fixed(int ticks) {
@@ -3428,25 +3382,82 @@ PackedInt32Array GpfRuntimeNode::debug_get_plan_order(int team_id) {
 }
 
 
+Dictionary GpfRuntimeNode::get_goal_net_topology() const {
+    Dictionary out;
+    if (!match || !match->GetGoalBoxNet(0).IsBuilt()) {
+        return out;
+    }
+    const boxnet::BoxNetSim &net = match->GetGoalBoxNet(0);
+    const std::vector<float> &raw_uvs = net.RenderUVs();
+    const std::vector<int> &raw_indices = net.RenderIndices();
+    PackedVector2Array uvs;
+    const int uv_count = (int)(raw_uvs.size() / 2);
+    uvs.resize(uv_count);
+    for (int i = 0; i < uv_count; ++i) {
+        uvs[i] = Vector2(raw_uvs[i * 2], raw_uvs[i * 2 + 1]);
+    }
+    PackedInt32Array indices;
+    indices.resize((int)raw_indices.size());
+    for (int i = 0; i < (int)raw_indices.size(); ++i) {
+        indices[i] = raw_indices[i];
+    }
+    out["width"] = net.WidthDiv();
+    out["height"] = net.HeightDiv();
+    out["depth"] = net.DepthDiv();
+    out["uvs"] = uvs;
+    out["indices"] = indices;
+    return out;
+}
+
+Dictionary GpfRuntimeNode::get_goal_net_mesh(int goal) const {
+    Dictionary out;
+    if (!match || goal < 0 || goal > 1 || !match->GetGoalBoxNet(goal).IsBuilt()) {
+        return out;
+    }
+    const boxnet::BoxNetSim &net = match->GetGoalBoxNet(goal);
+    std::vector<blunted::Vector3> pos_local;
+    std::vector<blunted::Vector3> norm_local;
+    net.ComputeRenderMesh(pos_local, norm_local);
+    const int count = (int)pos_local.size();
+    PackedVector3Array positions;
+    PackedVector3Array normals;
+    positions.resize(count);
+    normals.resize(count);
+    for (int i = 0; i < count; ++i) {
+        positions[i] = goal_net_local_to_scene(goal, pos_local[i]);
+        normals[i] = goal_net_local_dir_to_scene(goal, norm_local[i]);
+    }
+    out["positions"] = positions;
+    out["normals"] = normals;
+    out["sleeping"] = match->IsGoalBoxNetSleeping(goal);
+    out["max_disp"] = net.MaxDisplacementFromEquilibrium();
+    out["step_usec"] = match->GetLastGoalBoxNetStepUsec(goal);
+    return out;
+}
+
 PackedVector3Array GpfRuntimeNode::get_goal_net_positions(int goal) const {
     PackedVector3Array positions;
-    if (!goal_nets_ready || goal < 0 || goal > 1) {
+    if (!match || goal < 0 || goal > 1 || !match->GetGoalBoxNet(goal).IsBuilt()) {
         return positions;
     }
-    const netsim::Net &net = goal_nets[goal];
-    positions.resize((int)net.pos.size());
-    for (int i = 0; i < (int)net.pos.size(); ++i) {
-        positions[i] = goal_net_local_to_scene(goal, net.pos[i]);
+    const boxnet::BoxNetSim &net = match->GetGoalBoxNet(goal);
+    std::vector<blunted::Vector3> pos_local;
+    std::vector<blunted::Vector3> norm_local;
+    net.ComputeRenderMesh(pos_local, norm_local);
+    const int count = (int)pos_local.size();
+    positions.resize(count);
+    for (int i = 0; i < count; ++i) {
+        positions[i] = goal_net_local_to_scene(goal, pos_local[i]);
     }
     return positions;
 }
 
 PackedInt32Array GpfRuntimeNode::get_goal_net_edges() const {
     PackedInt32Array edges;
-    if (!goal_nets_ready) {
+    if (!match || !match->GetGoalBoxNet(0).IsBuilt()) {
         return edges;
     }
-    const std::vector<int> &source = goal_nets[0].edges;
+    const std::vector<int> &source = match->GetGoalBoxNet(0).RenderEdges();
     edges.resize((int)source.size());
     for (int i = 0; i < (int)source.size(); ++i) {
         edges[i] = source[i];
@@ -3455,13 +3466,44 @@ PackedInt32Array GpfRuntimeNode::get_goal_net_edges() const {
 }
 
 Dictionary GpfRuntimeNode::get_goal_net_layout() const {
-    // The mesh renderer triangulates the NetSim node grid; these are the same
-    // divisions BuildBoxNet used, so the topology cannot drift from the nodes.
     Dictionary layout;
-    layout["width"] = NET_WIDTH_DIV;
-    layout["height"] = NET_HEIGHT_DIV;
-    layout["depth"] = NET_DEPTH_DIV;
+    if (!match || !match->GetGoalBoxNet(0).IsBuilt()) {
+        layout["width"] = 42;
+        layout["height"] = 14;
+        layout["depth"] = 14;
+        layout["format"] = String("boxnet_v2");
+        return layout;
+    }
+    const boxnet::BoxNetSim &net = match->GetGoalBoxNet(0);
+    layout["width"] = net.WidthDiv();
+    layout["height"] = net.HeightDiv();
+    layout["depth"] = net.DepthDiv();
+    layout["format"] = String("boxnet_v2");
     return layout;
+}
+
+void GpfRuntimeNode::debug_apply_remote_ball_snapshot(const Vector3 &ball_pos, int actual_time_ms) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    if (!match->HasRemoteAnimTable()) {
+        const std::vector<Animation*> &anims = match->GetAnimCollection()->GetAnimations();
+        std::vector<std::string> names;
+        names.reserve(anims.size());
+        for (Animation *a : anims) {
+            names.push_back(a ? a->GetName() : std::string());
+        }
+        match->ResolveRemoteAnimTable(names);
+    }
+    const unsigned long next_time_ms = std::max(sim_time_ms + TICK_MS, (unsigned long)std::max(0, actual_time_ms));
+    Snapshot snap = CaptureSnapshot(match);
+    snap.ballPosition = blunted::Vector3(ball_pos.x, ball_pos.y, ball_pos.z);
+    snap.actualTime_ms = next_time_ms;
+    match->ApplyRemoteSnapshot(snap);
+    sim_time_ms = next_time_ms;
+    match->SetPresentationClock(true, sim_time_ms, sim_time_ms);
+    match->PreparePutBuffers();
+    gameTask->PutPhase();
 }
 
 void GpfRuntimeNode::set_lab_net_enabled(bool enabled) {
@@ -3557,6 +3599,7 @@ Dictionary GpfRuntimeNode::step_lab_net_external(const Vector3 &ball_pos_local,
     }
     const blunted::Vector3 bPos(ball_pos_local.x, ball_pos_local.y, ball_pos_local.z);
     const blunted::Vector3 bVel(ball_vel_local.x, ball_vel_local.y, ball_vel_local.z);
+    match->SetGoalBoxNetSleeping(1, false);
     const boxnet::StepResult res = match->GetLabBoxNet().StepCoupled(
         bPos, bVel, ball_active, dt, match->GetLabNetCapsules());
     out["pos"] = to_godot(res.ballPos);

@@ -14,6 +14,9 @@ var _frame_materials: Array[StandardMaterial3D] = []
 var _net_uvs := PackedVector2Array()
 var _net_indices := PackedInt32Array()
 var _net_drawn: Array = []
+var _rest_positions: Array = []
+var _rest_normals: Array = []
+var _net_was_sleeping: Array[bool] = []
 # Imported frame meshes, one processed per drawn frame by gpf_slice.
 var _frame_meshes: Array = []
 var _frame_mesh_index := 0
@@ -70,11 +73,18 @@ func build_next_frame() -> bool:
 
 
 func build_dynamic() -> void:
-	var layout: Dictionary = _runtime.get_goal_net_layout()
-	if layout.is_empty():
-		push_warning("GpfRuntime returned no goal-net layout")
+	var topo: Dictionary = _runtime.get_goal_net_topology()
+	if topo.is_empty():
+		push_warning("GpfRuntime returned no goal-net topology")
 		return
-	_build_topology(layout)
+	_net_uvs = topo.get("uvs", PackedVector2Array())
+	_net_indices = topo.get("indices", PackedInt32Array())
+	goal_net_meshes.clear()
+	goal_net_positions_cache.clear()
+	_net_drawn.clear()
+	_rest_positions.clear()
+	_rest_normals.clear()
+	_net_was_sleeping.clear()
 	for goal in 2:
 		var net := MeshInstance3D.new()
 		net.name = "GoalNet%d" % goal
@@ -83,16 +93,33 @@ func build_dynamic() -> void:
 		net.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(net)
 		goal_net_meshes.append(net)
+		goal_net_positions_cache.append(PackedVector3Array())
 		_net_drawn.append(null)
+		_rest_positions.append(PackedVector3Array())
+		_rest_normals.append(PackedVector3Array())
+		_net_was_sleeping.append(false)
 		_redraw(goal)
 
 
 func update() -> void:
-	goal_net_positions_cache.clear()
 	for goal in goal_net_meshes.size():
-		var positions: PackedVector3Array = _runtime.get_goal_net_positions(goal)
-		goal_net_positions_cache.append(positions)
-		draw(goal, positions)
+		var mesh_data: Dictionary = _runtime.get_goal_net_mesh(goal)
+		if mesh_data.is_empty():
+			continue
+		var sleeping := bool(mesh_data.get("sleeping", false))
+		if sleeping and _net_was_sleeping[goal] and not (_rest_positions[goal] as PackedVector3Array).is_empty():
+			goal_net_positions_cache[goal] = _rest_positions[goal]
+			continue
+		var positions: PackedVector3Array = mesh_data.get("positions", PackedVector3Array())
+		var normals: PackedVector3Array = mesh_data.get("normals", PackedVector3Array())
+		if sleeping:
+			_rest_positions[goal] = positions
+			_rest_normals[goal] = normals
+			goal_net_positions_cache[goal] = _rest_positions[goal]
+		else:
+			goal_net_positions_cache[goal] = positions
+		draw(goal, positions, normals)
+		_net_was_sleeping[goal] = sleeping
 
 
 # The imported frame is white but the floodlights leave its crossbar black from
@@ -110,10 +137,17 @@ func get_positions() -> Array:
 
 func apply_positions(positions: Array) -> void:
 	for goal in mini(goal_net_meshes.size(), positions.size()):
-		draw(goal, positions[goal])
+		var pos: PackedVector3Array = positions[goal]
+		_net_was_sleeping[goal] = false
+		if goal < _rest_positions.size() and pos == _rest_positions[goal] \
+				and not (_rest_normals[goal] as PackedVector3Array).is_empty():
+			draw(goal, pos, _rest_normals[goal])
+		else:
+			draw(goal, pos)
 
 
-func draw(goal: int, positions: PackedVector3Array) -> void:
+func draw(goal: int, positions: PackedVector3Array,
+		normals: PackedVector3Array = PackedVector3Array()) -> void:
 	if goal < 0 or goal >= goal_net_meshes.size():
 		return
 	var net := goal_net_meshes[goal]
@@ -121,17 +155,21 @@ func draw(goal: int, positions: PackedVector3Array) -> void:
 		net.visible = false
 		return
 	net.visible = true
-	# The cloth only moves while the ball presses it; skip the upload otherwise.
+	# The cloth only moves while awake; skip redundant GPU uploads.
 	if positions == _net_drawn[goal]:
 		return
 	if positions.size() != _net_uvs.size():
-		push_warning("Goal-net node count does not match the NetSim layout")
+		push_warning("Goal-net vertex count does not match BoxNetSim topology")
 		net.visible = false
 		return
+	var use_normals := normals
+	if use_normals.size() != positions.size():
+		use_normals = _compute_smooth_normals(positions)
 	_net_drawn[goal] = positions
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = positions
+	arrays[Mesh.ARRAY_NORMAL] = use_normals
 	arrays[Mesh.ARRAY_TEX_UV] = _net_uvs
 	arrays[Mesh.ARRAY_INDEX] = _net_indices
 	var mesh := net.mesh as ArrayMesh
@@ -139,31 +177,27 @@ func draw(goal: int, positions: PackedVector3Array) -> void:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 
-# Mirrors netsim::BuildBoxNet's panel order (back, top, left, right) and its
-# node layout, one texture tile per cell as in the original goal net.
-func _build_topology(layout: Dictionary) -> void:
-	var panels: Array[Vector2i] = [
-		Vector2i(layout["width"], layout["height"]),
-		Vector2i(layout["width"], layout["depth"]),
-		Vector2i(layout["depth"], layout["height"]),
-		Vector2i(layout["depth"], layout["height"]),
-	]
-	var base := 0
-	for panel in panels:
-		var cols := panel.x + 1
-		for j in panel.y + 1:
-			for i in cols:
-				_net_uvs.append(Vector2(i, j))
-		for j in panel.y:
-			for i in panel.x:
-				var a := base + j * cols + i
-				_net_indices.append(a)
-				_net_indices.append(a + 1)
-				_net_indices.append(a + cols + 1)
-				_net_indices.append(a)
-				_net_indices.append(a + cols + 1)
-				_net_indices.append(a + cols)
-		base += cols * (panel.y + 1)
+func _compute_smooth_normals(positions: PackedVector3Array) -> PackedVector3Array:
+	var count := positions.size()
+	var accum := PackedVector3Array()
+	accum.resize(count)
+	accum.fill(Vector3.ZERO)
+	var idx_count := _net_indices.size()
+	var t := 0
+	while t + 2 < idx_count:
+		var a := _net_indices[t]
+		var b := _net_indices[t + 1]
+		var c := _net_indices[t + 2]
+		var fn := (positions[b] - positions[a]).cross(positions[c] - positions[a])
+		accum[a] += fn
+		accum[b] += fn
+		accum[c] += fn
+		t += 3
+	for i in count:
+		var n := accum[i]
+		var len_sq := n.length_squared()
+		accum[i] = n / sqrt(len_sq) if len_sq > 1e-12 else Vector3.UP
+	return accum
 
 
 func _build_material() -> void:
@@ -174,7 +208,11 @@ func _build_material() -> void:
 			return
 		_net_material_cache = ShaderMaterial.new()
 		_net_material_cache.shader = shader
-		_net_material_cache.set_shader_parameter("net_tint", Color(0.96, 0.98, 1.0))
+		_net_material_cache.set_shader_parameter("use_vertex_normal", true)
+		_net_material_cache.set_shader_parameter("use_pristine_grid", true)
+		_net_material_cache.set_shader_parameter("net_thread", 0.038)
+		_net_material_cache.set_shader_parameter("net_uv_scale", 1.0)
+		_net_material_cache.set_shader_parameter("net_tint", Color(0.97, 0.985, 1.0, 0.96))
 	goal_net_material = _net_material_cache
 
 
@@ -204,4 +242,11 @@ func _process_frame_mesh(mesh_instance: MeshInstance3D) -> void:
 
 
 func _redraw(goal: int) -> void:
-	draw(goal, _runtime.get_goal_net_positions(goal))
+	var mesh_data: Dictionary = _runtime.get_goal_net_mesh(goal)
+	var positions: PackedVector3Array = mesh_data.get("positions", PackedVector3Array())
+	var normals: PackedVector3Array = mesh_data.get("normals", PackedVector3Array())
+	_rest_positions[goal] = positions
+	_rest_normals[goal] = normals
+	goal_net_positions_cache[goal] = _rest_positions[goal]
+	_net_was_sleeping[goal] = bool(mesh_data.get("sleeping", true))
+	draw(goal, positions, normals)

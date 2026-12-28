@@ -10,7 +10,7 @@ const GOLDEN_PATH := "res://tests/fixtures/gpf_core_parity_golden.json"
 const SCHEMA_VERSION := 1
 const SEED_AI := 20260808
 const SEED_SETPIECES := 20260809
-const NET_NODE_COUNT := 1274
+const NET_NODE_COUNT := 1740
 
 var mode := "verify"
 var runtime: Node

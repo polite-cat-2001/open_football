@@ -18,7 +18,6 @@
 #include <vector>
 
 #include "data/teamdata.hpp"
-#include "onthepitch/net/netsim.hpp"
 
 class Match;
 class MatchData;
@@ -105,12 +104,6 @@ private:
     std::shared_ptr<NetServer> net_server;
     std::shared_ptr<NetClient> net_client;
 
-    netsim::Net goal_nets[2];
-    netsim::Params goal_net_params;
-    blunted::Vector3 goal_net_prev_ball;
-    unsigned long goal_net_prev_time_ms = 0;
-    bool goal_nets_ready = false;
-
     // Match audio routed through Godot's AudioServer (AudioStreamPlayer
     // children on this node) instead of OpenAL. Using ObjectIDs avoids raw
     // dangling pointers during scene teardown.
@@ -133,7 +126,6 @@ private:
     void join_match_build();
     void step_one_tick();
     void put_frame(unsigned long put_time_ms);
-    void update_goal_nets(unsigned long put_time_ms);
     Dictionary build_player(int player_id) const;
     // Host: the team's HumanGamer selection. Thin client: the player the host
     // snapshot marks as owned by this peer (remoteOwnerId).
@@ -225,9 +217,12 @@ public:
     void step_fixed(int ticks);
     Dictionary get_snapshot() const;
     PackedInt32Array debug_get_plan_order(int team_id);
+    Dictionary get_goal_net_topology() const;
+    Dictionary get_goal_net_mesh(int goal) const;
     PackedVector3Array get_goal_net_positions(int goal) const;
     PackedInt32Array get_goal_net_edges() const;
     Dictionary get_goal_net_layout() const;
+    void debug_apply_remote_ball_snapshot(const Vector3 &ball_pos, int actual_time_ms);
     void set_lab_net_enabled(bool enabled);
     void reset_lab_net();
     Dictionary get_lab_net_layout() const;

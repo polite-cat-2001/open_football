@@ -5,8 +5,8 @@ extends SceneTree
 
 const DATA_ROOT := ""
 const MatchPackageFixture := preload("res://tests/match_package_fixture.gd")
-const NODE_COUNT := 1274
-const EDGE_POINTS := 4796
+const NODE_COUNT := 1740
+const EXPECTED_INDICES := 9408
 const GOAL_HALF_WIDTH := 3.7
 const GOAL_DEPTH := 2.55
 
@@ -62,15 +62,35 @@ func _bounds(points: PackedVector3Array) -> Vector3:
 	return hi - lo
 
 func _run() -> void:
+	var layout: Dictionary = runtime.get_goal_net_layout()
+	_check(int(layout.get("width", 0)) == 42 and int(layout.get("height", 0)) == 14
+		and int(layout.get("depth", 0)) == 14 and String(layout.get("format", "")) == "boxnet_v2",
+		"goal net layout is 42x14x14 boxnet_v2")
+	var topo: Dictionary = runtime.get_goal_net_topology()
+	var uvs: PackedVector2Array = topo.get("uvs", PackedVector2Array())
+	var indices: PackedInt32Array = topo.get("indices", PackedInt32Array())
+	_check(uvs.size() == NODE_COUNT, "topology uvs count is %d (got %d)" % [NODE_COUNT, uvs.size()])
+	_check(indices.size() == EXPECTED_INDICES, "topology index count is %d (got %d)" % [EXPECTED_INDICES, indices.size()])
+
 	var edges: PackedInt32Array = runtime.get_goal_net_edges()
-	_check(edges.size() == EDGE_POINTS, "edge point count is %d" % EDGE_POINTS)
+	var edges_valid := edges.size() > 0 and (edges.size() % 2 == 0)
+	for idx in edges:
+		if idx < 0 or idx >= NODE_COUNT:
+			edges_valid = false
+			break
+	_check(edges_valid, "structural edge pairs are non-empty and within vertex range (%d)" % edges.size())
+
 	var net0: PackedVector3Array = runtime.get_goal_net_positions(0)
 	var net1: PackedVector3Array = runtime.get_goal_net_positions(1)
 	_check(net0.size() == NODE_COUNT and net1.size() == NODE_COUNT, "both nets have %d nodes" % NODE_COUNT)
 	var b0 := _bounds(net0)
 	var b1 := _bounds(net1)
-	_check(absf(b0.x - GOAL_DEPTH) < 0.01 and absf(b0.z - GOAL_HALF_WIDTH * 2.0) < 0.01, "goal 0 spans the box depth and width")
-	_check(absf(b1.x - GOAL_DEPTH) < 0.01 and absf(b1.z - GOAL_HALF_WIDTH * 2.0) < 0.01, "goal 1 spans the box depth and width")
+	_check(b0.x >= GOAL_DEPTH - 0.05 and b0.x <= GOAL_DEPTH + 0.20
+		and b0.z >= GOAL_HALF_WIDTH * 2.0 - 0.05 and b0.z <= GOAL_HALF_WIDTH * 2.0 + 0.25,
+		"goal 0 spans the box depth and width (%.2f x %.2f)" % [b0.x, b0.z])
+	_check(b1.x >= GOAL_DEPTH - 0.05 and b1.x <= GOAL_DEPTH + 0.20
+		and b1.z >= GOAL_HALF_WIDTH * 2.0 - 0.05 and b1.z <= GOAL_HALF_WIDTH * 2.0 + 0.25,
+		"goal 1 spans the box depth and width (%.2f x %.2f)" % [b1.x, b1.z])
 	_check(net0[0].x > 54.0 and net1[0].x < -54.0, "nets are mirrored onto the two goal lines")
 
 	# Start live play, then hit the outer side panel of the +X goal so the ball

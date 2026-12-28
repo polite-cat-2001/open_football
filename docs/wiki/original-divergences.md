@@ -41,6 +41,7 @@
 | **UI переносится по функциям**, без повторения внешнего вида | их `menu` — 4822 строки на несуществующей у нас GUI-системе | `menu/`, фаза 10 |
 | «RED ALERT» (пустая коллекция отбора) **перезапускает клип с кадра 0** вместо `exit(1)` | падение процесса — неприемлемая реакция в редакторе | `Gpf.HumanoidBase` ← `humanoid.cpp:338-340` |
 | `Uniform` достигает `max` с вероятностью ~2⁻²⁵ | округление `ulong→float`; у оригинала честный `[0,1)` | `Gpf.GpfRng` |
+| **Двусторонняя XPBD-сетка ворот (`BoxNetSim` × 2)** вместо жёсткой коробки `NET_BOUNCE` + одностороннего `netsim::Net` | перенос из лаб (2026-12-28, Этап 1): физически сопряжённый контакт мяча и капсул игроков с 4-панельной европейской сеткой в `Match` (`goalBoxNets[0..1]`), авто-сон, презентационный шаг с защитой от телепорта на thin-client и шейдер FIFA Pristine Grid (`use_vertex_normal=true`, `use_pristine_grid=true`); эталон `gpf_core_parity_golden.json` перенесён на OpenFootball v2 (`NET_NODE_COUNT=1740`) | `gdextension/gpf_core/src/onthepitch/{net/box_net_sim,match,ball}.{hpp,cpp}`, `scripts/match/gpf_goal_nets.gd` |
 
 ## Временные
 

@@ -26,6 +26,7 @@
 
 #include <cmath>
 #include <algorithm>
+#include <chrono>
 
 #include "../net/matchsnapshot.hpp"
 #include "../net/netclient.hpp"
@@ -38,126 +39,31 @@ const unsigned int camPosSize = 150;//180; //130
 
 namespace {
 
-// Procedural goal-net mesh (spec В§13, #38). The NetSim box is built in goal-local coordinates
-// (back panel at z=depth, +z points away from the pitch); these map it to GF world space, where
-// goal 0 sits at x = -pitchHalfW and goal 1 at x = +pitchHalfW.
-
-Vector3 GoalNetLocalToWorld(int goal, const Vector3 &p) {
-  return (goal == 0) ? Vector3(-(pitchHalfW + p.coords[2]), p.coords[0], p.coords[1])
-                     : Vector3( pitchHalfW + p.coords[2], p.coords[0], p.coords[1]);
+// Right-handed (det = +1) transforms between raw C++ match space and goal-local BoxNetSim space.
+//   goal = 0: raw -X (scene +X) -> local = (-raw.y, raw.z, -raw.x - pitchHalfW)
+//   goal = 1: raw +X (scene -X) -> local = ( raw.y, raw.z,  raw.x - pitchHalfW)
+inline Vector3 GoalRawToLocal(int goal, const Vector3 &raw) {
+  return (goal == 0)
+      ? Vector3(-raw.coords[1], raw.coords[2], -raw.coords[0] - pitchHalfW)
+      : Vector3( raw.coords[1], raw.coords[2],  raw.coords[0] - pitchHalfW);
 }
 
-Vector3 GoalNetDirToWorld(int goal, const Vector3 &d) {
-  return (goal == 0) ? Vector3(-d.coords[2], d.coords[0], d.coords[1])
-                     : Vector3( d.coords[2], d.coords[0], d.coords[1]);
+inline Vector3 GoalRawDirToLocal(int goal, const Vector3 &dir) {
+  return (goal == 0)
+      ? Vector3(-dir.coords[1], dir.coords[2], -dir.coords[0])
+      : Vector3( dir.coords[1], dir.coords[2],  dir.coords[0]);
 }
 
-// World ball position in the net's local frame (z = 0 at the goal line, growing into the box).
-Vector3 GoalNetBallToLocal(int goal, const Vector3 &world) {
-  return (goal == 0) ? Vector3(world.coords[1], world.coords[2], -world.coords[0] - pitchHalfW)
-                     : Vector3(world.coords[1], world.coords[2],  world.coords[0] - pitchHalfW);
+inline Vector3 GoalLocalToRaw(int goal, const Vector3 &loc) {
+  return (goal == 0)
+      ? Vector3(-pitchHalfW - loc.coords[2], -loc.coords[0], loc.coords[1])
+      : Vector3( pitchHalfW + loc.coords[2],  loc.coords[0], loc.coords[1]);
 }
 
-// World direction -> net-local direction (same rotation as the position map, no translation).
-Vector3 GoalNetDirToLocal(int goal, const Vector3 &world) {
-  return (goal == 0) ? Vector3(world.coords[1], world.coords[2], -world.coords[0])
-                     : Vector3(world.coords[1], world.coords[2],  world.coords[0]);
-}
-
-struct GoalNetVertex {
-  int node;          // NetSim node index
-  float u, v;        // texture coords (one tile per grid cell)
-  Vector3 tangent;   // goal-local
-  Vector3 bitangent; // goal-local
-};
-
-// Triangulate the four NetSim panels (back / top / left / right) into a double-sided triangle
-// soup (no indices, matching the ASE loader). Emitting both windings keeps the net visible from
-// either side under backface culling.
-void BuildGoalNetVertices(const netsim::Net &net, std::vector<GoalNetVertex> &verts) {
-  const int uDiv[4] = { NET_WIDTH_DIV, NET_WIDTH_DIV, NET_DEPTH_DIV, NET_DEPTH_DIV };
-  const int vDiv[4] = { NET_HEIGHT_DIV, NET_DEPTH_DIV, NET_HEIGHT_DIV, NET_HEIGHT_DIV };
-  const Vector3 tangent[4] = { Vector3(1, 0, 0), Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, 1) };
-  const Vector3 bitangent[4] = { Vector3(0, 1, 0), Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(0, 1, 0) };
-
-  verts.clear();
-  int base = 0;
-  for (int p = 0; p < 4; p++) {
-    const int cols = uDiv[p] + 1;
-    for (int j = 0; j < vDiv[p]; j++) {
-      for (int i = 0; i < uDiv[p]; i++) {
-        const int a = base + j * cols + i;
-        const int b = a + 1;
-        const int c = a + cols;
-        const int d = a + cols + 1;
-        const int tris[2][3] = { { a, b, d }, { a, d, c } };
-        const int triUV[2][6] = { { i, j, i + 1, j, i + 1, j + 1 }, { i, j, i + 1, j + 1, i, j + 1 } };
-        for (int t = 0; t < 2; t++) {
-          for (int side = 0; side < 2; side++) { // front then back winding
-            for (int k = 0; k < 3; k++) {
-              const int idx = (side == 0) ? k : 2 - k;
-              GoalNetVertex gv;
-              gv.node = tris[t][idx];
-              gv.u = static_cast<float>(triUV[t][idx * 2]);
-              gv.v = static_cast<float>(triUV[t][idx * 2 + 1]);
-              gv.tangent = tangent[p];
-              gv.bitangent = bitangent[p];
-              verts.push_back(gv);
-            }
-          }
-        }
-      }
-    }
-    base += cols * (vDiv[p] + 1);
-  }
-}
-
-// Fill one goal mesh's 5-block vertex array: position, normal, uv, tangent, bitangent. Normals are
-// derived from the emitted world positions per triangle, so they stay correct under the goal-0
-// mirror (a reflection flips a triangle's geometric normal relative to its winding).
-void WriteGoalNetMesh(int goal, const netsim::Net &net, const std::vector<GoalNetVertex> &verts, float *out) {
-  const int count = static_cast<int>(verts.size());
-  const int block = count * 3;
-  float *pos = out;
-  float *nor = out + block;
-  float *uv = out + block * 2;
-  float *tan = out + block * 3;
-  float *bit = out + block * 4;
-  for (int i = 0; i < count; i++) {
-    const GoalNetVertex &gv = verts[i];
-    const Vector3 wp = GoalNetLocalToWorld(goal, net.pos[gv.node]);
-    const Vector3 wt = GoalNetDirToWorld(goal, gv.tangent);
-    const Vector3 wb = GoalNetDirToWorld(goal, gv.bitangent);
-    pos[i * 3 + 0] = wp.coords[0]; pos[i * 3 + 1] = wp.coords[1]; pos[i * 3 + 2] = wp.coords[2];
-    uv[i * 3 + 0] = gv.u; uv[i * 3 + 1] = gv.v; uv[i * 3 + 2] = 0.0f;
-    tan[i * 3 + 0] = wt.coords[0]; tan[i * 3 + 1] = wt.coords[1]; tan[i * 3 + 2] = wt.coords[2];
-    bit[i * 3 + 0] = wb.coords[0]; bit[i * 3 + 1] = wb.coords[1]; bit[i * 3 + 2] = wb.coords[2];
-  }
-  for (int t = 0; t + 2 < count; t += 3) {
-    const Vector3 p0(pos[t * 3], pos[t * 3 + 1], pos[t * 3 + 2]);
-    const Vector3 p1( pos[(t + 1) * 3], pos[(t + 1) * 3 + 1], pos[(t + 1) * 3 + 2]);
-    const Vector3 p2( pos[(t + 2) * 3], pos[(t + 2) * 3 + 1], pos[(t + 2) * 3 + 2]);
-    const Vector3 n = (p1 - p0).GetCrossProduct(p2 - p0).GetNormalized(Vector3(0, 0, 1));
-    for (int k = 0; k < 3; k++) {
-      nor[(t + k) * 3 + 0] = n.coords[0]; nor[(t + k) * 3 + 1] = n.coords[1]; nor[(t + k) * 3 + 2] = n.coords[2];
-    }
-  }
-}
-
-netsim::Params DefaultGoalNetParams() {
-  netsim::Params p;
-  p.gravity = NET_GRAVITY;
-  p.damping = NET_DAMPING;
-  p.stiffness = NET_SPRING_STIFFNESS;
-  p.shapeReturn = NET_SHAPE_RETURN;
-  p.ballRadius = NET_BALL_RADIUS;
-  p.ballVelScale = NET_BALL_VEL_SCALE;
-  p.ballForce = NET_BALL_FORCE;
-  p.ballMinSpeed = NET_BALL_MIN_SPEED;
-  p.ballMaxImpact = NET_BALL_MAX_IMPACT;
-  p.constraintIterations = NET_CONSTRAINT_ITERATIONS;
-  p.constraintStiffness = NET_STIFFNESS;
-  return p;
+inline Vector3 GoalLocalDirToRaw(int goal, const Vector3 &dir) {
+  return (goal == 0)
+      ? Vector3(-dir.coords[2], -dir.coords[0], dir.coords[1])
+      : Vector3( dir.coords[2],  dir.coords[0], dir.coords[1]);
 }
 
 } // namespace
@@ -178,11 +84,11 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   replayState->dirty = false;
 
   nettingHasChanged = false;
-  goalNetMeshVertices[0] = 0;
-  goalNetMeshVertices[1] = 0;
-  goalNetReady = false;
-  goalNetPrevBallPos = Vector3(0);
-  goalNetPrevTime_ms = 0;
+  goalBoxNetSleeping[0] = true;
+  goalBoxNetSleeping[1] = true;
+  remoteNetPrevBallPos = Vector3(0);
+  remoteNetHasPrevBall = false;
+  remoteNetPrevTime_ms = 0;
 
   remotePresentation = false;
   remoteAnimTableReady = false;
@@ -488,6 +394,8 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   debugRemoveOpponents = false;
 
   possessionSideHistory = new ValueHistory<float>(6000);
+
+  BuildGoalNets();
 
   Log(e_Notice, "Match", "Match", "Done creating match!");
 
@@ -1289,6 +1197,7 @@ void Match::ResetSituation(const Vector3 &focusPos) {
   ball->ResetSituation(focusPos);
   teams[0]->ResetSituation(focusPos);
   teams[1]->ResetSituation(focusPos);
+  ResetGoalNets();
 
   // reset temporalsmoother vars
   // todo: not sure if we may access buf_ vars here
@@ -1458,6 +1367,7 @@ void Match::StartShootout(bool allowFromStoppedPlay) {
   shootoutTakerTeam = random(0.0f, 1.0f) < 0.5f ? 0 : 1;
   shootoutPhase = e_ShootoutPhase_Transition;
   shootoutPhaseStart_ms = actualTime_ms;
+  ResetGoalNets();
 }
 
 void Match::SetupShootoutKick() {
@@ -1506,6 +1416,7 @@ void Match::SetupShootoutKick() {
   SetBallRetainer(0);
   SetGoalScored(false);
   ballIsInGoal = false;
+  ResetGoalNets();
 
   referee->SetShootoutForcedTaker(shootoutTaker);
   referee->DebugForceSetPiece(e_SetPiece_Penalty, shootoutTakerTeam,
@@ -2496,6 +2407,27 @@ void Match::ApplyRemoteSnapshot(const Snapshot &snapshot) {
   // Possession players drive the name captions; without Process() those fields
   // are frozen on the client, so point them at the action.
   const Vector3 ballPos = ball->GetStatePosition();
+
+  // Thin-client local presentation step for XPBD goal nets (with teleport guard).
+  const float rawNetDt = (remoteNetHasPrevBall && snapshot.actualTime_ms > remoteNetPrevTime_ms)
+      ? static_cast<float>(snapshot.actualTime_ms - remoteNetPrevTime_ms) * 0.001f
+      : 0.01f;
+  const float netDt = clamp(rawNetDt, 0.005f, 0.05f);
+  const Vector3 ballDelta = remoteNetHasPrevBall ? (ballPos - remoteNetPrevBallPos) : Vector3(0.0f);
+  const bool ballTeleported = !remoteNetHasPrevBall || (ballDelta.GetLength() > 2.5f);
+  if (ballTeleported) {
+    ResetGoalNetBallTracking();
+  }
+  const Vector3 inferredVel = ballTeleported ? Vector3(0.0f) : (ballDelta * (1.0f / netDt));
+  for (int g = 0; g < 2; ++g) {
+    Vector3 tmpPos = ballTeleported ? ballPos : remoteNetPrevBallPos;
+    Vector3 tmpVel = inferredVel;
+    bool dummyTouched = false;
+    StepGoalBoxNet(g, tmpPos, tmpVel, !ballTeleported, netDt, false, dummyTouched);
+  }
+  remoteNetPrevBallPos = ballPos;
+  remoteNetPrevTime_ms = snapshot.actualTime_ms;
+  remoteNetHasPrevBall = true;
   Player *closestPlayer = 0;
   float closestDistance = 0.0f;
   Player *closestByTeam[2] = {0, 0};
@@ -4061,6 +3993,189 @@ void Match::ProcessReplayMessages() {
   }
   replayState.Unlock();
 
+}
+
+void Match::BuildGoalNets() {
+  boxnet::Params params;
+  params.wDiv = 42;
+  params.hDiv = 14;
+  params.dDiv = 14;
+  for (int g = 0; g < 2; ++g) {
+    goalBoxNets[g].Build(goalHalfWidth * 2.0f, goalHeight, NET_DEPTH, params);
+    goalBoxNetSleeping[g] = true;
+  }
+  remoteNetHasPrevBall = false;
+  remoteNetPrevTime_ms = 0;
+}
+
+void Match::ResetGoalNets() {
+  for (int g = 0; g < 2; ++g) {
+    if (goalBoxNets[g].IsBuilt()) {
+      goalBoxNets[g].Reset();
+    }
+    goalBoxNetSleeping[g] = true;
+  }
+  remoteNetHasPrevBall = false;
+  remoteNetPrevTime_ms = 0;
+}
+
+void Match::ResetGoalNetBallTracking() {
+  for (int g = 0; g < 2; ++g) {
+    if (goalBoxNets[g].IsBuilt()) {
+      goalBoxNets[g].ResetBallSideTracking();
+    }
+  }
+}
+
+void Match::CollectGoalNetCapsules(int goal, std::vector<boxnet::Capsule> &outCapsules) const {
+  outCapsules.clear();
+  if (goal < 0 || goal > 1) return;
+
+  if (goal == 1 && !labNetCapsules.empty()) {
+    for (const boxnet::Capsule &c : labNetCapsules) {
+      if (std::max(c.a.coords[2], c.b.coords[2]) >= -0.85f &&
+          std::min(c.a.coords[2], c.b.coords[2]) <= NET_DEPTH + 1.5f) {
+        outCapsules.push_back(c);
+      }
+    }
+  }
+
+  const float goalX = (goal == 0) ? -pitchHalfW : pitchHalfW;
+  struct Candidate {
+    Player *player;
+    float distSq;
+  };
+  Candidate candidates[24];
+  int candCount = 0;
+
+  for (int t = 0; t < 2; ++t) {
+    if (!teams[t]) continue;
+    const std::vector<Player*> &allPlayers = teams[t]->GetAllPlayers();
+    for (Player *p : allPlayers) {
+      if (!p || !p->IsActive()) continue;
+      const Vector3 pos = p->GetPosition();
+      if (std::fabs(pos.coords[0] - goalX) > NET_DEPTH + 1.5f ||
+          std::fabs(pos.coords[1]) > goalHalfWidth + 1.5f) {
+        continue;
+      }
+      const Vector3 locPos = GoalRawToLocal(goal, pos);
+      if (locPos.coords[2] < -0.85f || locPos.coords[2] > NET_DEPTH + 1.5f) {
+        continue;
+      }
+      const float dx = pos.coords[0] - goalX;
+      const float dy = pos.coords[1];
+      if (candCount < 24) {
+        candidates[candCount++] = Candidate{p, dx * dx + dy * dy};
+      }
+    }
+  }
+
+  if (candCount == 0) return;
+
+  std::sort(candidates, candidates + candCount, [](const Candidate &a, const Candidate &b) {
+    return a.distSq < b.distSq;
+  });
+
+  const int maxPlayers = std::min(candCount, 3);
+  for (int i = 0; i < maxPlayers; ++i) {
+    Player *p = candidates[i].player;
+    const Vector3 pPos = p->GetPosition();
+    Vector3 bodyPos = pPos + Vector3(0.0f, 0.0f, 0.96f);
+    Vector3 neckPos = pPos + Vector3(0.0f, 0.0f, 1.62f);
+    Vector3 ankleMid = pPos + Vector3(0.0f, 0.0f, 0.10f);
+
+    const NodeMap &nmap = p->GetNodeMap();
+    auto itBody = nmap.find("body");
+    auto itNeck = nmap.find("neck");
+    auto itLA = nmap.find("left_ankle");
+    auto itRA = nmap.find("right_ankle");
+    if (itBody != nmap.end() && itNeck != nmap.end() &&
+        itLA != nmap.end() && itRA != nmap.end() &&
+        itBody->second && itNeck->second && itLA->second && itRA->second) {
+      const Vector3 bDerived = itBody->second->GetDerivedPosition();
+      if ((bDerived - pPos).Get2D().GetLength() < 2.5f) {
+        bodyPos = bDerived;
+        neckPos = itNeck->second->GetDerivedPosition();
+        ankleMid = (itLA->second->GetDerivedPosition() + itRA->second->GetDerivedPosition()) * 0.5f;
+      }
+    }
+
+    boxnet::Capsule torso;
+    torso.a = GoalRawToLocal(goal, bodyPos);
+    torso.b = GoalRawToLocal(goal, neckPos);
+    torso.radius = 0.24f;
+    outCapsules.push_back(torso);
+
+    boxnet::Capsule legs;
+    legs.a = GoalRawToLocal(goal, bodyPos);
+    legs.b = GoalRawToLocal(goal, ankleMid);
+    legs.radius = 0.20f;
+    outCapsules.push_back(legs);
+  }
+}
+
+bool Match::StepGoalBoxNet(int goal,
+                           Vector3 &ballRawPos,
+                           Vector3 &ballRawVel,
+                           bool ballActive,
+                           float dt,
+                           bool applyBallFeedback,
+                           bool &outTouchedNet) {
+  outTouchedNet = false;
+  if (goal < 0 || goal > 1 || !goalBoxNets[goal].IsBuilt()) return false;
+  const auto tStart = std::chrono::steady_clock::now();
+
+  const float goalX = (goal == 0) ? -pitchHalfW : pitchHalfW;
+  auto inActivityBox = [goalX](const Vector3 &p) -> bool {
+    return std::fabs(p.coords[0] - goalX) <= NET_DEPTH + 2.5f &&
+           std::fabs(p.coords[1]) <= goalHalfWidth + 2.5f &&
+           p.coords[2] <= goalHeight + 2.5f;
+  };
+  const Vector3 ballEndPos = ballRawPos + ballRawVel * dt;
+  const bool ballInBox = ballActive && (inActivityBox(ballRawPos) || inActivityBox(ballEndPos));
+
+  std::vector<boxnet::Capsule> capsules;
+  CollectGoalNetCapsules(goal, capsules);
+  const bool hasPlayerCapsule = !capsules.empty();
+
+  if (!ballInBox && !hasPlayerCapsule) {
+    if (goalBoxNetSleeping[goal]) {
+      const auto tEnd = std::chrono::steady_clock::now();
+      goalBoxNetLastStepUsec[goal] = std::chrono::duration<double, std::micro>(tEnd - tStart).count();
+      return false;
+    }
+    if (goalBoxNets[goal].MaxParticleSpeed() <= 0.015f &&
+        goalBoxNets[goal].MaxDisplacementFromEquilibrium() <= 0.004f) {
+      goalBoxNetSleeping[goal] = true;
+      const auto tEnd = std::chrono::steady_clock::now();
+      goalBoxNetLastStepUsec[goal] = std::chrono::duration<double, std::micro>(tEnd - tStart).count();
+      return false;
+    }
+  }
+
+  goalBoxNetSleeping[goal] = false;
+  const Vector3 localPos = GoalRawToLocal(goal, ballRawPos);
+  const Vector3 localVel = GoalRawDirToLocal(goal, ballRawVel);
+  const boxnet::StepResult res =
+      goalBoxNets[goal].StepCoupled(localPos, localVel, ballInBox, dt, capsules);
+
+  if (ballInBox) {
+    outTouchedNet = res.touchedNet;
+    if (applyBallFeedback) {
+      ballRawPos = GoalLocalToRaw(goal, res.ballPos);
+      ballRawVel = GoalLocalDirToRaw(goal, res.ballVel);
+    }
+  }
+
+  if (!ballInBox && !hasPlayerCapsule &&
+      goalBoxNets[goal].MaxParticleSpeed() <= 0.015f &&
+      goalBoxNets[goal].MaxDisplacementFromEquilibrium() <= 0.004f) {
+    goalBoxNetSleeping[goal] = true;
+  }
+
+  const auto tEnd = std::chrono::steady_clock::now();
+  goalBoxNetLastStepUsec[goal] = std::chrono::duration<double, std::micro>(tEnd - tStart).count();
+  return ballInBox && applyBallFeedback;
 }
 
 void Match::PrepareGoalNetting() {
