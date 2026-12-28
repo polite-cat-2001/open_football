@@ -21,6 +21,7 @@
 
 #include "AIsupport/AIfunctions.hpp"
 #include "setpiece/setpiecelogic.hpp"
+#include "setpiece/setpiecepresentation.hpp"
 
 #include "team.hpp"
 #include "match.hpp"
@@ -1038,6 +1039,37 @@ void TeamAIController::UpdateFreeKickWallJump() {
   if (!freeKickWallActive) return;
   if (freeKickWallPlayers.empty()) { freeKickWallActive = false; return; }
 
+  // Lab Arena-only wall jump timing: 000_jump_wall.anim crouches for ~250ms and reaches peak height
+  // at ~500ms. Estimate flight time to the wall and trigger when (timeToKick + estFlightToWall)
+  // reaches ~500ms so the wall ALWAYS peaks right as the ball passes (whether a 20 m/s soft roll,
+  // a 37 m/s thunderbolt under the wall, or a lofted free kick aimed over/into the wall).
+  if (match->IsSoloArenaMode() && match->GetSetPiecePresentation()) {
+    const float wallPeak_s = 0.50f;
+    Player *fkTaker = match->GetSetPiecePresentation()->GetTaker();
+    if (fkTaker && fkTaker->GetCurrentFunctionType() == e_FunctionType_Shot && fkTaker->TouchPending()) {
+      int framesToTouch = fkTaker->GetTouchFrame() - fkTaker->GetCurrentFrame();
+      if (framesToTouch >= 0) {
+        float timeToKick_s = framesToTouch * 0.01f;
+        float estFlight_s = 0.36f;
+        if (fkTaker->HasSetPieceLaunch()) {
+          Vector3 launch = fkTaker->GetSetPieceLaunch();
+          float horizSpeed = std::max(launch.Get2D().GetLength(), 8.0f);
+          float distToWall = (freeKickWallCenter - match->GetBall()->Predict(0).Get2D()).GetLength();
+          bool lowTurf = (std::fabs(launch.coords[2]) < 0.05f);
+          // Turf drag + linear friction slows ground drives (~1.34x), air drag slows lofted kicks (~1.12x)
+          estFlight_s = (distToWall / horizSpeed) * (lowTurf ? 1.34f : 1.12f);
+        }
+        if (timeToKick_s + estFlight_s <= wallPeak_s) {
+          freeKickWallActive = false;
+          for (unsigned int i = 0; i < freeKickWallPlayers.size(); i++) {
+            freeKickWallPlayers.at(i)->TriggerFreeKickWallJump();
+          }
+          return;
+        }
+      }
+    }
+  }
+
   Vector3 ballMovement = match->GetBall()->GetMovement().Get2D();
   float speed = ballMovement.GetLength();
   if (speed < freeKickWallJumpMinSpeed) return; // not kicked yet (or the ball has stopped)
@@ -1048,7 +1080,8 @@ void TeamAIController::UpdateFreeKickWallJump() {
   if (along <= 0.0f) return; // ball not closing on the wall yet (curl may still turn it in)
 
   float timeToWall = along / speed;
-  if (timeToWall > freeKickWallJumpTime * 0.5f) return;
+  float triggerWindow = match->IsSoloArenaMode() ? 0.40f : (freeKickWallJumpTime * 0.5f);
+  if (timeToWall > triggerWindow) return;
 
   freeKickWallActive = false;
   for (unsigned int i = 0; i < freeKickWallPlayers.size(); i++) {

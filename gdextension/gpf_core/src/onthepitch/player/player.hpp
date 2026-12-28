@@ -41,6 +41,8 @@ class Player : public PlayerBase {
     Vector3 GetTouchPos() { return CastHumanoid()->GetTouchPos(); }
     int GetTouchFrame() { return CastHumanoid()->GetTouchFrame(); }
     int GetCurrentFrame() { return CastHumanoid()->GetCurrentFrame(); }
+    bool HasSetPieceLaunch() { return CastHumanoid()->HasSetPieceLaunch(); }
+    Vector3 GetSetPieceLaunch() { return CastHumanoid()->GetSetPieceLaunch(); }
 
     void SelectRetainAnim() { CastHumanoid()->SelectRetainAnim(); }
 

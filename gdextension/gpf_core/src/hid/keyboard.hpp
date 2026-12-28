@@ -45,6 +45,13 @@ class HIDKeyboard : public IHIDevice {
       directionOverride = dir;
     }
 
+    bool GetRawDirectionOverride(Vector3 &out) {
+      std::unique_lock<std::mutex> blah(mutex);
+      if (!directionOverrideEnabled) return false;
+      out = directionOverride;
+      return true;
+    }
+
   protected:
     bool functionButtonState[e_ButtonFunction_Size];
     bool previousFunctionButtonState[e_ButtonFunction_Size];

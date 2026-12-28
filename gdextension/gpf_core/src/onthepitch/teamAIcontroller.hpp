@@ -82,14 +82,14 @@ class TeamAIController {
 
     void Reset();
 
+    // Free-kick wall jump trigger (spec §10, #34): once the ball flies at the wall and is about to
+    // arrive, issue a single forced Special command to every wall player. Height-independent.
+    void UpdateFreeKickWallJump();
+
   protected:
 
     // Walks `taker` to its start position for the current set-piece type (throw-in retains).
     void PositionSetPieceTaker();
-
-    // Free-kick wall jump trigger (spec §10, #34): once the ball flies at the wall and is about to
-    // arrive, issue a single forced Special command to every wall player. Height-independent.
-    void UpdateFreeKickWallJump();
 
     Match *match;
     Team *team;

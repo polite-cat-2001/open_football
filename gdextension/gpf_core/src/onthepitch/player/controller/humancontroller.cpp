@@ -11,6 +11,7 @@
 #include "../../keeper/keeperlogic.hpp"
 #include "../../setpiece/setpiecelogic.hpp"
 #include "../../setpiece/setpiecepresentation.hpp"
+#include "../../../hid/keyboard.hpp"
 
 #include "../../../main.hpp"
 
@@ -845,6 +846,21 @@ void HumanController::_UpdateSetPieceAim() {
   // Raw stick axis (GetDirection is normalized and already deadzoned): the aim turns on its own
   // 0.15 deadzone (spec §6), so small stick drift below it neither turns nor is fed as input.
   float rawX = hid->GetButtonValue(e_ButtonFunction_Right) - hid->GetButtonValue(e_ButtonFunction_Left);
+  if (match->IsSoloArenaMode()) {
+    float rawY = hid->GetButtonValue(e_ButtonFunction_Up) - hid->GetButtonValue(e_ButtonFunction_Down);
+    if (hid->GetDeviceType() == e_HIDeviceType_Keyboard) {
+      Vector3 ov;
+      if (static_cast<HIDKeyboard *>(hid)->GetRawDirectionOverride(ov) &&
+          ov.Get2D().GetLength() >= _default_SetPiece_AimDeadzone) {
+        rawX = clamp(ov.coords[0], -1.0f, 1.0f);
+        rawY = clamp(ov.coords[1], -1.0f, 1.0f);
+      }
+    }
+    bool actionActive = (actionMode == 2);
+    bool buttonHeld = actionActive && hid->GetButton(actionButton);
+    match->GetSetPiecePresentation()->UpdateArenaSetPieceInput(rawX, rawY, buttonHeld, actionActive, match->GetActualTime_ms());
+    return;
+  }
   bool hasInput = fabs(rawX) >= _default_SetPiece_AimDeadzone;
   bool charging = (actionMode == 2);
   match->GetSetPiecePresentation()->UpdateSetPieceAim(rawX, hasInput, charging, match->GetActualTime_ms());

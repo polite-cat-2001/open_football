@@ -91,6 +91,13 @@ class SetPiecePresentation {
     // channel). Stick-X turns the heading before the kick is charged; while charging it feeds the
     // curl accumulator instead, from the press until the ball is struck.
     void UpdateSetPieceAim(float stickX, bool hasInput, bool charging, unsigned long now);
+    // Lab Arena-only free-kick aim/curl/under-wall input: keeps aim locked once shot is pressed,
+    // latches under-wall low shot while button is held with stick down, and keeps updating curl
+    // throughout both charge AND run-up right up to the boot-to-ball touchFrame.
+    void UpdateArenaSetPieceInput(float stickX, float stickY, bool buttonHeld, bool actionActive, unsigned long now);
+    float GetSetPieceCurl() const { return setPieceCurl; }
+    bool IsSetPieceLowShot() const { return setPieceLowShot; }
+    bool IsSetPieceKickCommitted() const { return setPieceKickCommitted; }
     // Plans the kick from the current aim/curl. Returns false if this set piece has no aim model.
     bool PlanSetPieceKick(e_FunctionType functionType, float charge, float stickY, setpiecelogic::SetPieceKickPlan &plan) const;
 
@@ -152,6 +159,9 @@ class SetPiecePresentation {
     setpiecelogic::SetPieceAim setPieceAim;
     bool setPieceAimInitialized;
     float setPieceCurl;
+    bool setPieceLowShot;
+    bool setPieceKickCommitted;
+    bool setPieceWasButtonHeld;
     unsigned long lastSetPieceAimTime_ms;
     void ResetSetPieceAim();
 

@@ -31,6 +31,8 @@ class Humanoid : public HumanoidBase {
     Vector3 GetTouchPos() { return currentAnim->touchPos; }
     int GetTouchFrame() { return currentAnim->touchFrame; }
     int GetCurrentFrame() { return currentAnim->frameNum; }
+    bool HasSetPieceLaunch() const { return currentAnim && currentAnim->originatingCommand.touchInfo.useSetPieceLaunch; }
+    Vector3 GetSetPieceLaunch() const { return currentAnim ? currentAnim->originatingCommand.touchInfo.setPieceLaunch : Vector3(0); }
 
     void SelectRetainAnim();
 

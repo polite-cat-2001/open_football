@@ -147,6 +147,10 @@ var _arena_fk_spot_idx: int = 0
 var _arena_fk_last_match_pos: Vector3 = Vector3(35.0, 0.0, 0.0)
 var _arena_corner_spot_idx: int = 0
 var _arena_sp_cam_hold: float = 0.0
+var _arena_sp_curl: float = 0.0
+var _arena_sp_low_shot: bool = false
+var _arena_sp_committed: bool = false
+var _arena_was_in_sp_aim: bool = false
 var _arena_wall_ids: PackedInt32Array = PackedInt32Array()
 var _arena_wall_poses: Array[Dictionary] = []
 var _prev_arena_wall_poses: Array[Dictionary] = []
@@ -1782,27 +1786,34 @@ func _sync_arena_all_inputs() -> void:
 	var dir_match := Vector2.ZERO
 	if in_sp_aim:
 		dir_match = screen_v
+		_arena_was_in_sp_aim = true
 		if sp_pres_type in [3, 4]:
 			# HumanController::_UpdateSetPieceAim reads raw directional buttons (0=Up, 1=Right, 2=Down, 3=Left)
+			# plus analog screen_v via set_keyboard_direction_override in soloArenaMode.
 			_arena_runtime.set_button(1, screen_v.x > 0.16)
 			_arena_runtime.set_button(3, screen_v.x < -0.16)
 			_arena_runtime.set_button(0, screen_v.y > 0.16)
 			_arena_runtime.set_button(2, screen_v.y < -0.16)
-	elif screen_v.length_squared() > 0.01:
-		if _camera != null:
-			var cam_b := _camera.global_transform.basis
-			var fwd_w := Vector3(-cam_b.z.x, 0.0, -cam_b.z.z)
-			fwd_w = fwd_w.normalized() if fwd_w.length_squared() > 1e-4 else Vector3(0.0, 0.0, 1.0)
-			var right_w := Vector3(cam_b.x.x, 0.0, cam_b.x.z)
-			right_w = right_w.normalized() if right_w.length_squared() > 1e-4 else Vector3(-1.0, 0.0, 0.0)
-			var inv_b := RAW_TO_WORLD.inverse()
-			var fwd_m := _lab_vec_to_match(inv_b * fwd_w)
-			var right_m := _lab_vec_to_match(inv_b * right_w)
-			var dm := Vector2(fwd_m.x * screen_v.y + right_m.x * screen_v.x, fwd_m.y * screen_v.y + right_m.y * screen_v.x)
-			if dm.length_squared() > 1e-4:
-				dir_match = dm.normalized()
-		else:
-			dir_match = Vector2(screen_v.y, -screen_v.x).normalized()
+	else:
+		if _arena_was_in_sp_aim:
+			_arena_was_in_sp_aim = false
+			for dir_fn in 4:
+				_arena_runtime.set_button(dir_fn, false)
+		if screen_v.length_squared() > 0.01:
+			if _camera != null:
+				var cam_b := _camera.global_transform.basis
+				var fwd_w := Vector3(-cam_b.z.x, 0.0, -cam_b.z.z)
+				fwd_w = fwd_w.normalized() if fwd_w.length_squared() > 1e-4 else Vector3(0.0, 0.0, 1.0)
+				var right_w := Vector3(cam_b.x.x, 0.0, cam_b.x.z)
+				right_w = right_w.normalized() if right_w.length_squared() > 1e-4 else Vector3(-1.0, 0.0, 0.0)
+				var inv_b := RAW_TO_WORLD.inverse()
+				var fwd_m := _lab_vec_to_match(inv_b * fwd_w)
+				var right_m := _lab_vec_to_match(inv_b * right_w)
+				var dm := Vector2(fwd_m.x * screen_v.y + right_m.x * screen_v.x, fwd_m.y * screen_v.y + right_m.y * screen_v.x)
+				if dm.length_squared() > 1e-4:
+					dir_match = dm.normalized()
+			else:
+				dir_match = Vector2(screen_v.y, -screen_v.x).normalized()
 	_arena_last_dir_match = dir_match
 
 	if _arena_runtime.has_method("set_keyboard_direction_override"):
@@ -2095,7 +2106,7 @@ func start_arena_free_kick(spot_idx: int = -1, custom_match_pos: Variant = null)
 	var dist_g := Vector2(MATCH_GOAL_X - m_pos.x, m_pos.y).length()
 	var wall_cnt := (_arena_runtime.get_dribble_debug_info().get("wall_player_ids", PackedInt32Array()) as PackedInt32Array).size()
 	_sync_arena_after_set_piece_start(
-		"ШТРАФНОЙ [%s] (%.1fм, стенка: %d, L — нога): ←→ прицел | D удар / A навес + ←→ подкрутка | R = Арена" % [foot_lbl, dist_g, wall_cnt],
+		"ШТРАФНОЙ [%s] (%.1fм, стенка: %d, L — нога): ←→ прицел | D удар + ←→ после удара закрутка | ↓+D низом под стенкой | R = Арена" % [foot_lbl, dist_g, wall_cnt],
 		false
 	)
 
@@ -2235,6 +2246,9 @@ func _step_arena_cpp_tick(dt: float) -> void:
 		_arena_opp_pose = _arena_runtime.get_player_pose(_arena_striker_id)
 	_sync_arena_wall_poses(info, false)
 	_arena_charge_ratio = maxf(float(snap.get("charge_ratio", 0.0)), float(snap.get("set_piece_charge", 0.0)))
+	_arena_sp_curl = float(info.get("set_piece_curl", 0.0))
+	_arena_sp_low_shot = bool(info.get("set_piece_low_shot", false))
+	_arena_sp_committed = bool(info.get("set_piece_committed", false))
 	var sp_pres_now := int(snap.get("presentation_type", 0))
 	if _arena_set_piece_kind != 0 and sp_pres_now == 0 and _arena_sp_cam_hold > 0.0:
 		_arena_sp_cam_hold = maxf(0.0, _arena_sp_cam_hold - dt)
@@ -2886,12 +2900,24 @@ func _update_ui() -> void:
 			var pad_cnt := Input.get_connected_joypads().size()
 			var pad_txt := ("Геймпад: подключён" if pad_cnt > 0 else "Геймпад: не найден")
 			var in_txt := ("Ввод: (%+.1f, %+.1f)" % [_arena_last_screen_v.x, _arena_last_screen_v.y]) if _arena_last_screen_v.length_squared() > 0.01 else "Ввод: 0"
-			_lbl_arena_info.text = "C++ игрок | До ворот: %.1fм | До ГК: %.1fм%s\nВратарь: %s | %s | %s" % [d_goal_a, d_gk_a, chg_txt, rush_txt, pad_txt, in_txt]
-			_lbl_arena_info.add_theme_color_override("font_color", Color(1.0, 0.45, 0.35) if motor.is_rushing_1v1 else Color(0.55, 0.98, 0.65))
+			var fk_pres := int(_arena_last_snap.get("presentation_type", 0))
+			if _arena_set_piece_kind == 3 and fk_pres == 3:
+				var mode_lbl := "⬇ НИЗОМ ПОД СТЕНКОЙ" if _arena_sp_low_shot else "ВЕРХОМ / ОБВОД"
+				var curl_pct := int(roundf(absf(_arena_sp_curl) * 100.0))
+				var curl_lbl := ("Закрутка: %s %d%%" % ["↶ влево" if _arena_sp_curl < 0.0 else "↷ вправо", curl_pct]) if curl_pct >= 2 else "Закрутка: 0% (после удара ←→)"
+				_lbl_arena_info.text = "ШТРАФНОЙ | %s | %s%s\nДо ворот: %.1fм | %s | %s" % [mode_lbl, curl_lbl, chg_txt, d_goal_a, pad_txt, in_txt]
+				_lbl_arena_info.add_theme_color_override("font_color", Color(0.42, 0.92, 1.0) if _arena_sp_low_shot else Color(0.98, 0.88, 0.45))
+			else:
+				_lbl_arena_info.text = "C++ игрок | До ворот: %.1fм | До ГК: %.1fм%s\nВратарь: %s | %s | %s" % [d_goal_a, d_gk_a, chg_txt, rush_txt, pad_txt, in_txt]
+				_lbl_arena_info.add_theme_color_override("font_color", Color(1.0, 0.45, 0.35) if motor.is_rushing_1v1 else Color(0.55, 0.98, 0.65))
 
 	# Live C++ shot power charge bar anchored under the footballer's feet (just like main match!)
+	# During a free-kick run-up (after releasing Shot), also shows live curl percentage so the player
+	# gets immediate feedback while sweeping the stick left/right before contact!
 	if _charge_bar_bg != null and _camera != null:
-		var show_bar := (mode_tab == 3 and _arena_charge_ratio > 0.01)
+		var fk_live := (mode_tab == 3 and _arena_set_piece_kind == 3 and int(_arena_last_snap.get("presentation_type", 0)) == 3)
+		var show_curl_bar := fk_live and _arena_sp_committed and absf(_arena_sp_curl) > 0.02
+		var show_bar := (mode_tab == 3 and _arena_charge_ratio > 0.01) or show_curl_bar
 		_charge_bar_bg.visible = show_bar
 		if show_bar:
 			var bar_anchor := arena_def_pos if arena_defender_mode else arena_att_pos
@@ -2899,10 +2925,18 @@ func _update_ui() -> void:
 			if not _camera.is_position_behind(feet_w):
 				var sp := _camera.unproject_position(feet_w)
 				_charge_bar_bg.position = Vector2(sp.x - 46.0, sp.y + 14.0)
-				var r_cl := clampf(_arena_charge_ratio, 0.0, 1.0)
-				_charge_bar_fill.size.x = 88.0 * r_cl
-				_charge_bar_fill.color = Color(0.22, 0.92, 0.36).lerp(Color(0.98, 0.78, 0.14), clampf(r_cl * 1.6, 0.0, 1.0)) if r_cl < 0.65 else Color(0.98, 0.78, 0.14).lerp(Color(0.98, 0.22, 0.18), (r_cl - 0.65) / 0.35)
-				_charge_bar_lbl.text = "%.0f%%" % (r_cl * 100.0)
+				if show_curl_bar and _arena_charge_ratio <= 0.01:
+					var c_cl := clampf(absf(_arena_sp_curl), 0.0, 1.0)
+					_charge_bar_fill.size.x = 88.0 * c_cl
+					_charge_bar_fill.color = Color(0.28, 0.78, 1.0) if _arena_sp_curl < 0.0 else Color(0.98, 0.56, 0.22)
+					_charge_bar_lbl.text = "%s %.0f%%" % ["↶" if _arena_sp_curl < 0.0 else "↷", c_cl * 100.0]
+				else:
+					var r_cl := clampf(_arena_charge_ratio, 0.0, 1.0)
+					_charge_bar_fill.size.x = 88.0 * r_cl
+					_charge_bar_fill.color = Color(0.22, 0.92, 0.36).lerp(Color(0.98, 0.78, 0.14), clampf(r_cl * 1.6, 0.0, 1.0)) if r_cl < 0.65 else Color(0.98, 0.78, 0.14).lerp(Color(0.98, 0.22, 0.18), (r_cl - 0.65) / 0.35)
+					var prefix := "↓ " if (fk_live and _arena_sp_low_shot) else ""
+					var suffix := (" %s%.0f%%" % ["↶" if _arena_sp_curl < 0.0 else "↷", absf(_arena_sp_curl) * 100.0]) if (fk_live and absf(_arena_sp_curl) > 0.04) else ""
+					_charge_bar_lbl.text = "%s%.0f%%%s" % [prefix, r_cl * 100.0, suffix]
 			else:
 				_charge_bar_bg.visible = false
 	if _lbl_telemetry != null:

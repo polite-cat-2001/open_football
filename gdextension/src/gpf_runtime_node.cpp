@@ -2990,6 +2990,15 @@ Dictionary GpfRuntimeNode::get_dribble_debug_info() const {
     out["wall_player_ids"] = wall_ids;
     out["wall_center"] = to_godot(wall_center);
     out["wall_active"] = wall_active;
+    if (match->GetSetPiecePresentation()) {
+        out["set_piece_curl"] = (double)match->GetSetPiecePresentation()->GetSetPieceCurl();
+        out["set_piece_low_shot"] = match->GetSetPiecePresentation()->IsSetPieceLowShot();
+        out["set_piece_committed"] = match->GetSetPiecePresentation()->IsSetPieceKickCommitted();
+    } else {
+        out["set_piece_curl"] = 0.0;
+        out["set_piece_low_shot"] = false;
+        out["set_piece_committed"] = false;
+    }
     out["last_body_collision_ms"] = (int)match->GetLastBodyBallCollisionTime_ms();
     out["tick"] = get_tick();
     out["sim_time_scale"] = sim_time_scale;

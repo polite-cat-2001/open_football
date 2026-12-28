@@ -754,8 +754,10 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
     worstCaseFactor *= (0.28f + 0.55f * arenaSpinTurn);
   }
   // a penalty goes exactly to the sampled reticle point (the spread is applied there), so the
-  // skill-based worst-case deviation is skipped
-  if (useAimTarget) worstCaseFactor = 0.0f;
+  // skill-based worst-case deviation is skipped. Arena free kicks also launch cleanly on target.
+  const bool arenaFreeKick = match && match->IsSoloArenaMode() && useSetPieceLaunch;
+  const bool arenaFreeKickLow = arenaFreeKick && (fabs(desiredShot.coords[2]) < 0.05f);
+  if (useAimTarget || arenaFreeKick) worstCaseFactor = 0.0f;
 
   Vector3 shot = desiredShot * (1.0f - worstCaseFactor) +
                  worstCaseShot * worstCaseFactor;
@@ -767,11 +769,17 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
   float plannedCurveFactor = 0.7f;
   float plannedCurl = currentAnim->originatingCommand.touchInfo.curl;
 
-  if (flatTurfCurl || flatTurfNormal) {
+  if (flatTurfCurl || flatTurfNormal || arenaFreeKickLow) {
     // Keep xRot/yRot = 0 at launch so Euler->Quaternion conversion never corrupts omega;
     // ball.cpp spins up clean natural grass roll on tick 1.
     xRot = 0.0f;
     yRot = 0.0f;
+  } else if (arenaFreeKick) {
+    // Driven / curled free kick over the wall: authentic topspin dip (28..40 rad/s) so the steeper
+    // over-wall launch clears the jumping wall cleanly and dips sharply back down under the bar.
+    float fkTopspin = 28.0f + 12.0f * fabs(plannedCurl);
+    xRot = -desiredDir2DNorm.coords[1] * fkTopspin;
+    yRot =  desiredDir2DNorm.coords[0] * fkTopspin;
   } else if (flatTurfShot) {
     // Clean rolling forward spin along the turf
     Vector3 dir2 = shot.Get2D().GetNormalized(desiredDir2DNorm);
@@ -821,27 +829,35 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
   // shot variants: curl bends the ball with planned lateral spin, chip launches at a fixed
   // steep angle with charge scaling the whole kick
   if (plannedCurl != 0.0f) {
-    // Physics-matched aim-out: match real airborne vs turf Magnus bend (flatTurfCurl rolls on grass
-    // with turfZSpinDecay=1.2 and 0.85x lift; lofted curlers fly airborne with airSpinDecay=0.22).
-    float curlSpin = GetConfiguration()->GetReal("gameplay_shot_curlspin", _default_Shot_Curl_ZRot);
-    float curlAimSetting = GetConfiguration()->GetReal("gameplay_shot_curlaimout", _default_Shot_Curl_AimOut);
-    float aimScale = clamp(curlAimSetting / std::max(_default_Shot_Curl_AimOut, 0.01f), 0.0f, 2.5f);
-    bool onTurf = flatTurfShot || flatTurfCurl;
-    float spinDecay = onTurf ? 1.2f : 0.22f;
-    float liftScale = onTurf ? 0.85f : 1.0f;
-    float actualV2D = std::max(shot.Get2D().GetLength(), 6.0f);
-    float effDrag = onTurf ? (dragK + 0.024f) : dragK;
-    float actualT = (std::exp(std::min(effDrag * horizDist, 1.5f)) - 1.0f) / std::max(effDrag * actualV2D, 0.001f);
-    float vAvg = horizDist / std::max(actualT, 0.1f);
-    float wAvg = curlSpin * 0.94f * fabs(plannedCurl) * std::exp(-0.5f * spinDecay * actualT);
-    float sr = (wAvg * 0.11f) / std::max(vAvg, 1.0f);
-    float cl = 0.30f * (sr / (sr + 0.25f));
-    float aM = 0.0542f * cl * vAvg * vAvg * liftScale;
-    float bendEst = 0.5f * aM * actualT * actualT;
-    float aimOut = clamp(std::atan2(bendEst, std::max(horizDist, 1.0f)) * 1.05f * aimScale, 0.0f, 0.32f);
+    if (arenaFreeKick) {
+      // Lab Arena free kick: launch along the player's exact aimed heading (NO aim-out kick
+      // rotation in the opposite direction!), then let pure Magnus bend the ball away from the
+      // aim line in the direction the stick was held during charge & run-up.
+      float fkCurlSpin = arenaFreeKickLow ? 72.0f : 96.0f;
+      zRot = -plannedCurl * fkCurlSpin;
+    } else {
+      // Physics-matched aim-out: match real airborne vs turf Magnus bend (flatTurfCurl rolls on grass
+      // with turfZSpinDecay=1.2 and 0.85x lift; lofted curlers fly airborne with airSpinDecay=0.22).
+      float curlSpin = GetConfiguration()->GetReal("gameplay_shot_curlspin", _default_Shot_Curl_ZRot);
+      float curlAimSetting = GetConfiguration()->GetReal("gameplay_shot_curlaimout", _default_Shot_Curl_AimOut);
+      float aimScale = clamp(curlAimSetting / std::max(_default_Shot_Curl_AimOut, 0.01f), 0.0f, 2.5f);
+      bool onTurf = flatTurfShot || flatTurfCurl;
+      float spinDecay = onTurf ? 1.2f : 0.22f;
+      float liftScale = onTurf ? 0.85f : 1.0f;
+      float actualV2D = std::max(shot.Get2D().GetLength(), 6.0f);
+      float effDrag = onTurf ? (dragK + 0.024f) : dragK;
+      float actualT = (std::exp(std::min(effDrag * horizDist, 1.5f)) - 1.0f) / std::max(effDrag * actualV2D, 0.001f);
+      float vAvg = horizDist / std::max(actualT, 0.1f);
+      float wAvg = curlSpin * 0.94f * fabs(plannedCurl) * std::exp(-0.5f * spinDecay * actualT);
+      float sr = (wAvg * 0.11f) / std::max(vAvg, 1.0f);
+      float cl = 0.30f * (sr / (sr + 0.25f));
+      float aM = 0.0542f * cl * vAvg * vAvg * liftScale;
+      float bendEst = 0.5f * aM * actualT * actualT;
+      float aimOut = clamp(std::atan2(bendEst, std::max(horizDist, 1.0f)) * 1.05f * aimScale, 0.0f, 0.32f);
 
-    shot.Rotate2D(signSide(plannedCurl) * aimOut);
-    zRot = -plannedCurl * curlSpin;
+      shot.Rotate2D(signSide(plannedCurl) * aimOut);
+      zRot = -plannedCurl * curlSpin;
+    }
   } else if (shotType == e_ShotType_Chip) {
     if (arenaChipShot || arenaPenaltyChip) {
       // Arena-only distance-aware chip/lob solver using exact ball.cpp 2D drag + backspin Magnus
