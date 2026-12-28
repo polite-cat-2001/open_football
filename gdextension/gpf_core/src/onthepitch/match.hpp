@@ -17,6 +17,7 @@
 #include "AIsupport/mentalimage.hpp"
 #include "keeper/keeperlogic.hpp"
 #include "net/netsim.hpp"
+#include "net/box_net_sim.hpp"
 
 #include "../session/gpf_session_state.hpp"
 
@@ -238,6 +239,24 @@ class Match {
     bool IsSoloArenaHoldTaker() const { return soloArenaMode && soloArenaHoldTaker; }
     void SetSoloArenaHoldTaker(bool hold) { soloArenaHoldTaker = hold; }
     Player *GetSoloArenaForcedTaker() const { return soloArenaForcedTaker; }
+
+    // Lab-only two-way coupled European-box net (always disabled in standard matches for parity).
+    void SetLabNetEnabled(bool enabled) {
+      labNetEnabled = enabled;
+      if (enabled && !labBoxNet.IsBuilt()) {
+        labBoxNet.Build(goalHalfWidth * 2.0f, goalHeight, NET_DEPTH);
+      }
+    }
+    bool IsLabNetEnabled() const { return labNetEnabled; }
+    void ResetLabNet() {
+      if (labBoxNet.IsBuilt()) {
+        labBoxNet.Reset();
+      }
+    }
+    boxnet::BoxNetSim &GetLabBoxNet() { return labBoxNet; }
+    const boxnet::BoxNetSim &GetLabBoxNet() const { return labBoxNet; }
+    void SetLabNetCapsules(const std::vector<boxnet::Capsule> &caps) { labNetCapsules = caps; }
+    const std::vector<boxnet::Capsule> &GetLabNetCapsules() const { return labNetCapsules; }
     bool LoadArenaExtraAnim(const std::string &filepath);
     void DebugStartArenaSetPiece(int playerId, e_SetPiece setPiece, const Vector3 &ballPos);
     void DebugSetPlayerLeftFooted(int playerId, bool leftFooted);
@@ -824,6 +843,10 @@ class Match {
     bool soloArenaHoldTaker = false;
     int soloArenaOpponentId = -1;
     Player *soloArenaForcedTaker = nullptr;
+
+    boxnet::BoxNetSim labBoxNet;
+    bool labNetEnabled = false;
+    std::vector<boxnet::Capsule> labNetCapsules;
 
     // ── Penalty shootout state ───────────────────────────────────────────────────────────────────
     void BuildShootoutOrder(int teamID);

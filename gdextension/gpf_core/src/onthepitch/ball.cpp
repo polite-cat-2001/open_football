@@ -109,6 +109,9 @@ void Ball::SetPosition(const Vector3 &target) {
   ballPosHistory.clear();
   previousMomentum = momentum;
   previousPosition = positionBuffer;
+  if (match && match->IsLabNetEnabled()) {
+    match->GetLabBoxNet().ResetBallSideTracking();
+  }
 }
 
 void Ball::SetMomentum(const Vector3 &target) {
@@ -134,7 +137,7 @@ void Ball::SetRotation(const Vector3 &rot, float bias) { // radians per second f
   SetRotation(rot.coords[0], rot.coords[1], rot.coords[2], bias);
 }
 
-BallSpatialInfo Ball::CalculatePrediction() {
+BallSpatialInfo Ball::CalculatePrediction(bool stepCoupledNet) {
 
   Vector3 newMomentum;
   Quaternion newRotation_ms;
@@ -403,7 +406,26 @@ BallSpatialInfo Ball::CalculatePrediction() {
     // the goal and from outside, so the ball never tunnels through or renders past the net
     // (spec §13 findings, #38). Runs on the first prediction step only.
 
-    if (predictTime_ms <= 10 && netting_enabled && !woodworkHit) {
+    bool handledByLabNet = false;
+    if (predictTime_ms <= 10 && netting_enabled && match && match->IsLabNetEnabled()) {
+      if (stepCoupledNet) {
+        // Goal 1 (+X goal used by keeper_v2_lab): local (x, y, z) = (match.y, match.z, match.x - pitchHalfW)
+        const Vector3 localPos(nextPos.coords[1], nextPos.coords[2], nextPos.coords[0] - pitchHalfW);
+        const Vector3 localVel(momentumPredict.coords[1], momentumPredict.coords[2], momentumPredict.coords[0]);
+        const boxnet::StepResult res = match->GetLabBoxNet().StepCoupled(
+            localPos, localVel, !woodworkHit, timeStep, match->GetLabNetCapsules());
+        if (!woodworkHit) {
+          nextPos.Set(pitchHalfW + res.ballPos.coords[2], res.ballPos.coords[0], res.ballPos.coords[1]);
+          momentumPredict.Set(res.ballVel.coords[2], res.ballVel.coords[0], res.ballVel.coords[1]);
+          handledByLabNet = true;
+          if (res.touchedNet) {
+            ballTouchesNet = true;
+            // Gentle twine-leather spin damping on contact.
+            omega *= 0.90f;
+          }
+        }
+      }
+    } else if (predictTime_ms <= 10 && netting_enabled && !woodworkHit) {
 
       const float r = ballRadius;
       const signed int side = signSide(nextPos.coords[0]);
@@ -473,7 +495,7 @@ BallSpatialInfo Ball::CalculatePrediction() {
 
     // predict next ms
 
-    if (!woodworkHit) {
+    if (!woodworkHit && !handledByLabNet) {
       nextPos += momentumPredict * timeStep;
     }
 
@@ -542,7 +564,7 @@ void Ball::Process() {
     SetRotation(0, 0, 0);
   }
 
-  BallSpatialInfo spatialInfo = CalculatePrediction();
+  BallSpatialInfo spatialInfo = CalculatePrediction(true);
   momentum = spatialInfo.momentum;
   rotation_ms = spatialInfo.rotation_ms;
 
@@ -586,6 +608,9 @@ void Ball::ResetSituation(const Vector3 &focusPos) {
   positionBuffer = Vector3(focusPos + Vector3(0, 0, 0.11));
   orientationBuffer = QUATERNION_IDENTITY;
   ballTouchesNet = false;
+  if (match && match->IsLabNetEnabled()) {
+    match->GetLabBoxNet().ResetBallSideTracking();
+  }
 }
 
 void Ball::ProcessState(EnvState *state) {

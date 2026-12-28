@@ -228,6 +228,15 @@ public:
     PackedVector3Array get_goal_net_positions(int goal) const;
     PackedInt32Array get_goal_net_edges() const;
     Dictionary get_goal_net_layout() const;
+    void set_lab_net_enabled(bool enabled);
+    void reset_lab_net();
+    Dictionary get_lab_net_layout() const;
+    Dictionary get_lab_net_mesh() const;
+    void set_lab_net_capsules(const Array &capsules);
+    Dictionary step_lab_net_external(const Vector3 &ball_pos_local,
+                                     const Vector3 &ball_vel_local,
+                                     bool ball_active,
+                                     float dt);
     Dictionary generate_pitch_maps(int width, int height, const Ref<Image> &grass, const Ref<Image> &overlay) const;
     Dictionary get_player_pose(int player_id) const;
     Array get_player_ids() const;

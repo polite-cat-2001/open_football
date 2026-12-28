@@ -165,6 +165,7 @@ add_library(gpf_core STATIC
     ${GPF_CORE_SRC}/onthepitch/setpiece/setpiecepresentation.cpp
     ${GPF_CORE_SRC}/onthepitch/keeper/keeperlogic.cpp
     ${GPF_CORE_SRC}/onthepitch/net/netsim.cpp
+    ${GPF_CORE_SRC}/onthepitch/net/box_net_sim.cpp
     ${GPF_CORE_SRC}/onthepitch/AIsupport/mentalimage.cpp
     ${GPF_CORE_SRC}/onthepitch/AIsupport/AIfunctions.cpp
     ${GPF_CORE_SRC}/onthepitch/team.cpp

@@ -238,6 +238,27 @@ var _dyn_goal_net: MeshInstance3D = null
 var _dyn_net_uvs: PackedVector2Array = PackedVector2Array()
 var _dyn_net_indices: PackedInt32Array = PackedInt32Array()
 var _dyn_net_last_pts: PackedVector3Array = PackedVector3Array()
+var _dyn_net_last_norms: PackedVector3Array = PackedVector3Array()
+var _dyn_net_max_disp: float = 0.0
+var _dyn_net_headline_sag: float = 0.0
+var _dyn_net_using_box_sim: bool = false
+
+# Lab Replay Point-Cache Recorder & Scrubber (100 Hz exact net + ball + actors)
+const REPLAY_MAX_FRAMES := 800
+var _replay_ring: Array[Dictionary] = []
+var _replay_saved: Array[Dictionary] = []
+var _replay_frames: Array[Dictionary] = []
+var replay_mode: bool = false
+var replay_playing: bool = false
+var replay_speed: float = 0.25
+var replay_time_idx: float = 0.0
+var _replay_scrub_guard: bool = false
+var _replay_live_backup: Dictionary = {}
+var _btn_replay_toggle: Button = null
+var _replay_panel: PanelContainer = null
+var _replay_slider: HSlider = null
+var _replay_lbl_time: Label = null
+var _replay_btn_play: Button = null
 var _ball_curve_mesh: ImmediateMesh
 var _ball_curve_mat: StandardMaterial3D
 var _parabola_mesh: ImmediateMesh
@@ -317,6 +338,16 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	if not initialized:
+		return
+	if replay_mode:
+		if replay_playing and _replay_frames.size() > 1:
+			replay_time_idx += clampf(delta, 0.0, 0.05) * 100.0 * replay_speed
+			if replay_time_idx >= float(_replay_frames.size() - 1):
+				replay_time_idx = float(_replay_frames.size() - 1)
+				replay_playing = false
+		_render_replay_frame(replay_time_idx)
+		_update_replay_ui()
+		_update_ui()
 		return
 	_handle_open_play_ball_arrows(delta)
 	if not paused:
@@ -507,7 +538,24 @@ func step_sim(dt: float) -> void:
 					shot_resolved = true
 					_record_outcome("СЕЙВ: %s" % String(contact["part_name"]))
 
-	# 5. Check Goal / Miss / End of flight
+	# 5. Check Goal / Miss / End of flight + Two-Way Coupled BoxNetSim
+	var net_touched_ext := false
+	if _arena_runtime != null and is_instance_valid(_arena_runtime) and _dyn_net_using_box_sim and _arena_runtime.has_method("step_lab_net_external"):
+		_arena_runtime.set_lab_net_capsules(_collect_lab_net_capsules())
+		var ext_active := ball_in_flight and not ball_held
+		var ext_res: Dictionary = _arena_runtime.step_lab_net_external(
+			_lab_pos_to_net_local(prev_ball),
+			_lab_vec_to_net_local(ball_vel),
+			ext_active,
+			dt
+		)
+		net_touched_ext = bool(ext_res.get("touched", false))
+		if ext_active and net_touched_ext:
+			ball_pos = _net_local_to_lab_pos(ext_res.get("pos", Vector3.ZERO))
+			ball_pos.z = maxf(BALL_RADIUS, ball_pos.z)
+			ball_vel = _net_local_to_lab_vec(ext_res.get("vel", Vector3.ZERO))
+			ball_spin_z *= 0.90
+
 	if ball_in_flight:
 		if not shot_resolved and prev_ball.y < GOAL_LINE_Y and ball_pos.y >= GOAL_LINE_Y:
 			if absf(ball_pos.x) <= GOAL_HALF_W and ball_pos.z <= GOAL_HEIGHT:
@@ -519,18 +567,20 @@ func step_sim(dt: float) -> void:
 			else:
 				shot_resolved = true
 				_record_outcome("СЕЙВ: перевёл на угловой!" if _keeper_touched_shot else "МИМО СТВОРА")
-		# Stop ball neatly inside goal net or far out
-		if ball_pos.y > GOAL_LINE_Y + GOAL_DEPTH - BALL_RADIUS and absf(ball_pos.x) <= GOAL_HALF_W:
+		# Fallback hard stop only if C++ BoxNetSim is unavailable.
+		if not _dyn_net_using_box_sim and ball_pos.y > GOAL_LINE_Y + GOAL_DEPTH - BALL_RADIUS and absf(ball_pos.x) <= GOAL_HALF_W:
 			ball_pos.y = GOAL_LINE_Y + GOAL_DEPTH - BALL_RADIUS
 			ball_vel.y = -absf(ball_vel.y) * 0.18
 			ball_vel.x *= 0.45
-		if ball_pos.length() > 48.0 or (ball_vel.length() < 0.25 and ball_pos.z <= BALL_RADIUS + 0.02):
+		if ball_pos.length() > 48.0 or (not net_touched_ext and ball_vel.length() < 0.25 and ball_pos.z <= BALL_RADIUS + 0.02):
 			ball_in_flight = false
 			if not shot_resolved:
 				shot_resolved = true
 				_record_outcome("МИМО / ОСТАНОВЛЕН")
 			if _auto_series:
 				_auto_cooldown = 1.0
+
+	_record_replay_frame()
 
 
 func _check_woodwork(prev_ball: Vector3) -> void:
@@ -610,6 +660,11 @@ func fire_shot_to_target(
 		# Flank sidestep preset starts from center if keeper is currently standing ready
 		motor.reset_at(Vector3(0.0, GOAL_LINE_Y - 1.2, 0.0), 0.0)
 
+	if _arena_runtime != null and is_instance_valid(_arena_runtime) and _dyn_net_using_box_sim:
+		_arena_runtime.reset_lab_net()
+	if not _replay_ring.is_empty():
+		_replay_saved = _replay_ring.duplicate()
+		_replay_ring.clear()
 	var v0 := _solve_lob_shot_velocity(origin, target_on_goal, lob_apex_z, spin_z) if lob_apex_z > 0.5 else _solve_ballistic_shot_velocity(origin, target_on_goal, speed, spin_z)
 	if pre_shuffle_delay > 0.01:
 		_pending_shot_delay = pre_shuffle_delay
@@ -843,30 +898,30 @@ func _unhandled_input(event: InputEvent) -> void:
 			_dragging_orbit = mb.pressed
 			return
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-			if mode_tab == 3 and arena_cam_mode == 0:
+			if not replay_mode and mode_tab == 3 and arena_cam_mode == 0:
 				arena_cam_dist = clampf(arena_cam_dist * 0.88, 4.5, 28.0)
-			elif mode_tab == 3 and arena_cam_mode == 1:
+			elif not replay_mode and mode_tab == 3 and arena_cam_mode == 1:
 				arena_broadcast_dist = clampf(arena_broadcast_dist * 0.90, 20.0, 52.0)
 			else:
 				_cam_dist = clampf(_cam_dist * 0.86, 3.0, 65.0)
 				_update_camera()
 			return
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			if mode_tab == 3 and arena_cam_mode == 0:
+			if not replay_mode and mode_tab == 3 and arena_cam_mode == 0:
 				arena_cam_dist = clampf(arena_cam_dist * 1.14, 4.5, 28.0)
-			elif mode_tab == 3 and arena_cam_mode == 1:
+			elif not replay_mode and mode_tab == 3 and arena_cam_mode == 1:
 				arena_broadcast_dist = clampf(arena_broadcast_dist * 1.11, 20.0, 52.0)
 			else:
 				_cam_dist = clampf(_cam_dist * 1.16, 3.0, 65.0)
 				_update_camera()
 			return
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
-			if mode_tab != 3:
+			if not replay_mode and mode_tab != 3:
 				_try_click_shoot_in_goal(mb.position)
 			return
 	elif event is InputEventMouseMotion and _dragging_orbit:
 		var mm := event as InputEventMouseMotion
-		if mode_tab == 3 and arena_cam_mode == 0:
+		if not replay_mode and mode_tab == 3 and arena_cam_mode == 0:
 			arena_cam_yaw_offset = clampf(arena_cam_yaw_offset - mm.relative.x * 0.006, -1.35, 1.35)
 			arena_cam_pitch = clampf(arena_cam_pitch + mm.relative.y * 0.005, 0.06, 0.72)
 		else:
@@ -876,6 +931,34 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	elif event is InputEventKey:
 		var k := event as InputEventKey
+		var phys_early := k.physical_keycode if k.physical_keycode != 0 else k.keycode
+		if replay_mode:
+			if not k.pressed:
+				return
+			match phys_early:
+				KEY_T, KEY_ESCAPE:
+					exit_replay_mode()
+					get_viewport().set_input_as_handled()
+				KEY_SPACE:
+					replay_playing = not replay_playing
+					if replay_playing and replay_time_idx >= float(maxi(0, _replay_frames.size() - 1)):
+						replay_time_idx = 0.0
+					get_viewport().set_input_as_handled()
+				KEY_LEFT:
+					_step_replay_frames(-5 if k.shift_pressed else -1)
+					get_viewport().set_input_as_handled()
+				KEY_RIGHT:
+					_step_replay_frames(5 if k.shift_pressed else 1)
+					get_viewport().set_input_as_handled()
+				KEY_1:
+					_apply_cam_preset(0)
+				KEY_2:
+					_apply_cam_preset(1)
+				KEY_3:
+					_apply_cam_preset(2)
+				KEY_4:
+					_apply_cam_preset(3)
+			return
 		if k.echo:
 			return
 		# In Arena 1v1 mode, route ALL real gameplay keys (SettingsStore bindings + Shift sprint)
@@ -891,6 +974,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		var phys_hot := k.physical_keycode if k.physical_keycode != 0 else k.keycode
 		match phys_hot:
+			KEY_T:
+				toggle_replay_mode()
+				get_viewport().set_input_as_handled()
 			KEY_SPACE:
 				_toggle_pause()
 			KEY_F9:
@@ -1190,14 +1276,76 @@ func _ensure_arena_runtime() -> bool:
 				_arena_runtime.load_arena_extra_anim(ProjectSettings.globalize_path(extra_rel))
 	if _arena_runtime.has_method("debug_set_player_left_footed"):
 		_arena_runtime.debug_set_player_left_footed(arena_player_left_footed)
+	if _arena_runtime.has_method("set_lab_net_enabled"):
+		_arena_runtime.set_lab_net_enabled(true)
 	_build_dynamic_goal_net()
 	return true
 
 
+static func _lab_pos_to_net_local(lp: Vector3) -> Vector3:
+	var sx_fit := GOAL_HALF_W / 3.70
+	var sz_fit := GOAL_HEIGHT / 2.50
+	return Vector3(-lp.x / sx_fit, lp.z / sz_fit, lp.y - GOAL_LINE_Y)
+
+
+static func _lab_vec_to_net_local(lv: Vector3) -> Vector3:
+	var sx_fit := GOAL_HALF_W / 3.70
+	var sz_fit := GOAL_HEIGHT / 2.50
+	return Vector3(-lv.x / sx_fit, lv.z / sz_fit, lv.y)
+
+
+static func _net_local_to_lab_pos(np: Vector3) -> Vector3:
+	var sx_fit := GOAL_HALF_W / 3.70
+	var sz_fit := GOAL_HEIGHT / 2.50
+	return Vector3(-np.x * sx_fit, GOAL_LINE_Y + np.z, np.y * sz_fit)
+
+
+static func _net_local_to_lab_vec(nv: Vector3) -> Vector3:
+	var sx_fit := GOAL_HALF_W / 3.70
+	var sz_fit := GOAL_HEIGHT / 2.50
+	return Vector3(-nv.x * sx_fit, nv.z, nv.y * sz_fit)
+
+
+func _collect_lab_net_capsules() -> Array:
+	var caps: Array = []
+	# Goalkeeper torso + legs capsules when near/inside the goal box.
+	if not _last_ik_out.is_empty() and _last_ik_out.has("fk"):
+		var fk: Dictionary = _last_ik_out["fk"]
+		var body_p: Vector3 = (fk["body"] as Transform3D).origin
+		if body_p.y > GOAL_LINE_Y - 1.1:
+			var head_p: Vector3 = (fk["head"] as Transform3D).origin if fk.has("head") else (body_p + Vector3(0.0, 0.0, 0.7))
+			caps.append({
+				"a": _lab_pos_to_net_local(body_p),
+				"b": _lab_pos_to_net_local(head_p),
+				"r": 0.24,
+			})
+			if fk.has("left_boot"):
+				var lb_p: Vector3 = (fk["left_boot"] as Transform3D).origin
+				caps.append({"a": _lab_pos_to_net_local(body_p), "b": _lab_pos_to_net_local(lb_p), "r": 0.16})
+			if fk.has("right_boot"):
+				var rb_p: Vector3 = (fk["right_boot"] as Transform3D).origin
+				caps.append({"a": _lab_pos_to_net_local(body_p), "b": _lab_pos_to_net_local(rb_p), "r": 0.16})
+	# Striker torso capsule in Arena 1v1 if running into the goal.
+	if mode_tab == 3 and arena_att_pos.y > GOAL_LINE_Y - 0.8:
+		caps.append({
+			"a": _lab_pos_to_net_local(Vector3(arena_att_pos.x, arena_att_pos.y, 0.25)),
+			"b": _lab_pos_to_net_local(Vector3(arena_att_pos.x, arena_att_pos.y, 1.65)),
+			"r": 0.26,
+		})
+	return caps
+
+
 func _build_dynamic_goal_net() -> void:
-	if _dyn_goal_net != null or _arena_runtime == null or not _arena_runtime.has_method("get_goal_net_layout"):
+	if _dyn_goal_net != null or _arena_runtime == null:
 		return
-	var layout: Dictionary = _arena_runtime.get_goal_net_layout()
+	var layout: Dictionary = {}
+	_dyn_net_using_box_sim = false
+	if _arena_runtime.has_method("get_lab_net_layout"):
+		layout = _arena_runtime.get_lab_net_layout()
+		if not layout.is_empty():
+			_dyn_net_using_box_sim = true
+	if layout.is_empty() and _arena_runtime.has_method("get_goal_net_layout"):
+		layout = _arena_runtime.get_goal_net_layout()
 	if layout.is_empty():
 		return
 	_dyn_net_uvs.clear()
@@ -1231,6 +1379,12 @@ func _build_dynamic_goal_net() -> void:
 		var sm := ShaderMaterial.new()
 		sm.shader = shader
 		sm.set_shader_parameter("net_tint", Color(0.96, 0.98, 1.0))
+		if _dyn_net_using_box_sim:
+			sm.set_shader_parameter("use_vertex_normal", true)
+			sm.set_shader_parameter("use_pristine_grid", true)
+			# FIFA BS EN 748 stadium net: 116 mm cell (42x14x14 * 1.5 = 63x21x21 exact integer fit) & 4.4 mm twine (0.038)
+			sm.set_shader_parameter("net_uv_scale", 1.5)
+			sm.set_shader_parameter("net_thread", 0.038)
 		mat = sm
 	_dyn_goal_net = MeshInstance3D.new()
 	_dyn_goal_net.name = "DynamicGoalNet"
@@ -1238,39 +1392,85 @@ func _build_dynamic_goal_net() -> void:
 	_dyn_goal_net.material_override = mat
 	_dyn_goal_net.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_stage.add_child(_dyn_goal_net)
-	# Hide the placeholder translucent net panels now that the real C++ NetSim cloth net is active!
+	# Hide the placeholder translucent net panels now that the real C++ cloth net is active!
 	for sn in _static_net_nodes:
 		if sn != null:
 			sn.visible = false
 	_update_dynamic_goal_net()
 
 
-func _update_dynamic_goal_net() -> void:
-	if _dyn_goal_net == null or _arena_runtime == null or not is_instance_valid(_arena_runtime):
-		return
+func _fetch_lab_net_mesh_data() -> Dictionary:
+	if _arena_runtime == null or not is_instance_valid(_arena_runtime):
+		return {}
+	if _dyn_net_using_box_sim and _arena_runtime.has_method("get_lab_net_mesh"):
+		var raw: Dictionary = _arena_runtime.get_lab_net_mesh()
+		var local_pts: PackedVector3Array = raw.get("positions", PackedVector3Array())
+		var local_norms: PackedVector3Array = raw.get("normals", PackedVector3Array())
+		if local_pts.size() != _dyn_net_uvs.size() or local_pts.is_empty():
+			return {}
+		var lab_pts := PackedVector3Array()
+		var lab_norms := PackedVector3Array()
+		lab_pts.resize(local_pts.size())
+		lab_norms.resize(local_pts.size())
+		var sx_fit := GOAL_HALF_W / 3.70
+		var sz_fit := GOAL_HEIGHT / 2.50
+		for i in local_pts.size():
+			var p: Vector3 = local_pts[i]
+			lab_pts[i] = Vector3(-p.x * sx_fit, GOAL_LINE_Y + p.z, p.y * sz_fit)
+			if i < local_norms.size():
+				var n: Vector3 = local_norms[i]
+				lab_norms[i] = Vector3(-n.x, n.z, n.y).normalized()
+			else:
+				lab_norms[i] = Vector3(0.0, 1.0, 0.0)
+		return {
+			"pts": lab_pts,
+			"norms": lab_norms,
+			"max_disp": float(raw.get("max_disp", 0.0)),
+			"headline_sag": float(raw.get("headline_sag", 0.0)),
+		}
+	# Legacy fallback
 	var scene_pts: PackedVector3Array = _arena_runtime.get_goal_net_positions(1)
 	if scene_pts.size() != _dyn_net_uvs.size() or scene_pts.is_empty():
-		return
-	if scene_pts == _dyn_net_last_pts:
-		return
-	_dyn_net_last_pts = scene_pts
-	var lab_pts := PackedVector3Array()
-	lab_pts.resize(scene_pts.size())
-	var sx_fit := GOAL_HALF_W / 3.70
-	var sz_fit := GOAL_HEIGHT / 2.50
+		return {}
+	var lab_pts_l := PackedVector3Array()
+	lab_pts_l.resize(scene_pts.size())
+	var sx_f := GOAL_HALF_W / 3.70
+	var sz_f := GOAL_HEIGHT / 2.50
 	for i in scene_pts.size():
 		var s: Vector3 = scene_pts[i]
-		# C++ goal_net_local_to_scene(1, p) = (-pitchHalfW - depth, height, match_y)
 		var depth := -s.x - MATCH_GOAL_X
-		lab_pts[i] = Vector3(-s.z * sx_fit, GOAL_LINE_Y + depth, s.y * sz_fit)
+		lab_pts_l[i] = Vector3(-s.z * sx_f, GOAL_LINE_Y + depth, s.y * sz_f)
+	return {"pts": lab_pts_l, "norms": PackedVector3Array(), "max_disp": 0.0, "headline_sag": 0.0}
+
+
+func _upload_goal_net_mesh(lab_pts: PackedVector3Array, lab_norms: PackedVector3Array) -> void:
+	if _dyn_goal_net == null or lab_pts.size() != _dyn_net_uvs.size() or lab_pts.is_empty():
+		return
+	if lab_pts == _dyn_net_last_pts:
+		return
+	_dyn_net_last_pts = lab_pts
+	_dyn_net_last_norms = lab_norms
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = lab_pts
+	if lab_norms.size() == lab_pts.size():
+		arrays[Mesh.ARRAY_NORMAL] = lab_norms
 	arrays[Mesh.ARRAY_TEX_UV] = _dyn_net_uvs
 	arrays[Mesh.ARRAY_INDEX] = _dyn_net_indices
 	var am := _dyn_goal_net.mesh as ArrayMesh
 	am.clear_surfaces()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+
+func _update_dynamic_goal_net() -> void:
+	if _dyn_goal_net == null or _arena_runtime == null or not is_instance_valid(_arena_runtime):
+		return
+	var data := _fetch_lab_net_mesh_data()
+	if data.is_empty():
+		return
+	_dyn_net_max_disp = float(data.get("max_disp", 0.0))
+	_dyn_net_headline_sag = float(data.get("headline_sag", 0.0))
+	_upload_goal_net_mesh(data["pts"], data["norms"])
 
 
 func _release_arena_inputs() -> void:
@@ -1665,6 +1865,11 @@ func reset_arena_run(start_pos_lab: Vector3 = Vector3(0.0, -21.5, 0.0)) -> void:
 	var m_pos := _lab_pos_to_match(Vector3(start_pos_lab.x, start_pos_lab.y, 0.0))
 	# Place ball 0.65m in front of player toward the +X goal in Match space
 	_arena_runtime.debug_reset_solo_dribble(m_pos, Vector3(0.65, 0.0, BALL_RADIUS))
+	if _dyn_net_using_box_sim and _arena_runtime.has_method("reset_lab_net"):
+		_arena_runtime.reset_lab_net()
+	if not _replay_ring.is_empty():
+		_replay_saved = _replay_ring.duplicate()
+		_replay_ring.clear()
 	_arena_runtime.step_fixed(1)
 
 	var snap: Dictionary = _arena_runtime.get_snapshot()
@@ -1838,6 +2043,11 @@ func start_arena_penalty() -> void:
 		_arena_runtime.debug_set_player_left_footed(arena_player_left_footed)
 	_arena_set_piece_kind = 6
 	_arena_sp_cam_hold = 1.6
+	if _dyn_net_using_box_sim and _arena_runtime.has_method("reset_lab_net"):
+		_arena_runtime.reset_lab_net()
+	if not _replay_ring.is_empty():
+		_replay_saved = _replay_ring.duplicate()
+		_replay_ring.clear()
 	_arena_runtime.debug_start_arena_set_piece(6, Vector3(44.0, 0.0, 0.0))
 	# Advance 5 fixed ticks (50ms) so Referee prepare (10ms) + whistle (20ms) & SetPiecePresentation are live!
 	_arena_runtime.step_fixed(5)
@@ -2013,6 +2223,8 @@ func _step_arena_cpp_tick(dt: float) -> void:
 		# Recompute exact 360-deg camera-relative Keyboard + Gamepad input EVERY tick as camera orbits!
 		_sync_arena_all_inputs()
 	# Step REAL C++ GameplayFootball engine by exactly 1 fixed tick (10 ms)!
+	if _dyn_net_using_box_sim and _arena_runtime.has_method("set_lab_net_capsules"):
+		_arena_runtime.set_lab_net_capsules(_collect_lab_net_capsules())
 	_arena_runtime.step_fixed(1)
 
 	var snap: Dictionary = _arena_runtime.get_snapshot()
@@ -2353,6 +2565,8 @@ func _step_arena_cpp_tick(dt: float) -> void:
 					_def_hold_timer = 0.0
 					shot_outcome_text = "Атакующий вернул мяч! Отбери снова"
 
+	_record_replay_frame()
+
 
 func _update_arena_camera(delta: float, snap: bool = false, alpha: float = 1.0) -> void:
 	if _camera == null:
@@ -2638,7 +2852,15 @@ func _update_camera() -> void:
 
 func _update_ui() -> void:
 	if _lbl_banner != null:
-		_lbl_banner.text = ("⏸ ПАУЗА (Space — продолжить) | " + shot_outcome_text) if paused else shot_outcome_text
+		if replay_mode:
+			var f_cur := clampi(int(round(replay_time_idx)), 0, maxi(0, _replay_frames.size() - 1))
+			var t_cur := float(f_cur) * SIM_DT
+			var t_tot := float(maxi(0, _replay_frames.size() - 1)) * SIM_DT
+			_lbl_banner.text = "🎬 ПОВТОР (%s %.2fx) | %.2f / %.2f с | Пробел — пауза | ←→ — кадр | T / Esc — выход" % [
+				("▶" if replay_playing else "⏸"), replay_speed, t_cur, t_tot
+			]
+		else:
+			_lbl_banner.text = ("⏸ ПАУЗА (Space — продолжить) | " + shot_outcome_text) if paused else shot_outcome_text
 	if _lbl_open_stage != null:
 		if open_play_stage == OpenPlayStage.PLACE_BALL:
 			var d_g := Vector2(_open_play_ball_origin.x, _open_play_ball_origin.y - GOAL_LINE_Y).length()
@@ -3278,12 +3500,12 @@ func _build_ui() -> void:
 	_lbl_banner.add_theme_color_override("font_color", Color(0.98, 0.90, 0.35))
 	top.add_child(_lbl_banner)
 
-	# Quick top-center bar: camera toggle + Defender mode toggle
+	# Quick top-center bar: camera toggle + Defender mode toggle + Replay mode toggle
 	var top_bar := HBoxContainer.new()
 	top_bar.anchor_left = 0.5
 	top_bar.anchor_right = 0.5
-	top_bar.offset_left = -290
-	top_bar.offset_right = 290
+	top_bar.offset_left = -360
+	top_bar.offset_right = 360
 	top_bar.offset_top = 48
 	top_bar.offset_bottom = 78
 	top_bar.add_theme_constant_override("separation", 10)
@@ -3296,6 +3518,10 @@ func _build_ui() -> void:
 	_btn_defender_toggle = _btn("Режим: Защитник [G]", toggle_defender_mode)
 	_btn_defender_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(_btn_defender_toggle)
+
+	_btn_replay_toggle = _btn("🎬 Повтор [T]", toggle_replay_mode)
+	_btn_replay_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_bar.add_child(_btn_replay_toggle)
 
 	# Floating open-play shot charge bar anchored under the real C++ player's feet
 	_charge_bar_bg = ColorRect.new()
@@ -3688,3 +3914,339 @@ func _build_ui() -> void:
 	_lbl_history.add_theme_font_size_override("font_size", 11)
 	_lbl_history.add_theme_color_override("font_color", Color(0.82, 0.92, 0.85))
 	rv.add_child(_lbl_history)
+
+	_build_replay_ui()
+
+
+# ---------------------------------------------------------------------------
+# Deterministic 100 Hz Point-Cache Replay Recorder & Scrubber (Lab)
+# ---------------------------------------------------------------------------
+
+func _build_replay_ui() -> void:
+	_replay_panel = PanelContainer.new()
+	_replay_panel.add_theme_stylebox_override("panel", _panel_style())
+	_replay_panel.anchor_left = 0.5
+	_replay_panel.anchor_right = 0.5
+	_replay_panel.anchor_top = 1.0
+	_replay_panel.anchor_bottom = 1.0
+	_replay_panel.offset_left = -380
+	_replay_panel.offset_right = 380
+	_replay_panel.offset_top = -126
+	_replay_panel.offset_bottom = -12
+	_replay_panel.visible = false
+	_ui_layer.add_child(_replay_panel)
+
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 5)
+	_replay_panel.add_child(rv)
+
+	_replay_lbl_time = Label.new()
+	_replay_lbl_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_replay_lbl_time.add_theme_font_size_override("font_size", 13)
+	_replay_lbl_time.add_theme_color_override("font_color", Color(0.98, 0.90, 0.35))
+	rv.add_child(_replay_lbl_time)
+
+	_replay_slider = HSlider.new()
+	_replay_slider.min_value = 0.0
+	_replay_slider.max_value = 1.0
+	_replay_slider.step = 1.0
+	_replay_slider.focus_mode = Control.FOCUS_NONE
+	_replay_slider.value_changed.connect(func(val: float) -> void:
+		if _replay_scrub_guard:
+			return
+		replay_playing = false
+		replay_time_idx = clampf(val, 0.0, float(maxi(0, _replay_frames.size() - 1)))
+		_render_replay_frame(replay_time_idx)
+		_update_replay_ui()
+	)
+	rv.add_child(_replay_slider)
+
+	var row_ctl := HBoxContainer.new()
+	row_ctl.add_theme_constant_override("separation", 4)
+	row_ctl.add_child(_btn("⏮ -10", func() -> void: _step_replay_frames(-10)))
+	row_ctl.add_child(_btn("◀ -1", func() -> void: _step_replay_frames(-1)))
+	_replay_btn_play = _btn("▶ Пуск [Space]", func() -> void:
+		replay_playing = not replay_playing
+		if replay_playing and replay_time_idx >= float(maxi(0, _replay_frames.size() - 1)):
+			replay_time_idx = 0.0
+		_update_replay_ui()
+	)
+	_replay_btn_play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row_ctl.add_child(_replay_btn_play)
+	row_ctl.add_child(_btn("▶ +1", func() -> void: _step_replay_frames(1)))
+	row_ctl.add_child(_btn("⏭ +10", func() -> void: _step_replay_frames(10)))
+	for sp in [0.1, 0.25, 0.5, 1.0]:
+		var sv: float = sp
+		row_ctl.add_child(_btn(str(sv) + "x", func() -> void:
+			replay_speed = sv
+			_update_replay_ui()
+		))
+	row_ctl.add_child(_btn("Выход [T]", exit_replay_mode))
+	rv.add_child(row_ctl)
+
+	var hint_r := Label.new()
+	hint_r.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_r.text = "Камера свободна: ПКМ — вращать, Колесо — зум, 1–4 — ракурсы (3: Сбоку, 4: За воротами)"
+	hint_r.add_theme_font_size_override("font_size", 11)
+	hint_r.add_theme_color_override("font_color", Color(0.75, 0.85, 0.92))
+	rv.add_child(hint_r)
+
+
+func _record_replay_frame() -> void:
+	if replay_mode or _last_ik_out.is_empty():
+		return
+	var net_data := _fetch_lab_net_mesh_data()
+	var att_pose: Dictionary = {}
+	var def_pose: Dictionary = {}
+	if mode_tab == 3:
+		if arena_defender_mode:
+			def_pose = _arena_cpp_pose
+			att_pose = _arena_opp_pose
+		else:
+			att_pose = _arena_cpp_pose
+	var wall_copy: Array = []
+	for wp in _arena_wall_poses:
+		wall_copy.append(wp)
+	var frame := {
+		"ball_pos": ball_pos,
+		"ball_rot": _ball_roll_rot,
+		"ball_held": ball_held,
+		"keeper_pose": _last_ik_out.get("pose", {}),
+		"keeper_ik": _last_ik_out,
+		"att_pose": att_pose,
+		"def_pose": def_pose,
+		"att_pos": arena_att_pos,
+		"def_pos": arena_def_pos,
+		"wall_poses": wall_copy,
+		"net_pts": net_data.get("pts", PackedVector3Array()),
+		"net_norms": net_data.get("norms", PackedVector3Array()),
+		"net_max_disp": float(net_data.get("max_disp", 0.0)),
+		"is_arena": (mode_tab == 3),
+		"is_defender": arena_defender_mode,
+	}
+	_replay_ring.append(frame)
+	if _replay_ring.size() > REPLAY_MAX_FRAMES:
+		_replay_ring.pop_front()
+
+
+func toggle_replay_mode() -> void:
+	if replay_mode:
+		exit_replay_mode()
+	else:
+		enter_replay_mode()
+
+
+func enter_replay_mode() -> void:
+	if replay_mode:
+		return
+	# Prefer live rolling buffer if it has frames (or a net impact); fallback to saved pre-reset clip!
+	var source: Array[Dictionary] = _replay_ring
+	var ring_has_impact := false
+	for fr in _replay_ring:
+		if float(fr.get("net_max_disp", 0.0)) >= 0.05:
+			ring_has_impact = true
+			break
+	if (source.size() < 15 or not ring_has_impact) and _replay_saved.size() >= 15:
+		var saved_has_impact := false
+		for fr in _replay_saved:
+			if float(fr.get("net_max_disp", 0.0)) >= 0.05:
+				saved_has_impact = true
+				break
+		if saved_has_impact or source.size() < 15:
+			source = _replay_saved
+	if source.is_empty():
+		shot_outcome_text = "Повтор: буфер пуст (сначала сделай удар!)"
+		return
+
+	_replay_frames = source.duplicate()
+	_replay_live_backup = {
+		"cam_pos": _camera.global_position if _camera != null else Vector3.ZERO,
+		"cam_basis": _camera.global_transform.basis if _camera != null else Basis.IDENTITY,
+		"cam_fov": _camera.fov if _camera != null else 44.0,
+		"net_pts": _dyn_net_last_pts,
+		"net_norms": _dyn_net_last_norms,
+	}
+	_release_arena_inputs()
+	replay_mode = true
+	replay_playing = true
+	replay_speed = 0.25
+
+	# Auto-locate first net impact and start 0.55 s earlier so the shot -> net bulge plays immediately!
+	var start_idx := 0
+	for i in _replay_frames.size():
+		if float(_replay_frames[i].get("net_max_disp", 0.0)) >= 0.06:
+			start_idx = maxi(0, i - 55)
+			break
+	replay_time_idx = float(start_idx)
+
+	# Switch to clean free-orbit camera framed on the goal mouth so user can inspect the net immediately.
+	if mode_tab == 3 and arena_cam_mode != 2:
+		_cam_pivot = Vector3(0.0, 1.25, 0.55)
+		_cam_yaw = 0.35
+		_cam_pitch = 0.14
+		_cam_dist = 8.8
+		_update_camera()
+
+	if _replay_panel != null:
+		_replay_panel.visible = true
+	if _btn_replay_toggle != null:
+		_btn_replay_toggle.text = "Закрыть повтор [T]"
+	if _replay_slider != null:
+		_replay_scrub_guard = true
+		_replay_slider.min_value = 0.0
+		_replay_slider.max_value = float(maxi(1, _replay_frames.size() - 1))
+		_replay_slider.value = replay_time_idx
+		_replay_scrub_guard = false
+	_render_replay_frame(replay_time_idx)
+	_update_replay_ui()
+
+
+func exit_replay_mode() -> void:
+	if not replay_mode:
+		return
+	replay_mode = false
+	replay_playing = false
+	if _replay_panel != null:
+		_replay_panel.visible = false
+	if _btn_replay_toggle != null:
+		_btn_replay_toggle.text = "🎬 Повтор [T]"
+	if _camera != null and not _replay_live_backup.is_empty():
+		_camera.global_transform = Transform3D(_replay_live_backup["cam_basis"], _replay_live_backup["cam_pos"])
+		_camera.fov = float(_replay_live_backup["cam_fov"])
+	if _replay_live_backup.has("net_pts"):
+		var b_pts: PackedVector3Array = _replay_live_backup["net_pts"]
+		var b_norms: PackedVector3Array = _replay_live_backup["net_norms"]
+		if not b_pts.is_empty():
+			_dyn_net_last_pts = PackedVector3Array()
+			_upload_goal_net_mesh(b_pts, b_norms)
+	_render_frame(1.0)
+
+
+func _step_replay_frames(delta_frames: int) -> void:
+	if not replay_mode or _replay_frames.is_empty():
+		return
+	replay_playing = false
+	replay_time_idx = clampf(round(replay_time_idx) + float(delta_frames), 0.0, float(_replay_frames.size() - 1))
+	_render_replay_frame(replay_time_idx)
+	_update_replay_ui()
+
+
+func _update_replay_ui() -> void:
+	if not replay_mode or _replay_frames.is_empty():
+		return
+	var total := _replay_frames.size()
+	var idx := clampi(int(round(replay_time_idx)), 0, total - 1)
+	var disp_cm := float(_replay_frames[idx].get("net_max_disp", 0.0)) * 100.0
+	if _replay_lbl_time != null:
+		_replay_lbl_time.text = "Кадр %d / %d  (%.2f с / %.2f с)  |  Скорость: %.2fx  |  Смещение сетки: %.1f см" % [
+			idx, total - 1, float(idx) * SIM_DT, float(total - 1) * SIM_DT, replay_speed, disp_cm
+		]
+	if _replay_slider != null:
+		_replay_scrub_guard = true
+		_replay_slider.value = float(idx)
+		_replay_scrub_guard = false
+	if _replay_btn_play != null:
+		_replay_btn_play.text = "⏸ Пауза [Space]" if replay_playing else "▶ Пуск [Space]"
+
+
+func _render_replay_frame(f_idx: float) -> void:
+	if _replay_frames.is_empty():
+		return
+	var last_i := _replay_frames.size() - 1
+	var clamped := clampf(f_idx, 0.0, float(last_i))
+	var i0 := clampi(int(floor(clamped)), 0, last_i)
+	var i1 := mini(i0 + 1, last_i)
+	var alpha := clamped - float(i0)
+	var fr0: Dictionary = _replay_frames[i0]
+	var fr1: Dictionary = _replay_frames[i1]
+
+	# 1. Exact (or smoothly interpolated) goal net vertices from point cache!
+	var pts0: PackedVector3Array = fr0.get("net_pts", PackedVector3Array())
+	var norms0: PackedVector3Array = fr0.get("net_norms", PackedVector3Array())
+	if not pts0.is_empty():
+		if alpha > 0.001 and i1 != i0:
+			var pts1: PackedVector3Array = fr1.get("net_pts", PackedVector3Array())
+			var norms1: PackedVector3Array = fr1.get("net_norms", PackedVector3Array())
+			if pts1.size() == pts0.size():
+				var interp_pts := PackedVector3Array()
+				var interp_norms := PackedVector3Array()
+				interp_pts.resize(pts0.size())
+				var has_n := (norms0.size() == pts0.size() and norms1.size() == pts0.size())
+				if has_n:
+					interp_norms.resize(pts0.size())
+				for k in pts0.size():
+					interp_pts[k] = pts0[k].lerp(pts1[k], alpha)
+					if has_n:
+						interp_norms[k] = norms0[k].lerp(norms1[k], alpha).normalized()
+				_upload_goal_net_mesh(interp_pts, interp_norms)
+			else:
+				_upload_goal_net_mesh(pts0, norms0)
+		else:
+			_upload_goal_net_mesh(pts0, norms0)
+
+	# 2. Ball transform
+	if _ball_node != null:
+		var bp0: Vector3 = fr0.get("ball_pos", Vector3.ZERO)
+		var bp1: Vector3 = fr1.get("ball_pos", bp0)
+		var br0: Quaternion = fr0.get("ball_rot", Quaternion.IDENTITY)
+		var br1: Quaternion = fr1.get("ball_rot", br0)
+		var use_lerp := (alpha > 0.001 and bp0.distance_squared_to(bp1) < 4.0)
+		_ball_node.position = bp0.lerp(bp1, alpha) if use_lerp else bp0
+		_ball_node.quaternion = br0.slerp(br1, alpha) if use_lerp else br0
+
+	# 3. Keeper skeleton
+	if _skeleton != null:
+		var kp0: Dictionary = fr0.get("keeper_pose", {})
+		var kp1: Dictionary = fr1.get("keeper_pose", {})
+		var use_k_lerp := (alpha > 0.001 and not kp0.is_empty() and not kp1.is_empty())
+		for bone_name in GpfAnimClip.BONE_NAMES:
+			var bidx: int = _bone_indices.get(bone_name, -1)
+			if bidx < 0 or not kp0.has(bone_name):
+				continue
+			var e0: Dictionary = kp0[bone_name]
+			var bp: Vector3 = e0["pos"]
+			var br: Quaternion = e0["rot"]
+			if use_k_lerp and kp1.has(bone_name):
+				var e1: Dictionary = kp1[bone_name]
+				bp = bp.lerp(e1["pos"], alpha)
+				br = br.slerp(e1["rot"], alpha)
+			_skeleton.set_bone_pose_position(bidx, bp)
+			_skeleton.set_bone_pose_rotation(bidx, br)
+		var kik: Dictionary = fr0.get("keeper_ik", {})
+		if not kik.is_empty():
+			ik.apply_wrists_to_skeleton(_skeleton, kik, _ball_node.position if _ball_node != null else Vector3.ZERO, bool(fr0.get("ball_held", false)))
+
+	# 4. Arena attacker / defender / wall rigs
+	var is_a := bool(fr0.get("is_arena", false))
+	var is_d := bool(fr0.get("is_defender", false))
+	if is_a:
+		var ap0: Dictionary = fr0.get("att_pose", {})
+		var ap1: Dictionary = fr1.get("att_pose", {})
+		if _attacker_skeleton != null and not ap0.is_empty():
+			_apply_cpp_pose_to_skeleton(_attacker_skeleton, _att_bone_indices, ap1 if not ap1.is_empty() else ap0, ap0, alpha)
+		if is_d:
+			var dp0: Dictionary = fr0.get("def_pose", {})
+			var dp1: Dictionary = fr1.get("def_pose", {})
+			if _defender_skeleton != null and not dp0.is_empty():
+				_apply_cpp_pose_to_skeleton(_defender_skeleton, _def_bone_indices, dp1 if not dp1.is_empty() else dp0, dp0, alpha)
+		var w0: Array = fr0.get("wall_poses", [])
+		var w1: Array = fr1.get("wall_poses", [])
+		for wi in _wall_rigs.size():
+			var wr: Dictionary = _wall_rigs[wi]
+			var wroot := wr.get("root") as Node3D
+			var wskel := wr.get("skeleton") as Skeleton3D
+			var widx: Dictionary = wr.get("bone_indices", {})
+			var show_w := (wi < w0.size() and not (w0[wi] as Dictionary).is_empty())
+			if wroot != null:
+				wroot.visible = show_w
+			if show_w and wskel != null:
+				var next_w: Dictionary = w1[wi] if wi < w1.size() else w0[wi]
+				_apply_cpp_pose_to_skeleton(wskel, widx, next_w, w0[wi], alpha)
+		if _attacker_ring != null:
+			var arp: Vector3 = fr0.get("att_pos", Vector3.ZERO)
+			_attacker_ring.position = Vector3(arp.x, arp.y, 0.015)
+
+	if _charge_bar_bg != null:
+		_charge_bar_bg.visible = false
+	if _arena_reticle != null:
+		_arena_reticle.visible = false

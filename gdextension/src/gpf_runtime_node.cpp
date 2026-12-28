@@ -340,6 +340,13 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_goal_net_positions", "goal"), &GpfRuntimeNode::get_goal_net_positions);
     ClassDB::bind_method(D_METHOD("get_goal_net_edges"), &GpfRuntimeNode::get_goal_net_edges);
     ClassDB::bind_method(D_METHOD("get_goal_net_layout"), &GpfRuntimeNode::get_goal_net_layout);
+    ClassDB::bind_method(D_METHOD("set_lab_net_enabled", "enabled"), &GpfRuntimeNode::set_lab_net_enabled);
+    ClassDB::bind_method(D_METHOD("reset_lab_net"), &GpfRuntimeNode::reset_lab_net);
+    ClassDB::bind_method(D_METHOD("get_lab_net_layout"), &GpfRuntimeNode::get_lab_net_layout);
+    ClassDB::bind_method(D_METHOD("get_lab_net_mesh"), &GpfRuntimeNode::get_lab_net_mesh);
+    ClassDB::bind_method(D_METHOD("set_lab_net_capsules", "capsules"), &GpfRuntimeNode::set_lab_net_capsules);
+    ClassDB::bind_method(D_METHOD("step_lab_net_external", "ball_pos_local", "ball_vel_local", "ball_active", "dt"),
+                         &GpfRuntimeNode::step_lab_net_external);
     ClassDB::bind_method(D_METHOD("generate_pitch_maps", "width", "height", "grass", "overlay"), &GpfRuntimeNode::generate_pitch_maps);
     ClassDB::bind_method(D_METHOD("get_player_pose", "player_id"), &GpfRuntimeNode::get_player_pose);
     ClassDB::bind_method(D_METHOD("get_player_ids"), &GpfRuntimeNode::get_player_ids);
@@ -1762,7 +1769,7 @@ void GpfRuntimeNode::step_one_tick() {
         blunted::Vector3 bpos = match->GetBall()->Predict(0);
         blunted::Vector3 bmom = match->GetBall()->GetMovement();
         bool bounced = false;
-        const float max_x = solo_arena_mode ? 57.35f : 50.5f;
+        const float max_x = solo_arena_mode ? (match->IsLabNetEnabled() ? 59.5f : 57.35f) : 50.5f;
         const float min_x = duel_mode ? -55.0f : -50.5f;
         const float max_y = duel_mode ? 40.0f : ((allow_arena_sp && match->GetSetPieceType() == e_SetPiece_Corner) ? 36.2f : 32.5f);
         if (bpos.coords[0] > max_x) { bpos.coords[0] = max_x; bmom.coords[0] = -std::abs(bmom.coords[0]) * (solo_arena_mode ? 0.18f : 0.45f); bounced = true; }
@@ -3436,6 +3443,108 @@ Dictionary GpfRuntimeNode::get_goal_net_layout() const {
     layout["height"] = NET_HEIGHT_DIV;
     layout["depth"] = NET_DEPTH_DIV;
     return layout;
+}
+
+void GpfRuntimeNode::set_lab_net_enabled(bool enabled) {
+    if (!match) {
+        return;
+    }
+    match->SetLabNetEnabled(enabled);
+}
+
+void GpfRuntimeNode::reset_lab_net() {
+    if (!match) {
+        return;
+    }
+    match->ResetLabNet();
+}
+
+Dictionary GpfRuntimeNode::get_lab_net_layout() const {
+    Dictionary layout;
+    if (!match || !match->GetLabBoxNet().IsBuilt()) {
+        return layout;
+    }
+    const boxnet::BoxNetSim &net = match->GetLabBoxNet();
+    layout["width"] = net.WidthDiv();
+    layout["height"] = net.HeightDiv();
+    layout["depth"] = net.DepthDiv();
+    return layout;
+}
+
+Dictionary GpfRuntimeNode::get_lab_net_mesh() const {
+    Dictionary out;
+    if (!match || !match->GetLabBoxNet().IsBuilt()) {
+        return out;
+    }
+    const boxnet::BoxNetSim &net = match->GetLabBoxNet();
+    std::vector<blunted::Vector3> posLocal;
+    std::vector<blunted::Vector3> normLocal;
+    net.ComputeRenderMesh(posLocal, normLocal);
+
+    PackedVector3Array positions;
+    PackedVector3Array normals;
+    const int count = (int)posLocal.size();
+    positions.resize(count);
+    normals.resize(count);
+    for (int i = 0; i < count; ++i) {
+        positions[i] = to_godot(posLocal[i]);
+        normals[i] = to_godot(normLocal[i]);
+    }
+    out["positions"] = positions;
+    out["normals"] = normals;
+    out["max_disp"] = net.MaxDisplacementFromEquilibrium();
+    out["headline_sag"] = net.CenterHeadlineSag();
+    out["ball_inside"] = net.IsBallInsideGoal();
+    return out;
+}
+
+void GpfRuntimeNode::set_lab_net_capsules(const Array &capsules) {
+    if (!match) {
+        return;
+    }
+    std::vector<boxnet::Capsule> caps;
+    caps.reserve((size_t)capsules.size());
+    for (int i = 0; i < capsules.size(); ++i) {
+        if (capsules[i].get_type() != Variant::DICTIONARY) {
+            continue;
+        }
+        Dictionary d = capsules[i];
+        const Vector3 a = d.get("a", Vector3());
+        const Vector3 b = d.get("b", Vector3());
+        const float r = (float)d.get("r", 0.25f);
+        boxnet::Capsule c;
+        c.a = blunted::Vector3(a.x, a.y, a.z);
+        c.b = blunted::Vector3(b.x, b.y, b.z);
+        c.radius = r;
+        caps.push_back(c);
+    }
+    match->SetLabNetCapsules(caps);
+}
+
+Dictionary GpfRuntimeNode::step_lab_net_external(const Vector3 &ball_pos_local,
+                                                 const Vector3 &ball_vel_local,
+                                                 bool ball_active,
+                                                 float dt) {
+    Dictionary out;
+    if (!match) {
+        out["pos"] = ball_pos_local;
+        out["vel"] = ball_vel_local;
+        out["touched"] = false;
+        out["max_impact"] = 0.0f;
+        return out;
+    }
+    if (!match->IsLabNetEnabled()) {
+        match->SetLabNetEnabled(true);
+    }
+    const blunted::Vector3 bPos(ball_pos_local.x, ball_pos_local.y, ball_pos_local.z);
+    const blunted::Vector3 bVel(ball_vel_local.x, ball_vel_local.y, ball_vel_local.z);
+    const boxnet::StepResult res = match->GetLabBoxNet().StepCoupled(
+        bPos, bVel, ball_active, dt, match->GetLabNetCapsules());
+    out["pos"] = to_godot(res.ballPos);
+    out["vel"] = to_godot(res.ballVel);
+    out["touched"] = res.touchedNet;
+    out["max_impact"] = res.maxImpactSpeed;
+    return out;
 }
 
 Dictionary GpfRuntimeNode::generate_pitch_maps(int width, int height, const Ref<Image> &grass,
