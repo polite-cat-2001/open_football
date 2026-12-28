@@ -137,7 +137,8 @@ func apply(
 		st["last_frame"] = frame
 
 	# --- Regime A: Save / Catch (e_FunctionType_Deflect) ---
-	if func_type == FUNC_DEFLECT and touch_frame >= 0:
+	# Never run legacy Regime A on keeper_v2/ clips (e.g. post-goal DeadBall landing while gk_v2_active=false).
+	if func_type == FUNC_DEFLECT and touch_frame >= 0 and not anim_name.contains("keeper_v2/"):
 		var eff_touch_frame := touch_frame
 		var eff_touch_pos: Vector3
 		var reach_gate := 1.0

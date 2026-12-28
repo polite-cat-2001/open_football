@@ -253,12 +253,12 @@ void KeeperV2Clips::BuildDefaultRegistry() {
   add("jog_back_diag_r", "keeper_v2/mixamo_gk_jog_back_diag.anim", "jog",       false, -1, true,  false,  0,  0,  -1,  72,  72, false, false, 0.0f, 2.00f);
   add("jog_back_diag_l", "keeper_v2/mixamo_gk_jog_back_diag.anim", "jog",       true,   1, true,  false,  0,  0,  -1,  72,  72, false, false, 0.0f, 2.00f);
 
-  // Standing / Jumping Catches (phase markers calibrated to gpf_data/media/animations/deflect/idle/mixamo_*.anim)
-  add("catch_scoop",     "deflect/idle/mixamo_catch_scoop.anim",     "catch_low",  false, 0, false, false,  4, 12,  36,  80, 110, true,  false, 0.0f, 0.00f);
-  add("catch_middle",    "deflect/idle/mixamo_catch_middle.anim",    "catch_mid",  false, 0, false, false,  0,  2,  14,  58,  82, true,  false, 0.0f, 0.00f);
-  add("catch_head",      "deflect/idle/mixamo_catch_head.anim",      "catch_head", false, 0, false, false,  0,  4,  18,  52,  68, true,  false, 0.0f, 0.00f);
-  add("catch_top_jump",  "deflect/idle/mixamo_catch_top_jump.anim",  "catch_high", false, 0, false, false,  0,  4,  27,  56,  90, true,  false, 0.0f, 0.00f);
-  add("catch_out_jump",  "deflect/idle/mixamo_catch_out_jump.anim",  "cross",      false, 0, false, false,  8, 22,  56,  86, 115, true,  false, 0.0f, 0.00f);
+  // Standing / Jumping Catches (untrimmed Mixamo clips in keeper_v2/, matching keeper_v2_lab phase markers)
+  add("catch_scoop",     "keeper_v2/mixamo_catch_scoop.anim",     "catch_low",  false, 0, false, false, 10, 18,  68, 120, 140, true,  false, 0.0f, 0.00f);
+  add("catch_middle",    "keeper_v2/mixamo_catch_middle.anim",    "catch_mid",  false, 0, false, false,  0,  4,  28,  85, 105, true,  false, 0.0f, 0.00f);
+  add("catch_head",      "keeper_v2/mixamo_catch_head.anim",      "catch_head", false, 0, false, false,  0,  8,  36,  80,  95, true,  false, 0.0f, 0.00f);
+  add("catch_top_jump",  "keeper_v2/mixamo_catch_top_jump.anim",  "catch_high", false, 0, false, false, 14, 36,  72, 110, 135, true,  false, 0.0f, 0.00f);
+  add("catch_out_jump",  "keeper_v2/mixamo_catch_out_jump.anim",  "cross",      false, 0, false, false, 24, 68, 112, 152, 175, true,  false, 0.0f, 0.00f);
 
   // Lob tip-over (untrimmed mixamo_gk_miss.anim in keeper_v2/)
   add("tip_over",        "keeper_v2/mixamo_gk_miss.anim",            "tip_over",   false,  1, false, false, 12, 28,  56,  92, 120, false, false, 0.0f, 0.00f);
@@ -270,19 +270,19 @@ void KeeperV2Clips::BuildDefaultRegistry() {
   add("parry_side_r",    "deflect/idle/000_high_deflect_sideclose.anim", "parry_close", false, -1, false, false, 4, 12, 29, 48, 58, false, false, 0.0f, 0.00f);
   add("parry_side_l",    "deflect/idle/000_high_deflect_sideclose.anim", "parry_close", true,   1, false, false, 4, 12, 29, 48, 58, false, false, 0.0f, 0.00f);
 
-  // Compact Collapse Saves (calibrated to gpf_data deflect/idle/mixamo_body_block_compact_*.anim)
-  add("collapse_l",      "deflect/idle/mixamo_body_block_compact_l.anim", "collapse", false,  1, false, false, 0,  8, 30, 36, 100, false, false, 0.0f, 0.00f);
-  add("collapse_r",      "deflect/idle/mixamo_body_block_compact_r.anim", "collapse", false, -1, false, false, 0,  8, 31, 38,  98, false, false, 0.0f, 0.00f);
+  // Compact Collapse Saves (untrimmed Mixamo clips in keeper_v2/: starts upright, smooth collapse & get-up)
+  add("collapse_l",      "keeper_v2/mixamo_body_block_compact_l.anim", "collapse", false,  1, false, false,  8, 22, 68,  78, 148, false, false, 0.0f, 0.00f);
+  add("collapse_r",      "keeper_v2/mixamo_body_block_compact_r.anim", "collapse", false, -1, false, false,  8, 22, 70,  80, 146, false, false, 0.0f, 0.00f);
 
-  // Low Far Power Dives (calibrated to gpf_data deflect/idle/mixamo_body_block_far.anim)
-  add("dive_low_l",      "deflect/idle/mixamo_body_block_far.anim",       "dive_low", false,  1, false, false, 4, 14, 34, 46, 135, false, false, 0.0f, 0.00f);
-  add("dive_low_r",      "deflect/idle/mixamo_body_block_far.anim",       "dive_low", true,  -1, false, false, 4, 14, 34, 46, 135, false, false, 0.0f, 0.00f);
+  // Low Far Power Dives (untrimmed keeper_v2/mixamo_body_block_far.anim: full crouch push-off & natural get-up)
+  add("dive_low_l",      "keeper_v2/mixamo_body_block_far.anim",       "dive_low", false,  1, false, false, 16, 32, 70,  84, 165, false, false, 0.0f, 0.00f);
+  add("dive_low_r",      "keeper_v2/mixamo_body_block_far.anim",       "dive_low", true,  -1, false, false, 16, 32, 70,  84, 165, false, false, 0.0f, 0.00f);
 
-  // Mid & High Power Dives (calibrated to gpf_data deflect/idle/mixamo_diving_save_9.anim)
-  add("dive_mid_r",          "deflect/idle/mixamo_diving_save_9.anim",    "dive_mid",  false, -1, false, false, 2, 12, 43, 74, 145, false, false,  0.0f, 0.00f);
-  add("dive_mid_l",          "deflect/idle/mixamo_diving_save_9.anim",    "dive_mid",  true,   1, false, false, 2, 12, 43, 74, 145, false, false,  0.0f, 0.00f);
-  add("dive_high_mixamo_r",  "deflect/idle/mixamo_diving_save_9.anim",    "dive_high", false, -1, false, false, 2, 12, 43, 74, 145, false, false, 30.0f, 0.00f);
-  add("dive_high_mixamo_l",  "deflect/idle/mixamo_diving_save_9.anim",    "dive_high", true,   1, false, false, 2, 12, 43, 74, 145, false, false, 30.0f, 0.00f);
+  // Mid & High Power Dives (untrimmed keeper_v2/mixamo_diving_save_9.anim: explosive push-off & full get-up)
+  add("dive_mid_r",          "keeper_v2/mixamo_diving_save_9.anim",    "dive_mid",  false, -1, false, false,  4, 18, 58, 102, 175, false, false,  0.0f, 0.00f);
+  add("dive_mid_l",          "keeper_v2/mixamo_diving_save_9.anim",    "dive_mid",  true,   1, false, false,  4, 18, 58, 102, 175, false, false,  0.0f, 0.00f);
+  add("dive_high_mixamo_r",  "keeper_v2/mixamo_diving_save_9.anim",    "dive_high", false, -1, false, false,  4, 18, 58, 102, 175, false, false, 30.0f, 0.00f);
+  add("dive_high_mixamo_l",  "keeper_v2/mixamo_diving_save_9.anim",    "dive_high", true,   1, false, false,  4, 18, 58, 102, 175, false, false, 30.0f, 0.00f);
 
   // Legacy High Dive (native GPF, chains into getup_front)
   add("dive_high_gpf_r", "deflect/idle/090_high_deflect_far.anim",        "dive_high_gpf", false, -1, false, false, 4, 14, 31, 68, 83, false, true, 0.0f, 0.00f);

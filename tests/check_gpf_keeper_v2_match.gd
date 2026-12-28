@@ -501,9 +501,10 @@ func _test_4_free_kick_stance_and_occlusion() -> void:
 	for _w in 240:
 		rt.step_fixed(5)
 		var info: Dictionary = rt.get_dribble_debug_info()
-		if bool(info.get("wall_active", false)) and bool(rt.get_snapshot().get("in_set_piece", false)):
+		if bool(info.get("wall_active", false)):
 			wall_active = true
 			wall_center = _to_raw(info.get("wall_center", Vector3.ZERO))
+		if wall_active and bool(rt.get_snapshot().get("in_set_piece", false)):
 			break
 	# Give GK a few ticks to settle into open-corner FK stance (while still in_set_piece!)
 	var max_shift_y := 0.0

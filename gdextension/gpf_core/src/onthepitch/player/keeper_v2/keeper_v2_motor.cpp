@@ -478,7 +478,7 @@ void KeeperV2Motor::BeginActionFromPlan() {
                             arch == Archetype::POWER_DIVE_LOW ||
                             arch == Archetype::POWER_DIVE_MID ||
                             arch == Archetype::POWER_DIVE_HIGH);
-  const float snapBlend = (isPowerDive || plan.isPenalty) ? 0.045f : 0.075f;
+  const float snapBlend = (isPowerDive || plan.isPenalty) ? 0.070f : 0.095f;
   TransitionClip(cid, pushF, snapBlend);
 }
 

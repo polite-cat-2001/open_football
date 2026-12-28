@@ -130,9 +130,18 @@ bool KeeperV2Controller::ShouldControlKeeper(Player *gk, int side) const {
   const Match::e_KeeperMode mode = match_->GetKeeperMode(teamID_);
 
   // Dead ball (goal celebration, post-whistle pause before prepareTime, halftime, game over):
-  // only finish an in-progress dive/landing/get-up cleanly, then yield to Humanoid.
+  // finish an in-progress dive/landing/get-up AND its 0.18s crossfade back into idle before
+  // yielding to Humanoid; during non-decisive shootout OutcomeHold keep the defending keeper
+  // in KeeperV2 until the fade-to-black round reset so he never snaps to 000_idlelevel1.anim.
   if (mode == Match::e_KeeperMode_DeadBall) {
-    return inDiveChain;
+    if (inDiveChain || (controllingNow_ && motor_.IsBlending())) {
+      return true;
+    }
+    if (match_->IsShootoutActive() && !match_->IsShootoutCelebrating() && !match_->IsGameOver() &&
+        teamID_ != match_->GetShootoutTakerTeam()) {
+      return true;
+    }
+    return false;
   }
 
   // Keeper is taking a set piece (GoalKick, FK, PK, taker menu) from prepareTime through kick:
@@ -869,10 +878,13 @@ void KeeperV2Controller::SyncPoseToHumanoid(Player *gk, int side, const KeeperPo
       ? LocalToWorldPos(motor_.plan.interceptPos, side)
       : blunted::Vector3(0.0f, 0.0f, 0.0f);
 
+  const bool deadBall = !match_ || match_->GetKeeperMode(teamID_) == Match::e_KeeperMode_DeadBall;
+  const int touchFrameOut = deadBall ? -1 : clipEntry.touch;
+
   gk->CastHumanoid()->SetDirectWorldPose(
       animPtr, animId, frameNum, funcType,
       worldRootPos, worldVel, worldYaw, motor_.currentBodyPitchRad,
-      boneRots, clipEntry.touch, worldTouchPos);
+      boneRots, touchFrameOut, worldTouchPos);
 }
 
 void KeeperV2Controller::UpdateIkTelemetry(Player *gk, int side) {

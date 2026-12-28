@@ -99,6 +99,7 @@ public:
   const KeeperPose &GetLastPoseLocal() const { return lastPoseLocal_; }
   const KeeperPose &GetLastPoseWorld() const { return lastPoseWorld_; }
   bool IsHoldingAfterRecover() const { return holdBallAfterRecover_; }
+  bool IsBlending() const { return blendT_ < 0.999f; }
 
 private:
   blunted::Vector3 SanitizeDistributeTarget(const blunted::Vector3 &targetPos) const;
