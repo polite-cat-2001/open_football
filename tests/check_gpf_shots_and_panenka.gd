@@ -364,9 +364,9 @@ func _fire_penalty_panenka(rt: Node, aim_stick: Vector2, aim_ticks: int, goal_x:
 func _test_panenka_and_hud() -> void:
 	print("-- 5. Penalty Panenka (normal match + shootout + GpfHud hint) --")
 	var cases := [
-		["center", Vector2.ZERO, 0],
-		["left corner", Vector2(-1.0, -0.3).normalized(), 55],
-		["right top-90", Vector2(1.0, 1.0).normalized(), 60],
+		["center", Vector2.ZERO, 0, 3],
+		["left corner", Vector2(-1.0, -0.3).normalized(), 55, 3],
+		["right top-90", Vector2(1.0, 1.0).normalized(), 60, 0],
 	]
 	for c in cases:
 		var rt := _make_runtime(20261228, true)
@@ -375,6 +375,8 @@ func _test_panenka_and_hud() -> void:
 		rt.step_fixed(30)
 		rt.toggle_debug_park_opponents()
 		rt.step_fixed(10)
+		# Force keeper to dive away from target so ballistic crossing measurement isn't RNG-dependent on AI guess.
+		rt.set_penalty_dive_debug({"forced_dive_zone": int(c[3])})
 		_force_live_set_piece(rt, SP_PENALTY, 0)
 		rt.step_fixed(5)
 		var res := _fire_penalty_panenka(rt, c[1], c[2], 55.0)

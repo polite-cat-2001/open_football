@@ -541,6 +541,7 @@ void Match::SetSetPieceTaker(Player *newTaker) {
   referee->ClearFreeKickLane();
   team->SelectPlayerForTakerChange(oldTaker, newTaker);
   designatedPossessionPlayer = newTaker;
+  SyncKeeperV2OwnershipForTick();
 }
 
 bool Match::ConsumeReplayStop() {
@@ -1569,6 +1570,9 @@ void Match::ResolveShootoutOutcome(e_ShootoutOutcome outcome) {
         TriggerPlayerEmotion(shootoutTaker, shootoutEmotionSad, shootoutEmotionMadeGoalNormal);
       }
     }
+    for (int t = 0; t < 2; ++t) {
+      if (teamKeepers[t]) teamKeepers[t]->DisableIkTelemetry();
+    }
   } else {
     shootoutPhase = e_ShootoutPhase_OutcomeHold;
     shootoutPhaseStart_ms = actualTime_ms;
@@ -2029,6 +2033,7 @@ void Match::Process() {
 
     teams[0]->UpdateSwitch();
     teams[1]->UpdateSwitch();
+    SyncKeeperV2OwnershipForTick();
     teams[0]->Process();
     teams[1]->Process();
     ProcessKeeperV2Controllers((int)penaltyBefore, penaltyTakerTeam);
@@ -2144,6 +2149,9 @@ void Match::Process() {
         teams[0]->GetController()->UpdateTactics();
       }
       if (t1goal || t2goal) {
+        for (int t = 0; t < 2; ++t) {
+          if (teamKeepers[t]) teamKeepers[t]->DisableIkTelemetry();
+        }
 
         // find out who scored
         bool ownGoal = true;
@@ -4279,6 +4287,47 @@ void Match::SetCppKeeperV2Enabled(bool enabled) {
   }
 }
 
+Match::e_KeeperMode Match::GetKeeperMode(int teamID) const {
+  if (teamID < 0 || teamID > 1 || !teams[teamID] || !referee) {
+    return e_KeeperMode_DeadBall;
+  }
+  Player *gk = teams[teamID]->GetGoalie();
+  if (!IsCppKeeperV2Active() || !gk || !gk->IsActive()) {
+    return e_KeeperMode_DeadBall;
+  }
+
+  const RefereeBuffer &rb = referee->GetBuffer();
+
+  // Goal celebration, shootout celebration, match end, or phase-end whistle: dead ball.
+  if (gameOver || goalScored || IsShootoutCelebrating() || (!inPlay && rb.active && rb.endPhase)) {
+    return e_KeeperMode_DeadBall;
+  }
+
+  // Active set piece (post-whistle): taker GK stays under Humanoid, defending GK under KeeperV2.
+  if (IsInSetPiece()) {
+    if (rb.taker == gk || (setPieceType == e_SetPiece_GoalKick && rb.teamID == teamID)) {
+      return e_KeeperMode_SetPieceTaker;
+    }
+    return e_KeeperMode_DefendGoal;
+  }
+
+  // Play stopped between whistle and restart:
+  // - Before prepareTime: ball is dead out of bounds / foul pause -> DeadBall.
+  // - From prepareTime..startTime (after PrepareSetPiece): taker GK -> SetPieceTaker;
+  //   defending GK -> DefendGoal so penalty/FK/corner stance is already ready before the whistle.
+  if (!inPlay) {
+    if (!rb.active || actualTime_ms < rb.prepareTime) {
+      return e_KeeperMode_DeadBall;
+    }
+    if (rb.taker == gk || (rb.desiredSetPiece == e_SetPiece_GoalKick && rb.teamID == teamID)) {
+      return e_KeeperMode_SetPieceTaker;
+    }
+    return e_KeeperMode_DefendGoal;
+  }
+
+  return e_KeeperMode_DefendGoal;
+}
+
 bool Match::IsPlayerControlledByKeeperV2(const Player *player) const {
   if (!player || !IsCppKeeperV2Active()) return false;
   for (int t = 0; t < 2; ++t) {
@@ -4289,6 +4338,17 @@ bool Match::IsPlayerControlledByKeeperV2(const Player *player) const {
   return false;
 }
 
+void Match::SyncKeeperV2OwnershipForTick() {
+  if (!IsCppKeeperV2Active()) {
+    return;
+  }
+  for (int t = 0; t < 2; ++t) {
+    if (teamKeepers[t]) {
+      teamKeepers[t]->SyncOwnershipForTick();
+    }
+  }
+}
+
 void Match::ProcessKeeperV2Controllers(int penaltyBeforeSetPiece, int penaltyTakerTeam) {
   if (!IsCppKeeperV2Active()) {
     lastKeeperV2StepUs = 0.0;
@@ -4297,7 +4357,7 @@ void Match::ProcessKeeperV2Controllers(int penaltyBeforeSetPiece, int penaltyTak
   const auto tStart = std::chrono::steady_clock::now();
   for (int t = 0; t < 2; ++t) {
     if (teamKeepers[t]) {
-      teamKeepers[t]->Process(penaltyBeforeSetPiece, penaltyTakerTeam);
+      teamKeepers[t]->StepForTick(penaltyBeforeSetPiece, penaltyTakerTeam);
     }
   }
   const auto tEnd = std::chrono::steady_clock::now();

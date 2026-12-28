@@ -36,8 +36,12 @@ class KeeperV2Controller {
 public:
   KeeperV2Controller(Match *match, int teamID, const std::shared_ptr<KeeperV2Clips> &sharedClips);
 
-  // Called once per 10ms tick from Match::Process().
-  void Process(int penaltyBeforeSetPiece, int penaltyTakerTeam);
+  // Two-phase per-tick entry from Match::Process():
+  // 1) SyncOwnershipForTick() runs BEFORE Team::Process() so Player::Process() sees this tick's
+  //    authoritative owner (single owner per tick, zero 1-tick handoff lag).
+  // 2) StepForTick() runs AFTER Team::Process() to advance KeeperV2 physics/contact/pose when active.
+  void SyncOwnershipForTick();
+  void StepForTick(int penaltyBeforeSetPiece, int penaltyTakerTeam);
 
   // Resets FSM and stance cleanly (kickoff, half-time side swap, shootout kick, GK change, rematch).
   void ResetToStance();
@@ -49,14 +53,17 @@ public:
   Player *GetBoundKeeper() const { return boundGk_; }
   const KeeperV2Motor &GetMotor() const { return motor_; }
   const KeeperIkTelemetry &GetIkTelemetry() const { return ikTelemetry_; }
+  void DisableIkTelemetry() { ikTelemetry_.active = false; }
 
   // Debug / test telemetry
   int GetDoubleCollisionGuardHits() const { return contactCount_; }
 
 private:
+  bool IsInDiveChain() const;
   bool ShouldControlKeeper(Player *gk, int side) const;
   bool IsInsideOwnPenaltyBox(const blunted::Vector3 &worldPos, int side, float margin = 0.0f) const;
   bool IsIntentionalFootBackpass(Player *gk) const;
+  void LatchFreeKickWall(Team *team, int side);
 
   blunted::Vector3 WorldToLocalPos(const blunted::Vector3 &w, int side) const;
   blunted::Vector3 LocalToWorldPos(const blunted::Vector3 &l, int side) const;

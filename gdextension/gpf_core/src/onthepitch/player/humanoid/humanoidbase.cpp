@@ -1115,6 +1115,8 @@ int HumanoidBase::GetIdleMovementAnimID() {
 
 void HumanoidBase::ResetPosition(const Vector3 &newPos, const Vector3 &focusPos) {
 
+  directPoseOverride = false;
+  directBodyPitch = 0.0f;
   startPos = Vector3(newPos.coords[0], newPos.coords[1], 0.0f);
   startAngle = FixAngle((focusPos - startPos).GetNormalized(Vector3(0, -1, 0)).GetAngle2D());
   nextStartPos = startPos;

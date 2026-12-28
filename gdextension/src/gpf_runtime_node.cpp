@@ -2297,7 +2297,7 @@ Dictionary GpfRuntimeNode::build_player(int player_id) const {
         } else {
             const keeper_v2::KeeperV2Controller *kv2 = (team_id >= 0 && team_id <= 1)
                 ? match->GetKeeperV2Controller(team_id) : nullptr;
-            if (kv2 && kv2->IsControlling(static_cast<const Player *>(actor))) {
+            if (kv2 && kv2->IsControlling(static_cast<const Player *>(actor)) && kv2->GetIkTelemetry().active) {
                 active_tel = &kv2->GetIkTelemetry();
             }
         }

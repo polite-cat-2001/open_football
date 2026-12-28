@@ -115,25 +115,36 @@ bool KeeperV2Controller::IsIntentionalFootBackpass(Player *gk) const {
   return false;
 }
 
+bool KeeperV2Controller::IsInDiveChain() const {
+  return motor_.state == MotorState::PUSH_OFF ||
+         motor_.state == MotorState::AIRBORNE ||
+         motor_.state == MotorState::LANDING_SKID ||
+         motor_.state == MotorState::RECOVER;
+}
+
 bool KeeperV2Controller::ShouldControlKeeper(Player *gk, int side) const {
   if (!match_ || !match_->IsCppKeeperV2Active()) return false;
   if (!gk || !gk->IsActive()) return false;
 
-  const bool inDiveChain = (motor_.state == MotorState::PUSH_OFF ||
-                            motor_.state == MotorState::AIRBORNE ||
-                            motor_.state == MotorState::LANDING_SKID ||
-                            motor_.state == MotorState::RECOVER);
+  const bool inDiveChain = IsInDiveChain();
+  const Match::e_KeeperMode mode = match_->GetKeeperMode(teamID_);
 
-  // After a goal, let an in-progress dive finish landing & getting up cleanly before handing off to Humanoid.
-  if (match_->IsGoalScored() || match_->IsShootoutCelebrating()) {
+  // Dead ball (goal celebration, post-whistle pause before prepareTime, halftime, game over):
+  // only finish an in-progress dive/landing/get-up cleanly, then yield to Humanoid.
+  if (mode == Match::e_KeeperMode_DeadBall) {
     return inDiveChain;
   }
 
-  // Delegate when keeper is the active set-piece taker (GoalKick, shootout kicker, FK/corner)
-  if (match_->IsInSetPiece()) {
-    const RefereeBuffer &rb = match_->GetRefereeBuffer();
-    if (rb.taker == gk) return false;
-    if (match_->GetSetPieceType() == e_SetPiece_GoalKick && rb.teamID == teamID_) return false;
+  // Keeper is taking a set piece (GoalKick, FK, PK, taker menu) from prepareTime through kick:
+  // always yield to Humanoid so he never enters defensive stance at the ball spot.
+  if (mode == Match::e_KeeperMode_SetPieceTaker) {
+    return false;
+  }
+
+  // If Humanoid currently owns the GK and is mid-action (goal-kick follow-through, backpass
+  // clearance kick, trip, etc.), never interrupt the animation until it returns to Movement.
+  if (!controllingNow_ && gk->GetCurrentFunctionType() != e_FunctionType_Movement) {
+    return false;
   }
 
   // Never control sweeper-keeper outside own penalty box (unless finishing an airborne/skid/recover dive)
@@ -149,6 +160,30 @@ bool KeeperV2Controller::ShouldControlKeeper(Player *gk, int side) const {
   }
 
   return true;
+}
+
+void KeeperV2Controller::LatchFreeKickWall(Team *team, int side) {
+  if (!team || !team->GetController() || !team->GetController()->IsFreeKickWallActive()) {
+    return;
+  }
+  const auto &wallPlayers = team->GetController()->GetFreeKickWallPlayers();
+  if (wallPlayers.empty()) {
+    return;
+  }
+  float minX = 1e9f, maxX = -1e9f;
+  blunted::Vector3 sumLocal(0.0f);
+  for (Player *wp : wallPlayers) {
+    if (!wp) continue;
+    const blunted::Vector3 wl = WorldToLocalPos(wp->GetPosition(), side);
+    sumLocal += wl;
+    minX = std::min(minX, wl.coords[0]);
+    maxX = std::max(maxX, wl.coords[0]);
+  }
+  fkWallCount_ = static_cast<int>(wallPlayers.size());
+  fkWallCenterLocal_ = sumLocal * (1.0f / static_cast<float>(fkWallCount_));
+  fkWallHalfWidth_ = std::max(0.45f, 0.5f * (maxX - minX) + 0.28f);
+  fkWallLatched_ = true;
+  fkLatchTimer_ = 2.6f;
 }
 
 bool KeeperV2Controller::IsControlling(const Player *player) const {
@@ -172,21 +207,47 @@ void KeeperV2Controller::ResetToStance() {
   latchedPenaltyZone_ = -1;
   backpassDelegated_ = false;
 
-  const bool isPenDef = match_->IsInSetPiece() &&
-                        match_->GetSetPieceType() == e_SetPiece_Penalty &&
-                        match_->GetRefereeBuffer().teamID != teamID_;
-  const blunted::Vector3 startLocal = isPenDef
+  const RefereeBuffer &rb = match_->GetRefereeBuffer();
+  const bool spPreparedOrLive = match_->IsInSetPiece() ||
+                                (rb.active && !rb.endPhase && match_->GetActualTime_ms() >= rb.prepareTime);
+  const e_SetPiece activeSp = match_->IsInSetPiece()
+                                  ? match_->GetSetPieceType()
+                                  : (spPreparedOrLive ? rb.desiredSetPiece : e_SetPiece_None);
+  const bool isPenDef = spPreparedOrLive && activeSp == e_SetPiece_Penalty && rb.teamID != teamID_;
+  const bool isFkDef = spPreparedOrLive && activeSp == e_SetPiece_FreeKick && rb.teamID != teamID_;
+
+  blunted::Vector3 startLocal = isPenDef
       ? blunted::Vector3(0.0f, kGoalLineY - 0.14f, 0.0f)
       : blunted::Vector3(0.0f, kGoalLineY - 1.10f, 0.0f);
-  motor_.ResetAt(startLocal, 0.0f);
+  float startYaw = 0.0f;
 
-  if (gk && ShouldControlKeeper(gk, side)) {
+  if (isFkDef && team && match_->GetBall()) {
+    LatchFreeKickWall(team, side);
+    if (fkWallLatched_ && fkWallCount_ >= 2) {
+      const blunted::Vector3 ballLocal = WorldToLocalPos(match_->GetBall()->Predict(0), side);
+      StanceTarget fkTarget = KeeperV2Brain::ComputeFreeKickStanceTarget(ballLocal, fkWallCenterLocal_, fkWallCount_);
+      if (std::fabs(fkTarget.pos.coords[0]) < 0.92f) {
+        const float signOpen = (fkTarget.pos.coords[0] >= 0.0f) ? 1.0f : -1.0f;
+        fkTarget.pos.coords[0] = signOpen * ClampF(0.92f + static_cast<float>(fkWallCount_ - 2) * 0.12f, 0.92f, 1.32f);
+        const float lx = ballLocal.coords[0] - fkTarget.pos.coords[0];
+        const float ly = ballLocal.coords[1] - fkTarget.pos.coords[1];
+        fkTarget.yaw = ClampF((lx * lx + ly * ly > 0.01f) ? std::atan2(lx, -ly) : 0.0f, -1.15f, 1.15f);
+      }
+      startLocal = fkTarget.pos;
+      startYaw = fkTarget.yaw;
+    }
+  }
+
+  motor_.ResetAt(startLocal, startYaw);
+
+  if (gk && match_->GetKeeperMode(teamID_) == Match::e_KeeperMode_DefendGoal) {
     controllingNow_ = true;
     SyncPoseToHumanoid(gk, side, motor_.GetLastPoseWorld());
     UpdateIkTelemetry(gk, side);
   } else {
     controllingNow_ = false;
     ikTelemetry_ = KeeperIkTelemetry();
+    ikTelemetry_.playerId = gk ? gk->GetID() : -1;
     if (gk && gk->CastHumanoid()) {
       gk->CastHumanoid()->ClearDirectPoseOverride();
     }
@@ -223,7 +284,7 @@ int KeeperV2Controller::MapScreenZoneToKeeperZone(int screenZone) const {
   }
 }
 
-void KeeperV2Controller::Process(int penaltyBeforeSetPiece, int penaltyTakerTeam) {
+void KeeperV2Controller::SyncOwnershipForTick() {
   if (!match_ || !clips_ || !clips_->IsBound()) {
     controllingNow_ = false;
     ikTelemetry_.active = false;
@@ -255,23 +316,27 @@ void KeeperV2Controller::Process(int penaltyBeforeSetPiece, int penaltyTakerTeam
     return;
   }
 
-  // Update backpass delegation hysteresis
-  const bool backpassNow = IsIntentionalFootBackpass(activeGk);
-  if (backpassNow) {
-    backpassDelegated_ = true;
-  } else if (backpassDelegated_) {
-    const float ballDist = (match_->GetBall()->Predict(0).Get2D() - activeGk->GetPosition().Get2D()).GetLength();
-    const bool stillHoldingAtFeet = (match_->GetLastTouchPlayer() == activeGk && ballDist < 2.5f);
-    if (!stillHoldingAtFeet && IsInsideOwnPenaltyBox(activeGk->GetPosition(), side)) {
-      backpassDelegated_ = false;
+  // Update backpass delegation hysteresis (only during live play)
+  if (match_->IsInPlay() && !match_->IsInSetPiece()) {
+    const bool backpassNow = IsIntentionalFootBackpass(activeGk);
+    if (backpassNow) {
+      backpassDelegated_ = true;
+    } else if (backpassDelegated_) {
+      const float ballDist = (match_->GetBall()->Predict(0).Get2D() - activeGk->GetPosition().Get2D()).GetLength();
+      const bool stillHoldingAtFeet = (match_->GetLastTouchPlayer() == activeGk && ballDist < 2.5f);
+      if (!stillHoldingAtFeet && IsInsideOwnPenaltyBox(activeGk->GetPosition(), side)) {
+        backpassDelegated_ = false;
+      }
     }
+  } else {
+    backpassDelegated_ = false;
   }
 
   const bool wantControl = ShouldControlKeeper(activeGk, side);
   if (!wantControl) {
     if (controllingNow_) {
       controllingNow_ = false;
-      if (activeGk->CastHumanoid()) {
+      if (activeGk->CastHumanoid() && activeGk->CastHumanoid()->HasDirectPoseOverride()) {
         activeGk->CastHumanoid()->ClearDirectPoseOverride();
         blunted::Vector3 groundPos = activeGk->GetPosition();
         groundPos.coords[2] = 0.0f;
@@ -293,6 +358,23 @@ void KeeperV2Controller::Process(int penaltyBeforeSetPiece, int penaltyTakerTeam
     contactCooldown_ = 0.0f;
     holdTimer_ = 0.0f;
   }
+}
+
+void KeeperV2Controller::StepForTick(int penaltyBeforeSetPiece, int penaltyTakerTeam) {
+  if (!controllingNow_ || !match_ || !clips_ || !clips_->IsBound()) {
+    return;
+  }
+
+  Team *team = match_->GetTeam(teamID_);
+  Player *activeGk = team ? team->GetGoalie() : nullptr;
+  if (!team || !activeGk || !activeGk->IsActive()) {
+    controllingNow_ = false;
+    ikTelemetry_.active = false;
+    return;
+  }
+
+  const int side = team->GetSide();
+  const bool backpassNow = match_->IsInPlay() && !match_->IsInSetPiece() && IsIntentionalFootBackpass(activeGk);
 
   contactCooldown_ = std::max(0.0f, contactCooldown_ - kDt);
   recheckTimer_ = std::max(0.0f, recheckTimer_ - kDt);
@@ -314,17 +396,22 @@ void KeeperV2Controller::Process(int penaltyBeforeSetPiece, int penaltyTakerTeam
   float ballTopspin = 0.0f;
   ExtractBallSpin(ballSpinZ, ballTopspin);
 
-  const bool goalOver = match_->IsGoalScored() || match_->IsShootoutCelebrating();
-  if (goalOver) {
+  const Match::e_KeeperMode mode = match_->GetKeeperMode(teamID_);
+  const bool deadBall = (mode == Match::e_KeeperMode_DeadBall);
+  if (deadBall) {
     motor_.urgentRecover = false;
   }
 
   const float gkSkill = KeeperV2Brain::ComputeGkSkill(activeGk, GetGoalkeeperSkill());
   const bool inSetPiece = match_->IsInSetPiece();
-  const e_SetPiece spType = match_->GetSetPieceType();
-  const int spTeam = match_->GetRefereeBuffer().teamID;
-  const bool isDefendingPenalty = inSetPiece && spType == e_SetPiece_Penalty && spTeam != teamID_;
-  const bool isDefendingFk = inSetPiece && spType == e_SetPiece_FreeKick && spTeam != teamID_;
+  const RefereeBuffer &rb = match_->GetRefereeBuffer();
+  const bool spPreparedOrLive = inSetPiece ||
+                                (rb.active && !rb.endPhase && match_->GetActualTime_ms() >= rb.prepareTime);
+  const e_SetPiece spType = inSetPiece ? match_->GetSetPieceType() : e_SetPiece_None;
+  const e_SetPiece activeSp = inSetPiece ? spType : (spPreparedOrLive ? rb.desiredSetPiece : e_SetPiece_None);
+  const int spTeam = rb.teamID;
+  const bool isDefendingPenalty = spPreparedOrLive && activeSp == e_SetPiece_Penalty && spTeam != teamID_;
+  const bool isDefendingFk = spPreparedOrLive && activeSp == e_SetPiece_FreeKick && spTeam != teamID_;
   const bool penaltyJustStruck = (penaltyBeforeSetPiece == e_SetPiece_Penalty) &&
                                  (spType == e_SetPiece_None) &&
                                  (penaltyTakerTeam >= 0 && penaltyTakerTeam != teamID_);
@@ -345,25 +432,9 @@ void KeeperV2Controller::Process(int penaltyBeforeSetPiece, int penaltyTakerTeam
     }
   }
 
-  // 2) Latch free-kick wall geometry while FK is set up
-  if (isDefendingFk && team->GetController() && team->GetController()->IsFreeKickWallActive()) {
-    const auto &wallPlayers = team->GetController()->GetFreeKickWallPlayers();
-    if (!wallPlayers.empty()) {
-      float minX = 1e9f, maxX = -1e9f;
-      blunted::Vector3 sumLocal(0.0f);
-      for (Player *wp : wallPlayers) {
-        if (!wp) continue;
-        const blunted::Vector3 wl = WorldToLocalPos(wp->GetPosition(), side);
-        sumLocal += wl;
-        minX = std::min(minX, wl.coords[0]);
-        maxX = std::max(maxX, wl.coords[0]);
-      }
-      fkWallCount_ = static_cast<int>(wallPlayers.size());
-      fkWallCenterLocal_ = sumLocal * (1.0f / static_cast<float>(fkWallCount_));
-      fkWallHalfWidth_ = std::max(0.45f, 0.5f * (maxX - minX) + 0.28f);
-      fkWallLatched_ = true;
-      fkLatchTimer_ = 2.6f;
-    }
+  // 2) Latch free-kick wall geometry while FK is set up (prepareTime..startTime and live FK)
+  if (isDefendingFk) {
+    LatchFreeKickWall(team, side);
   }
 
   // 3) Compute stance target
@@ -433,7 +504,7 @@ void KeeperV2Controller::Process(int penaltyBeforeSetPiece, int penaltyTakerTeam
   }
 
   // 4) Penalty strike instant commit (zero lag!)
-  if (penaltyJustStruck && !goalOver) {
+  if (penaltyJustStruck && !deadBall) {
     PlanConfig pcfg;
     pcfg.gkSkill = gkSkill;
     pcfg.isPenalty = true;
@@ -466,7 +537,7 @@ void KeeperV2Controller::Process(int penaltyBeforeSetPiece, int penaltyTakerTeam
   // 5) Open-play & free-kick shot/cross threat planning
   const bool ballRetainedByUs = (match_->GetBallRetainer() == activeGk);
   const bool ballRetainedByOther = (match_->GetBallRetainer() != nullptr && !ballRetainedByUs);
-  if (!goalOver && match_->IsInPlay() && !inSetPiece && !ballRetainedByUs && !ballRetainedByOther &&
+  if (!deadBall && match_->IsInPlay() && !inSetPiece && !ballRetainedByUs && !ballRetainedByOther &&
       motor_.CanCommitNow() && motor_.state != MotorState::HOLDING_BALL && motor_.state != MotorState::DISTRIBUTE) {
     const float bSpeed = ballVelLocal.GetLength();
     const bool headingToGoal = (ballVelLocal.coords[1] > 1.8f && ballLocal.coords[1] < kGoalLineY - 0.05f &&
@@ -524,7 +595,7 @@ void KeeperV2Controller::Process(int penaltyBeforeSetPiece, int penaltyTakerTeam
   const blunted::Vector3 palmMidWorld = LocalToWorldPos(palmMidLocal, side);
 
   // 8) Contact resolution (single source of truth — BallBodyCollider skips active KeeperV2 GK!)
-  if (!goalOver && match_->IsInPlay() && !inSetPiece && !ballRetainedByUs && !ballRetainedByOther &&
+  if (!deadBall && match_->IsInPlay() && !inSetPiece && !ballRetainedByUs && !ballRetainedByOther &&
       contactCooldown_ <= 0.0f && motor_.state != MotorState::DISTRIBUTE) {
     const float quickDist = Len2D(ballLocal.coords[0] - motor_.pos.coords[0],
                                   ballLocal.coords[1] - motor_.pos.coords[1]);
@@ -686,6 +757,7 @@ void KeeperV2Controller::HandleHoldingAndDistribution(Player *gk, int side, floa
   } else if (motor_.state == MotorState::DISTRIBUTE) {
     if (motor_.distributeJustReleased) {
       match_->SetBallRetainer(nullptr);
+      match_->ReleaseKeeperControl(teamID_);
       const float dx = motor_.distributeTarget.coords[0] - motor_.pos.coords[0];
       const float dy = motor_.distributeTarget.coords[1] - motor_.pos.coords[1];
       const float dist = std::max(8.0f, Len2D(dx, dy));
@@ -804,10 +876,10 @@ void KeeperV2Controller::SyncPoseToHumanoid(Player *gk, int side, const KeeperPo
 }
 
 void KeeperV2Controller::UpdateIkTelemetry(Player *gk, int side) {
-  const bool goalOver = match_ && (match_->IsGoalScored() || match_->IsShootoutCelebrating());
-  ikTelemetry_.active = !goalOver;
+  const bool deadBall = !match_ || match_->GetKeeperMode(teamID_) == Match::e_KeeperMode_DeadBall;
+  ikTelemetry_.active = !deadBall;
   ikTelemetry_.playerId = gk ? gk->GetID() : -1;
-  if (goalOver) {
+  if (deadBall) {
     return;
   }
   ikTelemetry_.gkState = static_cast<uint8_t>(motor_.state);

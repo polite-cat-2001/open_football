@@ -236,9 +236,17 @@ class Match {
         soloArenaOpponentId = -1;
       }
     }
+    enum e_KeeperMode {
+      e_KeeperMode_DefendGoal = 0,
+      e_KeeperMode_SetPieceTaker = 1,
+      e_KeeperMode_OutfieldPlay = 2,
+      e_KeeperMode_DeadBall = 3
+    };
+
     bool IsCppKeeperV2Active() const { return cppKeeperV2Enabled && !remotePresentation; }
     bool IsCppKeeperV2Enabled() const { return cppKeeperV2Enabled; }
     void SetCppKeeperV2Enabled(bool enabled);
+    e_KeeperMode GetKeeperMode(int teamID) const;
     bool IsPlayerControlledByKeeperV2(const Player *player) const;
     const keeper_v2::KeeperV2Controller *GetKeeperV2Controller(int teamID) const {
       if (teamID < 0 || teamID > 1) return nullptr;
@@ -249,7 +257,9 @@ class Match {
     double GetLastMatchProcessUs() const { return lastMatchProcessUs; }
     void InitKeeperV2Controllers();
     void ResetKeeperV2Controllers();
+    void SyncKeeperV2OwnershipForTick();
     void ProcessKeeperV2Controllers(int penaltyBeforeSetPiece, int penaltyTakerTeam);
+    void ReleaseKeeperControl(int teamID);
     bool GetDefenderStick(int teamID, Vector3 &stick);
     bool IsSoloArenaDefenderDuel() const { return soloArenaMode && soloArenaOpponentId >= 0; }
     int GetSoloArenaOpponentId() const { return soloArenaOpponentId; }
@@ -454,7 +464,7 @@ class Match {
     e_SetPiece GetSetPieceType() const { return setPieceType; }
     Referee *GetReferee() { return referee; }
     Officials *GetOfficials() { return officials; }
-    const RefereeBuffer &GetRefereeBuffer() { return referee->GetBuffer(); };
+    const RefereeBuffer &GetRefereeBuffer() const { return referee->GetBuffer(); };
     // Set-piece presentation carrier (spec §2): roles, phase and HUD state for the local players.
     SetPiecePresentation *GetSetPiecePresentation() { return setPiecePresentation; }
 
@@ -676,9 +686,6 @@ class Match {
     void TryPenaltyDiveSave();
     // Nearest active outfield teammate (keeper excluded) to a position; null when there is none.
     Player *GetNearestOutfieldPlayer(int teamID, const Vector3 &position);
-    // On entering Returning, hand control from the human keeper to a field player so the AI runs
-    // the keeper back to goal (spec §8.5, #32). No-op for AI keepers.
-    void ReleaseKeeperControl(int teamID);
     // Collapse queued substitution chains (X->Z + Z->W == X->W, X<->Z cancels).
     void NormalizePendingSubstitutions();
     void CheckHumanoidCollisions();

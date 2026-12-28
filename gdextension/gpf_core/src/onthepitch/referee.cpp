@@ -331,6 +331,9 @@ void Referee::PrepareSetPiece(e_SetPiece setPiece) {
     match->GetTeam(buffer.teamID)->SelectPlayer(buffer.taker);
     match->DebugParkAllExceptHuman(true, buffer.taker->GetID());
   }
+  // Re-sync KeeperV2 controllers AFTER taker selection and free-kick wall setup so takers
+  // stay under Humanoid (no defensive stance on GoalKick) and defenders take exact positions.
+  match->ResetKeeperV2Controllers();
 }
 
 void Referee::ClearFreeKickLane() {

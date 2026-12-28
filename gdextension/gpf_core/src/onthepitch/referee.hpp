@@ -66,7 +66,7 @@ class Referee {
     void SetShootoutForcedTaker(Player *taker) { shootoutForcedTaker = taker; }
     void ResetBufferForShootout() { buffer.active = false; buffer.endPhase = false; buffer.taker = 0; }
 
-    const RefereeBuffer &GetBuffer() { return buffer; };
+    const RefereeBuffer &GetBuffer() const { return buffer; };
 
     // Change the actual taker of the live set piece (#30); the referee only reads it for the end
     // condition (taker->TouchAnim()), so the menu can hand the set piece to another player.

@@ -105,6 +105,8 @@ func _run() -> void:
 		_test_5_endurance_and_profiling()
 	if filt.is_empty() or filt.contains("6"):
 		_test_6_net_snapshot_ik_and_replay()
+	if filt.is_empty() or filt.contains("7"):
+		_test_7_boundary_handoffs()
 
 	if _failures.is_empty():
 		print("check_gpf_keeper_v2_match PASSED")
@@ -737,4 +739,100 @@ func _test_6_net_snapshot_ik_and_replay() -> void:
 			"5-layer GpfKeeperIk wrong_penalty_guess + GpfReplay frame-0 clean (finite palms, no artifacts)")
 
 	actors.queue_free()
+	rt.queue_free()
+
+
+func _test_7_boundary_handoffs() -> void:
+	print("=== Test 7: Boundary handoffs (GoalKick pre-whistle/follow-through & post-goal get-up) ===")
+	var rt := _make_runtime(20261237, false)
+	if rt == null:
+		return
+	_wait_live_play(rt)
+	var gk0 := _find_gk(rt, 0)
+
+	# 7a. GoalKick for team 0 (e_SetPiece_GoalKick = 2):
+	# During the 2s prepareTime..startTime window AND while in_set_piece, GK0 must stay under
+	# Humanoid (gk_v2_active == false, NOT defensive crouch at the ball spot).
+	# After the kick, GK0 must NOT be hijacked mid-follow-through (function != 1), then smoothly
+	# resume KeeperV2 once Movement returns.
+	rt.debug_force_set_piece(2, 0) # GoalKick for team 0 (-X goal)
+	var saw_prepared_pre_whistle := false
+	var pre_whistle_clean := true
+	var saw_live_gk := false
+	var live_gk_clean := true
+	var saw_kick_ended := false
+	var follow_through_clean := true
+	var resumed_keeper_v2 := false
+
+	for _t in 900:
+		rt.step_fixed(1)
+		var snap: Dictionary = rt.get_snapshot()
+		var pose: Dictionary = rt.get_player_pose(gk0)
+		var in_sp: bool = bool(snap.get("in_set_piece", false))
+		var in_play: bool = bool(snap.get("in_play", false))
+		var kv2: bool = bool(pose.get("gk_v2_active", false))
+		var fn: int = int(pose.get("function", 0))
+		var raw_pos: Vector3 = _to_raw(pose.get("pos", Vector3.ZERO))
+
+		if not saw_live_gk:
+			if in_sp:
+				saw_live_gk = true
+				if kv2:
+					live_gk_clean = false
+			elif not in_play and absf(raw_pos.x) < 52.5:
+				# Keeper is already placed at the 5m GoalKick spot during prepareTime..startTime!
+				saw_prepared_pre_whistle = true
+				if kv2:
+					pre_whistle_clean = false
+		elif not saw_kick_ended:
+			if in_sp:
+				if kv2:
+					live_gk_clean = false
+			else:
+				saw_kick_ended = true
+				if fn != 1 and kv2:
+					follow_through_clean = false
+		else:
+			if fn != 1 and kv2:
+				follow_through_clean = false
+			if kv2:
+				resumed_keeper_v2 = true
+				break
+
+	_check(saw_prepared_pre_whistle and pre_whistle_clean,
+		"GoalKick pre-whistle (prepareTime..startTime): GK0 stays in Humanoid, never defensive stance (saw=%s)" % str(saw_prepared_pre_whistle))
+	_check(saw_live_gk and live_gk_clean,
+		"GoalKick live set piece: GK0 stays in Humanoid until kick")
+	_check(saw_kick_ended and follow_through_clean,
+		"GoalKick post-touch follow-through: KeeperV2 never cuts kick animation mid-swing")
+	_check(resumed_keeper_v2,
+		"GoalKick after follow-through: KeeperV2 cleanly resumes ownership")
+
+	# 7b. Post-goal dive completion: an in-progress dive must finish landing/get-up instead of
+	# snapping to 000_idlelevel1.anim on the goal tick, and IK telemetry must stay off after goal.
+	rt.restart_match()
+	_wait_live_play(rt)
+	gk0 = _find_gk(rt, 0)
+	rt.debug_set_last_touch_team(1)
+	rt.debug_set_ball(Vector3(-42.0, 2.2, 0.25), Vector3(-28.0, 1.3, 1.5))
+	var saw_goal := false
+	var post_goal_no_snap := false
+	var post_goal_ik_off := true
+	for _g in 260:
+		rt.step_fixed(1)
+		var s: Dictionary = rt.get_snapshot()
+		var p: Dictionary = rt.get_player_pose(gk0)
+		if bool(s.get("goal_scored", false)):
+			if not saw_goal:
+				saw_goal = true
+				# On goal tick, if keeper dove, he should NOT be snapped straight to Movement idle frame <= 2
+				var anim_name: String = String(p.get("anim", ""))
+				if not anim_name.ends_with("000_idlelevel1.anim") or int(p.get("function", 0)) == 9:
+					post_goal_no_snap = true
+			if bool(p.get("gk_v2_active", false)):
+				post_goal_ik_off = false
+	_check(saw_goal, "post-goal test scored on -X goal")
+	_check(post_goal_no_snap, "post-goal diving keeper does not snap immediately to standing idle")
+	_check(post_goal_ik_off, "post-goal IK telemetry stays disabled while keeper finishes landing/get-up")
+
 	rt.queue_free()
