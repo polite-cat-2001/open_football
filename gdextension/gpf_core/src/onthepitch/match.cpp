@@ -616,6 +616,7 @@ void Match::SetSunParams(const Vector3 &position, const Vector3 &color) {
 }
 
 void Match::DebugParkOpponents(bool park) {
+  if (shootoutActive) return; // shootout owns player parking via ParkShootoutPlayers()
   for (int t = 0; t < 2; t++) {
     if (teams[t]->GetHumanGamerCount() > 0) continue; // never touch a team with a live human
     Player *goalie = teams[t]->GetGoalie();
@@ -1317,6 +1318,7 @@ void Match::StartShootout(bool allowFromStoppedPlay) {
   if (IsInSetPiece()) return;
   if (!allowFromStoppedPlay && (!IsInPlay() || IsGoalScored())) return;
   shootoutOrderPending = false;
+  debugRemoveOpponents = false;
 
   shootoutActive = true;
   shootoutPhase = e_ShootoutPhase_KickSetup;
@@ -2046,7 +2048,7 @@ void Match::Process() {
     }
 
     // debug (F2): keep the parked team off the pitch while the toggle is on
-    if (debugRemoveOpponents) DebugParkOpponents(true);
+    if (debugRemoveOpponents && !shootoutActive) DebugParkOpponents(true);
 
     teams[0]->UpdatePossessionStats();
     teams[1]->UpdatePossessionStats();

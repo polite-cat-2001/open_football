@@ -1748,8 +1748,11 @@ void GpfRuntimeNode::step_one_tick() {
     // plan commits/broadcasts on the game thread here.
     if (sessionState) sessionState->ProcessNetworkPlanEditsNow();
     // F2 debug, matching Match::Process: keep the non-human outfield team
-    // parked off the pitch for every processed tick while the toggle is on.
-    if (park_opponents && !match->GetPause()) {
+    // parked off the pitch for every processed tick while the toggle is on
+    // (never during a penalty shootout, which owns player parking itself).
+    if (match->IsShootoutActive()) {
+        park_opponents = false;
+    } else if (park_opponents && !match->GetPause()) {
         match->DebugParkOpponents(true);
     }
     if (solo_dribble_mode && !match->GetPause()) {
@@ -3165,6 +3168,7 @@ void GpfRuntimeNode::debug_restart_shootout() {
         return;
     }
     game_over_seen = false;
+    park_opponents = false;
     accumulator_ms = 0.0;
     match->DebugRestartShootout();
 }
@@ -4111,6 +4115,7 @@ void GpfRuntimeNode::debug_force_shootout() {
     if (!runtime_ready || !match) {
         return;
     }
+    park_opponents = false;
     match->StartShootout(false);
 }
 
@@ -4193,6 +4198,7 @@ bool GpfRuntimeNode::start_shootout() {
     // (and its pause) released first.
     phase_break_pending = false;
     phase_break_next_phase = 0;
+    park_opponents = false;
     match->SetPhaseBreak(false);
     match->Pause(false);
     match->StartShootout(true);
