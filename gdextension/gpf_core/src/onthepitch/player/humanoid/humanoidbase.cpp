@@ -919,6 +919,7 @@ void HumanoidBase::SetDirectWorldPose(Animation *anim, int animId, int frameNum,
   directBoneRots = boneRots;
   directBodyPitch = bodyPitchRad;
 
+  const Vector3 horizVel(worldVel.coords[0], worldVel.coords[1], 0.0f);
   const Vector3 dirVec = Vector3(0.0f, -1.0f, 0.0f).GetRotated2D(worldAngle);
   spatialState.position = Vector3(worldPos.coords[0], worldPos.coords[1], 0.0f);
   spatialState.angle = worldAngle;
@@ -929,11 +930,11 @@ void HumanoidBase::SetDirectWorldPose(Animation *anim, int animId, int frameNum,
   spatialState.relBodyAngleNonquantized = 0.0f;
   spatialState.relBodyDirectionVec = Vector3(0.0f, -1.0f, 0.0f);
   spatialState.relBodyDirectionVecNonquantized = Vector3(0.0f, -1.0f, 0.0f);
-  spatialState.movement = worldVel;
-  spatialState.actualMovement = worldVel;
-  spatialState.physicsMovement = worldVel;
-  spatialState.animMovement = worldVel;
-  spatialState.floatVelocity = worldVel.Get2D().GetLength();
+  spatialState.movement = horizVel;
+  spatialState.actualMovement = horizVel;
+  spatialState.physicsMovement = horizVel;
+  spatialState.animMovement = horizVel;
+  spatialState.floatVelocity = horizVel.GetLength();
   spatialState.enumVelocity = FloatToEnumVelocity(spatialState.floatVelocity);
   previousPosition2D = spatialState.position;
   startPos = spatialState.position;
@@ -1114,8 +1115,8 @@ int HumanoidBase::GetIdleMovementAnimID() {
 
 void HumanoidBase::ResetPosition(const Vector3 &newPos, const Vector3 &focusPos) {
 
-  startPos = newPos;
-  startAngle = FixAngle((focusPos - newPos).GetNormalized(Vector3(0, -1, 0)).GetAngle2D());
+  startPos = Vector3(newPos.coords[0], newPos.coords[1], 0.0f);
+  startAngle = FixAngle((focusPos - startPos).GetNormalized(Vector3(0, -1, 0)).GetAngle2D());
   nextStartPos = startPos;
   nextStartAngle = startAngle;
   previousPosition2D = startPos;
@@ -1216,16 +1217,17 @@ void HumanoidBase::OffsetPosition(const Vector3 &offset) {
   // update: seems to function well as is atm
 
   assert(offset.coords[2] == 0.0f);
+  const Vector3 offset2D(offset.coords[0], offset.coords[1], 0.0f);
 
   float cheat = 1.0f;
 
-  nextStartPos += offset * cheat;
-  startPos += offset * cheat;
-  spatialState.position += offset * cheat;
-  spatialState.positionOffsetMovement += offset * 100.0f * cheat;
-  decayingPositionOffset += offset * cheat;
+  nextStartPos += offset2D * cheat;
+  startPos += offset2D * cheat;
+  spatialState.position += offset2D * cheat;
+  spatialState.positionOffsetMovement += offset2D * 100.0f * cheat;
+  decayingPositionOffset += offset2D * cheat;
   if (decayingPositionOffset.GetLength() > 0.1f) decayingPositionOffset = decayingPositionOffset.GetNormalized() * 0.1f;
-  currentAnim->positionOffset += offset * cheat;
+  currentAnim->positionOffset += offset2D * cheat;
 }
 
 void HumanoidBase::TripMe(const Vector3 &tripVector, int tripType) {

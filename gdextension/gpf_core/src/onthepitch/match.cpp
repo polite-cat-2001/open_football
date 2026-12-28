@@ -3418,6 +3418,7 @@ void Match::CheckHumanoidCollisions() {
 
       //if (playerBounces.at(i1).size() > 0) printf("\n");
       // okay, accumulated all, now distribute them in normalized fashion
+      bounceVec.coords[2] = 0.0f;
       players.at(i1)->OffsetPosition(bounceVec * 0.01f * 1.0f);
       //printf("moving player %i\n", i1);
     }
@@ -3546,6 +3547,8 @@ void Match::CheckHumanoidCollision(Player *p1, Player *p2, std::vector<PlayerBou
       }
 
       // can not bump faster than sprint
+      offset1.coords[2] = 0.0f;
+      offset2.coords[2] = 0.0f;
       offset1.NormalizeMax(sprintVelocity * 0.01f);
       offset2.NormalizeMax(sprintVelocity * 0.01f);
 
