@@ -39,11 +39,27 @@ class HIDKeyboard : public IHIDevice {
       return functionMapping[buttonFunction];
     }
 
+    void SetDirectionOverride(bool enabled, const Vector3 &dir) {
+      std::unique_lock<std::mutex> blah(mutex);
+      directionOverrideEnabled = enabled;
+      directionOverride = dir;
+    }
+
+    bool GetRawDirectionOverride(Vector3 &out) {
+      std::unique_lock<std::mutex> blah(mutex);
+      if (!directionOverrideEnabled) return false;
+      out = directionOverride;
+      return true;
+    }
+
   protected:
     bool functionButtonState[e_ButtonFunction_Size];
     bool previousFunctionButtonState[e_ButtonFunction_Size];
 
     GpfKey functionMapping[e_ButtonFunction_Size];
+
+    bool directionOverrideEnabled = false;
+    Vector3 directionOverride;
 
 };
 

@@ -5,6 +5,7 @@
 #ifndef _HPP_HUMANOIDBASE
 #define _HPP_HUMANOIDBASE
 
+#include <array>
 #include "base/math/vector3.hpp"
 #include "scene/scene3d/node.hpp"
 
@@ -138,6 +139,8 @@ struct AnimApplyBuffer {
     smoothFactor = 0.5f;
     noPos = false;
     orientation = 0;
+    bodyPitch = 0.0f;
+    exactRootZ = false;
   }
   AnimApplyBuffer(const AnimApplyBuffer &src) {
     anim = src.anim;
@@ -149,6 +152,8 @@ struct AnimApplyBuffer {
     position = src.position;
     orientation = src.orientation;
     offsets = src.offsets;
+    bodyPitch = src.bodyPitch;
+    exactRootZ = src.exactRootZ;
   }
   Animation *anim;
   int frameNum;
@@ -159,6 +164,8 @@ struct AnimApplyBuffer {
   Vector3 position;
   radian orientation;
   std::map < std::string, BiasedOffset > offsets;
+  float bodyPitch;
+  bool exactRootZ;
 };
 
 struct TemporalHumanoidNode {
@@ -254,7 +261,22 @@ class HumanoidBase {
     // per-frame pose (animation + frame + world position/orientation) directly.
     const AnimApplyBuffer &GetAnimApplyBuffer() const { return animApplyBuffer; }
     void SetRemotePose(Animation *anim, int frameNum, const Vector3 &position, radian orientation, bool noPos,
-                       bool smooth = true, float smoothFactor = 1.0f);
+                       bool smooth = true, float smoothFactor = 1.0f, float bodyPitch = 0.0f, bool exactRootZ = false);
+
+    // Direct 14-bone pose override used by C++ KeeperV2Controller (feeds nodeMap + TemporalSmoother + AnimApplyBuffer).
+    void SetDirectWorldPose(Animation *anim, int animId, int frameNum, e_FunctionType funcType,
+                            const Vector3 &worldPos, const Vector3 &worldVel, radian worldAngle,
+                            float bodyPitchRad, const std::array<Quaternion, 14> &boneRots,
+                            int touchFrame, const Vector3 &touchPos);
+    void ClearDirectPoseOverride() { directPoseOverride = false; directBodyPitch = 0.0f; currentMentalImage = 0; }
+    void EnableTransitionSmoothing(float factor = 1.0f) {
+      animApplyBuffer.smooth = true;
+      animApplyBuffer.smoothFactor = factor;
+      buf_animApplyBuffer.smooth = true;
+      buf_animApplyBuffer.smoothFactor = factor;
+    }
+    bool HasDirectPoseOverride() const { return directPoseOverride; }
+    float GetDirectBodyPitch() const { return directBodyPitch; }
 
     virtual void ResetSituation(const Vector3 &focusPos);
 
@@ -398,6 +420,11 @@ class HumanoidBase {
     std::vector<radian> preferredDirectionAngles;
 
     MovementHistory movementHistory;
+
+    bool directPoseOverride = false;
+    Vector3 directRootPos;
+    std::array<Quaternion, 14> directBoneRots{};
+    float directBodyPitch = 0.0f;
 
 };
 

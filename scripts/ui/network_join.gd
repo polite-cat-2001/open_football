@@ -25,6 +25,7 @@ var _rows: Array = []
 var _focus_index := 0
 var _osk_row: UiFormRow
 var _connecting := false
+var _showing_assets_hint := true
 
 
 func _ready() -> void:
@@ -49,6 +50,9 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_layout)
 	theme_changed.connect(_layout)
 	resized.connect(_layout)
+	if DisplayServer.get_name() != "headless":
+		for path in [SIDES_SCENE, NETWORK_MENU_SCENE]:
+			ResourceLoader.load_threaded_request(path, "PackedScene")
 	call_deferred("_focus_initial")
 
 
@@ -57,6 +61,10 @@ func _exit_tree() -> void:
 	if ui_locale != null and ui_locale.has_signal("locale_changed") \
 			and ui_locale.locale_changed.is_connected(_on_locale_changed):
 		ui_locale.locale_changed.disconnect(_on_locale_changed)
+	for path in [SIDES_SCENE, NETWORK_MENU_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
 
 
 func _on_locale_changed(_lang_id: String) -> void:
@@ -84,6 +92,15 @@ func _apply_locale() -> void:
 		_set_menu_row_locale(connect_row, UiText.t("net.join.connect"), UiText.t("net.join.connect_sub"))
 	if hints != null:
 		hints.setup(_gamepad_hints() if UiNav.using_gamepad() else _keyboard_hints())
+		if _showing_assets_hint and not _connecting:
+			hints.set_status(_host_assets_status())
+
+
+func _host_assets_status() -> String:
+	var mode := SettingsStore.net_use_host_assets()
+	return UiText.t("net.host_assets_status", {
+		"mode": UiText.t("net.host_assets.%s" % mode),
+	})
 
 
 func _set_form_row_locale(row: UiFormRow, title_str: String, hint_str: String) -> void:
@@ -289,6 +306,7 @@ func _connect() -> void:
 		_set_status(runtime.get_last_error(), true)
 		return
 	NetworkSettings.save_join(address, port, name)
+	NetShell.set_join_endpoint(address, port)
 	_connecting = true
 	_set_status(UiText.t("net.join.connecting", {
 		"address": UiText.ltr_isolate(address),
@@ -344,6 +362,7 @@ func _clear_errors() -> void:
 
 
 func _set_status(text: String, error: bool) -> void:
+	_showing_assets_hint = false
 	if hints == null:
 		return
 	hints.set_status(text, error)

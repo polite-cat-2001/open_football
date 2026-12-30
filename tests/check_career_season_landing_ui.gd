@@ -241,8 +241,8 @@ func _run() -> void:
 	var expected_leagues := "%d Leagues" % catalog.career_leagues().size()
 	_check(season_view.other_leagues_tile().subtitle.find(expected_leagues) >= 0,
 		"OTHER LEAGUES tile shows dynamic league count (%s)" % expected_leagues)
-	_check(season_view.settings_tile().subtitle.find("DIFFICULTY 0.80") >= 0,
-		"SETTINGS tile shows numeric difficulty 0.80")
+	_check(season_view.settings_tile().subtitle.find("DIFFICULTY PRO") >= 0,
+		"SETTINGS tile shows difficulty preset PRO")
 	var badge_lbl: Label = season_view.settings_tile().get("_badge_label")
 	_check(badge_lbl != null and badge_lbl.text == "AUTOSAVE: ON",
 		"SETTINGS tile shows AUTOSAVE: ON badge")

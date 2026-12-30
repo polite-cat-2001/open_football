@@ -124,8 +124,13 @@ func _run() -> void:
 	_set_vote(1, NetworkBackVote.VOTE_BACK_TO_SIDES)
 	_poll()
 	_check(_dialog_visible(), "a fresh request opens the dialog again")
-	vote.call("_stay")
-	_check(not _dialog_visible() and not ui_nav.is_modal(), "Stay closes the dialog")
+	# Moving focus to STAY and polling again must not snap focus back to LEAVE TOO.
+	vote.call("_move_dialog", Vector2i.DOWN)
+	_poll()
+	_check(int(vote.get("_dialog_index")) == 1,
+		"polling while open preserves focus on STAY")
+	vote.call("_activate_dialog")
+	_check(not _dialog_visible() and not ui_nav.is_modal(), "activating STAY closes the dialog")
 	_poll()
 	_check(not _dialog_visible(), "Stay is not re-opened by the same request")
 	_set_vote(1, 0)

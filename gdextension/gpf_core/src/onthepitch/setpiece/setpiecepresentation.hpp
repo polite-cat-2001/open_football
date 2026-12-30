@@ -91,6 +91,18 @@ class SetPiecePresentation {
     // channel). Stick-X turns the heading before the kick is charged; while charging it feeds the
     // curl accumulator instead, from the press until the ball is struck.
     void UpdateSetPieceAim(float stickX, bool hasInput, bool charging, unsigned long now);
+    // Free-kick aim/curl/under-wall input: keeps aim locked once shot is pressed,
+    // latches under-wall low shot while button is held with stick down, and keeps updating curl
+    // throughout both charge AND run-up right up to the boot-to-ball touchFrame.
+    void UpdateFreeKickInput(float stickX, float stickY, bool buttonHeld, bool actionActive, unsigned long now);
+    // AI direct free kick: feeds the planned heading, low-shot flag, and curl into the same
+    // PlanSetPieceKick() pipeline used by human players.
+    void SetAIFreeKickPlan(const Vector3 &heading, bool lowShot, float curl);
+    // Thin client: applies the host's authoritative free-kick low-shot & curl state from Snapshot.
+    void SetRemoteFreeKickState(bool lowShot, float curl);
+    float GetSetPieceCurl() const { return setPieceCurl; }
+    bool IsSetPieceLowShot() const { return setPieceLowShot; }
+    bool IsSetPieceKickCommitted() const { return setPieceKickCommitted; }
     // Plans the kick from the current aim/curl. Returns false if this set piece has no aim model.
     bool PlanSetPieceKick(e_FunctionType functionType, float charge, float stickY, setpiecelogic::SetPieceKickPlan &plan) const;
 
@@ -152,6 +164,9 @@ class SetPiecePresentation {
     setpiecelogic::SetPieceAim setPieceAim;
     bool setPieceAimInitialized;
     float setPieceCurl;
+    bool setPieceLowShot;
+    bool setPieceKickCommitted;
+    bool setPieceWasButtonHeld;
     unsigned long lastSetPieceAimTime_ms;
     void ResetSetPieceAim();
 

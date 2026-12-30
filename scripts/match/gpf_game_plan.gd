@@ -34,6 +34,7 @@ const C_PITCH_LINE := Color(1.0, 1.0, 1.0, 0.86)
 const C_TILE_ALT := Color(0.910, 0.925, 0.949, 1.0)
 const C_SHADOW := Color(0.016, 0.035, 0.078, 0.30)
 const C_PANEL_BG := Color(0.190, 0.160, 0.300, 0.78)
+const C_SCRIM := Color(0.015, 0.035, 0.078, 0.18)
 
 const TAB_SQUAD := 0
 const TAB_FORMATIONS := 1
@@ -215,6 +216,9 @@ class GamePlanPitch extends Control:
 
 	var panel_index := 0
 	var team_color := Color(0.2, 0.4, 0.9)
+	var kit: Dictionary = {}
+	var _kit_key := ""
+	var _kit_thumb: Texture2D = null
 	var cards: Array = []
 	var cursor := -1
 	var held := -1
@@ -222,6 +226,39 @@ class GamePlanPitch extends Control:
 	var strength := -1
 	var strength_delta := 0
 	var _hover_index := -1
+
+	var SHIRT_POLY := PackedVector2Array([
+		Vector2(80, 10), Vector2(58, 18), Vector2(26, 32), Vector2(8, 76),
+		Vector2(50, 94), Vector2(66, 74), Vector2(66, 186), Vector2(174, 186),
+		Vector2(174, 74), Vector2(190, 94), Vector2(232, 76), Vector2(214, 32),
+		Vector2(182, 18), Vector2(160, 10), Vector2(150, 20), Vector2(135, 27),
+		Vector2(120, 32), Vector2(105, 27), Vector2(92, 20),
+	])
+	var COLLAR_POLY := PackedVector2Array([
+		Vector2(80, 10), Vector2(92, 20), Vector2(105, 27), Vector2(120, 32),
+		Vector2(135, 27), Vector2(150, 20), Vector2(160, 10),
+	])
+
+	func _exit_tree() -> void:
+		KitThumbnail3D.cancel(self)
+
+	func set_kit(value: Dictionary) -> void:
+		var next_kit := value.duplicate(true) if value is Dictionary else {}
+		var next_key := KitTexture.key_for(next_kit) if not next_kit.is_empty() else ""
+		if next_key == _kit_key and (_kit_thumb != null or next_key.is_empty()):
+			kit = next_kit
+			return
+		KitThumbnail3D.cancel(self)
+		kit = next_kit
+		_kit_key = next_key
+		_kit_thumb = KitThumbnail3D.request(kit, _on_kit_thumb_ready, self) if not kit.is_empty() else null
+		queue_redraw()
+
+	func _on_kit_thumb_ready(tex: Texture2D, key: String) -> void:
+		if tex == null or key != _kit_key:
+			return
+		_kit_thumb = tex
+		queue_redraw()
 
 	func set_cards(value: Array) -> void:
 		cards = value
@@ -258,6 +295,10 @@ class GamePlanPitch extends Control:
 			var texture: Texture2D = card.get("photo_texture", null)
 			if texture != null:
 				GpfGamePlan._draw_texture_contain(self, texture, photo)
+			elif _kit_thumb != null:
+				_draw_kit_thumb(photo)
+			elif not kit.is_empty():
+				_draw_kit_2d(photo)
 			else:
 				_draw_silhouette(photo)
 			draw_rect(role_rect, Color(0.031, 0.078, 0.059, 0.72), true)
@@ -518,6 +559,77 @@ class GamePlanPitch extends Control:
 
 	func _draw_silhouette(photo: Rect2) -> void:
 		UiAssets.draw_player_placeholder(self, photo, C_INK)
+
+	func _draw_kit_thumb(photo: Rect2) -> void:
+		if _kit_thumb == null or photo.size.x <= 2.0 or photo.size.y <= 2.0:
+			return
+		var side := minf(photo.size.x, photo.size.y)
+		var fit := Rect2(
+			Vector2(photo.position.x + (photo.size.x - side) * 0.5,
+				photo.end.y - side),
+			Vector2(side, side))
+		draw_texture_rect(_kit_thumb, fit, false)
+
+	func _draw_kit_2d(photo: Rect2) -> void:
+		if photo.size.x <= 2.0 or photo.size.y <= 2.0:
+			return
+		var shirt_color := _parse_kit_color(kit.get("shirt"), team_color)
+		var shorts_color := _parse_kit_color(kit.get("shorts"), shirt_color)
+		var pattern := str(kit.get("pattern", "plain"))
+		var pattern_color := _parse_kit_color(kit.get("pattern_color"), shirt_color)
+		var scale := minf(photo.size.x / 240.0, photo.size.y / 196.0)
+		var draw_size := Vector2(240.0, 196.0) * scale
+		var origin := Vector2(photo.position.x + (photo.size.x - draw_size.x) * 0.5,
+			photo.end.y - draw_size.y)
+		draw_set_transform(origin, 0.0, Vector2(scale, scale))
+		draw_colored_polygon(SHIRT_POLY, shirt_color)
+		for part in _kit_pattern_parts(pattern):
+			for polygon in Geometry2D.intersect_polygons(SHIRT_POLY, part):
+				draw_colored_polygon(polygon, pattern_color)
+		var outline := SHIRT_POLY.duplicate()
+		outline.append(SHIRT_POLY[0])
+		draw_polyline(outline, UiTokens.KIT_ART_EDGE, 1.4, true)
+		draw_polyline(COLLAR_POLY, shorts_color, 7.0, true)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	static func _kit_pattern_parts(pattern: String) -> Array:
+		var parts: Array = []
+		match pattern:
+			"stripes":
+				for index in 8:
+					var x := -44.0 + float(index) * 44.0
+					parts.append(PackedVector2Array([
+						Vector2(x, 0.0), Vector2(x + 22.0, 0.0),
+						Vector2(x + 22.0, 196.0), Vector2(x, 196.0),
+					]))
+			"halves":
+				parts.append(PackedVector2Array([
+					Vector2(0.0, 0.0), Vector2(120.0, 0.0),
+					Vector2(120.0, 196.0), Vector2(0.0, 196.0),
+				]))
+			"hoops":
+				for index in 6:
+					var y := float(index) * 34.0
+					parts.append(PackedVector2Array([
+						Vector2(0.0, y), Vector2(240.0, y),
+						Vector2(240.0, y + 17.0), Vector2(0.0, y + 17.0),
+					]))
+			"sash":
+				parts.append(PackedVector2Array([
+					Vector2(-36.0, 142.0), Vector2(82.0, 72.0),
+					Vector2(284.0, 72.0), Vector2(-36.0, 210.0),
+				]))
+		return parts
+
+	static func _parse_kit_color(value, fallback: Color) -> Color:
+		if value is Color:
+			return value
+		var text := str(value).strip_edges()
+		if text.is_empty():
+			return fallback
+		if not text.begins_with("#"):
+			text = "#" + text
+		return Color.from_string(text, fallback)
 
 	func _fatigue_color(percent: int) -> Color:
 		if percent >= 90:
@@ -1253,12 +1365,15 @@ var _lineups: Dictionary = {}
 var _demo_teams: Dictionary = {}
 var _team_names: Dictionary = {}
 var _team_colors: Dictionary = {}
+var _team_kits: Dictionary = {}
 var _human_teams: Array = []
 var _panels: Array = []
 var _display_teams: Array = []
 
 var _built := false
 var _closing := false
+var _scrim := true
+var _scrim_tween: Tween
 var _background: ColorRect
 var _panels_root: Control
 var _status: Label
@@ -1367,6 +1482,25 @@ func lineup_model(team_id: int) -> MatchLineup:
 	return _lineups.get(team_id)
 
 
+func set_scrim(enabled: bool) -> void:
+	_scrim = enabled
+	_apply_scrim()
+
+
+func _apply_scrim() -> void:
+	if _background == null:
+		return
+	var active := _scrim and formation_source.is_empty()
+	_background.visible = active
+	_background.color = C_SCRIM if active else Color(0, 0, 0, 0)
+
+
+func _kill_scrim_tween() -> void:
+	if _scrim_tween != null:
+		_scrim_tween.kill()
+		_scrim_tween = null
+
+
 func open_plan() -> void:
 	if not _built:
 		_build_chrome()
@@ -1375,10 +1509,8 @@ func open_plan() -> void:
 		nav.device_changed.connect(_on_device_changed)
 	_closing = false
 	# Chrome is built in _ready, before the caller knows the mode: pick the
-	# background for this open. Career shows the stage with no dim.
-	if _background != null:
-		_background.color = Color(0, 0, 0, 0) if not formation_source.is_empty() \
-			else Color(0.015, 0.035, 0.078, 0.18)
+	# background for this open. Screens mounted over UiStage disable the scrim.
+	_apply_scrim()
 	visible = true
 	_set_music_shortcut(false)
 	move_to_front()
@@ -1409,18 +1541,29 @@ func close_plan() -> void:
 		return
 	_close_at_ms = 0
 	_held_clear()
+	_kill_scrim_tween()
 	var transition := get_node_or_null("/root/UiTransition")
 	if transition == null or bool(transition.get("instant")):
 		visible = false
 		_set_music_shortcut(true)
 		return
 	_closing = true
+	if _background != null and _background.visible:
+		var out_time := float(transition.get("OUT_TIME"))
+		if out_time <= 0.0:
+			out_time = 0.15
+		_scrim_tween = create_tween()
+		_scrim_tween.tween_property(_background, "modulate:a", 0.0, out_time) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	transition.hide_target(_panels_root, _finish_close)
 
 
 func _finish_close() -> void:
+	_kill_scrim_tween()
 	_closing = false
 	visible = false
+	if _background != null:
+		_background.modulate.a = 1.0
 	_set_music_shortcut(true)
 
 
@@ -1440,6 +1583,7 @@ func _exit_tree() -> void:
 	if ui_locale != null and ui_locale.has_signal("locale_changed") \
 			and ui_locale.locale_changed.is_connected(_on_locale_changed):
 		ui_locale.locale_changed.disconnect(_on_locale_changed)
+	_kill_scrim_tween()
 	_set_music_shortcut(true)
 
 
@@ -1482,11 +1626,22 @@ func _apply_locale() -> void:
 
 
 func _animate_open() -> void:
+	_kill_scrim_tween()
 	var transition := get_node_or_null("/root/UiTransition")
 	if transition == null or bool(transition.get("instant")):
+		if _background != null:
+			_background.modulate.a = 1.0
 		_panels_root.modulate.a = 1.0
 		_panels_root.scale = Vector2.ONE
 		return
+	if _background != null and _background.visible:
+		var in_time := float(transition.get("IN_TIME"))
+		if in_time <= 0.0:
+			in_time = 0.24
+		_background.modulate.a = 0.0
+		_scrim_tween = create_tween()
+		_scrim_tween.tween_property(_background, "modulate:a", 1.0, in_time) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	transition.show_target(_panels_root)
 
 
@@ -1682,19 +1837,19 @@ func _build_chrome() -> void:
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
+	# Keep the scrim outside _panels_root so scale transitions never pull it
+	# away from the viewport edges.
 	_background = ColorRect.new()
-	_background.color = Color(0.015, 0.035, 0.078, 0.18)
+	_background.color = C_SCRIM
 	_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_background)
+	_apply_scrim()
 
 	_panels_root = Control.new()
 	_panels_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_panels_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_panels_root)
-	# The scrim fades/scales with the panels so the whole plan is one transition.
-	_background.reparent(_panels_root)
-	_panels_root.move_child(_background, 0)
 
 	_status = Label.new()
 	_status.visible = false
@@ -1708,6 +1863,7 @@ func _build_chrome() -> void:
 func _resolve_teams() -> void:
 	_team_names.clear()
 	_team_colors.clear()
+	_team_kits.clear()
 	for team_id in [0, 1]:
 		_team_colors[team_id] = _shell_color(team_id)
 	if mode == "demo":
@@ -1726,7 +1882,54 @@ func _resolve_teams() -> void:
 			if lineup != null and not lineup.team_name.is_empty():
 				name = lineup.team_name
 			_team_names[team_id] = name
+	var kit_catalog: KitCatalog = null
+	for team_id in [0, 1]:
+		var resolved := _resolve_kit(team_id, kit_catalog)
+		if resolved["catalog"] != null:
+			kit_catalog = resolved["catalog"]
+		_team_kits[team_id] = resolved["kit"]
 	_display_teams = [0, 1]
+
+
+func _resolve_kit(team_id: int, kit_catalog: KitCatalog) -> Dictionary:
+	if mode == "demo":
+		var col: Color = _team_colors.get(team_id, DEFAULT_COLORS.get(team_id, Color(0.4, 0.4, 0.4)))
+		var hex := col.to_html(false)
+		return {
+			"kit": {"id": "main", "shirt": hex, "shorts": hex, "pattern": "plain", "pattern_color": hex},
+			"catalog": kit_catalog,
+		}
+	var side_key := "home" if team_id == 0 else "away"
+	var pkg_team: Dictionary = ShellState.match_package.get(side_key, {}) if ShellState.match_package is Dictionary else {}
+	var pkg_kit: Dictionary = pkg_team.get("kit", {}) if pkg_team.get("kit") is Dictionary else {}
+	var shell_kit: Dictionary = ShellState.kit_for(team_id)
+	var career_mode := not formation_source.is_empty()
+	if mode == "match":
+		if not pkg_kit.is_empty():
+			return {"kit": pkg_kit.duplicate(true), "catalog": kit_catalog}
+		if not shell_kit.is_empty():
+			return {"kit": shell_kit.duplicate(true), "catalog": kit_catalog}
+	elif not career_mode:
+		if not shell_kit.is_empty():
+			return {"kit": shell_kit.duplicate(true), "catalog": kit_catalog}
+		if not pkg_kit.is_empty():
+			return {"kit": pkg_kit.duplicate(true), "catalog": kit_catalog}
+	var team: Dictionary = ShellState.home_team if team_id == 0 else ShellState.away_team
+	if team.is_empty() and not pkg_team.is_empty():
+		team = pkg_team
+	if not team.is_empty():
+		if kit_catalog == null:
+			kit_catalog = KitCatalog.new()
+			kit_catalog.load_data_root()
+		var default_kit: Dictionary = kit_catalog.default_kit(team, team_id)
+		if not default_kit.is_empty():
+			return {"kit": default_kit, "catalog": kit_catalog}
+	var fallback_col: Color = _team_colors.get(team_id, DEFAULT_COLORS.get(team_id, Color(0.4, 0.4, 0.4)))
+	var fb_hex := fallback_col.to_html(false)
+	return {
+		"kit": {"id": "main", "shirt": fb_hex, "shorts": fb_hex, "pattern": "plain", "pattern_color": fb_hex},
+		"catalog": kit_catalog,
+	}
 
 
 func _shell_color(team_id: int) -> Color:
@@ -1778,6 +1981,11 @@ func _rebuild() -> void:
 	if not _built or not is_inside_tree():
 		return
 	_build_panels()
+	for panel in _panels:
+		var team_id := int(panel["team_id"])
+		var pitch: GamePlanPitch = panel["pitch"]
+		pitch.team_color = _team_colors.get(team_id, Color(0.3, 0.4, 0.8))
+		pitch.set_kit(_team_kits.get(team_id, {}))
 	_layout()
 	for index in _panels.size():
 		_refresh_panel(_panels[index])
@@ -1870,6 +2078,7 @@ func _make_panel(team_id: int) -> Dictionary:
 	var pitch: GamePlanPitch = panel["pitch"]
 	pitch.panel_index = _panels.size()
 	pitch.team_color = _team_colors.get(team_id, Color(0.3, 0.4, 0.8))
+	pitch.set_kit(_team_kits.get(team_id, {}))
 	pitch.mouse_filter = Control.MOUSE_FILTER_STOP
 	pitch.card_clicked.connect(_on_card_clicked)
 	pitch.card_hovered.connect(_on_card_hovered)
@@ -2262,7 +2471,9 @@ func _build_match_roster() -> void:
 			if db <= 0:
 				continue
 			_match_players_by_db[db] = player
-			if index >= Formation.SLOT_COUNT and index < Formation.SLOT_COUNT + BENCH_SIZE:
+			if bool(player.get("blocked", false)):
+				reserve_ids[db] = true
+			elif index >= Formation.SLOT_COUNT and index < Formation.SLOT_COUNT + BENCH_SIZE:
 				bench_ids[db] = true
 			elif index >= Formation.SLOT_COUNT + BENCH_SIZE:
 				reserve_ids[db] = true
@@ -2359,6 +2570,8 @@ func _match_entries(team_id: int, team_data: Dictionary) -> Array:
 		if bool(entry.get("active", false)):
 			entry["entry_group"] = "pitch"
 			result.append(entry)
+			continue
+		if bool(package_player.get("blocked", false)):
 			continue
 		if not reserve_ids.is_empty() or not bench_ids.is_empty():
 			if reserve_ids.has(db):
@@ -2713,7 +2926,7 @@ func _build_cards(panel: Dictionary, pitch_entries: Array, preview: Dictionary =
 	if pitch_rect.size.x <= 2.0 or pitch_rect.size.y <= 2.0:
 		return []
 	var card_w := clampf(pitch_rect.size.x * 0.10, 54.0, 86.0)
-	var photo_h := clampf(card_w * 0.58, 30.0, 46.0)
+	var photo_h := clampf(card_w * 0.62, 34.0, 52.0)
 	var badge_h := maxf(14.0, card_w * 0.24)
 	var name_h := maxf(16.0, card_w * 0.24)
 	var bar_h := clampf(card_w * 0.07, 4.0, 6.0)

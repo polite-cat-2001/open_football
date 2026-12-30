@@ -23,6 +23,7 @@ class NetBuffer {
     void PutBool(bool value);
     void PutFloat(float value);
     void PutString(const std::string &value);
+    void PutBytes(const uint8_t *bytes, size_t length);
     void PutVector3(const blunted::Vector3 &value);
     void PutQuaternion(const blunted::Quaternion &value);
 
@@ -33,6 +34,7 @@ class NetBuffer {
     bool GetBool();
     float GetFloat();
     std::string GetString();
+    void GetBytes(std::vector<uint8_t> &out, size_t maxLength);
     blunted::Vector3 GetVector3();
     blunted::Quaternion GetQuaternion();
 

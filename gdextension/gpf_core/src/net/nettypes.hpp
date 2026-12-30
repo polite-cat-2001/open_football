@@ -52,7 +52,22 @@
 //      show the opponent plate as READY only after that side confirmed.
 // v27: the order message carries ready=true/false, so un-readying a side also
 //      clears its prepared flag instead of leaving the series startable.
-const int net_protocolVersion = 28;
+// v28: open-play action charge ratio/slot per team in snapshots.
+// v29: free-kick low-shot flag and curl accumulator in snapshots.
+// v30: Keeper v2 bodyPitch on SnapshotPlayer + SnapshotKeeperIk[2] in Snapshot.
+// v31: career 3D match LAN support: e_NetMessage_CareerPayload (flat JSON
+//      payload for the current match), NetLobbyState.careerMode (skipping
+//      Team Select and preserving locked career teams across Sides/Options
+//      transitions), and skipping dataVersion/dataHash checks in career mode.
+// v32: LobbyState carries active DB datapack id (<=64 UTF-8), 16-hex hash and
+//      hostHasCustomVisuals flag + chunked binary blob transfer
+//      (e_NetMessage_BlobChunk) for ephemeral MatchBundle and CatalogIndex.
+const int net_protocolVersion = 32;
+const uint8_t net_blobKind_MatchBundle = 1;
+const uint8_t net_blobKind_CatalogIndex = 2;
+const uint32_t net_blobChunkSize = 24576; // 24 KB per reliable chunk (16-32 KB range)
+const uint32_t net_blobMaxBytes = 4 * 1024 * 1024; // 4 MB hard cap
+const unsigned long net_blobTimeout_ms = 10000; // 10 s receive timeout
 const uint16_t net_defaultPort = 27015;
 const int net_maxPlayers = 4;
 const int net_maxHumansPerTeam = 2;
@@ -97,7 +112,11 @@ enum e_NetMessageType {
   e_NetMessage_PlanRole,
   e_NetMessage_PlanCommit,
   // Client -> host: its confirmed penalty-shootout order for its own team.
-  e_NetMessage_ShootoutOrder
+  e_NetMessage_ShootoutOrder,
+  // Host -> client: flat UTF-8 JSON career match payload (<= 512 KiB).
+  e_NetMessage_CareerPayload = 22,
+  // Host -> clients: chunked binary blob transfer (MatchBundle / CatalogIndex).
+  e_NetMessage_BlobChunk = 23
 };
 
 enum e_NetConnectionState {

@@ -134,6 +134,46 @@ bool Player::HasUniquePossession() const {
   return hasUniquePossession;
 }
 
+bool Player::IsMidSprintDribble() const {
+  if (!match || !team) return false;
+  if (!match->IsInPlay() || match->IsInSetPiece() || match->GetBallRetainer() != 0) return false;
+  if (match->GetLastTouchPlayer() != this) return false;
+  if (lastTouchFunctionType != e_FunctionType_BallControl) return false;
+
+  const unsigned long now_ms = match->GetActualTime_ms();
+  if (now_ms < lastTouchTime_ms || (now_ms - lastTouchTime_ms) > 1050) return false;
+
+  const Vector3 playerMov = GetMovement().Get2D();
+  const float playerSpeed = playerMov.GetLength();
+  if (playerSpeed < dribbleWalkSwitch) return false;
+
+  const Vector3 ballPos = match->GetBall()->Predict(0);
+  if (fabs(ballPos.coords[2]) > 0.65f) return false;
+
+  const Vector3 toBall = ballPos.Get2D() - GetPosition();
+  const float dist = toBall.GetLength();
+  if (dist > 2.15f) return false;
+
+  const Vector3 moveDir = playerMov / playerSpeed;
+  if (dist > 0.25f && (toBall / dist).GetDotProduct(moveDir) < 0.45f) return false;
+
+  const Vector3 ballVel = match->GetBall()->GetMovement().Get2D();
+  const float ballSpeed = ballVel.GetLength();
+  if (ballSpeed > 1.0f && (ballVel / ballSpeed).GetDotProduct(moveDir) < 0.45f) return false;
+  if ((ballVel - playerMov).GetLength() > 6.0f) return false;
+
+  Team *oppTeam = match->GetTeam(abs(team->GetID() - 1));
+  if (oppTeam) {
+    Player *closestOpp = AI_GetClosestPlayer(oppTeam, ballPos.Get2D(), false);
+    if (closestOpp) {
+      const float oppBallDist = (ballPos.Get2D() - closestOpp->GetPosition()).GetLength();
+      if (oppBallDist < 0.95f && oppBallDist < dist - 0.15f) return false;
+    }
+  }
+
+  return true;
+}
+
 bool Player::AllowLastDitch(bool includingPossessionAmount) const {
   if (includingPossessionAmount && team->GetTeamPossessionAmount() < 1.0f) return true; // why team possession amount and not player's? answer: because we don't have that info here (todo: fix that)
   return (GetTimeNeededToGetToBall_optimistic_ms() * 1.7f + 800 < GetTimeNeededToGetToBall_ms());
@@ -301,7 +341,12 @@ void Player::Process() {
 
     desiredTimeToBall_ms = std::max(desiredTimeToBall_ms - 10, 0);
 
-    if (externalController) externalController->Process(); else CastController()->Process();
+    const bool managedByKeeperV2 = match->IsPlayerControlledByKeeperV2(this);
+    if (!managedByKeeperV2) {
+      if (externalController) externalController->Process(); else CastController()->Process();
+    } else if (controller) {
+      static_cast<PlayerController*>(controller)->ClearMentalImage();
+    }
 
     if (match->IsInPlay()) {
       if (match->GetActualTime_ms() % 1000 == 0) {
@@ -309,14 +354,16 @@ void Player::Process() {
         //if (GetDebug()) printf("average velo (5): %f, (50): %f\n", GetAverageVelocity(5), GetAverageVelocity(50));
       }
       if (hasPossession) possessionDuration_ms += 10; else possessionDuration_ms = 0;
-      if ((match->GetActualTime_ms() + GetID() * 10) % 100 == 0) {
+      if (!managedByKeeperV2 && (match->GetActualTime_ms() + GetID() * 10) % 100 == 0) {
         _CalculateTacticalSituation();
       }
     }
 
     Vector3 posBefore = CastHumanoid()->GetPosition();
 
-    CastHumanoid()->Process();
+    if (!managedByKeeperV2) {
+      CastHumanoid()->Process();
+    }
 
     Vector3 posAfter = CastHumanoid()->GetPosition();
 
@@ -439,6 +486,23 @@ void Player::Put2D() {
 void Player::Hide2D() {
 }
 
+void Player::GiveYellowCard(unsigned long giveTime_ms) {
+  cards++;
+  cardEffectiveTime_ms = giveTime_ms;
+  if (match && playerData) {
+    match->RecordCard(team ? team->GetID() : 0, playerData->GetDatabaseID(),
+                      cards == 1 ? "yellow" : "yellow_red");
+  }
+}
+
+void Player::GiveRedCard(unsigned long giveTime_ms) {
+  cards += 3;
+  cardEffectiveTime_ms = giveTime_ms;
+  if (match && playerData) {
+    match->RecordCard(team ? team->GetID() : 0, playerData->GetDatabaseID(), "red");
+  }
+}
+
 void Player::SendOff() {
   float x = random(0, 3);
   std::string message;
@@ -496,6 +560,19 @@ float Player::GetStat(const char *name) const {
   return playerData->GetStat(name) * multiplier;
 }
 
+float Player::GetVelocityMultiplier() const {
+  float base = PlayerBase::GetVelocityMultiplier();
+  if (team && team->GetHumanGamerCount() == 0) {
+    const float d = clamp(team->GetMatch()->GetMatchDifficulty(), 0.0f, 1.0f);
+    // Reduce top running speed ONLY on Novice (d < 0.45); Amateur..Legend (0.50..1.00) keep normal pace.
+    if (d < 0.45f) {
+      const float t = (0.45f - d) / 0.45f; // 0 at 0.45, ~0.44 at 0.25, 1.0 at 0.0
+      base *= (1.0f - 0.14f * t);
+    }
+  }
+  return base;
+}
+
 void Player::ResetSituation(const Vector3 &focusPos) {
   PlayerBase::ResetSituation(focusPos);
 
@@ -518,7 +595,7 @@ void Player::ResetSituation(const Vector3 &focusPos) {
 
 void Player::_CalculateTacticalSituation() {
   const MentalImage *mentalImage = static_cast<PlayerController*>(GetController())->GetMentalImage();
-  assert(mentalImage);
+  if (!mentalImage) return;
   assert(IsActive());
 
   // calculate how free the path forward is

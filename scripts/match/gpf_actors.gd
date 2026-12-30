@@ -223,14 +223,14 @@ func get_controlled() -> int:
 
 
 func set_controlled(id: int) -> void:
-	set_controlled_ids([id] if id > 0 else [])
+	set_controlled_ids([id] if id >= 0 else [])
 
 
 func set_controlled_ids(ids: Array) -> void:
 	controlled_ids.clear()
 	for raw_id in ids:
 		var id := int(raw_id)
-		if id > 0:
+		if id >= 0:
 			controlled_ids[id] = true
 	controlled_id = int(ids[0]) if not ids.is_empty() else -1
 
@@ -296,6 +296,14 @@ func _spawn_entry(entry: Dictionary) -> void:
 	actors.append(entry)
 
 
+func reset_keeper_ik() -> void:
+	_keeper_ik.reset()
+	_was_holding_ball = false
+	_last_held_ball_pos = Vector3.ZERO
+	_ball_release_offset = Vector3.ZERO
+	_ball_release_frames = 0
+
+
 func apply_runtime() -> Dictionary:
 	_keeper_ik.begin_frame()
 	var poses := {}
@@ -309,7 +317,13 @@ func apply_runtime() -> Dictionary:
 	return poses
 
 
-func apply_pose(id: int, player: Dictionary) -> void:
+func apply_poses(poses: Dictionary, ball_pos_override: Variant = null) -> void:
+	_keeper_ik.begin_frame()
+	for id in poses:
+		apply_pose(int(id), poses[id], ball_pos_override)
+
+
+func apply_pose(id: int, player: Dictionary, ball_pos_override: Variant = null) -> void:
 	var skeleton: Skeleton3D = skeletons.get(id)
 	if skeleton == null:
 		return
@@ -334,7 +348,7 @@ func apply_pose(id: int, player: Dictionary) -> void:
 		skeleton.set_bone_pose_position(idx, position)
 		skeleton.set_bone_pose_rotation(idx, bone.get("rot", Quaternion.IDENTITY))
 	if String(player.get("role", "")) == "goalkeeper":
-		_keeper_ik.apply(id, player, skeleton, bone_indices, model_scale)
+		_keeper_ik.apply(id, player, skeleton, bone_indices, model_scale, ball_pos_override)
 	if player_labels.has(id):
 		var pos: Vector3 = player.get("pos", Vector3.ZERO)
 		_label_anchors[id] = Vector3(pos.x, pos.y, NAMEPLATE_HEIGHT * model_scale)

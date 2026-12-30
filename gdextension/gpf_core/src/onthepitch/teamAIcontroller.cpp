@@ -21,6 +21,7 @@
 
 #include "AIsupport/AIfunctions.hpp"
 #include "setpiece/setpiecelogic.hpp"
+#include "setpiece/setpiecepresentation.hpp"
 
 #include "team.hpp"
 #include "match.hpp"
@@ -44,6 +45,7 @@ TeamAIController::TeamAIController(Team *team) : team(team) {
 
   freeKickWallCenter = Vector3(0);
   freeKickWallActive = false;
+  freeKickWallBlockUntil_ms = 0;
 
   offsideTrapX = 0;
 
@@ -326,6 +328,10 @@ Vector3 TeamAIController::GetAdaptedFormationPosition(Player *player, bool useDy
   float defense_sideFocusStrength     = mixup( liveTeamTactics.GetReal("position_defense_sidefocus_strength"),  "position_defense_sidefocus_strength", role);
   float offense_microFocusStrength    = mixup( liveTeamTactics.GetReal("position_offense_microfocus_strength"), "position_offense_microfocus_strength", role);
   float defense_microFocusStrength    = mixup( liveTeamTactics.GetReal("position_defense_microfocus_strength"), "position_defense_microfocus_strength", role);
+  if (team->GetHumanGamerCount() == 0) {
+    const float d = clamp(match->GetMatchDifficulty(), 0.0f, 1.0f);
+    defense_microFocusStrength *= (0.52f + 0.48f * d);
+  }
 
   offense_sideFocusStrength += (-0.5 + AI_GetMindSet(role)) * 0.2f;
   defense_sideFocusStrength += ( 0.5 - AI_GetMindSet(role)) * 0.2f;
@@ -597,6 +603,11 @@ void TeamAIController::CalculateManMarking() {
   // new method
 
   int numMarkedOpponents = 3;//std::min(match->GetTeam(0)->GetActivePlayerCount(), match->GetTeam(1)->GetActivePlayerCount());
+  if (team->GetHumanGamerCount() == 0) {
+    const float d = clamp(match->GetMatchDifficulty(), 0.0f, 1.0f);
+    if (d < 0.35f) numMarkedOpponents = 1;
+    else if (d < 0.85f) numMarkedOpponents = 2;
+  }
 
   const std::vector<TacticalOpponentInfo> &oppInfo = GetTacticalOpponentInfo();
 
@@ -690,6 +701,7 @@ void TeamAIController::PrepareSetPiece(e_SetPiece setPiece, int takerTeamID, Pla
   freeKickWallPlayers.clear();
   freeKickWallCenter = Vector3(0);
   freeKickWallActive = false;
+  freeKickWallBlockUntil_ms = 0;
 
   std::vector<Player*> players;
   team->GetActivePlayers(players);
@@ -1013,6 +1025,9 @@ void TeamAIController::PositionSetPieceTaker() {
     Vector3 heading = setpiecelogic::SetPieceBaseHeading(headingType, ballPos, team->GetSide());
     Vector3 pos = setpiecelogic::SetPieceTakerPosition(ballPos, heading, taker->IsLeftFooted(),
                                                        _default_SetPiece_RunupDist, _default_SetPiece_RunupFootLateral);
+    // Keep set-piece run-ups inside the stadium ad-board corridor (gpf_stadium.glb) on all 4 corners.
+    pos.coords[0] = clamp(pos.coords[0], -(pitchHalfW + 3.2f), pitchHalfW + 3.2f);
+    pos.coords[1] = clamp(pos.coords[1], -(pitchHalfH + 3.2f), pitchHalfH + 3.2f);
     taker->ResetPosition(pos, ballPos);
   }
   if (setPieceType == e_SetPiece_ThrowIn) taker->SelectRetainAnim();
@@ -1025,12 +1040,69 @@ bool TeamAIController::IsFreeKickWallPlayer(Player *player) const {
   return false;
 }
 
+bool TeamAIController::IsFreeKickWallBlocking(Player *player) const {
+  if (!IsFreeKickWallPlayer(player)) return false;
+  if (match->IsSoloArenaMode()) return true;
+  if (freeKickWallActive || match->IsInSetPiece()) return true;
+  if (match->GetActualTime_ms() < freeKickWallBlockUntil_ms) return true;
+  return player->GetCurrentFunctionType() == e_FunctionType_Special;
+}
+
+void TeamAIController::ClearFreeKickWall() {
+  freeKickWallPlayers.clear();
+  freeKickWallCenter = Vector3(0);
+  freeKickWallActive = false;
+  freeKickWallBlockUntil_ms = 0;
+}
+
 void TeamAIController::UpdateFreeKickWallJump() {
-  // Height-independent wall jump (spec §10, #34): once the ball flies at the wall and is about
-  // `freeKickWallJumpTime / 2` away, issue one forced Special command to the whole wall, then never
-  // again. Before the kick the ball is (almost) still, so the speed gate keeps the wall grounded.
+  // Predictive synchronized wall jump (spec §5.3.1): 000_jump_wall.anim crouches for ~250ms and
+  // reaches peak height at ~500ms. Estimate flight time to the wall and trigger ONLY on direct
+  // free-kick shots (e_FunctionType_Shot) when (timeToKick + estFlightToWall) <= 0.50s so the wall
+  // peaks as the ball arrives (and never jumps on a ShortPass or HighPass).
   if (!freeKickWallActive) return;
   if (freeKickWallPlayers.empty()) { freeKickWallActive = false; return; }
+
+  Player *fkTaker = match->GetSetPiecePresentation() ? match->GetSetPiecePresentation()->GetTaker() : 0;
+  if (fkTaker) {
+    const e_FunctionType takerFn = fkTaker->GetCurrentFunctionType();
+    if (fkTaker->TouchPending()) {
+      if (takerFn != e_FunctionType_Shot) {
+        if (takerFn == e_FunctionType_ShortPass || takerFn == e_FunctionType_LongPass || takerFn == e_FunctionType_HighPass) {
+          freeKickWallActive = false;
+        }
+        return;
+      }
+      const float wallPeak_s = 0.50f;
+      int framesToTouch = fkTaker->GetTouchFrame() - fkTaker->GetCurrentFrame();
+      if (framesToTouch >= 0) {
+        float timeToKick_s = framesToTouch * 0.01f;
+        float estFlight_s = 0.36f;
+        if (fkTaker->HasSetPieceLaunch()) {
+          Vector3 launch = fkTaker->GetSetPieceLaunch();
+          float horizSpeed = std::max(launch.Get2D().GetLength(), 8.0f);
+          float distToWall = (freeKickWallCenter - match->GetBall()->Predict(0).Get2D()).GetLength();
+          bool lowTurf = (std::fabs(launch.coords[2]) < 0.05f);
+          // Turf drag + linear friction slows ground drives (~1.34x), air drag slows lofted kicks (~1.12x)
+          estFlight_s = (distToWall / horizSpeed) * (lowTurf ? 1.34f : 1.12f);
+        }
+        if (timeToKick_s + estFlight_s <= wallPeak_s) {
+          freeKickWallActive = false;
+          freeKickWallBlockUntil_ms = match->GetActualTime_ms() + 1500;
+          for (unsigned int i = 0; i < freeKickWallPlayers.size(); i++) {
+            freeKickWallPlayers.at(i)->TriggerFreeKickWallJump();
+          }
+          return;
+        }
+      }
+    }
+  }
+
+  // Fallback after the strike: only jump on a direct shot, never on a pass.
+  if (fkTaker && fkTaker->GetCurrentFunctionType() != e_FunctionType_Shot) {
+    if (!match->IsInSetPiece()) freeKickWallActive = false;
+    return;
+  }
 
   Vector3 ballMovement = match->GetBall()->GetMovement().Get2D();
   float speed = ballMovement.GetLength();
@@ -1042,9 +1114,11 @@ void TeamAIController::UpdateFreeKickWallJump() {
   if (along <= 0.0f) return; // ball not closing on the wall yet (curl may still turn it in)
 
   float timeToWall = along / speed;
-  if (timeToWall > freeKickWallJumpTime * 0.5f) return;
+  const float triggerWindow = 0.40f;
+  if (timeToWall > triggerWindow) return;
 
   freeKickWallActive = false;
+  freeKickWallBlockUntil_ms = match->GetActualTime_ms() + 1500;
   for (unsigned int i = 0; i < freeKickWallPlayers.size(); i++) {
     freeKickWallPlayers.at(i)->TriggerFreeKickWallJump();
   }
@@ -1074,7 +1148,9 @@ void TeamAIController::ApplyTeamPressure() {
 }
 
 void TeamAIController::ApplyKeeperRush() {
-  endApplyKeeperRush_ms = match->GetActualTime_ms() + 300;
+  // Refreshed every 10 ms tick from HumanController::Process() while held; short 60 ms tail keeps
+  // rush continuous without overshooting ~2 m after the player releases Y / W.
+  endApplyKeeperRush_ms = match->GetActualTime_ms() + 60;
 }
 
 void TeamAIController::CalculateSituation() {
@@ -1154,6 +1230,7 @@ void TeamAIController::Reset() {
   freeKickWallPlayers.clear();
   freeKickWallCenter = Vector3(0);
   freeKickWallActive = false;
+  freeKickWallBlockUntil_ms = 0;
 
   offsideTrapX = 0;
 

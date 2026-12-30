@@ -88,11 +88,14 @@ func _draw() -> void:
 		var top := PAD_Y + i * (ROW_H + ROW_GAP)
 		var key := String(row.get("key", ""))
 		var chip_w := _chip_width(key)
+		var is_accent := bool(row.get("accent", false))
 		var chip_rect := Rect2(PAD_X, top + (ROW_H - CHIP_H) * 0.5, chip_w, CHIP_H)
-		draw_rect(chip_rect, UiTokens.KBD_FILL, true)
-		draw_rect(chip_rect, UiTokens.KBD_BORDER, false, 1.0)
+		draw_rect(chip_rect, UiTokens.RAIL if is_accent else UiTokens.KBD_FILL, true)
+		draw_rect(chip_rect, UiTokens.RAIL if is_accent else UiTokens.KBD_BORDER, false, 1.0)
 		draw_string(_key_font, Vector2(chip_rect.position.x, top + 16.0), key,
-			HORIZONTAL_ALIGNMENT_CENTER, chip_w, KEY_SIZE, UiTokens.FOCUS_INK)
+			HORIZONTAL_ALIGNMENT_CENTER, chip_w, KEY_SIZE,
+			UiTokens.FOCUS_FILL if is_accent else UiTokens.FOCUS_INK)
 		draw_string(_label_font, Vector2(PAD_X + chip_w + CHIP_GAP, top + 17.0),
 			String(row.get("label", "")), HORIZONTAL_ALIGNMENT_LEFT,
-			size.x - PAD_X * 2 - chip_w - CHIP_GAP, LABEL_SIZE, UiTokens.LEGEND_INK)
+			size.x - PAD_X * 2 - chip_w - CHIP_GAP, LABEL_SIZE,
+			UiTokens.RAIL if is_accent else UiTokens.LEGEND_INK)

@@ -14,6 +14,7 @@ const GpfSliceScript := preload("res://scripts/match/gpf_slice.gd")
 const PLAY_TAB := 0
 const SETTINGS_TAB := 1
 const FocusGrid := preload("res://scripts/ui/ui_focus_grid.gd")
+const UI_MODAL := preload("res://scripts/ui/ui_modal.gd")
 
 enum Zone { GRID, TABS }
 
@@ -23,6 +24,7 @@ enum Zone { GRID, TABS }
 @onready var settings_grid: BentoGrid = $Design/PanelWrap/SettingsGrid
 @onready var hints: UiHintsBar = $Design/PanelWrap/Hints
 @onready var settings_screen: SettingsScreen = $Design/SettingsScreen
+@onready var patch_manager: PatchManagerView = $Design/PatchManagerView
 @onready var quick_tile: BentoTile = $Design/PanelWrap/PlayGrid/QuickMatchTile
 @onready var continue_tile: BentoTile = $Design/PanelWrap/PlayGrid/ContinueCareerTile
 @onready var career_tile: BentoTile = $Design/PanelWrap/PlayGrid/CareerTile
@@ -34,14 +36,19 @@ enum Zone { GRID, TABS }
 @onready var camera_tile: BentoTile = $Design/PanelWrap/SettingsGrid/CameraTile
 @onready var options_tile: BentoTile = $Design/PanelWrap/SettingsGrid/MatchOptionsTile
 @onready var language_tile: BentoTile = $Design/PanelWrap/SettingsGrid/LanguageTile
+@onready var datapacks_tile: BentoTile = $Design/PanelWrap/SettingsGrid/DatapacksTile
 
 var _zone := Zone.GRID
 var _last_tab := PLAY_TAB
 var _settings_open := false
+var _patch_manager_open := false
 var _settings_opener: BentoTile
 var _language_open := false
 var _language_picker: LanguagePickerView = null
 var _latest_career_id := ""
+var _latest_career_meta: Dictionary = {}
+var _latest_career_compat: Dictionary = {}
+var _compat_modal
 var _career_store: CareerSaveStore
 var _career_catalog: TeamCatalog
 var _continue_state: Dictionary = {"kind": "empty"}
@@ -88,12 +95,23 @@ func _ready() -> void:
 	camera_tile.pressed.connect(_open_settings_page.bind("camera", camera_tile))
 	options_tile.pressed.connect(_open_settings_page.bind("options", options_tile))
 	language_tile.pressed.connect(_open_language_overlay)
+	datapacks_tile.pressed.connect(_open_patch_manager)
 	settings_screen.closed.connect(_on_settings_closed)
 	settings_screen.match_options_changed.connect(_on_match_option_changed)
+	patch_manager.closed.connect(_on_patch_manager_closed)
 	for tile in [quick_tile, continue_tile, career_tile, network_tile,
 			gameplay_tile, controls_tile, graphics_tile, audio_tile,
-			camera_tile, options_tile, language_tile]:
+			camera_tile, options_tile, language_tile, datapacks_tile]:
 		tile.focus_entered.connect(_on_tile_focused)
+
+	_compat_modal = UI_MODAL.new()
+	_compat_modal.name = "CompatModal"
+	add_child(_compat_modal)
+	_compat_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_compat_modal.action_chosen.connect(_on_compat_action)
+	_compat_modal.closed.connect(_on_compat_closed)
+	if not PatchRegistry.shared().patches_reloaded.is_connected(_on_patches_reloaded):
+		PatchRegistry.shared().patches_reloaded.connect(_on_patches_reloaded)
 
 	var ui_locale := get_node_or_null("/root/UiLocale")
 	if ui_locale != null and ui_locale.has_signal("locale_changed"):
@@ -109,6 +127,23 @@ func _ready() -> void:
 	KitPreview3D.prewarm.call_deferred(self)
 	_warm_runtime.call_deferred()
 	_drop_scene_loader()
+
+
+func _exit_tree() -> void:
+	if PatchRegistry.shared().patches_reloaded.is_connected(_on_patches_reloaded):
+		PatchRegistry.shared().patches_reloaded.disconnect(_on_patches_reloaded)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
+	if _language_picker != null and is_instance_valid(_language_picker):
+		_language_picker.close_immediate()
+	_language_picker = null
+	_language_open = false
+
+
+func _on_patches_reloaded(_rev: int) -> void:
+	_refresh_career()
 
 
 func _drop_scene_loader() -> void:
@@ -146,8 +181,9 @@ func _setup_grids() -> void:
 	play_grid.add_cell(career_tile, 3, 2, 1, 1)
 	play_grid.add_cell(network_tile, 4, 2, 1, 1)
 
-	# Four columns x two rows (identical 1x1 cells to SettingsScreen).
+	# 4x2 grid (matches SettingsScreen): all 8 1x1 tiles.
 	settings_grid.columns = 4
+	settings_grid.rows = 2
 	settings_grid.add_cell(gameplay_tile, 1, 1, 1, 1)
 	settings_grid.add_cell(controls_tile, 2, 1, 1, 1)
 	settings_grid.add_cell(graphics_tile, 3, 1, 1, 1)
@@ -155,6 +191,7 @@ func _setup_grids() -> void:
 	settings_grid.add_cell(camera_tile, 1, 2, 1, 1)
 	settings_grid.add_cell(options_tile, 2, 2, 1, 1)
 	settings_grid.add_cell(language_tile, 3, 2, 1, 1)
+	settings_grid.add_cell(datapacks_tile, 4, 2, 1, 1)
 
 
 func _layout() -> void:
@@ -203,9 +240,15 @@ func _focus_initial() -> void:
 
 
 func _on_nav_moved(direction: Vector2i) -> void:
+	if _compat_modal != null and _compat_modal.is_open():
+		_compat_modal.move_focus(direction)
+		return
 	if _language_open:
 		if _language_picker != null:
 			_language_picker.handle_nav(direction)
+		return
+	if _patch_manager_open:
+		patch_manager.handle_nav(direction)
 		return
 	if _settings_open:
 		settings_screen.handle_nav(direction)
@@ -262,9 +305,15 @@ func _focus_grid_neighbour(direction: Vector2i) -> Control:
 
 
 func _on_nav_confirmed() -> void:
+	if _compat_modal != null and _compat_modal.is_open():
+		_compat_modal.activate_focused()
+		return
 	if _language_open:
 		if _language_picker != null:
 			_language_picker.handle_confirm()
+		return
+	if _patch_manager_open:
+		patch_manager.handle_confirm()
 		return
 	if _settings_open:
 		settings_screen.handle_confirm()
@@ -278,9 +327,15 @@ func _on_nav_confirmed() -> void:
 
 
 func _on_nav_cancelled() -> void:
+	if _compat_modal != null and _compat_modal.is_open():
+		_compat_modal.close()
+		return
 	if _language_open:
 		if _language_picker != null:
 			_language_picker.handle_cancel()
+		return
+	if _patch_manager_open:
+		patch_manager.handle_cancel()
 		return
 	if _settings_open:
 		settings_screen.handle_cancel()
@@ -288,12 +343,14 @@ func _on_nav_cancelled() -> void:
 
 
 func _on_nav_tab_previous() -> void:
-	if not _language_open and not _settings_open:
+	if not _language_open and not _settings_open and not _patch_manager_open \
+			and (_compat_modal == null or not _compat_modal.is_open()):
 		_switch_tab(-1)
 
 
 func _on_nav_tab_next() -> void:
-	if not _language_open and not _settings_open:
+	if not _language_open and not _settings_open and not _patch_manager_open \
+			and (_compat_modal == null or not _compat_modal.is_open()):
 		_switch_tab(1)
 
 
@@ -338,6 +395,8 @@ func _refresh_career() -> void:
 	_career_store = CareerSaveStore.new()
 	_career_catalog = null
 	_latest_career_id = ""
+	_latest_career_meta = {}
+	_latest_career_compat = {}
 	var entries := _career_store.scan_meta()
 	if entries.is_empty() and _career_store.last_error.is_empty():
 		_continue_state = {"kind": "empty"}
@@ -370,18 +429,31 @@ func _refresh_career() -> void:
 			return ua > ub
 		return str(a.get("id", "")) > str(b.get("id", "")))
 	var latest_meta: Dictionary = {}
+	var latest_compat: Dictionary = {}
 	var club := {}
 	var is_unemployed := false
 	for meta in metas:
-		var cid := str((meta as Dictionary).get("club_id", ""))
-		if bool((meta as Dictionary).get("unemployed", false)) or cid.is_empty():
-			latest_meta = meta
+		var m := meta as Dictionary
+		var cid := str(m.get("club_id", ""))
+		var compat := CareerFactory.evaluate_datapack_compat(m, _career_catalog)
+		var unemp := bool(m.get("unemployed", false)) or cid.is_empty()
+		if bool(compat["datapack_mismatch"]):
+			if bool(compat["datapack_installed"]):
+				latest_meta = m
+				latest_compat = compat
+				is_unemployed = unemp
+				break
+			continue
+		if unemp:
+			latest_meta = m
+			latest_compat = compat
 			is_unemployed = true
 			break
 		if cid.is_valid_int():
 			var candidate := _career_catalog.career_club(int(cid))
 			if not candidate.is_empty():
-				latest_meta = meta
+				latest_meta = m
+				latest_compat = compat
 				club = candidate
 				break
 	if latest_meta.is_empty():
@@ -391,6 +463,8 @@ func _refresh_career() -> void:
 		continue_tile.set_enabled(false)
 		return
 	_latest_career_id = str(latest_meta.get("id", ""))
+	_latest_career_meta = latest_meta
+	_latest_career_compat = latest_compat
 	# The club map behind the pickers and result cards takes a moment to read;
 	# start it while the player is still in the menu.
 	_career_catalog.warm_clubs()
@@ -398,7 +472,21 @@ func _refresh_career() -> void:
 		if latest_meta.get("manager") is Dictionary else {}
 	var manager_name := str(manager_dict.get("name", ""))
 	var updated := str(latest_meta.get("updated_at", ""))
-	if is_unemployed:
+	if bool(latest_compat.get("datapack_mismatch", false)):
+		var dp_label := str(latest_compat.get("dp_name", ""))
+		if dp_label.is_empty():
+			dp_label = str(latest_compat.get("dp_id", ""))
+		_continue_state = {
+			"kind": "datapack_mismatch",
+			"unemployed": is_unemployed,
+			"club": str(latest_meta.get("club_name", "")).strip_edges(),
+			"manager": manager_name,
+			"dp_label": dp_label,
+			"updated": updated,
+		}
+		_apply_continue_tile()
+		continue_tile.set_art(null)
+	elif is_unemployed:
 		_continue_state = {
 			"kind": "unemployed",
 			"manager": manager_name,
@@ -434,6 +522,25 @@ func _apply_continue_tile() -> void:
 		"no_compat":
 			continue_tile.set_copy(title, UiText.t("menu.continue_career.no_compat"),
 				UiText.t("menu.continue_career.check_load"))
+		"datapack_mismatch":
+			var manager := UiText.ltr_isolate(str(_continue_state.get("manager", "")))
+			var stamp := UiText.ltr_isolate(_timestamp(str(_continue_state.get("updated", ""))))
+			var dp_label := UiText.ltr_isolate(str(_continue_state.get("dp_label", "")))
+			var sub := ""
+			if bool(_continue_state.get("unemployed", false)):
+				sub = UiText.t("menu.continue_career.unemployed", {"manager": manager})
+			else:
+				var club_raw := str(_continue_state.get("club", ""))
+				var club_name := UiText.ltr_isolate(club_raw) if not club_raw.is_empty() \
+					else UiText.t("menu.continue_career.unknown_club")
+				sub = UiText.t("menu.continue_career.club_manager",
+					{"club": club_name, "manager": manager})
+			continue_tile.set_copy(
+				title,
+				sub,
+				UiText.t("menu.continue_career.datapack_save",
+					{"datapack": dp_label, "time": stamp})
+			)
 		"unemployed":
 			var manager := UiText.ltr_isolate(str(_continue_state.get("manager", "")))
 			var stamp := UiText.ltr_isolate(_timestamp(str(_continue_state.get("updated", ""))))
@@ -458,6 +565,95 @@ func _apply_continue_tile() -> void:
 
 
 func _continue_career() -> void:
+	if _latest_career_id.is_empty() or _career_catalog == null:
+		_open_scene(CAREER_START_SCENE)
+		return
+	if UiTransition.is_busy():
+		return
+	var compat := CareerFactory.evaluate_datapack_compat(_latest_career_meta, _career_catalog)
+	_latest_career_compat = compat
+	var status := str(compat.get("status", "ok"))
+	if status != "ok":
+		_open_continue_compat_modal(compat, status)
+		return
+	_finish_continue_career()
+
+
+func _open_continue_compat_modal(compat: Dictionary, status: String) -> void:
+	var confirm_key := "A" if UiNav.using_gamepad() else "ENTER"
+	var cancel_key := "B" if UiNav.using_gamepad() else "ESC"
+	var dp_id := str(compat.get("dp_id", ""))
+	var dp_label := str(compat.get("dp_name", ""))
+	if dp_label.is_empty():
+		dp_label = dp_id
+	var dp_shown := UiText.ltr_isolate(dp_label)
+	var dp_id_shown := UiText.ltr_isolate(dp_id)
+	match status:
+		"switch_available":
+			_compat_modal.open(
+				UiText.t("menu.compat.switch_available", {"datapack": dp_shown}),
+				[
+					{"id": "switch_load", "label": UiText.t("menu.compat.switch_load"), "key": confirm_key},
+					{"id": "cancel", "label": UiText.upper(UiText.t("common.cancel")), "key": cancel_key},
+				]
+			)
+		"missing_can_force":
+			_compat_modal.open(
+				UiText.t("menu.compat.missing_can_force", {"datapack": dp_shown, "id": dp_id_shown}),
+				[
+					{"id": "load_anyway", "label": UiText.t("menu.compat.load_anyway"), "key": confirm_key},
+					{"id": "cancel", "label": UiText.upper(UiText.t("common.back")), "key": cancel_key},
+				]
+			)
+		"missing_blocked":
+			_compat_modal.open(
+				UiText.t("menu.compat.missing_blocked", {"datapack": dp_shown, "id": dp_id_shown}),
+				[
+					{"id": "cancel", "label": UiText.upper(UiText.t("common.back")), "key": cancel_key},
+				]
+			)
+		"hash_warn":
+			_compat_modal.open(
+				UiText.t("menu.compat.hash_warn", {"datapack": dp_shown}),
+				[
+					{"id": "load_anyway", "label": UiText.t("menu.compat.load"), "key": confirm_key},
+					{"id": "cancel", "label": UiText.upper(UiText.t("common.cancel")), "key": cancel_key},
+				]
+			)
+		"hash_blocked":
+			_compat_modal.open(
+				UiText.t("menu.compat.hash_blocked", {"datapack": dp_shown}),
+				[
+					{"id": "cancel", "label": UiText.upper(UiText.t("common.back")), "key": cancel_key},
+				]
+			)
+		_:
+			_finish_continue_career()
+
+
+func _on_compat_action(id: String) -> void:
+	var dp_id := str(_latest_career_compat.get("dp_id", ""))
+	_compat_modal.close()
+	if id == "switch_load" and not dp_id.is_empty():
+		var draft := PatchRegistry.current_load_order()
+		draft["active_database"] = dp_id
+		if not PatchRegistry.apply_and_reload(draft, true):
+			_refresh_career()
+			return
+		_career_catalog = TeamCatalog.shared()
+		if not _career_catalog.is_loaded():
+			_career_catalog.load_data_root()
+		_finish_continue_career()
+	elif id == "load_anyway":
+		_finish_continue_career()
+
+
+func _on_compat_closed() -> void:
+	if continue_tile != null and continue_tile.visible:
+		continue_tile.grab_focus()
+
+
+func _finish_continue_career() -> void:
 	if _latest_career_id.is_empty() or _career_catalog == null:
 		_open_scene(CAREER_START_SCENE)
 		return
@@ -491,7 +687,7 @@ func _timestamp(iso: String) -> String:
 
 
 func _open_settings_page(page: String, tile: BentoTile) -> void:
-	if _settings_open:
+	if _settings_open or _language_open or _patch_manager_open:
 		return
 	_settings_open = true
 	_settings_opener = tile
@@ -528,6 +724,37 @@ func _on_settings_closed() -> void:
 		_finish_settings_close()
 
 
+func _open_patch_manager() -> void:
+	if _patch_manager_open or _settings_open or _language_open:
+		return
+	_patch_manager_open = true
+	panel_wrap.visible = false
+	patch_manager.open()
+	var transition := get_node_or_null("/root/UiTransition")
+	if transition != null:
+		transition.show_target(patch_manager)
+
+
+func _on_patch_manager_closed() -> void:
+	if not _patch_manager_open:
+		return
+	_patch_manager_open = false
+	var transition := get_node_or_null("/root/UiTransition")
+	if transition != null:
+		transition.hide_target(patch_manager, _finish_patch_manager_close)
+	else:
+		_finish_patch_manager_close()
+
+
+func _finish_patch_manager_close() -> void:
+	patch_manager.dismiss()
+	panel_wrap.visible = true
+	_apply_view_state()
+	if datapacks_tile != null:
+		datapacks_tile.grab_focus()
+	_zone = Zone.GRID
+
+
 func _finish_settings_close() -> void:
 	settings_screen.dismiss()
 	settings_screen.visible = false
@@ -547,7 +774,7 @@ func _on_match_option_changed(field: String, value: float) -> void:
 
 
 func _open_language_overlay() -> void:
-	if _language_open or _settings_open:
+	if _language_open or _settings_open or _patch_manager_open:
 		return
 	_language_open = true
 	var ui_locale := get_node_or_null("/root/UiLocale")
@@ -613,23 +840,24 @@ func _apply_locale() -> void:
 		options_tile.set_copy(UiText.t("settings.options"), "", "")
 	if language_tile != null:
 		LanguagePickerView.apply_settings_tile(language_tile)
+	if datapacks_tile != null:
+		datapacks_tile.set_copy(
+			UiText.t("settings.datapacks"),
+			UiText.t("settings.datapacks_sub"),
+			""
+		)
+	if _compat_modal != null and _compat_modal.is_open():
+		var status := str(_latest_career_compat.get("status", "ok"))
+		if status != "ok":
+			_open_continue_compat_modal(_latest_career_compat, status)
 	if hints != null:
 		hints.setup(_gamepad_hints() if UiNav.using_gamepad() else _keyboard_hints())
 
 
-func _exit_tree() -> void:
-	var ui_locale := get_node_or_null("/root/UiLocale")
-	if ui_locale != null and ui_locale.has_signal("locale_changed") \
-			and ui_locale.locale_changed.is_connected(_on_locale_changed):
-		ui_locale.locale_changed.disconnect(_on_locale_changed)
-	if _language_picker != null and is_instance_valid(_language_picker):
-		_language_picker.close_immediate()
-	_language_picker = null
-	_language_open = false
-
-
 func _input(event: InputEvent) -> void:
-	if _language_open:
+	if _language_open or _patch_manager_open:
+		return
+	if _compat_modal != null and _compat_modal.is_open():
 		return
 	if _settings_open:
 		if not settings_screen.is_capturing():

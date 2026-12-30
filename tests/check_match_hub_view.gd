@@ -133,15 +133,17 @@ func _run() -> void:
 	await _tap(KEY_ENTER)
 	_check(view.settings_screen.mode_name() == "options",
 		"the Match Options tile opens the options page")
-	var slider: HubValueSlider = view.settings_screen.focused_row().get("slider")
-	_check(slider != null and slider.value == 0.8,
-		"options show the snapshot difficulty")
+	var diff_row := view.settings_screen.focused_row()
+	_check(str(diff_row.get("kind", "")) == "choice" and str(diff_row["value"].text) == "PRO",
+		"options show the snapshot difficulty preset")
 	view.settings_screen.handle_nav(Vector2i.RIGHT)
 	await _frames(2)
-	_check(not option_changes.is_empty(), "slider change emits option_changed")
+	_check(not option_changes.is_empty(), "choice change emits option_changed")
 	if not option_changes.is_empty():
 		_check(str(option_changes[0]["field"]) == "difficulty",
 			"the changed field is difficulty")
+		_check(absf(float(option_changes[0]["value"]) - 1.0) < 0.001,
+			"Right steps PRO -> LEGEND (1.00)")
 	await _tap(KEY_ESCAPE)
 	_check(view.settings_screen.mode_name() == "menu", "Esc backs to the grid")
 	await _tap(KEY_ESCAPE)

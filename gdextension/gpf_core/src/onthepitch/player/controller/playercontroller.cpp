@@ -52,7 +52,13 @@ Player *PlayerController::CastPlayer() { return static_cast<Player*>(player); }
 
 int PlayerController::GetReactionTime_ms() {
   int reactionTime_ms = IController::GetReactionTime_ms();
-  if (team->GetHumanGamerCount() == 0) reactionTime_ms += (1.0f - GetMatch()->GetMatchDifficulty()) * 100;
+  if (team->GetHumanGamerCount() == 0) {
+    const float d = clamp(GetMatch()->GetMatchDifficulty(), 0.0f, 1.0f);
+    // Smooth reaction curve across presets:
+    //   0.25 (Novice):  ~275 ms | 0.50 (Amateur): ~185 ms
+    //   0.75 (Pro):     ~105 ms | 1.00 (Legend):  ~45 ms
+    reactionTime_ms += int(std::round(std::pow(1.0f - d, 1.25f) * 300.0f));
+  }
   if (CastPlayer()->GetFormationEntry().role == e_PlayerRole_GK) {
     reactionTime_ms += int(round((1.0f - GetGoalkeeperSkill()) * 240.0f));
   }
@@ -79,8 +85,18 @@ void PlayerController::AddDefensiveComponent(Vector3 &desiredPosition, float bia
 
       float possessionPlayerShootThreshold = 24.0f; // distance at which opp must be marked tightly
       float genericOpponentShootThreshold = 8.0f; // distance at which opp must be marked tightly
-      float minDistance = 0.4f; // distance 'in front' of opp - how far from opp we defend as minimum
+      float minDistance = 0.45f; // distance 'in front' of opp - how far from opp we defend as minimum
       float bufferDistance = 4.0f; // we want to be at least this distance closer to shooting point than opp
+
+      if (team->GetHumanGamerCount() == 0) {
+        const float d = clamp(match->GetMatchDifficulty(), 0.0f, 1.0f);
+        // Give the attacker breathing room on the shot line on lower difficulties
+        // (Novice ~2.05m, Amateur ~1.52m, Pro ~0.99m, Legend 0.45m).
+        minDistance = 0.45f + (1.0f - d) * 2.15f;
+        possessionPlayerShootThreshold = 11.0f + d * 13.0f;
+        bufferDistance = 1.2f + d * 2.8f;
+        bias *= (0.45f + 0.55f * d);
+      }
 
       // calculate some basic vars
       Player *opp = match->GetTeam(abs(team->GetID() - 1))->GetPlayer(opponentID);
@@ -303,8 +319,15 @@ void PlayerController::_BallControlCommand(PlayerCommandQueue &commandQueue, boo
     if ((match->GetBall()->GetMovement().Get2D() - CastPlayer()->GetMovement()).GetLength() > 5.0f * strictnessInv) return;
   }
 
+  float ballControlMinDuel = 0.25f;
+  if (team->GetHumanGamerCount() == 0 && !hasPossession && oppTeamHasPossession) {
+    const float d = clamp(match->GetMatchDifficulty(), 0.0f, 1.0f);
+    // Prevent low/medium difficulty defenders from vacuuming the ball off a dribbler's feet.
+    ballControlMinDuel = 0.25f + (1.0f - d) * 0.45f;
+  }
+
   if (match->GetDesignatedPossessionPlayer() == player ||
-      (team->GetDesignatedTeamPossessionPlayer() == player && CouldWinABallDuelLikeliness() >= 0.25f)) {
+      (team->GetDesignatedTeamPossessionPlayer() == player && CouldWinABallDuelLikeliness() >= ballControlMinDuel)) {
 
     PlayerCommand command;
     command.desiredFunctionType = e_FunctionType_BallControl;
@@ -388,7 +411,12 @@ void PlayerController::_InterfereCommand(PlayerCommandQueue &commandQueue, bool 
 
     if (!byAnyMeans) {
       // if dot nears 1, it means opp is somewhat between ball and me
-      if (CouldWinABallDuelLikeliness() < 0.2f) return;
+      float minDuelLikeliness = 0.2f;
+      if (team->GetHumanGamerCount() == 0) {
+        const float d = clamp(match->GetMatchDifficulty(), 0.0f, 1.0f);
+        minDuelLikeliness = 0.20f + (1.0f - d) * 0.56f;
+      }
+      if (CouldWinABallDuelLikeliness() < minDuelLikeliness) return;
     }
 
     PlayerCommand command;
@@ -406,24 +434,40 @@ void PlayerController::_InterfereCommand(PlayerCommandQueue &commandQueue, bool 
 }
 
 void PlayerController::_SlidingCommand(PlayerCommandQueue &commandQueue) {
+  if (CastPlayer()->GetFormationEntry().role == e_PlayerRole_GK) return;
   if (team->GetHumanGamerCount() != 0) return;
   if (match->GetBallRetainer() != 0) return;
-  if (CouldWinABallDuelLikeliness() < 0.7f) return;
+
+  const float d = clamp(match->GetMatchDifficulty(), 0.0f, 1.0f);
+  const float minDuel = 0.70f + (1.0f - d) * 0.12f;
+  if (CouldWinABallDuelLikeliness() < minDuel) return;
 
   if (!teamHasBestPossession && possessionAmount < 0.6f && match->GetDesignatedPossessionPlayer() != player && oppTeamHasPossession) {
 
-    Vector3 ballPos = match->GetMentalImage(20)->GetBallPrediction(200);
-    Vector3 playerPos = player->GetPosition() + player->GetMovement() * 0.2;
-    Vector3 oppPos = _oppPlayer->GetPosition() + _oppPlayer->GetMovement() * 0.2;
+    // Respect reaction lag instead of the hardcoded 20ms cheat; on Novice/Amateur add extra delay
+    // so defenders still attempt dramatic slide blocks/tackles, just late enough for shots to get away.
+    const int slideLookback_ms = GetReactionTime_ms() + int(std::round((1.0f - d) * 160.0f));
+    const MentalImage *slideImage = match->GetMentalImage(slideLookback_ms);
+    Vector3 ballPos = slideImage->GetBallPrediction(200);
+    Vector3 playerPos = player->GetPosition() + player->GetMovement() * 0.2f;
+    PlayerImage oppImg = slideImage->GetPlayerImage(_oppPlayer->GetID());
+
+    const int shotReactDelayFrames = int(std::round((1.0f - d) * 18.0f));
+    const bool oppWindingUpShot =
+        (_oppPlayer->GetCurrentFunctionType() == e_FunctionType_Shot &&
+         _oppPlayer->TouchPending() &&
+         _oppPlayer->GetFrameNum() >= shotReactDelayFrames);
 
     float ballDist = (playerPos - ballPos).GetLength();
-    if ((ballDist > 0.7f && ballDist < 1.6f && oppTimeNeededToGetToBall > 260) || (ballDist > 0.6f && ballDist < 1.8f && _oppPlayer->GetCurrentFunctionType() == e_FunctionType_Shot && _oppPlayer->TouchPending())) {
+    const int minOppSlideTime_ms = (_oppPlayer && _oppPlayer->IsMidSprintDribble()) ? 650 : 260;
+    if ((ballDist > 0.7f && ballDist < 1.6f && oppTimeNeededToGetToBall > minOppSlideTime_ms) ||
+        (ballDist > 0.6f && ballDist < 1.8f && oppWindingUpShot)) {
 
       // no opp in the way?
       PlayerCommand command;
       command.desiredFunctionType = e_FunctionType_Sliding;
       command.useDesiredMovement = true;
-      command.desiredDirection = ((ballPos.Get2D() + _oppPlayer->GetMovement() * 0.2f) - playerPos).GetNormalized(Vector3(-team->GetSide(), 0, 0));//inputDirection;
+      command.desiredDirection = ((ballPos.Get2D() + oppImg.movement * 0.2f) - playerPos).GetNormalized(Vector3(-team->GetSide(), 0, 0));//inputDirection;
       command.desiredVelocityFloat = sprintVelocity;
       command.useDesiredLookAt = true;
       command.desiredLookAt = CastPlayer()->GetPosition() + CastPlayer()->GetMovement() * 0.1f + command.desiredDirection * 10.0f;
@@ -649,5 +693,7 @@ void PlayerController::_CalculateSituation() {
 
   timeNeededToGetToBall = _timeNeeded_ms;
   oppTimeNeededToGetToBall = match->GetTeam(abs(team->GetID() - 1))->GetTimeNeededToGetToBall_ms();
-  hasBestPossession = hasPossession && possessionAmount >= 1.0f;
+  hasBestPossession = hasPossession &&
+                      (possessionAmount >= 1.0f ||
+                       (match->GetDesignatedPossessionPlayer() == player && CastPlayer()->IsMidSprintDribble()));
 }

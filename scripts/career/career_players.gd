@@ -118,17 +118,22 @@ static func facts(career: Career, catalog: TeamCatalog, ids: Array,
 	return result
 
 
-static func to_match_player(player: Dictionary) -> Dictionary:
+static func to_match_player(player: Dictionary, fallback_height_m: float = 1.8) -> Dictionary:
 	var out := player.duplicate(true)
-	var height_cm := float(out.get("height", out.get("height_cm", 180)))
-	out["height"] = height_cm / 100.0 if height_cm > 3.0 else height_cm
+	var raw_height := float(out.get("height", out.get("height_cm", 0.0)))
+	var height_m := raw_height / 100.0 if raw_height > 3.0 else raw_height
+	if height_m <= 0.0:
+		height_m = fallback_height_m
+	out["height"] = clampf(height_m, 1.4, 2.3)
 	var raw_stats = out.get("stats")
-	if raw_stats is Dictionary:
+	if raw_stats is Dictionary and not (raw_stats as Dictionary).is_empty():
 		var scaled := {}
 		for key in PlayerStats.STAT_NAMES:
 			var val := float((raw_stats as Dictionary).get(key, 50.0))
 			scaled[key] = clampf(val / 100.0 if val > 1.5 else val, 0.01, 1.0)
 		out["stats"] = scaled
+	elif out.has("stats"):
+		out["stats"] = {}
 	return out
 
 

@@ -142,12 +142,20 @@ func _check_navigation() -> void:
 	await _frames(4)
 	_check(tab.get_active_tab() == 1, "RB switches to Settings")
 	_check(settings_grid.visible, "Settings grid is shown")
-	_check(screen.get_node("Design/PanelWrap/SettingsGrid").get("columns") == 4,
-		"seven settings tiles use a 4-column grid")
+	_check(settings_grid.get("columns") == 4,
+		"eight settings tiles use a 4-column grid")
+	_check(settings_grid.get_child_count() == 8,
+		"SettingsGrid has all 8 tiles (6 settings + Language + Datapacks)")
 	_check(not language.wide, "Language tile uses 1x1 cell (wide == false)")
 	_check_vec(language.size, Vector2(362.5, 308.2), "language tile size")
 	_check(language.get("_flag_frame") != null and language.get("_flag_frame").visible,
 		"Language tile shows full-colour flag frame")
+	var datapacks := screen.get_node_or_null(
+		"Design/PanelWrap/SettingsGrid/DatapacksTile") as BentoTile
+	_check(datapacks != null, "Datapacks tile exists in SettingsGrid")
+	if datapacks != null:
+		_check(not datapacks.wide, "Datapacks tile uses 1x1 cell (wide == false)")
+		_check_vec(datapacks.size, Vector2(362.5, 308.2), "datapacks tile size")
 
 	# Down from the tab bar must land on the first tile, not skip to the bottom row.
 	tab.focus_tab(1)

@@ -153,7 +153,8 @@ static func ensure_initialized(career: Career, catalog: TeamCatalog = null) -> D
 
 
 static func on_match_played(career: Career, catalog: TeamCatalog,
-		fixture: Dictionary, score: Dictionary, setup: Dictionary = {}) -> Dictionary:
+		fixture: Dictionary, score: Dictionary, setup: Dictionary = {},
+		extra_trust_delta: int = 0) -> Dictionary:
 	if career == null or bool(career.data.get("unemployed", false)) or career.club_id.is_empty():
 		return {"sacked": false, "trust": 0, "authority": authority(career, catalog)}
 	var board := ensure_initialized(career, catalog)
@@ -205,7 +206,7 @@ static func on_match_played(career: Career, catalog: TeamCatalog,
 		if comp_kind == "cup":
 			delta -= 2
 
-	board["trust"] = clampi(int(board.get("trust", START_TRUST)) + delta, 0, 100)
+	board["trust"] = clampi(int(board.get("trust", START_TRUST)) + delta + extra_trust_delta, 0, 100)
 
 	# Mid-season AUTH bonus (+1 on 8+ unbeaten or +15 prestige upset, capped at +3/season).
 	var bonus_used := int(board.get("auth_bonus_this_season", 0))
@@ -500,7 +501,8 @@ static func _generate_objectives(career: Career, catalog: TeamCatalog,
 	# Domestic — Cup (if country has a cup in competitions)
 	var cup := _primary_cup(career)
 	if not cup.is_empty():
-		var raw_cup_label := str(cup.get("label", ""))
+		var cup_id := str(cup.get("id", ""))
+		var raw_cup_label := TournamentNames.label(cup_id, str(cup.get("label", "")))
 		var cup_label := raw_cup_label if not raw_cup_label.is_empty() else "Domestic Cup"
 		var cup_param = raw_cup_label if not raw_cup_label.is_empty() \
 			else {"_k": "career.board.fallback.domestic_cup"}
@@ -524,19 +526,20 @@ static func _generate_objectives(career: Career, catalog: TeamCatalog,
 	# 2. Continental (ONLY if participating!)
 	var cont_comp := _club_continental_comp(career)
 	if not cont_comp.is_empty():
+		var cont_label := TournamentNames.label(cont_comp, cont_comp)
 		var cont_prio := str(priorities.get("continental", "high"))
 		if prestige >= 86:
 			objs.append(_make_obj("obj-cont-main", "continental", cont_prio, "continental_win",
-				"Win the %s" % cont_comp, 1,
-				"career.board.obj.continental_win", {"competition": cont_comp}))
+				"Win the %s" % cont_label, 1,
+				"career.board.obj.continental_win", {"competition": cont_label}))
 		elif prestige >= 74:
 			objs.append(_make_obj("obj-cont-main", "continental", cont_prio, "continental_top_8",
-				"Reach %s Quarter-Finals / Top 8" % cont_comp, 8,
-				"career.board.obj.continental_top_8", {"competition": cont_comp}))
+				"Reach %s Quarter-Finals / Top 8" % cont_label, 8,
+				"career.board.obj.continental_top_8", {"competition": cont_label}))
 		else:
 			objs.append(_make_obj("obj-cont-main", "continental", cont_prio, "continental_top_24",
-				"Qualify for %s Knockout Phase (Top 24)" % cont_comp, 24,
-				"career.board.obj.continental_top_24", {"competition": cont_comp}))
+				"Qualify for %s Knockout Phase (Top 24)" % cont_label, 24,
+				"career.board.obj.continental_top_24", {"competition": cont_label}))
 
 	# 3. Youth Development
 	var youth_prio := str(priorities.get("youth", "medium"))

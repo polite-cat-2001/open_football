@@ -4,6 +4,8 @@
 
 #include "animation.hpp"
 
+#include <fstream>
+
 #include "base/utils.hpp"
 
 #include <stdio.h>
@@ -27,6 +29,7 @@ namespace blunted {
     frameCount = 0;
     // all humanoid movies are supposed to have a moving right foot at first (unless mirrored)
     currentFoot = e_Foot_Right;
+    isMirrored = false;
 
     DirtyCache();
   }
@@ -82,6 +85,7 @@ namespace blunted {
     cache_outgoingBodyDirection = src.cache_outgoingBodyDirection;
 
     cache_AnimType = src.cache_AnimType;
+    isMirrored = src.isMirrored;
   }
 
   Animation::~Animation() {
@@ -1107,10 +1111,27 @@ namespace blunted {
   }
 
   void Animation::Load(const std::string &filename) {
-    name = filename;
-
     std::vector<std::string> file;
     file_to_vector(filename, file);
+    LoadFromLines(filename, file);
+  }
+
+  bool Animation::LoadFromDisk(const std::string &filename) {
+    std::ifstream ifs(filename.c_str());
+    if (!ifs.is_open()) return false;
+    std::vector<std::string> file;
+    std::string line;
+    while (std::getline(ifs, line)) {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      if (!line.empty()) file.push_back(line);
+    }
+    if (file.empty()) return false;
+    LoadFromLines(filename, file);
+    return true;
+  }
+
+  void Animation::LoadFromLines(const std::string &animName, const std::vector<std::string> &file) {
+    name = animName;
 
     std::vector < std::vector<std::string> > tokenizedFile;
     int lastLine = 0;
@@ -1203,6 +1224,7 @@ namespace blunted {
 
   void Animation::Mirror() {
     name.append("_mirror");
+    isMirrored = !isMirrored;
     (currentFoot == e_Foot_Right) ? currentFoot = e_Foot_Left : currentFoot = e_Foot_Right;
 
     for (unsigned int i = 0; i < nodeAnimations.size(); i++) {

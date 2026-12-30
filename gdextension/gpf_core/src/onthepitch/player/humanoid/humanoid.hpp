@@ -31,6 +31,8 @@ class Humanoid : public HumanoidBase {
     Vector3 GetTouchPos() { return currentAnim->touchPos; }
     int GetTouchFrame() { return currentAnim->touchFrame; }
     int GetCurrentFrame() { return currentAnim->frameNum; }
+    bool HasSetPieceLaunch() const { return currentAnim && currentAnim->originatingCommand.touchInfo.useSetPieceLaunch; }
+    Vector3 GetSetPieceLaunch() const { return currentAnim ? currentAnim->originatingCommand.touchInfo.setPieceLaunch : Vector3(0); }
 
     void SelectRetainAnim();
 
@@ -65,6 +67,7 @@ class Humanoid : public HumanoidBase {
     bool forcedEmotionPending;    // a forced emotion Special command waits to be picked up in Process
     int forcedEmotionType;        // specialvar1: 1 = happy, 2 = sad/inverse
     int forcedEmotionMadeGoal;    // specialvar2: 2 = the scorer's extreme celebration
+    bool lastCurlWasMixamo = false; // Open-play curl variety state: alternates Mixamo & native curl clips
 
     mutable int stat_GetBodyBallDistanceAdvantage_RadiusDeny;
     mutable int stat_GetBodyBallDistanceAdvantage_DistanceDeny;

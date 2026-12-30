@@ -91,9 +91,9 @@ func setup(facts: Dictionary) -> void:
 	_last_facts = facts.duplicate(true)
 	_open = false
 	var competition := str(facts.get("competition", ""))
-	_title.text = str(facts.get("label", competition))
+	_title.text = TournamentNames.label(competition, str(facts.get("label", competition)))
 	var parts: Array = []
-	var country := str(facts.get("country", ""))
+	var country := TournamentNames.confederation_label(str(facts.get("country", "")))
 	if not country.is_empty():
 		parts.append(UiText.upper(UiText.country(country)))
 	var kind_key := str(KIND_KEYS.get(str(facts.get("kind", "")), "career.tournament.kind.default"))

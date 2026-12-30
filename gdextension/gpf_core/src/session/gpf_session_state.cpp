@@ -25,12 +25,12 @@ bool GpfSessionState::PlayerOwnsSide(uint32_t playerId, int side) {
   return false;
 }
 
-void GpfSessionState::ApplyPlanSwap(int side, int dbA, int dbB) {
-  if (side < 0 || side > 1 || dbA < 0 || dbB < 0 || dbA == dbB) return;
+bool GpfSessionState::ApplyPlanSwap(int side, int dbA, int dbB) {
+  if (side < 0 || side > 1 || dbA < 0 || dbB < 0 || dbA == dbB) return false;
   Match *match = GetGameTask() ? GetGameTask()->GetMatch() : 0;
   if (match) {
     Team *team = match->GetTeam(side);
-    if (!team) return;
+    if (!team) return false;
     Player *first = 0;
     Player *second = 0;
     const std::vector<Player*> &all = team->GetAllPlayers();
@@ -40,20 +40,22 @@ void GpfSessionState::ApplyPlanSwap(int side, int dbA, int dbB) {
       if (player->GetPlayerData()->GetDatabaseID() == dbA) first = player;
       if (player->GetPlayerData()->GetDatabaseID() == dbB) second = player;
     }
-    if (!first || !second || !first->IsActive() || !second->IsActive()) return;
+    if (!first || !second || !first->IsActive() || !second->IsActive()) return false;
+    if (first->GetPlayerData()->IsBlocked() || second->GetPlayerData()->IsBlocked()) return false;
     const FormationEntry firstEntry = team->GetFormationEntry(first->GetID());
     const FormationEntry secondEntry = team->GetFormationEntry(second->GetID());
     team->SetRuntimeFormationEntry(first->GetID(), secondEntry);
     team->SetRuntimeFormationEntry(second->GetID(), firstEntry);
     BumpPlanRevision(side);
-    return;
+    return true;
   }
   MatchData *matchData = GetMatchData();
-  if (!matchData) return;
+  if (!matchData) return false;
   TeamData *teamData = matchData->GetTeamData(side);
-  if (!teamData) return;
-  teamData->SwitchPlayers(dbA, dbB);
+  if (!teamData) return false;
+  if (!teamData->SwitchPlayers(dbA, dbB)) return false;
   BumpPlanRevision(side);
+  return true;
 }
 
 void GpfSessionState::ApplyPlanScheme(int side, int scheme) {
@@ -93,8 +95,7 @@ void GpfSessionState::ApplyPlanCommit(int side, const std::vector<NetPlanOp> &op
   for (unsigned int i = 0; i < ops.size(); i++) {
     const NetPlanOp &op = ops.at(i);
     if (op.type == e_NetPlanOp_Swap) {
-      ApplyPlanSwap(side, op.a, op.b);
-      if (broadcast && netServer) {
+      if (ApplyPlanSwap(side, op.a, op.b) && broadcast && netServer) {
         NetPlanSwap swap;
         swap.side = side;
         swap.dbA = op.a;
@@ -110,6 +111,17 @@ void GpfSessionState::ApplyPlanCommit(int side, const std::vector<NetPlanOp> &op
         netServer->BroadcastPlanScheme(scheme);
       }
     } else if (op.type == e_NetPlanOp_Role) {
+      if (op.b >= 0) {
+        if (match) {
+          Team *team = match->GetTeam(side);
+          const std::vector<Player*> &all = team ? team->GetAllPlayers() : std::vector<Player*>{};
+          if (op.b < (int)all.size() && all.at(op.b) && all.at(op.b)->GetPlayerData()->IsBlocked()) continue;
+        } else {
+          MatchData *md = GetMatchData();
+          TeamData *td = md ? md->GetTeamData(side) : 0;
+          if (td && op.b < td->GetPlayerNum() && td->GetPlayerData(op.b)->IsBlocked()) continue;
+        }
+      }
       ApplyPlanRole(side, op.a, op.b);
       if (broadcast && netServer) {
         NetPlanRole role;
@@ -124,6 +136,7 @@ void GpfSessionState::ApplyPlanCommit(int side, const std::vector<NetPlanOp> &op
       if (!team) continue;
       const std::vector<Player*> &all = team->GetAllPlayers();
       if (op.a < 0 || op.a >= (int)all.size() || op.b < 0 || op.b >= (int)all.size()) continue;
+      if (all.at(op.a)->GetPlayerData()->IsBlocked() || all.at(op.b)->GetPlayerData()->IsBlocked()) continue;
       match->QueueSubstitution(side, all.at(op.a)->GetID(), all.at(op.b)->GetID());
     } else if (op.type == e_NetPlanOp_CancelSub) {
       if (match) match->CancelSubstitution(side, op.a);
@@ -145,7 +158,7 @@ void GpfSessionState::ProcessNetworkPlanEdits() {
     NetPlanSwapRequest request;
     while (netServer->ConsumePlanSwapRequest(request)) {
       if (!PlayerOwnsSide(request.playerId, request.side)) continue;
-      ApplyPlanSwap(request.side, request.dbA, request.dbB);
+      if (!ApplyPlanSwap(request.side, request.dbA, request.dbB)) continue;
       NetPlanSwap swap;
       swap.side = request.side;
       swap.dbA = request.dbA;

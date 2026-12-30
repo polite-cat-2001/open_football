@@ -138,6 +138,8 @@ var _local_side_layer: CanvasLayer = null
 var _local_side_opening := false
 var _package: Dictionary = {}
 var _team_id := 0
+var _career_mode := false
+var _is_client := false
 var _page := Page.MENU
 var _quit_page := 0
 var _stick := StickRepeat.new()
@@ -272,6 +274,7 @@ func _build_once() -> void:
 	settings_screen.set_scrim(false)
 	settings_screen.closed.connect(_on_settings_closed)
 	settings_screen.side_select_requested.connect(_on_settings_side_select)
+	settings_screen.match_options_changed.connect(_on_match_option_changed)
 
 	lineup_tile.pressed.connect(func(): game_plan_requested.emit())
 	continue_tile.pressed.connect(_request_resume)
@@ -330,6 +333,20 @@ func set_plan_lineups(lineups: Dictionary) -> void:
 
 func set_team(team_id: int) -> void:
 	_team_id = clampi(team_id, 0, 1)
+
+
+func set_career_mode(career: bool, is_client := false) -> void:
+	_career_mode = career
+	_is_client = is_client
+	if _built:
+		_quit_page = clampi(_quit_page, 0, _quit_pages().size() - 1)
+		_apply_quit_page()
+
+
+func _quit_pages() -> Array:
+	if _career_mode:
+		return [QUIT_PAGES[0]]
+	return QUIT_PAGES
 
 
 # Empty caption returns the screen to the regular pause wording.
@@ -723,7 +740,7 @@ func _update_pager() -> void:
 
 func _on_pager_page(target: int) -> void:
 	quit_tile.grab_focus()
-	_quit_page = clampi(target, 0, QUIT_PAGES.size() - 1)
+	_quit_page = clampi(target, 0, _quit_pages().size() - 1)
 	_apply_quit_page()
 
 
@@ -731,16 +748,37 @@ func _on_pager_page(target: int) -> void:
 # breadcrumb, grid and hints, so the pause chrome is hidden behind it.
 func _settings_context() -> Dictionary:
 	var options: Dictionary = _package.get("options", {})
+	var is_net := _runtime != null and is_instance_valid(_runtime) and bool(_runtime.is_net_active())
+	var current_difficulty := float(options.get("difficulty", MatchPackage.DEFAULT_DIFFICULTY))
+	if _runtime != null and is_instance_valid(_runtime) and _runtime.has_method("get_match_difficulty"):
+		current_difficulty = float(_runtime.get_match_difficulty())
 	return {
 		"runtime": _runtime,
 		"animate_close": true,
 		"options": {
-			"difficulty": float(options.get("difficulty", 0.8)),
-			"duration": float(options.get("duration", 1.0)),
+			"difficulty": current_difficulty,
+			"duration": float(options.get("duration", MatchPackage.DEFAULT_DURATION)),
 			"editable": false,
+			"difficulty_editable": not is_net,
+			"duration_editable": false,
 		},
 		"side_select_available": true,
 	}
+
+
+func _on_match_option_changed(field: String, value: float) -> void:
+	if field != "difficulty":
+		return
+	var snapped := float(MatchPackage.difficulty_preset(value)["value"])
+	if _runtime != null and is_instance_valid(_runtime):
+		if bool(_runtime.is_net_active()):
+			return
+		if _runtime.has_method("set_match_difficulty"):
+			_runtime.set_match_difficulty(snapped)
+	if not (_package.get("options") is Dictionary):
+		_package["options"] = {}
+	(_package["options"] as Dictionary)["difficulty"] = snapped
+	ShellState.match_options["difficulty"] = snapped
 
 
 func _process(_delta: float) -> void:
@@ -1057,16 +1095,20 @@ func _focus_page(target: int) -> void:
 
 
 func _apply_quit_page() -> void:
-	var page: Dictionary = QUIT_PAGES[_quit_page]
+	var pages := _quit_pages()
+	_quit_page = clampi(_quit_page, 0, pages.size() - 1)
+	var page: Dictionary = pages[_quit_page]
 	var chip_key := String(page.get("chip_key", ""))
 	quit_tile.set_page(UiText.t(String(page["title_key"])), String(page["glyph"]),
 		UiText.t(chip_key) if not chip_key.is_empty() else "")
-	quit_tile.set_pages(QUIT_PAGES.size(), _quit_page, false)
+	quit_tile.set_pages(pages.size(), _quit_page, false)
 	_update_pager()
 
 
 func _activate_quit(page: int) -> void:
-	if String(QUIT_PAGES[page]["action"]) == "quit":
+	var pages := _quit_pages()
+	var idx := clampi(page, 0, pages.size() - 1)
+	if String(pages[idx]["action"]) == "quit":
 		_open_confirm()
 
 
@@ -1116,7 +1158,10 @@ func _focus_menu_tile(index: int) -> void:
 
 
 func _cycle_quit_page(delta: int) -> void:
-	_quit_page = posmod(_quit_page + delta, QUIT_PAGES.size())
+	var pages := _quit_pages()
+	if pages.size() <= 1:
+		return
+	_quit_page = posmod(_quit_page + delta, pages.size())
 	_apply_quit_page()
 	quit_tile.grab_focus()
 
@@ -1176,6 +1221,27 @@ func _cancel_ready() -> void:
 
 func _open_confirm() -> void:
 	if modal == null:
+		return
+	if _career_mode and not _is_client:
+		var detail := UiText.t("pause.forfeit_detail_default")
+		if _runtime != null and is_instance_valid(_runtime):
+			var snap: Dictionary = _runtime.get_snapshot()
+			var s0 := int(snap.get("score0", 0))
+			var s1 := int(snap.get("score1", 0))
+			var own_idx := 0 if str(CareerSession.pending_match.get("own_side", "home")) == "home" else 1
+			var own_s := s0 if own_idx == 0 else s1
+			var opp_s := s1 if own_idx == 0 else s0
+			if opp_s - own_s > 3:
+				detail = UiText.t("pause.forfeit_detail_score", {"home": s0, "away": s1})
+		var gp := _gamepad or (_nav != null and bool(_nav.using_gamepad()))
+		modal.open(
+			UiText.t("pause.forfeit_body", {"detail": detail}),
+			[
+				{"id": "cancel", "label": UiText.t("pause.forfeit_stay"), "key": "B" if gp else "ESC"},
+				{"id": "quit", "label": UiText.t("pause.forfeit_quit"), "key": "A" if gp else "↵"},
+			]
+		)
+		_update_pager()
 		return
 	modal.open(UiText.t("pause.quit_confirm_body"), [
 		{"id": "quit", "label": UiText.t("pause.quit_match"), "key": "↵"},

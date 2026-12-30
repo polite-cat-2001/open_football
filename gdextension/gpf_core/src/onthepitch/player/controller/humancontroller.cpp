@@ -11,6 +11,7 @@
 #include "../../keeper/keeperlogic.hpp"
 #include "../../setpiece/setpiecelogic.hpp"
 #include "../../setpiece/setpiecepresentation.hpp"
+#include "../../../hid/keyboard.hpp"
 
 #include "../../../main.hpp"
 
@@ -58,6 +59,25 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
     command.desiredVelocityFloat = idleVelocity;
     command.useDesiredLookAt = true;
     command.desiredLookAt = CastPlayer()->GetPosition() + CastPlayer()->GetDirectionVec() * 10.0f;
+    commandQueue.push_back(command);
+    return;
+  }
+
+  // Arena 1v1 penalty follow-through hold: after striking a penalty (especially a slow Panenka),
+  // hold the taker watching the goal instead of sprinting into the box after the loose ball!
+  if (match->IsSoloArenaHoldTaker()) {
+    actionMode = 0;
+    gauge_ms = 0;
+    actionBufferTime_ms = 0;
+    PlayerCommand command;
+    command.desiredFunctionType = e_FunctionType_Movement;
+    command.useDesiredMovement = true;
+    Vector3 toGoal = (Vector3((float)(-team->GetSide()) * pitchHalfW, 0.0f, 0.0f) - CastPlayer()->GetPosition()).Get2D();
+    Vector3 lookDir = toGoal.GetNormalized(CastPlayer()->GetDirectionVec());
+    command.desiredDirection = lookDir;
+    command.desiredVelocityFloat = idleVelocity;
+    command.useDesiredLookAt = true;
+    command.desiredLookAt = CastPlayer()->GetPosition() + lookDir * 10.0f;
     commandQueue.push_back(command);
     return;
   }
@@ -145,7 +165,8 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
   // cancel action buffer
   if (actionMode == 2 && !match->IsInSetPiece() &&
       (actionBufferTime_ms > 2000 ||
-       CastPlayer()->GetTimeNeededToGetToBall_ms() > CastPlayer()->GetTimeNeededToGetToBall_previous_ms() + 700 ||
+       (!CastPlayer()->IsMidSprintDribble() &&
+        CastPlayer()->GetTimeNeededToGetToBall_ms() > CastPlayer()->GetTimeNeededToGetToBall_previous_ms() + 700) ||
       (CastPlayer()->GetCurrentFunctionType() == e_FunctionType_Interfere))) {
     actionMode = 0;
     gauge_ms = 0;
@@ -343,7 +364,10 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
 
   } else if (actionMode == 1) {
 
-    if (hid->GetButton(actionButton)) {
+    const bool bufferedArenaSlide = match->IsSoloArenaDefenderDuel() &&
+        actionButton == e_ButtonFunction_Sliding &&
+        arenaSlideBuffer_ms > 0;
+    if (hid->GetButton(actionButton) || bufferedArenaSlide) {
 
       if (actionButton == e_ButtonFunction_Sliding) {
 
@@ -364,7 +388,10 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
 
       }
 
-      if (actionButton == e_ButtonFunction_KeeperRush) {
+      if ((actionButton == e_ButtonFunction_KeeperRush ||
+           (match->IsInPlay() && !match->IsInSetPiece() && hid->GetButton(e_ButtonFunction_KeeperRush))) &&
+          CastPlayer()->GetFormationEntry().role != e_PlayerRole_GK &&
+          match->GetKeeperState(team->GetID()) != e_KeeperState_Outfield) {
 
         team->GetController()->ApplyKeeperRush();
 
@@ -375,6 +402,20 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
       // action button released!
       actionMode = 0;
 
+    }
+  }
+
+  // Allow holding KeeperRush (Y / W) at any time while defending opponent possession or chasing an
+  // opponent's through ball, even while also holding Pressure / TeamPressure or switching defenders.
+  if (match->IsInPlay() && !match->IsInSetPiece() && match->GetBallRetainer() == 0 &&
+      CastPlayer()->GetFormationEntry().role != e_PlayerRole_GK &&
+      match->GetKeeperState(team->GetID()) != e_KeeperState_Outfield &&
+      actionMode != 2 && hid->GetButton(e_ButtonFunction_KeeperRush)) {
+    const Player *desig = match->GetDesignatedPossessionPlayer();
+    const bool oppHasBall = (desig && desig->GetTeamID() != team->GetID());
+    const bool oppLastTouched = (match->GetLastTouchTeamID() != team->GetID());
+    if ((oppHasBall || oppLastTouched) && !CastPlayer()->HasPossession()) {
+      team->GetController()->ApplyKeeperRush();
     }
   }
 
@@ -400,6 +441,12 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
     bool knockOn = false;
     if (hid->GetButton(e_ButtonFunction_Dribble)) idleTurnToOpponentGoal = true;
     if (!IsChargingShotVariant() && knockOnArmed) knockOn = true;
+    // Do NOT auto-pivot while charging a shot (even when holding Dribble/R2 for a
+    // curled shot) — keep back-to-goal posture during charge and fire a first-touch turnaround
+    // shot immediately upon release!
+    if (actionMode == 2 && actionButton == e_ButtonFunction_Shot) {
+      idleTurnToOpponentGoal = false;
+    }
 
     // special adapted input for ballcontrol and trap, when we have shoot/pass buffers
     Vector3 inputDirectionSave2 = inputDirection;
@@ -438,6 +485,7 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
   // movement
   bool forceMagnet = false;
   bool extraHaste = false;
+  const bool arenaOffBall = match->IsSoloArenaMode() && !match->IsSoloArenaDefenderDuel() && !hasBestPossession && match->GetBallRetainer() != player;
   if (actionMode != 2 && hid->GetButton(e_ButtonFunction_Pressure)) {
     forceMagnet = true;
     extraHaste = true;
@@ -446,11 +494,24 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
     forceMagnet = true;
     extraHaste = true;
   }
+  if (arenaOffBall && !hid->GetButton(e_ButtonFunction_Dribble)) {
+    // Arena 1v1: always sprint immediately to a loose/far ball for snappy training flow.
+    extraHaste = true;
+  }
   _MovementCommand(commandQueue, forceMagnet, extraHaste);
 
   if (commandQueue.size() > 0) {
     PlayerCommand &command = commandQueue.at(commandQueue.size() - 1);
     assert(command.desiredFunctionType == e_FunctionType_Movement); // make sure this is the movement command (is probably guaranteed, check out _MovementCommand)
+
+    // Arena 1v1 off-ball chase (main match stays 100% untouched):
+    // Always sprint toward a loose ball from any distance (unless holding Close Dribble or Super Cancel).
+    if (arenaOffBall && !hid->GetButton(e_ButtonFunction_Special) && !hid->GetButton(e_ButtonFunction_Dribble)) {
+      float ballDist = (_mentalImage->GetBallPrediction(0).Get2D() - player->GetPosition()).GetLength();
+      if (ballDist > 1.2f) {
+        command.desiredVelocityFloat = sprintVelocity;
+      }
+    }
 
 /*
     // no magnet
@@ -535,6 +596,16 @@ void HumanController::Process() {
 
   // action?
 
+  if (arenaSlideBuffer_ms > 0) {
+    arenaSlideBuffer_ms = std::max(0, arenaSlideBuffer_ms - 10);
+  }
+  if (match->IsSoloArenaDefenderDuel() && actionMode == 1 &&
+      actionButton == e_ButtonFunction_Sliding &&
+      CastPlayer()->GetCurrentFunctionType() == e_FunctionType_Sliding) {
+    actionMode = 0;
+    arenaSlideBuffer_ms = 0;
+  }
+
   if (actionMode == 0 && (!match->IsInSetPiece() || team->GetController()->GetPieceTaker() == player)) {
 
     // todo: clean this up
@@ -552,8 +623,21 @@ void HumanController::Process() {
       if (hid->GetButton(e_ButtonFunction_Pressure)) possessionContext -= 0.15f;
       if (hid->GetButton(e_ButtonFunction_Sliding)) possessionContext -= 0.15f;
       if (hid->GetButton(e_ButtonFunction_TeamPressure)) possessionContext -= 0.15f;
+      if (hid->GetButton(e_ButtonFunction_KeeperRush)) possessionContext -= 0.15f;
 
       if (match->GetBall()->Predict(0).coords[2] > 1.5f) possessionContext += 0.2f;
+    }
+
+    // Arena 1v1 Defender Duel: when the opponent last touched the ball (even if they pushed
+    // it slightly ahead so our defender temporarily becomes DesignatedPossessionPlayer) or
+    // the ball is loose > 1.35m away, keep defensive button context so A/B triggers Sliding
+    // instead of kicking a HighPass!
+    if (match->IsSoloArenaDefenderDuel()) {
+      const bool oppLastTouched = (match->GetLastTouchTeamID() != team->GetID());
+      const float distToBall = (match->GetBall()->Predict(0).Get2D() - player->GetPosition()).GetLength();
+      if (oppLastTouched || distToBall > 1.35f) {
+        possessionContext = -1.0f;
+      }
     }
 
     if (possessionContext < 0.0f) {
@@ -577,6 +661,9 @@ void HumanController::Process() {
       if (hid->GetButton(e_ButtonFunction_Sliding) && !hid->GetPreviousButtonState(e_ButtonFunction_Sliding) && allowSliding) { // we don't want high passes to turn into slidings
         actionMode = 1;
         actionButton = e_ButtonFunction_Sliding;
+        if (match->IsSoloArenaDefenderDuel()) {
+          arenaSlideBuffer_ms = 140;
+        }
       }
 
       if (hid->GetButton(e_ButtonFunction_TeamPressure) && !hid->GetPreviousButtonState(e_ButtonFunction_TeamPressure) && allowTeamPressure) {
@@ -584,7 +671,7 @@ void HumanController::Process() {
         actionButton = e_ButtonFunction_TeamPressure;
       }
 
-      if (hid->GetButton(e_ButtonFunction_KeeperRush) && !hid->GetPreviousButtonState(e_ButtonFunction_KeeperRush) && allowKeeperRush) {
+      if (hid->GetButton(e_ButtonFunction_KeeperRush) && allowKeeperRush) {
         actionMode = 1;
         actionButton = e_ButtonFunction_KeeperRush;
       }
@@ -668,8 +755,13 @@ void HumanController::Process() {
       if (hid->GetButton(e_ButtonFunction_Shot) && !hid->GetPreviousButtonState(e_ButtonFunction_Shot) && allowShot) {
         actionMode = 2;
         actionButton = e_ButtonFunction_Shot;
-        // chip/curl are not used on a set piece or penalty: always a plain shot
-        pendingShotType = (_IsSetPieceKicker() || _IsPenaltyTaker()) ? e_ShotType_Normal : _SampleShotType();
+        // Penalties allow Panenka / Chip (Q+D / LB+X) in addition to normal shots;
+        // other set pieces keep normal shots.
+        if (_IsPenaltyTaker()) {
+          pendingShotType = (_SampleShotType() == e_ShotType_Chip) ? e_ShotType_Chip : e_ShotType_Normal;
+        } else {
+          pendingShotType = _IsSetPieceKicker() ? e_ShotType_Normal : _SampleShotType();
+        }
       }
 
     }
@@ -688,6 +780,26 @@ void HumanController::Process() {
   }
 
   if (hid->GetButton(e_ButtonFunction_Special) && hasPossession) team->GetController()->ApplyAttackingRun();
+
+  // Manual KeeperRush (Y / W): refresh every 10 ms tick inside Process() (NOT only inside
+  // RequestCommand(), which can pause 400-800 ms between movement clip requeues when the
+  // selected outfielder is >10 m from the ball, letting endApplyKeeperRush_ms (+300 ms) expire
+  // repeatedly and making the keeper rush in stop-start jerks). Works anywhere on the pitch
+  // (own half, midfield, or opponent's half) whenever the opponent has/touched the ball.
+  if (match->IsInPlay() && !match->IsInSetPiece() && match->GetBallRetainer() == 0 &&
+      CastPlayer()->GetFormationEntry().role != e_PlayerRole_GK &&
+      match->GetKeeperState(team->GetID()) != e_KeeperState_Outfield &&
+      hid->GetButton(e_ButtonFunction_KeeperRush)) {
+    const Player *desig = match->GetDesignatedPossessionPlayer();
+    const bool oppHasBall = (desig && desig->GetTeamID() != team->GetID());
+    const bool oppLastTouched = (match->GetLastTouchTeamID() != team->GetID());
+    const bool chargingOtherAction = (actionMode == 2 && actionButton != e_ButtonFunction_LongPass);
+    const bool ownOutfieldHasUnique = team->HasUniquePossession() && CastPlayer()->GetFormationEntry().role != e_PlayerRole_GK && CastPlayer()->HasUniquePossession();
+    if ((oppHasBall || oppLastTouched || !team->HasUniquePossession() || possessionAmount < 1.0f) &&
+        !ownOutfieldHasUnique && !chargingOtherAction) {
+      team->GetController()->ApplyKeeperRush();
+    }
+  }
 
   _UpdatePenaltyAim();
   _UpdateSetPieceAim();
@@ -715,6 +827,7 @@ void HumanController::Reset() {
   gauge_ms = 0;
   actionButton = e_ButtonFunction_ShortPass;
   actionBufferTime_ms = 0;
+  arenaSlideBuffer_ms = 0;
   pendingShotType = e_ShotType_Normal;
 
   keeperClearArmed = false;
@@ -772,6 +885,21 @@ void HumanController::_UpdateSetPieceAim() {
   // Raw stick axis (GetDirection is normalized and already deadzoned): the aim turns on its own
   // 0.15 deadzone (spec §6), so small stick drift below it neither turns nor is fed as input.
   float rawX = hid->GetButtonValue(e_ButtonFunction_Right) - hid->GetButtonValue(e_ButtonFunction_Left);
+  if (team->GetController()->GetSetPieceType() == e_SetPiece_FreeKick) {
+    float rawY = hid->GetButtonValue(e_ButtonFunction_Up) - hid->GetButtonValue(e_ButtonFunction_Down);
+    if (hid->GetDeviceType() == e_HIDeviceType_Keyboard) {
+      Vector3 ov;
+      if (static_cast<HIDKeyboard *>(hid)->GetRawDirectionOverride(ov) &&
+          ov.Get2D().GetLength() >= _default_SetPiece_AimDeadzone) {
+        rawX = clamp(ov.coords[0], -1.0f, 1.0f);
+        rawY = clamp(ov.coords[1], -1.0f, 1.0f);
+      }
+    }
+    bool actionActive = (actionMode == 2);
+    bool buttonHeld = actionActive && hid->GetButton(actionButton);
+    match->GetSetPiecePresentation()->UpdateFreeKickInput(rawX, rawY, buttonHeld, actionActive, match->GetActualTime_ms());
+    return;
+  }
   bool hasInput = fabs(rawX) >= _default_SetPiece_AimDeadzone;
   bool charging = (actionMode == 2);
   match->GetSetPiecePresentation()->UpdateSetPieceAim(rawX, hasInput, charging, match->GetActualTime_ms());

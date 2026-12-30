@@ -1,5 +1,7 @@
 #include "netmessages.hpp"
 
+#include <algorithm>
+
 void WriteClientHello(NetBuffer &buffer, const NetClientHello &hello) {
   buffer.PutU32((uint32_t)hello.protocolVersion);
   buffer.PutString(hello.buildHash);
@@ -67,6 +69,10 @@ void WriteLobbyState(NetBuffer &buffer, const NetLobbyState &state) {
   buffer.PutFloat(state.matchDifficulty);
   buffer.PutFloat(state.matchDuration);
   buffer.PutU32((uint32_t)state.hubVote);
+  buffer.PutBool(state.careerMode);
+  buffer.PutString(state.datapackId.size() > 64 ? state.datapackId.substr(0, 64) : state.datapackId);
+  buffer.PutString(state.datapackHash.size() > 16 ? state.datapackHash.substr(0, 16) : state.datapackHash);
+  buffer.PutBool(state.hostHasCustomVisuals);
 }
 
 NetLobbyState ReadLobbyState(NetBuffer &buffer) {
@@ -100,6 +106,12 @@ NetLobbyState ReadLobbyState(NetBuffer &buffer) {
   state.matchDifficulty = buffer.GetFloat();
   state.matchDuration = buffer.GetFloat();
   state.hubVote = (int)buffer.GetU32();
+  state.careerMode = buffer.GetBool();
+  state.datapackId = buffer.GetString();
+  if (state.datapackId.size() > 64) state.datapackId.resize(64);
+  state.datapackHash = buffer.GetString();
+  if (state.datapackHash.size() > 16) state.datapackHash.resize(16);
+  state.hostHasCustomVisuals = buffer.GetBool();
   return state;
 }
 
@@ -293,6 +305,44 @@ NetKeepalive ReadKeepalive(NetBuffer &buffer) {
   keepalive.seq = buffer.GetU32();
   keepalive.echo = buffer.GetU32();
   return keepalive;
+}
+
+void WriteCareerPayload(NetBuffer &buffer, const std::string &payloadJson) {
+  const uint32_t byteLength = (uint32_t)std::min<size_t>(payloadJson.size(), (size_t)net_maxCareerPayloadBytes);
+  buffer.PutU32(byteLength);
+  std::vector<uint8_t> &out = buffer.Data();
+  out.insert(out.end(), payloadJson.begin(), payloadJson.begin() + byteLength);
+}
+
+std::string ReadCareerPayload(NetBuffer &buffer) {
+  const uint32_t byteLength = buffer.GetU32();
+  if (buffer.Failed() || byteLength > net_maxCareerPayloadBytes || byteLength > buffer.Remaining()) {
+    return std::string();
+  }
+  std::string out;
+  out.resize(byteLength);
+  for (uint32_t i = 0; i < byteLength; ++i) {
+    out[i] = (char)buffer.GetU8();
+  }
+  return out;
+}
+
+void WriteBlobChunk(NetBuffer &buffer, const NetBlobChunk &chunk) {
+  buffer.PutU8(chunk.kind);
+  buffer.PutU32(chunk.transferId);
+  buffer.PutU32(chunk.totalBytes);
+  buffer.PutU32(chunk.offset);
+  buffer.PutBytes(chunk.data.empty() ? nullptr : &chunk.data[0], chunk.data.size());
+}
+
+NetBlobChunk ReadBlobChunk(NetBuffer &buffer) {
+  NetBlobChunk chunk;
+  chunk.kind = buffer.GetU8();
+  chunk.transferId = buffer.GetU32();
+  chunk.totalBytes = buffer.GetU32();
+  chunk.offset = buffer.GetU32();
+  buffer.GetBytes(chunk.data, net_blobChunkSize * 2);
+  return chunk;
 }
 
 

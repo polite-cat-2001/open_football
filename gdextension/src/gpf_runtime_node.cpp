@@ -23,6 +23,8 @@
 #include "main.hpp"
 #include "session/gpf_session_state.hpp"
 #include "data/tacticschemes.hpp"
+#include "net/matchsnapshot.hpp"
+#include "net/nethiddevice.hpp"
 #include "net/netassets.hpp"
 #include "net/netbuffer.hpp"
 #include "net/netclient.hpp"
@@ -32,6 +34,9 @@
 #include "onthepitch/match.hpp"
 #include "onthepitch/player/player.hpp"
 #include "onthepitch/player/playerofficial.hpp"
+#include "onthepitch/player/keeper_v2/keeper_v2_brain.hpp"
+#include "onthepitch/player/keeper_v2/keeper_v2_clips.hpp"
+#include "onthepitch/player/keeper_v2/keeper_v2_controller.hpp"
 #include "onthepitch/referee.hpp"
 #include "onthepitch/setpiece/setpiecepresentation.hpp"
 #include "onthepitch/team.hpp"
@@ -69,21 +74,17 @@ godot::Quaternion to_godot(const blunted::Quaternion &q) {
     return godot::Quaternion(q.elements[0], q.elements[1], q.elements[2], q.elements[3]);
 }
 
-blunted::Vector3 goal_net_ball_to_local(int goal, const blunted::Vector3 &world) {
-    return (goal == 0) ? blunted::Vector3(world.coords[1], world.coords[2], -world.coords[0] - pitchHalfW)
-                       : blunted::Vector3(world.coords[1], world.coords[2],  world.coords[0] - pitchHalfW);
-}
-
-blunted::Vector3 goal_net_dir_to_local(int goal, const blunted::Vector3 &world) {
-    return (goal == 0) ? blunted::Vector3(world.coords[1], world.coords[2], -world.coords[0])
-                       : blunted::Vector3(world.coords[1], world.coords[2],  world.coords[0]);
-}
-
-// The Godot scene places its goals directly in scene space: +X is the raw -X goal,
-// Y is up and Z is pitch width.
+// Right-handed (det = +1) maps from goal-local BoxNetSim coords to Godot scene space.
+//   goal = 0 (raw -X, scene +X): pos = ( pitchHalfW + z, y, -x), dir = ( z, y, -x)
+//   goal = 1 (raw +X, scene -X): pos = (-pitchHalfW - z, y,  x), dir = (-z, y,  x)
 godot::Vector3 goal_net_local_to_scene(int goal, const blunted::Vector3 &p) {
-    return (goal == 0) ? godot::Vector3(pitchHalfW + p.coords[2], p.coords[1], p.coords[0])
+    return (goal == 0) ? godot::Vector3(pitchHalfW + p.coords[2], p.coords[1], -p.coords[0])
                        : godot::Vector3(-pitchHalfW - p.coords[2], p.coords[1], p.coords[0]);
+}
+
+godot::Vector3 goal_net_local_dir_to_scene(int goal, const blunted::Vector3 &d) {
+    return (goal == 0) ? godot::Vector3(d.coords[2], d.coords[1], -d.coords[0])
+                       : godot::Vector3(-d.coords[2], d.coords[1], d.coords[0]);
 }
 
 bool is_existing_file(const std::filesystem::path &path) {
@@ -165,6 +166,9 @@ bool read_package_player(const Dictionary &source, PlayerDataRaw &player, String
     // The package carries the database base stat; the overall shown in the
     // squad/order screens reads it back through GetRaw().baseStat.
     player.baseStat = (float)(double)value_or(source, "base_stat", 0.0);
+    const double fatigue_pct = (double)value_or(source, "fatigue", 100.0);
+    player.initialFatigue = std::clamp((float)(fatigue_pct / 100.0), 0.05f, 1.0f);
+    player.blocked = (bool)value_or(source, "blocked", false);
 
     const Variant stats_value = value_or(source, "stats");
     if (stats_value.get_type() != Variant::DICTIONARY) {
@@ -309,6 +313,8 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("finish_match_build"), &GpfRuntimeNode::finish_match_build);
     ClassDB::bind_method(D_METHOD("set_match_package", "package"), &GpfRuntimeNode::set_match_package);
     ClassDB::bind_method(D_METHOD("has_match_package"), &GpfRuntimeNode::has_match_package);
+    ClassDB::bind_method(D_METHOD("clear_prematch_plan_data"), &GpfRuntimeNode::clear_prematch_plan_data);
+    ClassDB::bind_method(D_METHOD("get_match_report"), &GpfRuntimeNode::get_match_report);
     ClassDB::bind_method(D_METHOD("set_gameplay_settings", "values"), &GpfRuntimeNode::set_gameplay_settings);
     ClassDB::bind_method(D_METHOD("set_camera_settings", "values"), &GpfRuntimeNode::set_camera_settings);
     ClassDB::bind_method(D_METHOD("set_gamepad_settings", "values"), &GpfRuntimeNode::set_gamepad_settings);
@@ -318,6 +324,25 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("net_join", "address", "port", "name"), &GpfRuntimeNode::net_join);
     ClassDB::bind_method(D_METHOD("net_leave"), &GpfRuntimeNode::net_leave);
     ClassDB::bind_method(D_METHOD("net_lobby"), &GpfRuntimeNode::net_lobby);
+    ClassDB::bind_method(D_METHOD("net_set_career_payload", "payload_json", "home_team_id",
+                                  "away_team_id", "difficulty", "duration"),
+                         &GpfRuntimeNode::net_set_career_payload);
+    ClassDB::bind_method(D_METHOD("net_get_career_payload"),
+                         &GpfRuntimeNode::net_get_career_payload);
+    ClassDB::bind_method(D_METHOD("set_lobby_datapack", "datapack_id", "datapack_hash", "host_has_custom_visuals"),
+                         &GpfRuntimeNode::set_lobby_datapack, DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("net_send_match_bundle", "bytes"),
+                         &GpfRuntimeNode::net_send_match_bundle);
+    ClassDB::bind_method(D_METHOD("net_match_bundle_progress"),
+                         &GpfRuntimeNode::net_match_bundle_progress);
+    ClassDB::bind_method(D_METHOD("net_take_match_bundle"),
+                         &GpfRuntimeNode::net_take_match_bundle);
+    ClassDB::bind_method(D_METHOD("net_send_catalog_index", "bytes"),
+                         &GpfRuntimeNode::net_send_catalog_index);
+    ClassDB::bind_method(D_METHOD("net_catalog_index_progress"),
+                         &GpfRuntimeNode::net_catalog_index_progress);
+    ClassDB::bind_method(D_METHOD("net_take_catalog_index"),
+                         &GpfRuntimeNode::net_take_catalog_index);
     ClassDB::bind_method(D_METHOD("net_action", "action_type", "side", "value", "value2"),
                          &GpfRuntimeNode::net_action);
     ClassDB::bind_method(D_METHOD("net_commit_plan", "team_id", "ops"),
@@ -337,9 +362,32 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_snapshot"), &GpfRuntimeNode::get_snapshot);
     ClassDB::bind_method(D_METHOD("debug_get_plan_order", "team_id"), &GpfRuntimeNode::debug_get_plan_order);
     ClassDB::bind_method(D_METHOD("debug_get_plan", "team_id"), &GpfRuntimeNode::debug_get_plan);
+    ClassDB::bind_method(D_METHOD("get_goal_net_topology"), &GpfRuntimeNode::get_goal_net_topology);
+    ClassDB::bind_method(D_METHOD("get_goal_net_mesh", "goal"), &GpfRuntimeNode::get_goal_net_mesh);
     ClassDB::bind_method(D_METHOD("get_goal_net_positions", "goal"), &GpfRuntimeNode::get_goal_net_positions);
     ClassDB::bind_method(D_METHOD("get_goal_net_edges"), &GpfRuntimeNode::get_goal_net_edges);
     ClassDB::bind_method(D_METHOD("get_goal_net_layout"), &GpfRuntimeNode::get_goal_net_layout);
+    ClassDB::bind_method(D_METHOD("debug_apply_remote_ball_snapshot", "ball_pos", "actual_time_ms"),
+                         &GpfRuntimeNode::debug_apply_remote_ball_snapshot);
+    ClassDB::bind_method(D_METHOD("debug_test_net_fk_input", "direction", "buttons_mask"),
+                         &GpfRuntimeNode::debug_test_net_fk_input);
+    ClassDB::bind_method(D_METHOD("debug_set_player_stat", "player_id", "stat_name", "value"),
+                         &GpfRuntimeNode::debug_set_player_stat);
+    ClassDB::bind_method(D_METHOD("debug_keeper_v2_evaluate", "params"),
+                         &GpfRuntimeNode::debug_keeper_v2_evaluate);
+    ClassDB::bind_method(D_METHOD("debug_keeper_v2_clips_summary"),
+                         &GpfRuntimeNode::debug_keeper_v2_clips_summary);
+    ClassDB::bind_method(D_METHOD("set_cpp_keeper_v2_enabled", "enabled"),
+                         &GpfRuntimeNode::set_cpp_keeper_v2_enabled);
+    ClassDB::bind_method(D_METHOD("is_cpp_keeper_v2_enabled"),
+                         &GpfRuntimeNode::is_cpp_keeper_v2_enabled);
+    ClassDB::bind_method(D_METHOD("set_lab_net_enabled", "enabled"), &GpfRuntimeNode::set_lab_net_enabled);
+    ClassDB::bind_method(D_METHOD("reset_lab_net"), &GpfRuntimeNode::reset_lab_net);
+    ClassDB::bind_method(D_METHOD("get_lab_net_layout"), &GpfRuntimeNode::get_lab_net_layout);
+    ClassDB::bind_method(D_METHOD("get_lab_net_mesh"), &GpfRuntimeNode::get_lab_net_mesh);
+    ClassDB::bind_method(D_METHOD("set_lab_net_capsules", "capsules"), &GpfRuntimeNode::set_lab_net_capsules);
+    ClassDB::bind_method(D_METHOD("step_lab_net_external", "ball_pos_local", "ball_vel_local", "ball_active", "dt"),
+                         &GpfRuntimeNode::step_lab_net_external);
     ClassDB::bind_method(D_METHOD("generate_pitch_maps", "width", "height", "grass", "overlay"), &GpfRuntimeNode::generate_pitch_maps);
     ClassDB::bind_method(D_METHOD("get_player_pose", "player_id"), &GpfRuntimeNode::get_player_pose);
     ClassDB::bind_method(D_METHOD("get_player_ids"), &GpfRuntimeNode::get_player_ids);
@@ -352,11 +400,32 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("toggle_debug_park_opponents"), &GpfRuntimeNode::toggle_debug_park_opponents);
     ClassDB::bind_method(D_METHOD("set_solo_dribble_mode", "enabled", "player_id"),
                          &GpfRuntimeNode::set_solo_dribble_mode, DEFVAL(-1));
+    ClassDB::bind_method(D_METHOD("set_solo_arena_mode", "enabled", "player_id"),
+                         &GpfRuntimeNode::set_solo_arena_mode, DEFVAL(-1));
+    ClassDB::bind_method(D_METHOD("set_solo_arena_duel_mode", "enabled", "human_player_id", "ai_player_id"),
+                         &GpfRuntimeNode::set_solo_arena_duel_mode, DEFVAL(-1), DEFVAL(-1));
+    ClassDB::bind_method(D_METHOD("set_solo_arena_hold_player", "hold"),
+                         &GpfRuntimeNode::set_solo_arena_hold_player);
+    ClassDB::bind_method(D_METHOD("load_arena_extra_anim", "abs_path"),
+                         &GpfRuntimeNode::load_arena_extra_anim);
     ClassDB::bind_method(D_METHOD("debug_reset_solo_dribble", "player_pos", "ball_offset"),
                          &GpfRuntimeNode::debug_reset_solo_dribble);
+    ClassDB::bind_method(D_METHOD("debug_reset_arena_duel", "human_pos", "ai_pos", "ball_offset"),
+                         &GpfRuntimeNode::debug_reset_arena_duel);
+    ClassDB::bind_method(D_METHOD("debug_start_arena_set_piece", "set_piece_type", "ball_pos"),
+                         &GpfRuntimeNode::debug_start_arena_set_piece);
+    ClassDB::bind_method(D_METHOD("debug_set_player_left_footed", "left_footed"),
+                         &GpfRuntimeNode::debug_set_player_left_footed);
+    ClassDB::bind_method(D_METHOD("debug_is_player_left_footed"),
+                         &GpfRuntimeNode::debug_is_player_left_footed);
     ClassDB::bind_method(D_METHOD("set_ball_touch_debug", "cfg"), &GpfRuntimeNode::set_ball_touch_debug);
     ClassDB::bind_method(D_METHOD("get_ball_touch_debug"), &GpfRuntimeNode::get_ball_touch_debug);
     ClassDB::bind_method(D_METHOD("get_dribble_debug_info"), &GpfRuntimeNode::get_dribble_debug_info);
+    ClassDB::bind_method(D_METHOD("set_penalty_dive_debug", "cfg"), &GpfRuntimeNode::set_penalty_dive_debug);
+    ClassDB::bind_method(D_METHOD("get_penalty_dive_debug"), &GpfRuntimeNode::get_penalty_dive_debug);
+    ClassDB::bind_method(D_METHOD("get_penalty_dive_debug_info"), &GpfRuntimeNode::get_penalty_dive_debug_info);
+    ClassDB::bind_method(D_METHOD("debug_next_shootout_kick"), &GpfRuntimeNode::debug_next_shootout_kick);
+    ClassDB::bind_method(D_METHOD("debug_restart_shootout"), &GpfRuntimeNode::debug_restart_shootout);
     ClassDB::bind_method(D_METHOD("set_sim_time_scale", "scale"), &GpfRuntimeNode::set_sim_time_scale);
     ClassDB::bind_method(D_METHOD("get_sim_time_scale"), &GpfRuntimeNode::get_sim_time_scale);
     ClassDB::bind_method(D_METHOD("begin_phase_break"), &GpfRuntimeNode::begin_phase_break);
@@ -365,6 +434,8 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_replay_active", "active"), &GpfRuntimeNode::set_replay_active);
     ClassDB::bind_method(D_METHOD("pause_match"), &GpfRuntimeNode::pause_match);
     ClassDB::bind_method(D_METHOD("resume_match"), &GpfRuntimeNode::resume_match);
+    ClassDB::bind_method(D_METHOD("set_match_difficulty", "difficulty"), &GpfRuntimeNode::set_match_difficulty);
+    ClassDB::bind_method(D_METHOD("get_match_difficulty"), &GpfRuntimeNode::get_match_difficulty);
     ClassDB::bind_method(D_METHOD("queue_substitution", "team_id", "out_player_id", "in_player_id"),
                          &GpfRuntimeNode::queue_substitution);
     ClassDB::bind_method(D_METHOD("cancel_substitution", "team_id", "out_slot"), &GpfRuntimeNode::cancel_substitution);
@@ -387,6 +458,8 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_tick"), &GpfRuntimeNode::get_tick);
     ClassDB::bind_method(D_METHOD("set_button", "index", "pressed"), &GpfRuntimeNode::set_button);
     ClassDB::bind_method(D_METHOD("set_move", "x", "y"), &GpfRuntimeNode::set_move);
+    ClassDB::bind_method(D_METHOD("set_keyboard_direction_override", "enabled", "dir"),
+                         &GpfRuntimeNode::set_keyboard_direction_override);
     ClassDB::bind_method(D_METHOD("register_gamepad", "godot_device_id"), &GpfRuntimeNode::register_gamepad);
     ClassDB::bind_method(D_METHOD("set_controller_setup", "setup"), &GpfRuntimeNode::set_controller_setup);
     ClassDB::bind_method(D_METHOD("get_controller_setup"), &GpfRuntimeNode::get_controller_setup);
@@ -395,6 +468,8 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("debug_set_ball", "position", "momentum"), &GpfRuntimeNode::debug_set_ball);
     ClassDB::bind_method(D_METHOD("debug_set_last_touch_team", "team_id"), &GpfRuntimeNode::debug_set_last_touch_team);
     ClassDB::bind_method(D_METHOD("debug_give_yellow_card", "team_id", "prefer_goalie"), &GpfRuntimeNode::debug_give_yellow_card, DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("debug_give_red_card", "team_id", "prefer_goalie"), &GpfRuntimeNode::debug_give_red_card, DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("debug_simulate_touch", "team_id", "player_slot", "touch_type"), &GpfRuntimeNode::debug_simulate_touch);
     ClassDB::bind_method(D_METHOD("debug_spam_message", "text", "time_ms"), &GpfRuntimeNode::debug_spam_message);
     ClassDB::bind_method(D_METHOD("debug_force_set_piece", "set_piece_type", "team_id"), &GpfRuntimeNode::debug_force_set_piece);
     ClassDB::bind_method(D_METHOD("debug_force_shootout"), &GpfRuntimeNode::debug_force_shootout);
@@ -411,6 +486,8 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("debug_skip_to_period_end"), &GpfRuntimeNode::debug_skip_to_period_end);
     ClassDB::bind_method(D_METHOD("debug_get_iterations"), &GpfRuntimeNode::debug_get_iterations);
     ClassDB::bind_method(D_METHOD("debug_get_animation_hash"), &GpfRuntimeNode::debug_get_animation_hash);
+    ClassDB::bind_method(D_METHOD("debug_capture_snapshot_bytes"), &GpfRuntimeNode::debug_capture_snapshot_bytes);
+    ClassDB::bind_method(D_METHOD("debug_apply_remote_snapshot_bytes", "bytes"), &GpfRuntimeNode::debug_apply_remote_snapshot_bytes);
 
     ADD_PROPERTY(PropertyInfo(Variant::STRING, "data_root"), "set_data_root", "get_data_root");
     ADD_PROPERTY(PropertyInfo(Variant::INT, "seed"), "set_seed", "get_seed");
@@ -691,6 +768,9 @@ void GpfRuntimeNode::drain_audio_commands() {
         case GodotAudioCommand::Type::Play: {
             auto it = audio_voices.find(cmd.id);
             if (it != audio_voices.end()) {
+                if (solo_arena_mode && it->second.loop) {
+                    break;
+                }
                 if (AudioStreamPlayer *player = lookup_player(it->second.player_id)) {
                     if (player->is_inside_tree()) {
                         player->play(0.0f);
@@ -710,7 +790,7 @@ void GpfRuntimeNode::drain_audio_commands() {
             case blunted::e_AudioRenderer_SourceParameter_Gain:
                 voice.gain = std::max(0.0f, cmd.value);
                 if (player) {
-                    player->set_volume_linear(voice.gain);
+                    player->set_volume_linear((solo_arena_mode && voice.loop) ? 0.0f : voice.gain);
                 }
                 break;
             case blunted::e_AudioRenderer_SourceParameter_Pitch:
@@ -729,6 +809,10 @@ void GpfRuntimeNode::drain_audio_commands() {
                         voice.stream->set_loop_begin(0);
                         voice.stream->set_loop_end(voice.loop_end_frames);
                     }
+                }
+                if (solo_arena_mode && want_loop && player) {
+                    player->stop();
+                    player->set_volume_linear(0.0f);
                 }
                 break;
             }
@@ -804,6 +888,7 @@ bool GpfRuntimeNode::net_host(int port, const String &name) {
         return false;
     }
     const String host_name = name.is_empty() ? String("Host") : name;
+    server->ClearCareerPayload();
     server->SetHostName(to_std_string(host_name));
 
     net_server = server;
@@ -858,6 +943,7 @@ bool GpfRuntimeNode::net_leave() {
     // joined; a plain `if (match)` would leave that Match alive inside GameTask.
     stop_match();
     if (net_server) {
+        net_server->ClearCareerPayload();
         net_server->Stop();
         net_server.reset();
     }
@@ -931,6 +1017,7 @@ Dictionary GpfRuntimeNode::net_lobby() {
     lobby["phase"] = state.phase;
     lobby["side_select"] = state.sideSelect;
     lobby["hub_vote"] = state.hubVote;
+    lobby["career_mode"] = state.careerMode;
 
     Array players;
     for (size_t i = 0; i < state.players.size(); ++i) {
@@ -974,8 +1061,127 @@ Dictionary GpfRuntimeNode::net_lobby() {
     lobby["list_scroll"] = list_scroll;
     lobby["match_difficulty"] = state.matchDifficulty;
     lobby["match_duration"] = state.matchDuration;
+    lobby["datapack_id"] = String::utf8(state.datapackId.c_str());
+    lobby["datapack_hash"] = String::utf8(state.datapackHash.c_str());
+    lobby["host_has_custom_visuals"] = state.hostHasCustomVisuals;
     result["lobby"] = lobby;
     return result;
+}
+
+bool GpfRuntimeNode::net_set_career_payload(const String &payload_json, int home_team_id,
+                                            int away_team_id, double difficulty, double duration) {
+    if (!runtime_ready || !net_server) {
+        last_error = "net_set_career_payload requires an active host session";
+        UtilityFunctions::printerr(last_error);
+        return false;
+    }
+    const std::string utf8 = to_std_string(payload_json);
+    if (utf8.size() > (size_t)net_maxCareerPayloadBytes) {
+        last_error = "career payload exceeds 524288 byte limit";
+        UtilityFunctions::printerr(last_error);
+        return false;
+    }
+    if (!net_server->SetCareerPayload(utf8, home_team_id, away_team_id,
+                                      (float)difficulty, (float)duration)) {
+        last_error = "SetCareerPayload failed";
+        UtilityFunctions::printerr(last_error);
+        return false;
+    }
+    last_error = "";
+    return true;
+}
+
+String GpfRuntimeNode::net_get_career_payload() const {
+    if (net_server) {
+        const std::string payload = net_server->GetCareerPayload();
+        return String::utf8(payload.c_str(), (int)payload.size());
+    }
+    if (net_client) {
+        const std::string payload = net_client->GetCareerPayload();
+        return String::utf8(payload.c_str(), (int)payload.size());
+    }
+    return String();
+}
+
+void GpfRuntimeNode::set_lobby_datapack(const String &datapack_id, const String &datapack_hash, bool host_has_custom_visuals) {
+    if (!net_server) return;
+    const CharString id_utf8 = datapack_id.utf8();
+    const CharString hash_utf8 = datapack_hash.utf8();
+    net_server->SetLobbyDatapack(
+        std::string(id_utf8.get_data(), id_utf8.length()),
+        std::string(hash_utf8.get_data(), hash_utf8.length()),
+        host_has_custom_visuals
+    );
+}
+
+static String blob_state_name(int state) {
+    switch (state) {
+        case 1: return "receiving";
+        case 2: return "ready";
+        case 3: return "timeout";
+        case 4: return "error";
+        default: return "idle";
+    }
+}
+
+bool GpfRuntimeNode::net_send_match_bundle(const PackedByteArray &bytes) {
+    if (!net_server || bytes.is_empty()) return false;
+    std::vector<uint8_t> payload((size_t)bytes.size());
+    std::memcpy(payload.data(), bytes.ptr(), (size_t)bytes.size());
+    return net_server->BroadcastBlob(net_blobKind_MatchBundle, payload);
+}
+
+Dictionary GpfRuntimeNode::net_match_bundle_progress() const {
+    Dictionary out;
+    int st = 0;
+    uint32_t rec = 0, tot = 0;
+    if (net_client) {
+        net_client->GetBlobProgress(net_blobKind_MatchBundle, st, rec, tot);
+    }
+    out["state"] = blob_state_name(st);
+    out["received_bytes"] = (int64_t)rec;
+    out["total_bytes"] = (int64_t)tot;
+    return out;
+}
+
+PackedByteArray GpfRuntimeNode::net_take_match_bundle() {
+    PackedByteArray out;
+    if (!net_client) return out;
+    std::vector<uint8_t> raw;
+    if (!net_client->ConsumeBlob(net_blobKind_MatchBundle, raw) || raw.empty()) return out;
+    out.resize((int64_t)raw.size());
+    std::memcpy(out.ptrw(), raw.data(), raw.size());
+    return out;
+}
+
+bool GpfRuntimeNode::net_send_catalog_index(const PackedByteArray &bytes) {
+    if (!net_server || bytes.is_empty()) return false;
+    std::vector<uint8_t> payload((size_t)bytes.size());
+    std::memcpy(payload.data(), bytes.ptr(), (size_t)bytes.size());
+    return net_server->BroadcastBlob(net_blobKind_CatalogIndex, payload);
+}
+
+Dictionary GpfRuntimeNode::net_catalog_index_progress() const {
+    Dictionary out;
+    int st = 0;
+    uint32_t rec = 0, tot = 0;
+    if (net_client) {
+        net_client->GetBlobProgress(net_blobKind_CatalogIndex, st, rec, tot);
+    }
+    out["state"] = blob_state_name(st);
+    out["received_bytes"] = (int64_t)rec;
+    out["total_bytes"] = (int64_t)tot;
+    return out;
+}
+
+PackedByteArray GpfRuntimeNode::net_take_catalog_index() {
+    PackedByteArray out;
+    if (!net_client) return out;
+    std::vector<uint8_t> raw;
+    if (!net_client->ConsumeBlob(net_blobKind_CatalogIndex, raw) || raw.empty()) return out;
+    out.resize((int64_t)raw.size());
+    std::memcpy(out.ptrw(), raw.data(), raw.size());
+    return out;
 }
 
 bool GpfRuntimeNode::net_action(const Variant &action_type, int side, int value, int value2) {
@@ -1075,7 +1281,7 @@ bool GpfRuntimeNode::net_start() {
     if (state.matchDuration > 0.0f) {
         package_duration = state.matchDuration;
     }
-    if (state.matchDifficulty > 0.0f) {
+    if (state.matchDifficulty >= 0.0f) {
         package_difficulty = state.matchDifficulty;
     }
 
@@ -1220,6 +1426,29 @@ bool GpfRuntimeNode::set_match_package(const Dictionary &package) {
     }
     package_duration = std::clamp(duration, 0.0f, 2.0f);
     package_difficulty = std::clamp(difficulty, 0.0f, 1.0f);
+    package_rules = MatchRules{};
+    const Variant rules_value = value_or(package, "rules");
+    if (rules_value.get_type() == Variant::DICTIONARY) {
+        const Dictionary rules_dict = rules_value;
+        if (!rules_dict.is_empty()) {
+            package_rules.strictRules = true;
+            package_rules.allowDraw = (bool)value_or(rules_dict, "allow_draw", true);
+            const Variant tb_val = value_or(rules_dict, "tiebreak_method", "none");
+            if (tb_val.get_type() == Variant::INT) {
+                package_rules.tiebreakMethod = (int)tb_val;
+            } else {
+                const String tb_str = String(tb_val).strip_edges().to_lower();
+                if (tb_str == "pens") package_rules.tiebreakMethod = 2;
+                else if (tb_str == "extra_time_pens" || tb_str == "golden_goal") package_rules.tiebreakMethod = 1;
+                else package_rules.tiebreakMethod = 0;
+            }
+            package_rules.isSecondLeg = (bool)value_or(rules_dict, "is_second_leg", false);
+            package_rules.leg1Home = (int)value_or(rules_dict, "leg1_home", 0);
+            package_rules.leg1Away = (int)value_or(rules_dict, "leg1_away", 0);
+            package_rules.awayGoals = (bool)value_or(rules_dict, "away_goals", false);
+            package_rules.awayGoalsExtraTime = (bool)value_or(rules_dict, "away_goals_extra_time", true);
+        }
+    }
     match_package_ready = true;
 
     // The pre-match hub edits MatchData, not the raw package. Build it as soon
@@ -1246,11 +1475,13 @@ void GpfRuntimeNode::ensure_prematch_plan_data() {
         // start sends the package again). Replace only on a different fixture.
         if (prematch_plan_data->GetTeamData(0)->GetDatabaseID() == match_package[0].databaseID &&
             prematch_plan_data->GetTeamData(1)->GetDatabaseID() == match_package[1].databaseID) {
+            prematch_plan_data->SetMatchRules(package_rules);
             return;
         }
         clear_prematch_plan_data();
     }
     MatchData *data = new MatchData(match_package[0], match_package[1]);
+    data->SetMatchRules(package_rules);
     for (int team = 0; team < 2; ++team) {
         for (int role = 0; role < e_TeamRole_SIZE; ++role) {
             if (package_roles[team][role] >= 0) {
@@ -1431,11 +1662,12 @@ bool GpfRuntimeNode::start_match_prepare() {
     phase_break_next_phase = 0;
     park_opponents = false;
     solo_dribble_mode = false;
+    solo_arena_mode = false;
     solo_dribble_player_id = -1;
+    solo_arena_opponent_id = -1;
     sim_time_scale = 1.0;
     replay_active = false;
     replay_moment_pending = false;
-    goal_nets_ready = false;
     last_match_phase = 0;
 
     // Apply the shell's prematch options before Match reads them.
@@ -1451,9 +1683,11 @@ bool GpfRuntimeNode::start_match_prepare() {
     // fresh one only for paths that never created the pre-match state.
     MatchData *match_data = prematch_plan_data;
     if (match_data) {
+        match_data->SetMatchRules(package_rules);
         prematch_plan_data = nullptr; // Match now owns it.
     } else {
         match_data = new MatchData(match_package[0], match_package[1]);
+        match_data->SetMatchRules(package_rules);
         for (int team = 0; team < 2; ++team) {
             for (int role = 0; role < e_TeamRole_SIZE; ++role) {
                 if (package_roles[team][role] >= 0) {
@@ -1585,25 +1819,6 @@ bool GpfRuntimeNode::start_match_finalize() {
         phase_break_next_phase = (int)m->GetMatchPhase();
     });
 
-    goal_net_params.gravity = NET_GRAVITY;
-    goal_net_params.damping = NET_DAMPING;
-    goal_net_params.stiffness = NET_SPRING_STIFFNESS;
-    goal_net_params.shapeReturn = NET_SHAPE_RETURN;
-    goal_net_params.ballRadius = NET_BALL_RADIUS;
-    goal_net_params.ballVelScale = NET_BALL_VEL_SCALE;
-    goal_net_params.ballForce = NET_BALL_FORCE;
-    goal_net_params.ballMinSpeed = NET_BALL_MIN_SPEED;
-    goal_net_params.ballMaxImpact = NET_BALL_MAX_IMPACT;
-    goal_net_params.constraintIterations = NET_CONSTRAINT_ITERATIONS;
-    goal_net_params.constraintStiffness = NET_STIFFNESS;
-    for (int goal = 0; goal < 2; ++goal) {
-        goal_nets[goal] = netsim::BuildBoxNet(goalHalfWidth * 2.0f, goalHeight, NET_DEPTH,
-                                              NET_WIDTH_DIV, NET_HEIGHT_DIV, NET_DEPTH_DIV, NET_SLACK);
-    }
-    goal_net_prev_ball = match->GetBall()->GetBallGeom()->GetPosition();
-    goal_net_prev_time_ms = 0;
-    goal_nets_ready = true;
-
     match->SetPresentationClock(true, TICK_MS, TICK_MS);
     blunted::randomize(seed);
     if (using_godot_audio) {
@@ -1632,11 +1847,12 @@ void GpfRuntimeNode::stop_match() {
     phase_break_next_phase = 0;
     park_opponents = false;
     solo_dribble_mode = false;
+    solo_arena_mode = false;
     solo_dribble_player_id = -1;
+    solo_arena_opponent_id = -1;
     sim_time_scale = 1.0;
     replay_active = false;
     replay_moment_pending = false;
-    goal_nets_ready = false;
     last_match_phase = 0;
 }
 
@@ -1710,27 +1926,44 @@ void GpfRuntimeNode::step_one_tick() {
     // plan commits/broadcasts on the game thread here.
     if (sessionState) sessionState->ProcessNetworkPlanEditsNow();
     // F2 debug, matching Match::Process: keep the non-human outfield team
-    // parked off the pitch for every processed tick while the toggle is on.
-    if (park_opponents && !match->GetPause()) {
+    // parked off the pitch for every processed tick while the toggle is on
+    // (never during a penalty shootout, which owns player parking itself).
+    if (match->IsShootoutActive()) {
+        park_opponents = false;
+    } else if (park_opponents && !match->GetPause()) {
         match->DebugParkOpponents(true);
     }
     if (solo_dribble_mode && !match->GetPause()) {
         match->DebugParkAllExceptHuman(true, solo_dribble_player_id);
+        const bool allow_arena_sp = solo_arena_mode &&
+            (match->GetSetPieceType() == e_SetPiece_Penalty ||
+             match->GetSetPieceType() == e_SetPiece_FreeKick ||
+             match->GetSetPieceType() == e_SetPiece_Corner);
+        const bool duel_mode = solo_arena_mode && solo_arena_opponent_id >= 0;
         // Keep the ball gently inside the pitch so throw-ins/corners never interrupt practice.
+        // In solo_arena_mode, allow shots all the way into the +X goal (X = 55.0..57.4) and allow
+        // the corner spot (Y = +-36.0) during an active Arena corner set piece.
+        // In defender duel mode, allow the ball to cross real touchlines (+-36.0) so the lab detects out-of-bounds.
         blunted::Vector3 bpos = match->GetBall()->Predict(0);
         blunted::Vector3 bmom = match->GetBall()->GetMovement();
         bool bounced = false;
-        const float max_x = 50.5f;
-        const float max_y = 32.5f;
-        if (bpos.coords[0] > max_x) { bpos.coords[0] = max_x; bmom.coords[0] = -std::abs(bmom.coords[0]) * 0.45f; bounced = true; }
-        else if (bpos.coords[0] < -max_x) { bpos.coords[0] = -max_x; bmom.coords[0] = std::abs(bmom.coords[0]) * 0.45f; bounced = true; }
+        const float max_x = solo_arena_mode ? (match->IsLabNetEnabled() ? 59.5f : 57.35f) : 50.5f;
+        const float min_x = duel_mode ? -55.0f : -50.5f;
+        const float max_y = duel_mode ? 40.0f : ((allow_arena_sp && match->GetSetPieceType() == e_SetPiece_Corner) ? 36.2f : 32.5f);
+        if (bpos.coords[0] > max_x) { bpos.coords[0] = max_x; bmom.coords[0] = -std::abs(bmom.coords[0]) * (solo_arena_mode ? 0.18f : 0.45f); bounced = true; }
+        else if (bpos.coords[0] < min_x) { bpos.coords[0] = min_x; bmom.coords[0] = std::abs(bmom.coords[0]) * 0.45f; bounced = true; }
         if (bpos.coords[1] > max_y) { bpos.coords[1] = max_y; bmom.coords[1] = -std::abs(bmom.coords[1]) * 0.45f; bounced = true; }
         else if (bpos.coords[1] < -max_y) { bpos.coords[1] = -max_y; bmom.coords[1] = std::abs(bmom.coords[1]) * 0.45f; bounced = true; }
         if (bounced) {
             match->GetBall()->SetPosition(bpos);
             match->GetBall()->SetMomentum(bmom);
         }
-        if (match->IsInSetPiece() || !match->IsInPlay()) {
+        // In C++ Keeper Arena (solo_arena_mode && C++ KeeperV2 active), keep goalScored / !inPlay
+        // intact after a goal or out-of-bounds until the arena resets the attack — otherwise a ball
+        // rebounding back out of the net makes KeeperV2 think play is live again and scoop a dead ball!
+        const bool keep_arena_dead_ball = solo_arena_mode && match->IsCppKeeperV2Active() &&
+                                          (match->IsGoalScored() || match->IsBallInGoal() || !match->IsInPlay());
+        if (!keep_arena_dead_ball && ((!allow_arena_sp && match->IsInSetPiece()) || !match->IsInPlay())) {
             match->StopSetPiece();
             match->SetGoalScored(false);
             match->StartPlay();
@@ -1744,21 +1977,51 @@ void GpfRuntimeNode::step_one_tick() {
     // ever played.
     const e_MatchPhase phase = match->GetMatchPhase();
     if ((int)phase != last_match_phase) {
-        const bool decisive = match->GetScore(0) != match->GetScore(1);
-        const bool ended_regular = phase == e_MatchPhase_1stExtraTime &&
-                                   last_match_phase == (int)e_MatchPhase_2ndHalf;
-        const bool ended_extra = phase == e_MatchPhase_2ndExtraTime &&
-                                 last_match_phase == (int)e_MatchPhase_1stExtraTime;
-        // A thin client never decides the match: the host's snapshot carries the
-        // final state.
-        if (decisive && (ended_regular || ended_extra) && !match->IsShootoutActive() &&
-            !is_net_client()) {
-            ended_in_regular_time = ended_regular;
-            game_over_seen = true;
-            match->Pause(true);
-            match->GameOver();
+        if (!match->IsShootoutActive() && !is_net_client()) {
+            const MatchRules &rules = match->GetMatchRules();
+            if (!rules.strictRules) {
+                const bool decisive = match->GetScore(0) != match->GetScore(1);
+                const bool ended_regular = phase == e_MatchPhase_1stExtraTime &&
+                                           last_match_phase == (int)e_MatchPhase_2ndHalf;
+                const bool ended_extra = phase == e_MatchPhase_2ndExtraTime &&
+                                         last_match_phase == (int)e_MatchPhase_1stExtraTime;
+                // A thin client never decides the match: the host's snapshot carries the
+                // final state.
+                if (decisive && (ended_regular || ended_extra)) {
+                    ended_in_regular_time = ended_regular;
+                    game_over_seen = true;
+                    match->Pause(true);
+                    match->GameOver();
+                }
+            } else {
+                if (phase == e_MatchPhase_1stExtraTime &&
+                    last_match_phase == (int)e_MatchPhase_2ndHalf) {
+                    match->RecordScoreAt90();
+                    if (rules.allowDraw || !match->IsTieLevel(false)) {
+                        match->SetEndedInRegularTime(true);
+                        ended_in_regular_time = true;
+                        game_over_seen = true;
+                        match->Pause(true);
+                        match->GameOver();
+                    } else if (rules.tiebreakMethod == 2) {
+                        match->SetMatchPhase(e_MatchPhase_Penalties);
+                        match->SetShootoutOrderPending(true);
+                        match->Pause(true);
+                    }
+                } else if (phase == e_MatchPhase_Penalties &&
+                           last_match_phase == (int)e_MatchPhase_2ndExtraTime) {
+                    if (!match->IsTieLevel(true)) {
+                        game_over_seen = true;
+                        match->Pause(true);
+                        match->GameOver();
+                    } else {
+                        match->SetShootoutOrderPending(true);
+                        match->Pause(true);
+                    }
+                }
+            }
         }
-        last_match_phase = (int)phase;
+        last_match_phase = (int)match->GetMatchPhase();
     }
 }
 
@@ -1768,32 +2031,6 @@ void GpfRuntimeNode::put_frame(unsigned long put_time_ms) {
     }
     match->SetPresentationClock(true, sim_time_ms, put_time_ms);
     gameTask->PutPhase();
-    update_goal_nets(put_time_ms);
-}
-
-void GpfRuntimeNode::update_goal_nets(unsigned long put_time_ms) {
-    if (!goal_nets_ready) {
-        return;
-    }
-    const blunted::Vector3 ball_world = match->GetBall()->GetBallGeom()->GetPosition();
-    blunted::Vector3 motion = ball_world - goal_net_prev_ball;
-    if (motion.GetLength() > 2.0f) {
-        motion = blunted::Vector3(0.0f);
-    }
-    const blunted::Vector3 ball_prev = ball_world - motion;
-    const unsigned long elapsed = put_time_ms > goal_net_prev_time_ms
-        ? put_time_ms - goal_net_prev_time_ms : 1;
-    const float dt = std::max(0.001f, std::min(0.1f, (float)elapsed * 0.001f));
-    const blunted::Vector3 ball_vel = motion * (1.0f / dt);
-    for (int goal = 0; goal < 2; ++goal) {
-        netsim::Integrate(goal_nets[goal],
-                          goal_net_ball_to_local(goal, ball_world),
-                          goal_net_ball_to_local(goal, ball_prev),
-                          goal_net_dir_to_local(goal, ball_vel),
-                          goal_net_params, NET_SIM_STEP);
-    }
-    goal_net_prev_ball = ball_world;
-    goal_net_prev_time_ms = put_time_ms;
 }
 
 void GpfRuntimeNode::step_fixed(int ticks) {
@@ -2231,7 +2468,11 @@ Dictionary GpfRuntimeNode::build_player(int player_id) const {
         result["gk_retain_in"] = String(cur_anim->anim->GetVariable("incoming_retain_state").c_str());
         result["gk_drop_frame"] = atoi(cur_anim->anim->GetVariable("drop_frame").c_str());
         result["gk_has_ball"] = (match->GetBallRetainer() == actor);
-        result["gk_ball_pos"] = to_godot(match->GetBall()->Predict(0));
+        blunted::IntrusivePtr<blunted::Geometry> gk_ball_geom = match->GetBall()->GetBallGeom();
+        const blunted::Vector3 gk_ball_pos = match->IsRemotePresentation()
+            ? match->GetBall()->GetStatePosition()
+            : (gk_ball_geom ? gk_ball_geom->GetDerivedPosition() : match->GetBall()->Predict(0));
+        result["gk_ball_pos"] = to_godot(gk_ball_pos);
         result["gk_ball_vel"] = to_godot(match->GetBall()->GetMovement());
         blunted::Vector3 anim_touch_pos(0.0f, 0.0f, 0.0f);
         if (touch_frame >= 0) {
@@ -2243,8 +2484,63 @@ Dictionary GpfRuntimeNode::build_player(int player_id) const {
             const int dt_ms = std::min((touch_frame - cur_frame) * 10, 2000);
             live_touch_pos = match->GetBall()->Predict(dt_ms);
         }
+        const Match::PenaltyDiveDebugConfig &pen_cfg = match->GetPenaltyDiveDebug();
+        const PenaltyDefense &pd = match->GetPenaltyDefense(team_id >= 0 ? team_id : 0);
+        const bool penalty_flight = pd.ballCrossValid &&
+                                    (pd.divePending || (match->IsShootoutActive() && match->GetShootoutPhase() >= 3 && match->GetShootoutPhase() <= 4));
+        if (penalty_flight && (pen_cfg.penaltyRealIk || pen_cfg.footSaveIk)) {
+            const int cross_frame = cur_frame + (int)std::round(((double)pd.ballCrossTime_ms - (double)match->GetActualTime_ms()) / 10.0);
+            result["gk_penalty_real_ik"] = pen_cfg.penaltyRealIk;
+            result["gk_foot_save_ik"] = pen_cfg.footSaveIk;
+            result["gk_penalty_cross_pos"] = to_godot(pd.ballCrossPos);
+            result["gk_penalty_cross_frame"] = cross_frame;
+            if (pen_cfg.penaltyRealIk) {
+                live_touch_pos = pd.ballCrossPos;
+                // Clear synthetic anim_touch_pos so GpfKeeperIk gates off live FK palm distance instead of diveClipTarget+positionOffset.
+                anim_touch_pos = blunted::Vector3(0.0f, 0.0f, 0.0f);
+            }
+        }
         result["gk_touch_pos"] = to_godot(live_touch_pos);
         result["gk_anim_touch_pos"] = to_godot(anim_touch_pos);
+
+        // C++ Keeper v2 live IK & FSM telemetry (host simulation OR thin-client v30 SnapshotKeeperIk)
+        const keeper_v2::KeeperIkTelemetry *active_tel = nullptr;
+        if (match->IsRemotePresentation()) {
+            const keeper_v2::KeeperIkTelemetry *rtel = (team_id >= 0 && team_id <= 1)
+                ? match->GetRemoteKeeperIk(team_id) : nullptr;
+            if (rtel && rtel->active && rtel->playerId == actor->GetID()) {
+                active_tel = rtel;
+            }
+        } else {
+            const keeper_v2::KeeperV2Controller *kv2 = (team_id >= 0 && team_id <= 1)
+                ? match->GetKeeperV2Controller(team_id) : nullptr;
+            if (kv2 && kv2->IsControlling(static_cast<const Player *>(actor)) && kv2->GetIkTelemetry().active) {
+                active_tel = &kv2->GetIkTelemetry();
+            }
+        }
+        if (active_tel) {
+            result["gk_v2_active"] = true;
+            result["gk_state"] = (int)active_tel->gkState;
+            result["gk_archetype"] = (int)active_tel->archetype;
+            result["gk_t_to_impact"] = (double)active_tel->tToImpact;
+            result["gk_intercept_pos"] = to_godot(active_tel->interceptPosWorld);
+            result["gk_commit_target"] = to_godot(active_tel->commitTargetWorld);
+            result["gk_want_catch"] = active_tel->wantCatch;
+            result["gk_force_two_hands"] = active_tel->forceTwoHands;
+            result["gk_is_penalty"] = active_tel->isPenalty;
+            result["gk_wrong_penalty_guess"] = active_tel->wrongPenaltyGuess;
+            result["gk_has_ball"] = active_tel->ballHeld;
+            result["gk_body_pitch"] = (double)active_tel->bodyPitchRad;
+            result["gk_cpp_ik_baked"] = active_tel->cppIkBaked;
+            result["gk_ik_arm_weight"] = (double)active_tel->ikArmWeight;
+            result["gk_ik_left_weight"] = (double)active_tel->ikLeftWeight;
+            result["gk_ik_right_weight"] = (double)active_tel->ikRightWeight;
+            result["gk_ik_target_pos"] = to_godot(active_tel->ikTargetWorld);
+        } else {
+            result["gk_v2_active"] = false;
+            result["gk_cpp_ik_baked"] = false;
+            result["gk_body_pitch"] = 0.0;
+        }
     }
 
     Array bones;
@@ -2267,6 +2563,9 @@ Dictionary GpfRuntimeNode::get_snapshot() const {
     }
 
     result["tick"] = get_tick();
+    result["keeper_v2_step_us"] = match->GetLastKeeperV2StepUs();
+    result["match_process_us"] = match->GetLastMatchProcessUs();
+    result["cpp_keeper_v2_active"] = match->IsCppKeeperV2Active();
     result["net_active"] = is_net_active();
     result["net_is_host"] = net_server != nullptr;
     result["net_is_client"] = net_client != nullptr;
@@ -2284,10 +2583,16 @@ Dictionary GpfRuntimeNode::get_snapshot() const {
     result["match_time_ms"] = (int)match->GetMatchTime_ms();
     result["in_play"] = match->IsInPlay();
     result["in_set_piece"] = match->IsInSetPiece();
-    result["match_phase"] = ended_in_regular_time
+    const bool ended_reg = ended_in_regular_time || match->HasEndedInRegularTime();
+    result["match_phase"] = ended_reg
         ? (int)e_MatchPhase_2ndHalf
         : (int)match->GetMatchPhase();
-    result["ended_in_regular_time"] = ended_in_regular_time;
+    result["ended_in_regular_time"] = ended_reg;
+    const MatchRules &rules = match->GetMatchRules();
+    result["strict_rules"] = rules.strictRules;
+    result["is_second_leg"] = rules.isSecondLeg;
+    result["leg1_home"] = rules.leg1Home;
+    result["leg1_away"] = rules.leg1Away;
     result["team0_side"] = (int)match->GetTeam(0)->GetSide();
     result["team1_side"] = (int)match->GetTeam(1)->GetSide();
     SetPiecePresentation *presentation = match->GetSetPiecePresentation();
@@ -2314,6 +2619,8 @@ Dictionary GpfRuntimeNode::get_snapshot() const {
     result["set_piece_role"] = (int)set_piece_hud.role;
     result["set_piece_aim_point"] = to_godot(set_piece_hud.aimPoint);
     result["set_piece_charge"] = set_piece_hud.chargeRatio;
+    result["set_piece_low_shot"] = presentation ? presentation->IsSetPieceLowShot() : false;
+    result["set_piece_curl"] = presentation ? (double)presentation->GetSetPieceCurl() : 0.0;
     result["set_piece_local_taker"] = presentation && presentation->IsLocalTaker() &&
         presentation->GetType() != e_SetPiece_KickOff;
     result["set_piece_taker_menu_available"] = is_set_piece_taker_menu_available();
@@ -2618,11 +2925,82 @@ bool GpfRuntimeNode::toggle_debug_park_opponents() {
 
 void GpfRuntimeNode::set_solo_dribble_mode(bool enabled, int player_id) {
     solo_dribble_mode = enabled;
+    solo_arena_mode = false;
     solo_dribble_player_id = player_id;
+    solo_arena_opponent_id = -1;
     if (!runtime_ready || !match) {
         return;
     }
+    match->SetSoloArenaMode(false);
     match->DebugParkAllExceptHuman(enabled, player_id);
+}
+
+void GpfRuntimeNode::set_solo_arena_mode(bool enabled, int player_id) {
+    solo_dribble_mode = enabled;
+    solo_arena_mode = enabled;
+    solo_dribble_player_id = player_id;
+    solo_arena_opponent_id = -1;
+    if (enabled && using_godot_audio) {
+        drain_audio_commands();
+        for (auto &kv : audio_voices) {
+            if (!kv.second.loop) {
+                continue;
+            }
+            if (AudioStreamPlayer *player = Object::cast_to<AudioStreamPlayer>(ObjectDB::get_instance(kv.second.player_id))) {
+                player->stop();
+                player->set_volume_linear(0.0f);
+            }
+        }
+    }
+    if (!runtime_ready || !match) {
+        return;
+    }
+    apply_controller_setup();
+    match->UpdateControllerSetup();
+    match->SetSoloArenaMode(enabled);
+    match->SetSoloArenaOpponentId(-1);
+    match->DebugParkAllExceptHuman(enabled, player_id);
+}
+
+void GpfRuntimeNode::set_solo_arena_duel_mode(bool enabled, int human_player_id, int ai_player_id) {
+    solo_dribble_mode = enabled;
+    solo_arena_mode = enabled;
+    solo_dribble_player_id = human_player_id;
+    solo_arena_opponent_id = enabled ? ai_player_id : -1;
+    if (enabled && using_godot_audio) {
+        drain_audio_commands();
+        for (auto &kv : audio_voices) {
+            if (!kv.second.loop) {
+                continue;
+            }
+            if (AudioStreamPlayer *player = Object::cast_to<AudioStreamPlayer>(ObjectDB::get_instance(kv.second.player_id))) {
+                player->stop();
+                player->set_volume_linear(0.0f);
+            }
+        }
+    }
+    if (!runtime_ready || !match) {
+        return;
+    }
+    apply_controller_setup();
+    match->UpdateControllerSetup();
+    match->SetSoloArenaMode(enabled);
+    match->SetSoloArenaOpponentId(solo_arena_opponent_id);
+    match->DebugParkAllExceptHuman(enabled, human_player_id);
+}
+
+void GpfRuntimeNode::set_solo_arena_hold_player(bool hold) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    match->SetSoloArenaHoldTaker(hold);
+}
+
+bool GpfRuntimeNode::load_arena_extra_anim(const String &abs_path) {
+    if (!runtime_ready || !match) {
+        return false;
+    }
+    return match->LoadArenaExtraAnim(abs_path.utf8().get_data());
 }
 
 void GpfRuntimeNode::debug_reset_solo_dribble(const Vector3 &player_pos, const Vector3 &ball_offset) {
@@ -2637,6 +3015,58 @@ void GpfRuntimeNode::debug_reset_solo_dribble(const Vector3 &player_pos, const V
         pid,
         blunted::Vector3((float)player_pos.x, (float)player_pos.y, (float)player_pos.z),
         blunted::Vector3((float)ball_offset.x, (float)ball_offset.y, (float)ball_offset.z));
+}
+
+void GpfRuntimeNode::debug_reset_arena_duel(const Vector3 &human_pos, const Vector3 &ai_pos, const Vector3 &ball_offset) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    int hpid = solo_dribble_player_id;
+    if (hpid < 0) {
+        hpid = get_human_player_id();
+    }
+    match->DebugResetArenaDuel(
+        hpid,
+        blunted::Vector3((float)human_pos.x, (float)human_pos.y, (float)human_pos.z),
+        solo_arena_opponent_id,
+        blunted::Vector3((float)ai_pos.x, (float)ai_pos.y, (float)ai_pos.z),
+        blunted::Vector3((float)ball_offset.x, (float)ball_offset.y, (float)ball_offset.z));
+}
+
+void GpfRuntimeNode::debug_start_arena_set_piece(int set_piece_type, const Vector3 &ball_pos) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    int pid = solo_dribble_player_id;
+    if (pid < 0) {
+        pid = get_human_player_id();
+    }
+    match->DebugStartArenaSetPiece(
+        pid,
+        (e_SetPiece)set_piece_type,
+        blunted::Vector3((float)ball_pos.x, (float)ball_pos.y, (float)ball_pos.z));
+}
+
+void GpfRuntimeNode::debug_set_player_left_footed(bool left_footed) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    int pid = solo_dribble_player_id;
+    if (pid < 0) {
+        pid = get_human_player_id();
+    }
+    match->DebugSetPlayerLeftFooted(pid, left_footed);
+}
+
+bool GpfRuntimeNode::debug_is_player_left_footed() const {
+    if (!runtime_ready || !match) {
+        return false;
+    }
+    int pid = solo_dribble_player_id;
+    if (pid < 0) {
+        pid = get_human_player_id();
+    }
+    return match->DebugIsPlayerLeftFooted(pid);
 }
 
 void GpfRuntimeNode::set_ball_touch_debug(const Dictionary &cfg) {
@@ -2734,9 +3164,11 @@ Dictionary GpfRuntimeNode::get_dribble_debug_info() const {
     if (p) {
         out["player_id"] = p->GetID();
         out["player_pos"] = to_godot(p->GetPosition());
+        out["player_vel"] = to_godot(p->GetMovement());
         out["player_speed_mps"] = (double)p->GetMovement().GetLength();
         out["player_enum_vel"] = (int)p->GetEnumVelocity();
         out["has_possession"] = p->HasPossession();
+        out["has_best_possession"] = p->HasBestPossession();
         const Anim *ca = p->GetCurrentAnim();
         out["anim"] = (ca && ca->anim) ? String(ca->anim->GetName().c_str()) : String("");
         out["function"] = (int)p->GetCurrentFunctionType();
@@ -2745,11 +3177,226 @@ Dictionary GpfRuntimeNode::get_dribble_debug_info() const {
         out["smuggle_m"] = ca ? (double)ca->actionSmuggle.GetLength() : 0.0;
         out["smuggle_offset_m"] = ca ? (double)ca->actionSmuggleOffset.GetLength() : 0.0;
     }
+    if (solo_arena_opponent_id >= 0) {
+        Player *opp = nullptr;
+        for (int t = 0; t < 2 && !opp; ++t) {
+            std::vector<Player *> players;
+            match->GetActiveTeamPlayers(t, players);
+            for (size_t i = 0; i < players.size(); ++i) {
+                if (players[i]->GetID() == solo_arena_opponent_id) {
+                    opp = players[i];
+                    break;
+                }
+            }
+        }
+        if (opp) {
+            out["opp_id"] = opp->GetID();
+            out["opp_pos"] = to_godot(opp->GetPosition());
+            out["opp_vel"] = to_godot(opp->GetMovement());
+            out["opp_speed_mps"] = (double)opp->GetMovement().GetLength();
+            out["opp_has_possession"] = opp->HasPossession();
+            out["opp_has_best_possession"] = opp->HasBestPossession();
+            const Anim *oca = opp->GetCurrentAnim();
+            out["opp_anim"] = (oca && oca->anim) ? String(oca->anim->GetName().c_str()) : String("");
+            out["opp_function"] = (int)opp->GetCurrentFunctionType();
+            out["opp_frame"] = opp->GetFrameNum();
+        }
+    }
+    Player *desig = match->GetDesignatedPossessionPlayer();
+    out["designated_player_id"] = desig ? desig->GetID() : -1;
     out["ball_pos_sim"] = to_godot(match->GetBall()->Predict(0));
+    out["ball_vel"] = to_godot(match->GetBall()->GetMovement());
     out["ball_speed_mps"] = (double)match->GetBall()->GetMovement().GetLength();
+    const blunted::Quaternion rq = match->GetBall()->GetRotation_ms();
+    out["ball_spin_z"] = 2.0 * std::atan2((double)rq.elements[2], (double)rq.elements[3]) * 1000.0;
+    blunted::Vector3 omega_m;
+    rq.GetAngles(omega_m.coords[0], omega_m.coords[1], omega_m.coords[2]);
+    omega_m *= 1000.0f;
+    const blunted::Vector3 bvel2d = match->GetBall()->GetMovement().Get2D();
+    float topspin = 0.0f;
+    if (bvel2d.GetLength() > 0.5f) {
+        blunted::Vector3 dir2 = bvel2d.GetNormalized();
+        topspin = -omega_m.coords[0] * dir2.coords[1] + omega_m.coords[1] * dir2.coords[0];
+    }
+    out["ball_topspin"] = (double)topspin;
+    PackedInt32Array wall_ids;
+    blunted::Vector3 wall_center(0.0f, 0.0f, 0.0f);
+    bool wall_active = false;
+    for (int t = 0; t < 2; ++t) {
+        Team *team = match->GetTeam(t);
+        if (!team || !team->GetController()) {
+            continue;
+        }
+        const std::vector<Player *> &wall = team->GetController()->GetFreeKickWallPlayers();
+        if (!wall.empty()) {
+            wall_center = team->GetController()->GetFreeKickWallCenter();
+            wall_active = team->GetController()->IsFreeKickWallActive();
+            for (size_t i = 0; i < wall.size(); ++i) {
+                if (wall[i]) {
+                    wall_ids.append(wall[i]->GetID());
+                }
+            }
+        }
+    }
+    out["wall_player_ids"] = wall_ids;
+    out["wall_center"] = to_godot(wall_center);
+    out["wall_active"] = wall_active;
+    if (match->GetSetPiecePresentation()) {
+        out["set_piece_curl"] = (double)match->GetSetPiecePresentation()->GetSetPieceCurl();
+        out["set_piece_low_shot"] = match->GetSetPiecePresentation()->IsSetPieceLowShot();
+        out["set_piece_committed"] = match->GetSetPiecePresentation()->IsSetPieceKickCommitted();
+    } else {
+        out["set_piece_curl"] = 0.0;
+        out["set_piece_low_shot"] = false;
+        out["set_piece_committed"] = false;
+    }
+    out["last_body_collision_ms"] = (int)match->GetLastBodyBallCollisionTime_ms();
     out["tick"] = get_tick();
     out["sim_time_scale"] = sim_time_scale;
     return out;
+}
+
+void GpfRuntimeNode::set_penalty_dive_debug(const Dictionary &cfg) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    Match::PenaltyDiveDebugConfig c = match->GetPenaltyDiveDebug();
+    if (cfg.has("allow_mixamo")) {
+        c.allowMixamo = (bool)cfg["allow_mixamo"];
+    }
+    if (cfg.has("skip_compact_blocks")) {
+        c.skipCompactBlocks = (bool)cfg["skip_compact_blocks"];
+    }
+    if (cfg.has("best_fit_clip")) {
+        c.bestFitClip = (bool)cfg["best_fit_clip"];
+    }
+    if (cfg.has("ignore_forward_penalty_offset")) {
+        c.ignoreForwardPenaltyOffset = (bool)cfg["ignore_forward_penalty_offset"];
+    }
+    if (cfg.has("disable_synthetic_smuggle")) {
+        c.disableSyntheticSmuggle = (bool)cfg["disable_synthetic_smuggle"];
+    }
+    if (cfg.has("drive_mode")) {
+        c.driveMode = std::clamp((int)cfg["drive_mode"], 0, 2);
+    }
+    if (cfg.has("drive_speed")) {
+        c.driveSpeed = std::clamp((float)(double)cfg["drive_speed"], 0.0f, 8.0f);
+    }
+    if (cfg.has("stop_drive_on_ground")) {
+        c.stopDriveOnGround = (bool)cfg["stop_drive_on_ground"];
+    }
+    if (cfg.has("forced_dive_zone")) {
+        c.forcedDiveZone = std::clamp((int)cfg["forced_dive_zone"], -1, 6);
+    }
+    if (cfg.has("fix_center_no_air_catch")) {
+        c.fixCenterNoAirCatch = (bool)cfg["fix_center_no_air_catch"];
+    }
+    if (cfg.has("real_contact_save")) {
+        c.realContactSave = (bool)cfg["real_contact_save"];
+    }
+    if (cfg.has("penalty_real_ik")) {
+        c.penaltyRealIk = (bool)cfg["penalty_real_ik"];
+    }
+    if (cfg.has("foot_save_ik")) {
+        c.footSaveIk = (bool)cfg["foot_save_ik"];
+    }
+    if (cfg.has("fix_get_up_after_dive")) {
+        c.fixGetUpAfterDive = (bool)cfg["fix_get_up_after_dive"];
+    }
+    match->SetPenaltyDiveDebug(c);
+}
+
+Dictionary GpfRuntimeNode::get_penalty_dive_debug() const {
+    Dictionary out;
+    if (!runtime_ready || !match) {
+        return out;
+    }
+    const Match::PenaltyDiveDebugConfig &c = match->GetPenaltyDiveDebug();
+    out["allow_mixamo"] = c.allowMixamo;
+    out["skip_compact_blocks"] = c.skipCompactBlocks;
+    out["best_fit_clip"] = c.bestFitClip;
+    out["ignore_forward_penalty_offset"] = c.ignoreForwardPenaltyOffset;
+    out["disable_synthetic_smuggle"] = c.disableSyntheticSmuggle;
+    out["drive_mode"] = c.driveMode;
+    out["drive_speed"] = (double)c.driveSpeed;
+    out["stop_drive_on_ground"] = c.stopDriveOnGround;
+    out["forced_dive_zone"] = c.forcedDiveZone;
+    out["fix_center_no_air_catch"] = c.fixCenterNoAirCatch;
+    out["real_contact_save"] = c.realContactSave;
+    out["penalty_real_ik"] = c.penaltyRealIk;
+    out["foot_save_ik"] = c.footSaveIk;
+    out["fix_get_up_after_dive"] = c.fixGetUpAfterDive;
+    return out;
+}
+
+Dictionary GpfRuntimeNode::get_penalty_dive_debug_info() const {
+    Dictionary out;
+    if (!runtime_ready || !match) {
+        return out;
+    }
+    const int taker_team = match->GetShootoutTakerTeam();
+    const int def_team = (taker_team == 0 || taker_team == 1) ? abs(taker_team - 1) : 0;
+    const PenaltyDefense &pd = match->GetPenaltyDefense(def_team);
+    out["shootout_active"] = match->IsShootoutActive();
+    out["shootout_phase"] = (int)match->GetShootoutPhase();
+    out["taker_team"] = taker_team;
+    out["def_team"] = def_team;
+    out["dive_pending"] = pd.divePending;
+    out["dive_zone"] = (int)pd.diveZone;
+    out["dive_guessed"] = pd.diveGuessed;
+    out["dive_target"] = to_godot(pd.diveTarget);
+    out["dive_clip_target"] = to_godot(pd.diveClipTarget);
+    out["drive_speed_mps"] = (double)pd.lastDriveSpeed;
+    out["anim_lat_speed_mps"] = (double)pd.lastAnimLatSpeed;
+    out["drive_offset_total_m"] = (double)pd.driveOffsetTotal;
+    out["last_save_part"] = pd.lastSavePart;
+    out["ball_cross_valid"] = pd.ballCrossValid;
+    out["ball_cross_pos"] = to_godot(pd.ballCrossPos);
+    out["sim_time_scale"] = sim_time_scale;
+
+    Team *team = match->GetTeam(def_team);
+    Player *gk = team ? team->GetGoalie() : nullptr;
+    if (gk) {
+        out["keeper_id"] = gk->GetID();
+        out["keeper_pos"] = to_godot(gk->GetPosition());
+        out["keeper_vel"] = to_godot(gk->GetMovement());
+        out["keeper_speed_mps"] = (double)gk->GetMovement().GetLength();
+        out["keeper_function"] = (int)gk->GetCurrentFunctionType();
+        const Anim *ca = gk->GetCurrentAnim();
+        if (ca && ca->anim) {
+            out["keeper_anim"] = String(ca->anim->GetName().c_str());
+            out["keeper_frame"] = ca->frameNum;
+            out["keeper_frame_count"] = ca->anim->GetFrameCount();
+            out["keeper_touch_frame"] = ca->touchFrame;
+            out["keeper_smuggle_m"] = (double)ca->actionSmuggle.GetLength();
+            out["keeper_smuggle_offset_m"] = (double)ca->actionSmuggleOffset.GetLength();
+            out["keeper_pos_offset_m"] = (double)ca->positionOffset.GetLength();
+            blunted::Quaternion dummy_rot;
+            blunted::Vector3 root_pos;
+            ca->anim->GetKeyFrame("player", ca->frameNum, dummy_rot, root_pos, false, true);
+            out["keeper_root_z"] = (double)root_pos.coords[2];
+        }
+    }
+    return out;
+}
+
+void GpfRuntimeNode::debug_next_shootout_kick() {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    game_over_seen = false;
+    accumulator_ms = 0.0;
+    match->DebugNextShootoutKick();
+}
+
+void GpfRuntimeNode::debug_restart_shootout() {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    game_over_seen = false;
+    park_opponents = false;
+    accumulator_ms = 0.0;
+    match->DebugRestartShootout();
 }
 
 void GpfRuntimeNode::set_sim_time_scale(double scale) {
@@ -2803,6 +3450,24 @@ void GpfRuntimeNode::resume_match() {
     if (runtime_ready && match) {
         match->Pause(false);
     }
+}
+
+void GpfRuntimeNode::set_match_difficulty(float difficulty) {
+    const float clamped = std::clamp(difficulty, 0.0f, 1.0f);
+    package_difficulty = clamped;
+    if (runtime_ready && GetConfiguration()) {
+        GetConfiguration()->Set("match_difficulty", clamped);
+    }
+    if (runtime_ready && match) {
+        match->SetMatchDifficulty(clamped);
+    }
+}
+
+float GpfRuntimeNode::get_match_difficulty() const {
+    if (runtime_ready && match) {
+        return match->GetMatchDifficulty();
+    }
+    return package_difficulty;
 }
 
 bool GpfRuntimeNode::queue_substitution(int team_id, int out_player_id, int in_player_id) {
@@ -3023,25 +3688,82 @@ PackedInt32Array GpfRuntimeNode::debug_get_plan_order(int team_id) {
 }
 
 
+Dictionary GpfRuntimeNode::get_goal_net_topology() const {
+    Dictionary out;
+    if (!match || !match->GetGoalBoxNet(0).IsBuilt()) {
+        return out;
+    }
+    const boxnet::BoxNetSim &net = match->GetGoalBoxNet(0);
+    const std::vector<float> &raw_uvs = net.RenderUVs();
+    const std::vector<int> &raw_indices = net.RenderIndices();
+    PackedVector2Array uvs;
+    const int uv_count = (int)(raw_uvs.size() / 2);
+    uvs.resize(uv_count);
+    for (int i = 0; i < uv_count; ++i) {
+        uvs[i] = Vector2(raw_uvs[i * 2], raw_uvs[i * 2 + 1]);
+    }
+    PackedInt32Array indices;
+    indices.resize((int)raw_indices.size());
+    for (int i = 0; i < (int)raw_indices.size(); ++i) {
+        indices[i] = raw_indices[i];
+    }
+    out["width"] = net.WidthDiv();
+    out["height"] = net.HeightDiv();
+    out["depth"] = net.DepthDiv();
+    out["uvs"] = uvs;
+    out["indices"] = indices;
+    return out;
+}
+
+Dictionary GpfRuntimeNode::get_goal_net_mesh(int goal) const {
+    Dictionary out;
+    if (!match || goal < 0 || goal > 1 || !match->GetGoalBoxNet(goal).IsBuilt()) {
+        return out;
+    }
+    const boxnet::BoxNetSim &net = match->GetGoalBoxNet(goal);
+    std::vector<blunted::Vector3> pos_local;
+    std::vector<blunted::Vector3> norm_local;
+    net.ComputeRenderMesh(pos_local, norm_local);
+    const int count = (int)pos_local.size();
+    PackedVector3Array positions;
+    PackedVector3Array normals;
+    positions.resize(count);
+    normals.resize(count);
+    for (int i = 0; i < count; ++i) {
+        positions[i] = goal_net_local_to_scene(goal, pos_local[i]);
+        normals[i] = goal_net_local_dir_to_scene(goal, norm_local[i]);
+    }
+    out["positions"] = positions;
+    out["normals"] = normals;
+    out["sleeping"] = match->IsGoalBoxNetSleeping(goal);
+    out["max_disp"] = net.MaxDisplacementFromEquilibrium();
+    out["step_usec"] = match->GetLastGoalBoxNetStepUsec(goal);
+    return out;
+}
+
 PackedVector3Array GpfRuntimeNode::get_goal_net_positions(int goal) const {
     PackedVector3Array positions;
-    if (!goal_nets_ready || goal < 0 || goal > 1) {
+    if (!match || goal < 0 || goal > 1 || !match->GetGoalBoxNet(goal).IsBuilt()) {
         return positions;
     }
-    const netsim::Net &net = goal_nets[goal];
-    positions.resize((int)net.pos.size());
-    for (int i = 0; i < (int)net.pos.size(); ++i) {
-        positions[i] = goal_net_local_to_scene(goal, net.pos[i]);
+    const boxnet::BoxNetSim &net = match->GetGoalBoxNet(goal);
+    std::vector<blunted::Vector3> pos_local;
+    std::vector<blunted::Vector3> norm_local;
+    net.ComputeRenderMesh(pos_local, norm_local);
+    const int count = (int)pos_local.size();
+    positions.resize(count);
+    for (int i = 0; i < count; ++i) {
+        positions[i] = goal_net_local_to_scene(goal, pos_local[i]);
     }
     return positions;
 }
 
 PackedInt32Array GpfRuntimeNode::get_goal_net_edges() const {
     PackedInt32Array edges;
-    if (!goal_nets_ready) {
+    if (!match || !match->GetGoalBoxNet(0).IsBuilt()) {
         return edges;
     }
-    const std::vector<int> &source = goal_nets[0].edges;
+    const std::vector<int> &source = match->GetGoalBoxNet(0).RenderEdges();
     edges.resize((int)source.size());
     for (int i = 0; i < (int)source.size(); ++i) {
         edges[i] = source[i];
@@ -3050,13 +3772,363 @@ PackedInt32Array GpfRuntimeNode::get_goal_net_edges() const {
 }
 
 Dictionary GpfRuntimeNode::get_goal_net_layout() const {
-    // The mesh renderer triangulates the NetSim node grid; these are the same
-    // divisions BuildBoxNet used, so the topology cannot drift from the nodes.
     Dictionary layout;
-    layout["width"] = NET_WIDTH_DIV;
-    layout["height"] = NET_HEIGHT_DIV;
-    layout["depth"] = NET_DEPTH_DIV;
+    if (!match || !match->GetGoalBoxNet(0).IsBuilt()) {
+        layout["width"] = 42;
+        layout["height"] = 14;
+        layout["depth"] = 14;
+        layout["format"] = String("boxnet_v2");
+        return layout;
+    }
+    const boxnet::BoxNetSim &net = match->GetGoalBoxNet(0);
+    layout["width"] = net.WidthDiv();
+    layout["height"] = net.HeightDiv();
+    layout["depth"] = net.DepthDiv();
+    layout["format"] = String("boxnet_v2");
     return layout;
+}
+
+void GpfRuntimeNode::debug_apply_remote_ball_snapshot(const Vector3 &ball_pos, int actual_time_ms) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    if (!match->HasRemoteAnimTable()) {
+        const std::vector<Animation*> &anims = match->GetAnimCollection()->GetAnimations();
+        std::vector<std::string> names;
+        names.reserve(anims.size());
+        for (Animation *a : anims) {
+            names.push_back(a ? a->GetName() : std::string());
+        }
+        match->ResolveRemoteAnimTable(names);
+    }
+    const unsigned long next_time_ms = std::max(sim_time_ms + TICK_MS, (unsigned long)std::max(0, actual_time_ms));
+    Snapshot snap = CaptureSnapshot(match);
+    snap.ballPosition = blunted::Vector3(ball_pos.x, ball_pos.y, ball_pos.z);
+    snap.actualTime_ms = next_time_ms;
+    match->ApplyRemoteSnapshot(snap);
+    sim_time_ms = next_time_ms;
+    match->SetPresentationClock(true, sim_time_ms, sim_time_ms);
+    match->PreparePutBuffers();
+    gameTask->PutPhase();
+}
+
+Dictionary GpfRuntimeNode::debug_test_net_fk_input(const Vector3 &direction, int buttons_mask) {
+    Dictionary out;
+    if (!runtime_ready || !match) {
+        return out;
+    }
+    NetHIDDevice dev("test_net_hid", e_HIDeviceType_Gamepad, 1);
+    NetInputFrame frame;
+    frame.buttons = (uint32_t)buttons_mask;
+    frame.direction = to_blunted(direction);
+    frame.takerSlot = -1;
+    dev.SetInput(frame);
+    dev.Process();
+
+    const float raw_x = dev.GetButtonValue(e_ButtonFunction_Right) - dev.GetButtonValue(e_ButtonFunction_Left);
+    const float raw_y = dev.GetButtonValue(e_ButtonFunction_Up) - dev.GetButtonValue(e_ButtonFunction_Down);
+    out["raw_x"] = (double)raw_x;
+    out["raw_y"] = (double)raw_y;
+    out["btn_down_val"] = (double)dev.GetButtonValue(e_ButtonFunction_Down);
+
+    SetPiecePresentation *pres = match->GetSetPiecePresentation();
+    if (pres) {
+        pres->UpdateFreeKickInput(raw_x, raw_y, false, false, match->GetActualTime_ms());
+        out["host_low_shot"] = pres->IsSetPieceLowShot();
+        out["host_curl"] = (double)pres->GetSetPieceCurl();
+
+        Snapshot captured = CaptureSnapshot(match);
+        NetBuffer buf;
+        WriteSnapshot(buf, captured);
+        buf.ResetRead();
+        Snapshot decoded = ReadSnapshot(buf);
+        out["snapshot_low_shot"] = decoded.setPieceLowShot;
+        out["snapshot_curl"] = (double)decoded.setPieceCurl;
+
+        pres->SetRemoteFreeKickState(false, 0.0f);
+        pres->SetRemoteFreeKickState(decoded.setPieceLowShot, decoded.setPieceCurl);
+        out["client_low_shot"] = pres->IsSetPieceLowShot();
+        out["client_curl"] = (double)pres->GetSetPieceCurl();
+    }
+    return out;
+}
+
+void GpfRuntimeNode::debug_set_player_stat(int player_id, const String &stat_name, float value) {
+    if (!runtime_ready || !match) {
+        return;
+    }
+    const std::string key = to_std_string(stat_name);
+    for (int t = 0; t < 2; ++t) {
+        std::vector<Player *> all;
+        match->GetAllTeamPlayers(t, all);
+        for (size_t i = 0; i < all.size(); ++i) {
+            if (all[i]->GetID() == player_id && all[i]->GetPlayerData()) {
+                all[i]->GetPlayerData()->SetStat(key.c_str(), value);
+                return;
+            }
+        }
+    }
+}
+
+Dictionary GpfRuntimeNode::debug_keeper_v2_evaluate(const Dictionary &params) const {
+    Dictionary out;
+    auto read_vec3 = [&](const char *key, const blunted::Vector3 &fallback) -> blunted::Vector3 {
+        if (!params.has(key)) return fallback;
+        const Variant v = params[key];
+        if (v.get_type() == Variant::VECTOR3) {
+            const Vector3 gv = v;
+            return blunted::Vector3((float)gv.x, (float)gv.y, (float)gv.z);
+        }
+        return fallback;
+    };
+
+    const blunted::Vector3 gk_pos = read_vec3("gk_pos", blunted::Vector3(0.0f, keeper_v2::kGoalLineY - 0.14f, 0.0f));
+    const float gk_yaw = params.has("gk_yaw") ? (float)(double)params["gk_yaw"] : 0.0f;
+    const blunted::Vector3 ball_pos = read_vec3("ball_pos", blunted::Vector3(0.0f, -10.45f, 0.11f));
+    const blunted::Vector3 ball_vel = read_vec3("ball_vel", blunted::Vector3(0.0f, 20.0f, 2.0f));
+
+    keeper_v2::PlanConfig cfg;
+    if (params.has("gk_skill")) cfg.gkSkill = (float)(double)params["gk_skill"];
+    if (params.has("is_penalty")) cfg.isPenalty = (bool)params["is_penalty"];
+    if (params.has("forced_penalty_zone")) {
+        cfg.penaltyZone = (int)params["forced_penalty_zone"];
+    } else if (params.has("penalty_zone")) {
+        cfg.penaltyZone = (int)params["penalty_zone"];
+    }
+    if (params.has("use_gpf_high_dive")) cfg.useGpfHighDive = (bool)params["use_gpf_high_dive"];
+    if (params.has("allow_foot_block")) cfg.allowFootBlock = (bool)params["allow_foot_block"];
+    if (params.has("reaction_scale")) cfg.reactionScale = (float)(double)params["reaction_scale"];
+    if (params.has("spin_z")) cfg.ballSpinZ = (float)(double)params["spin_z"];
+    else if (params.has("ball_spin_z")) cfg.ballSpinZ = (float)(double)params["ball_spin_z"];
+    if (params.has("topspin")) cfg.ballTopspin = (float)(double)params["topspin"];
+    else if (params.has("ball_topspin")) cfg.ballTopspin = (float)(double)params["ball_topspin"];
+    if (params.has("is_free_kick")) cfg.isFreeKick = (bool)params["is_free_kick"];
+    if (params.has("in_flight_recheck")) cfg.inFlightRecheck = (bool)params["in_flight_recheck"];
+    if (params.has("skip_approach")) cfg.skipApproach = (bool)params["skip_approach"];
+    if (params.has("keeper_vel")) cfg.keeperVel = read_vec3("keeper_vel", blunted::Vector3(0.0f));
+    if (params.has("shooter_telegraphed")) cfg.shooterTelegraphed = (bool)params["shooter_telegraphed"];
+    if (params.has("wall_center")) cfg.wallCenter = read_vec3("wall_center", blunted::Vector3(0.0f));
+    if (params.has("wall_half_width")) cfg.wallHalfWidth = (float)(double)params["wall_half_width"];
+    if (params.has("wall_points")) {
+        const Array pts = params["wall_points"];
+        if (pts.size() > 0) {
+            float min_x = 1e9f, max_x = -1e9f;
+            blunted::Vector3 sum(0.0f);
+            int cnt = 0;
+            for (int i = 0; i < pts.size(); ++i) {
+                if (pts[i].get_type() == Variant::VECTOR3) {
+                    const Vector3 p = pts[i];
+                    sum += blunted::Vector3((float)p.x, (float)p.y, (float)p.z);
+                    min_x = std::min(min_x, (float)p.x);
+                    max_x = std::max(max_x, (float)p.x);
+                    cnt++;
+                }
+            }
+            if (cnt > 0) {
+                cfg.wallCenter = sum * (1.0f / (float)cnt);
+                cfg.wallHalfWidth = std::max(0.45f, 0.5f * (max_x - min_x) + 0.28f);
+            }
+        }
+    }
+
+    keeper_v2::SavePlan plan;
+    const String mode = params.has("mode") ? (String)params["mode"] : String("save");
+    if (mode == String("smother")) {
+        const blunted::Vector3 att_vel = read_vec3("attacker_vel", ball_vel);
+        plan = keeper_v2::KeeperV2Brain::Plan1v1Smother(gk_pos, gk_yaw, ball_pos, att_vel, cfg.gkSkill);
+    } else {
+        plan = keeper_v2::KeeperV2Brain::Evaluate(gk_pos, gk_yaw, ball_pos, ball_vel, cfg);
+    }
+
+    out["valid"] = plan.valid;
+    out["archetype"] = (int)plan.archetype;
+    out["archetype_name"] = String(keeper_v2::KeeperV2Brain::ArchetypeName(plan.archetype));
+    out["clip_id"] = String(plan.clipId.c_str());
+    out["dive_sign"] = plan.diveSign;
+    out["want_catch"] = plan.wantCatch;
+    out["force_two_hands"] = plan.forceTwoHands;
+    out["is_ballistic"] = plan.isBallistic;
+    out["is_lob"] = plan.isLob;
+    out["is_penalty_chip"] = plan.isPenaltyChip;
+    out["penalty_guessed_right"] = plan.penaltyGuessedRight;
+    out["penalty_exact_band"] = plan.penaltyExactBand;
+    out["intercept_pos"] = Vector3(plan.interceptPos.coords[0], plan.interceptPos.coords[1], plan.interceptPos.coords[2]);
+    out["commit_target"] = Vector3(plan.commitTarget.coords[0], plan.commitTarget.coords[1], plan.commitTarget.coords[2]);
+    out["t_to_impact"] = (double)plan.tArrival;
+    out["t_arrival"] = (double)plan.tArrival;
+    out["reaction_s"] = (double)plan.reactionS;
+    out["approach_dur"] = (double)plan.approachDur;
+    out["pushoff_dur"] = (double)plan.pushoffDur;
+    out["air_time_to_touch"] = (double)plan.airTimeToTouch;
+    out["launch_vel"] = Vector3(plan.launchVel.coords[0], plan.launchVel.coords[1], plan.launchVel.coords[2]);
+    out["dive_yaw"] = (double)plan.diveYaw;
+    return out;
+}
+
+Dictionary GpfRuntimeNode::debug_keeper_v2_clips_summary() const {
+    Dictionary out;
+    out["bound"] = false;
+    out["total"] = 0;
+    out["resolved"] = 0;
+    out["unresolved"] = Array();
+    out["clips"] = Dictionary();
+    if (!runtime_ready || !match || !match->GetAnimCollection()) {
+        return out;
+    }
+    keeper_v2::KeeperV2Clips clips;
+    const bool bound = clips.BindAnimCollection(*match->GetAnimCollection());
+    out["bound"] = bound;
+    out["total"] = clips.GetClipCount();
+    out["resolved"] = clips.GetResolvedCount();
+    Array unresolved;
+    for (const std::string &id : clips.GetUnresolvedIds()) {
+        unresolved.append(String(id.c_str()));
+    }
+    out["unresolved"] = unresolved;
+    Dictionary cmap;
+    for (const std::string &id : clips.GetOrderedIds()) {
+        const keeper_v2::KeeperClipEntry *e = clips.FindEntry(id);
+        if (!e) continue;
+        Dictionary rec;
+        rec["anim_id"] = e->animId;
+        rec["anim_id_mirror"] = e->animIdMirror;
+        rec["frame_count"] = e->frameCount;
+        rec["mirror"] = e->mirror;
+        rec["is_mirrored_flag"] = e->anim ? e->anim->IsMirrored() : false;
+        rec["half_cycle"] = e->halfCycle;
+        rec["touch"] = e->touch;
+        rec["landing"] = e->landing;
+        rec["getup"] = e->getup;
+        // Smoke-sample mid-frame to ensure sub-frame interpolation returns finite values
+        const keeper_v2::KeeperPose sample = clips.SamplePoseLocal(id, (float)e->frameCount * 0.5f);
+        bool finite = true;
+        for (int b = 0; b < keeper_v2::kBoneCount; ++b) {
+            const blunted::Vector3 &p = sample.bones[b].pos;
+            const blunted::Quaternion &q = sample.bones[b].rot;
+            if (!std::isfinite(p.coords[0]) || !std::isfinite(p.coords[1]) || !std::isfinite(p.coords[2]) ||
+                !std::isfinite(q.elements[0]) || !std::isfinite(q.elements[1]) ||
+                !std::isfinite(q.elements[2]) || !std::isfinite(q.elements[3])) {
+                finite = false;
+                break;
+            }
+        }
+        rec["sample_finite"] = finite;
+        cmap[String(id.c_str())] = rec;
+    }
+    out["clips"] = cmap;
+    return out;
+}
+
+void GpfRuntimeNode::set_cpp_keeper_v2_enabled(bool enabled) {
+    if (!match) return;
+    match->SetCppKeeperV2Enabled(enabled);
+}
+
+bool GpfRuntimeNode::is_cpp_keeper_v2_enabled() const {
+    return match ? match->IsCppKeeperV2Enabled() : false;
+}
+
+void GpfRuntimeNode::set_lab_net_enabled(bool enabled) {
+    if (!match) {
+        return;
+    }
+    match->SetLabNetEnabled(enabled);
+}
+
+void GpfRuntimeNode::reset_lab_net() {
+    if (!match) {
+        return;
+    }
+    match->ResetLabNet();
+}
+
+Dictionary GpfRuntimeNode::get_lab_net_layout() const {
+    Dictionary layout;
+    if (!match || !match->GetLabBoxNet().IsBuilt()) {
+        return layout;
+    }
+    const boxnet::BoxNetSim &net = match->GetLabBoxNet();
+    layout["width"] = net.WidthDiv();
+    layout["height"] = net.HeightDiv();
+    layout["depth"] = net.DepthDiv();
+    return layout;
+}
+
+Dictionary GpfRuntimeNode::get_lab_net_mesh() const {
+    Dictionary out;
+    if (!match || !match->GetLabBoxNet().IsBuilt()) {
+        return out;
+    }
+    const boxnet::BoxNetSim &net = match->GetLabBoxNet();
+    std::vector<blunted::Vector3> posLocal;
+    std::vector<blunted::Vector3> normLocal;
+    net.ComputeRenderMesh(posLocal, normLocal);
+
+    PackedVector3Array positions;
+    PackedVector3Array normals;
+    const int count = (int)posLocal.size();
+    positions.resize(count);
+    normals.resize(count);
+    for (int i = 0; i < count; ++i) {
+        positions[i] = to_godot(posLocal[i]);
+        normals[i] = to_godot(normLocal[i]);
+    }
+    out["positions"] = positions;
+    out["normals"] = normals;
+    out["max_disp"] = net.MaxDisplacementFromEquilibrium();
+    out["headline_sag"] = net.CenterHeadlineSag();
+    out["ball_inside"] = net.IsBallInsideGoal();
+    return out;
+}
+
+void GpfRuntimeNode::set_lab_net_capsules(const Array &capsules) {
+    if (!match) {
+        return;
+    }
+    std::vector<boxnet::Capsule> caps;
+    caps.reserve((size_t)capsules.size());
+    for (int i = 0; i < capsules.size(); ++i) {
+        if (capsules[i].get_type() != Variant::DICTIONARY) {
+            continue;
+        }
+        Dictionary d = capsules[i];
+        const Vector3 a = d.get("a", Vector3());
+        const Vector3 b = d.get("b", Vector3());
+        const float r = (float)d.get("r", 0.25f);
+        boxnet::Capsule c;
+        c.a = blunted::Vector3(a.x, a.y, a.z);
+        c.b = blunted::Vector3(b.x, b.y, b.z);
+        c.radius = r;
+        caps.push_back(c);
+    }
+    match->SetLabNetCapsules(caps);
+}
+
+Dictionary GpfRuntimeNode::step_lab_net_external(const Vector3 &ball_pos_local,
+                                                 const Vector3 &ball_vel_local,
+                                                 bool ball_active,
+                                                 float dt) {
+    Dictionary out;
+    if (!match) {
+        out["pos"] = ball_pos_local;
+        out["vel"] = ball_vel_local;
+        out["touched"] = false;
+        out["max_impact"] = 0.0f;
+        return out;
+    }
+    if (!match->IsLabNetEnabled()) {
+        match->SetLabNetEnabled(true);
+    }
+    const blunted::Vector3 bPos(ball_pos_local.x, ball_pos_local.y, ball_pos_local.z);
+    const blunted::Vector3 bVel(ball_vel_local.x, ball_vel_local.y, ball_vel_local.z);
+    match->SetGoalBoxNetSleeping(1, false);
+    const boxnet::StepResult res = match->GetLabBoxNet().StepCoupled(
+        bPos, bVel, ball_active, dt, match->GetLabNetCapsules());
+    out["pos"] = to_godot(res.ballPos);
+    out["vel"] = to_godot(res.ballVel);
+    out["touched"] = res.touchedNet;
+    out["max_impact"] = res.maxImpactSpeed;
+    return out;
 }
 
 Dictionary GpfRuntimeNode::generate_pitch_maps(int width, int height, const Ref<Image> &grass,
@@ -3081,6 +4153,20 @@ void GpfRuntimeNode::set_move(double x, double y) {
     set_button(e_ButtonFunction_Right, x > threshold);
     set_button(e_ButtonFunction_Up, y > threshold);
     set_button(e_ButtonFunction_Down, y < -threshold);
+}
+
+void GpfRuntimeNode::set_keyboard_direction_override(bool enabled, const Vector2 &dir) {
+    if (!runtime_ready) {
+        return;
+    }
+    const std::vector<IHIDevice *> &devices = GetControllers();
+    for (size_t i = 0; i < devices.size(); ++i) {
+        if (devices[i]->GetDeviceType() != e_HIDeviceType_Keyboard) {
+            continue;
+        }
+        HIDKeyboard *kb = static_cast<HIDKeyboard *>(devices[i]);
+        kb->SetDirectionOverride(enabled, blunted::Vector3((float)dir.x, (float)dir.y, 0.0f));
+    }
 }
 
 int GpfRuntimeNode::register_gamepad(int godot_device_id) {
@@ -3222,6 +4308,139 @@ void GpfRuntimeNode::debug_give_yellow_card(int team_id, bool prefer_goalie) {
     }
 }
 
+void GpfRuntimeNode::debug_give_red_card(int team_id, bool prefer_goalie) {
+    if (!runtime_ready || !match || team_id < 0 || team_id > 1) {
+        return;
+    }
+    Team *team = match->GetTeam(team_id);
+    if (!team) {
+        return;
+    }
+    std::vector<Player *> players;
+    match->GetActiveTeamPlayers(team_id, players);
+    Player *goalie = team->GetGoalie();
+    for (size_t i = 0; i < players.size(); ++i) {
+        if (!players[i] || !players[i]->GetPlayerData()) {
+            continue;
+        }
+        if ((players[i] == goalie) != prefer_goalie) {
+            continue;
+        }
+        players[i]->GiveRedCard(match->GetActualTime_ms());
+        return;
+    }
+}
+
+void GpfRuntimeNode::debug_simulate_touch(int team_id, int player_slot, int touch_type) {
+    if (!runtime_ready || !match || team_id < 0 || team_id > 1) {
+        return;
+    }
+    Team *team = match->GetTeam(team_id);
+    if (!team) {
+        return;
+    }
+    const std::vector<Player *> &all = team->GetAllPlayers();
+    if (player_slot < 0 || player_slot >= (int)all.size() || !all[player_slot]) {
+        return;
+    }
+    team->SetLastTouchPlayer(all[player_slot], (e_TouchType)touch_type);
+}
+
+Dictionary GpfRuntimeNode::get_match_report() const {
+    Dictionary result;
+    if (!runtime_ready || !match) {
+        return result;
+    }
+    const int score0 = match->GetScore(0);
+    const int score1 = match->GetScore(1);
+    const bool had_et = match->WasExtraTimePlayed();
+    const int score90_0 = match->HasScoreAt90Recorded() ? match->GetScoreAt90(0) : score0;
+    const int score90_1 = match->HasScoreAt90Recorded() ? match->GetScoreAt90(1) : score1;
+    const bool had_shootout = match->IsShootoutActive() ||
+                              match->GetShootoutKickCount(0) > 0 ||
+                              match->GetShootoutKickCount(1) > 0;
+    const e_MatchPhase phase = match->GetMatchPhase();
+    const int ended_minute = (phase == e_MatchPhase_Penalties)
+        ? (had_et ? 120 : 90)
+        : std::clamp((int)(match->GetMatchTime_ms() / 60000) + 1, 1, 120);
+
+    result["score0"] = score0;
+    result["score1"] = score1;
+    result["score90_0"] = score90_0;
+    result["score90_1"] = score90_1;
+    result["had_extra_time"] = had_et;
+    result["et_score0"] = had_et ? (score0 - score90_0) : 0;
+    result["et_score1"] = had_et ? (score1 - score90_1) : 0;
+    result["had_shootout"] = had_shootout;
+    result["shootout_score0"] = match->GetShootoutScore(0);
+    result["shootout_score1"] = match->GetShootoutScore(1);
+    result["match_phase"] = (int)phase;
+    result["ended_minute"] = ended_minute;
+
+    for (int t = 0; t < 2; ++t) {
+        Array starters;
+        const std::vector<int> &ids = match->GetStartingDbIds(t);
+        for (size_t i = 0; i < ids.size(); ++i) {
+            starters.append(ids[i]);
+        }
+        result[t == 0 ? "starters0" : "starters1"] = starters;
+    }
+
+    Array goals;
+    const std::vector<GoalRecord> &grecords = match->GetGoalRecords();
+    for (size_t i = 0; i < grecords.size(); ++i) {
+        Dictionary g;
+        g["team"] = grecords[i].teamId;
+        g["scorer_id"] = grecords[i].scorerDbId;
+        g["assist_id"] = grecords[i].assistDbId;
+        g["minute"] = grecords[i].minute;
+        g["penalty"] = grecords[i].penalty;
+        g["own_goal"] = grecords[i].ownGoal;
+        g["extra_time"] = grecords[i].extraTime;
+        goals.append(g);
+    }
+    result["goals"] = goals;
+
+    Array cards;
+    const std::vector<CardRecord> &crecords = match->GetCardRecords();
+    for (size_t i = 0; i < crecords.size(); ++i) {
+        Dictionary c;
+        c["team"] = crecords[i].teamId;
+        c["player_id"] = crecords[i].playerDbId;
+        c["minute"] = crecords[i].minute;
+        c["kind"] = String(crecords[i].kind.c_str());
+        cards.append(c);
+    }
+    result["cards"] = cards;
+
+    Array subs;
+    const std::vector<SubRecord> &srecords = match->GetSubRecords();
+    for (size_t i = 0; i < srecords.size(); ++i) {
+        Dictionary s;
+        s["team"] = srecords[i].teamId;
+        s["out_id"] = srecords[i].outDbId;
+        s["in_id"] = srecords[i].inDbId;
+        s["minute"] = srecords[i].minute;
+        subs.append(s);
+    }
+    result["subs"] = subs;
+
+    Dictionary fatigue;
+    for (int t = 0; t < 2; ++t) {
+        Team *team = match->GetTeam(t);
+        if (!team) continue;
+        const std::vector<Player *> &all = team->GetAllPlayers();
+        for (size_t i = 0; i < all.size(); ++i) {
+            Player *p = all[i];
+            if (!p || !p->GetPlayerData()) continue;
+            const int pct = std::clamp((int)std::lround(p->GetFatigueFactorInv() * 100.0f), 0, 100);
+            fatigue[p->GetPlayerData()->GetDatabaseID()] = pct;
+        }
+    }
+    result["fatigue"] = fatigue;
+    return result;
+}
+
 void GpfRuntimeNode::debug_force_set_piece(int set_piece_type, int team_id) {
     if (!runtime_ready || !match || team_id < 0 || team_id > 1) {
         return;
@@ -3273,6 +4492,7 @@ void GpfRuntimeNode::debug_force_shootout() {
     if (!runtime_ready || !match) {
         return;
     }
+    park_opponents = false;
     match->StartShootout(false);
 }
 
@@ -3355,6 +4575,7 @@ bool GpfRuntimeNode::start_shootout() {
     // (and its pause) released first.
     phase_break_pending = false;
     phase_break_next_phase = 0;
+    park_opponents = false;
     match->SetPhaseBreak(false);
     match->Pause(false);
     match->StartShootout(true);
@@ -3421,6 +4642,44 @@ bool GpfRuntimeNode::debug_skip_to_period_end() {
 
 String GpfRuntimeNode::debug_get_animation_hash() const {
     return String(NetGetAnimationHash().c_str());
+}
+
+PackedByteArray GpfRuntimeNode::debug_capture_snapshot_bytes() const {
+    PackedByteArray out;
+    if (!runtime_ready || !match) return out;
+    NetBuffer buf;
+    match->CaptureRemoteSnapshot(buf);
+    const std::vector<uint8_t> &raw = buf.Data();
+    out.resize((int64_t)raw.size());
+    if (!raw.empty()) {
+        std::memcpy(out.ptrw(), raw.data(), raw.size());
+    }
+    return out;
+}
+
+bool GpfRuntimeNode::debug_apply_remote_snapshot_bytes(const PackedByteArray &bytes) {
+    if (!runtime_ready || !match || bytes.is_empty()) return false;
+    match->SetRemotePresentation(true);
+    if (!match->HasRemoteAnimTable() && match->GetAnims()) {
+        const std::vector<blunted::Animation*> &anims = match->GetAnims()->GetAnimations();
+        std::vector<std::string> names;
+        names.reserve(anims.size());
+        for (blunted::Animation *a : anims) {
+            names.push_back(a ? a->GetName() : std::string());
+        }
+        match->ResolveRemoteAnimTable(names);
+    }
+    NetBuffer buf;
+    buf.Data().resize((size_t)bytes.size());
+    std::memcpy(buf.Data().data(), bytes.ptr(), (size_t)bytes.size());
+    buf.ResetRead();
+    match->ApplyRemoteSnapshot(buf);
+    const unsigned long t_ms = match->GetActualTime_ms();
+    match->SetPresentationClock(true, t_ms, t_ms);
+    match->PreparePutBuffers();
+    match->FetchPutBuffers();
+    match->Put();
+    return true;
 }
 
 // Module-shutdown hook (register_types.cpp): stop the original runtime once at

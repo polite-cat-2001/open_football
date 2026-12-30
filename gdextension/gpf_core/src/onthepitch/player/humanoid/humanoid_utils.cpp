@@ -450,23 +450,48 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
   float posFactor = 0.78f + 0.22f * positionOffsetPowerFactor;
 
   float shotStat = player->GetStat("physical_shotpower");
+  // Modern open-play shot tuning (active across both main match and Arena 1v1).
+  const bool inArena = !useAimTarget && !useSetPieceLaunch && !isHeader;
+  const bool arenaNormalShot = inArena && (shotType == e_ShotType_Normal);
+  const bool arenaCurlShot = inArena && (shotType == e_ShotType_Curl);
+  const bool arenaChipShot = inArena && (shotType == e_ShotType_Chip);
+  const bool arenaPenaltyChip = useAimTarget && (shotType == e_ShotType_Chip);
+  // Recover exact visible charge-bar fill (humancontroller stores desiredPower = pow(gauge, 0.6f)).
+  const float visibleGauge = inArena ? std::pow(charge, 1.0f / 0.6f) : charge;
+  const float arenaGauge = (arenaNormalShot || arenaChipShot) ? visibleGauge : charge;
+
   float baseMin = (shotType == e_ShotType_Curl) ? 23.0f : 20.0f;
   float baseMax = 30.0f + shotStat * 6.0f; // 30.0..36.0 m/s (~108..130 km/h clean strike)
   float rawPower = baseMin + (baseMax - baseMin) * std::pow(charge, 0.85f);
+  if (arenaNormalShot) {
+    // Crisp, heavy normal drives across the whole charge bar (no power drop after 20% bar):
+    // tap (~0..18% bar) -> ~30-32 m/s daisy-cutter; 40-50% -> ~32-34.5 m/s laser; 75%+ -> ~35-37 m/s thunderbolt.
+    float arenaBaseMin = 30.0f + shotStat * 2.5f;
+    float arenaBaseMax = 35.0f + shotStat * 4.0f;
+    rawPower = arenaBaseMin + (arenaBaseMax - arenaBaseMin) * std::pow(arenaGauge, 0.75f);
+    baseMax = arenaBaseMax;
+  }
 
   // a chip always arcs, so it is never treated as a driven ground shot; a penalty aims at the
   // reticle height regardless of charge; a set-piece shot carries its own velocity.
   bool groundShot = !useAimTarget && !useSetPieceLaunch && setpiecelogic::IsGroundShot(charge) && shotType != e_ShotType_Chip;
-  if (groundShot && !isHeader && shotType != e_ShotType_Curl) {
+  bool lowCurlTap = !useAimTarget && !useSetPieceLaunch && !isHeader && (from.coords[2] <= 0.25f) && (shotType == e_ShotType_Curl) && (charge <= 0.42f);
+  if (groundShot && !isHeader && shotType != e_ShotType_Curl && !arenaNormalShot) {
     // Crisp low-driven foot tap BEFORE dirPenalty and poseCap, so 180-deg turns & headers stay physically bounded.
     float drivenFloor = _default_Shot_GroundPower + shotStat * 3.5f;
     rawPower = std::max(rawPower, drivenFloor);
+  } else if (lowCurlTap) {
+    // Low grass-skimming curlers face turf friction all the way to goal; give them a crisp driven floor
+    // (~26.5..29.5 m/s off the boot after Curl_SpeedFactor) so they zip into the bottom corner instead of crawling.
+    float curlDrivenFloor = 29.0f + shotStat * 3.5f;
+    rawPower = std::max(rawPower, curlDrivenFloor);
   }
 
   float animMaxPowerFactor = atof(currentAnim->anim->GetVariable("touch_maxpowerfactor").c_str());
   if (animMaxPowerFactor == 0.0f) animMaxPowerFactor = 1.0f;
 
-  float poseCap = baseMax * (0.35f + 0.65f * clamp(animMaxPowerFactor, 0.0f, 1.0f));
+  float poseCap = baseMax * (arenaNormalShot ? (0.45f + 0.55f * clamp(animMaxPowerFactor, 0.0f, 1.0f))
+                                             : (0.35f + 0.65f * clamp(animMaxPowerFactor, 0.0f, 1.0f)));
   if (isHeader) {
     // Real headers: ~15-18 m/s standing, ~18-21 m/s diving (54-75 km/h)
     float headerMax = (18.0f + shotStat * 3.0f) * ((animMaxPowerFactor >= 0.28f) ? 1.0f : 0.86f);
@@ -474,7 +499,39 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
     poseCap = headerMax;
   }
 
-  float power = std::min(rawPower * dirPenalty * velFactor * posFactor, poseCap);
+  float effVelFactor = arenaNormalShot ? (0.92f + 0.08f * NormalizedClamp(touchVelocity, 0.0f, 7.0f)) : velFactor;
+  float effPosFactor = arenaNormalShot ? (0.88f + 0.12f * positionOffsetPowerFactor) : posFactor;
+  float power = std::min(rawPower * dirPenalty * effVelFactor * effPosFactor, poseCap);
+
+  // Arena-only standing-still & turnaround shot penalties (both Normal & Curl):
+  // 1) Standing still (touchVelocity ~ 0 m/s) has less leg momentum (~-22% speed).
+  // 2) Turnaround / spin shots (> 55 deg from incoming body heading or clip authored balldirection,
+  //    e.g. walk/180_turn.anim or idle/090.anim) lose both power (up to -34%) and accuracy/assist
+  //    so 180-deg back-to-goal snapshots are never laser-guided cannonballs!
+  float arenaSpinTurn = 0.0f;
+  float arenaRawTurnAngle = 0.0f;
+  if (arenaNormalShot || arenaCurlShot || arenaChipShot) {
+    float strideRatio = NormalizedClamp(touchVelocity, 0.0f, 2.8f);
+    // Chips rely on a quick instep scoop rather than a full run-up, so standstill penalty is milder (-10% vs -22%).
+    float standingFloor = arenaChipShot ? 0.90f : 0.78f;
+    float standingScale = standingFloor + (1.0f - standingFloor) * std::pow(strideRatio, 0.70f);
+    power *= standingScale;
+
+    Vector3 animBallDir = GetVectorFromString(currentAnim->anim->GetVariable("balldirection")).Get2D();
+    float animTurnAngle = (animBallDir.GetLength() > 0.05f)
+                              ? fabs(Vector3(0.0f, -1.0f, 0.0f).GetAngle2D(animBallDir.GetNormalized()))
+                              : 0.0f;
+    float incomingFacingAngle = fabs(spatialState.directionVec.Get2D().GetNormalized(desiredDir2DNorm).GetAngle2D(desiredDir2DNorm));
+    float rawTurnAngle = std::max(animTurnAngle, incomingFacingAngle);
+    arenaRawTurnAngle = rawTurnAngle;
+    const float turnFreeRad = arenaNormalShot ? (65.0f * pi / 180.0f) : (55.0f * pi / 180.0f);
+    arenaSpinTurn = clamp((rawTurnAngle - turnFreeRad) / (pi - turnFreeRad), 0.0f, 1.0f);
+    if (arenaSpinTurn > 0.001f) {
+      float spinDrop = arenaChipShot ? 0.25f : 0.34f;
+      float spinPowerScale = 1.0f - spinDrop * std::pow(arenaSpinTurn, 0.90f);
+      power *= spinPowerScale;
+    }
+  }
 
   // Directed momentum transfer from incoming ball (opposing head-on shots/volleys only; lateral crosses don't add 20%).
   float incomingToward = -ball->GetMovement().GetDotProduct(desiredDir2DNorm);
@@ -527,20 +584,78 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
     // Headers aim down toward corners/bottom half on a tap, rising smoothly with charge.
     aimHeight = 0.40f + (goalHeight + 0.5f - 0.40f) * charge;
   } else if (shotType == e_ShotType_Curl && !useAimTarget && !useSetPieceLaunch) {
-    // Smooth continuous height curve for finesse curlers (no abrupt cliff at GroundChargeMax):
-    // low tap -> bottom corner (~0.5-0.8m), ~0.70 charge -> upper corner (~1.9-2.0m), 0.90+ -> over bar.
-    aimHeight = 0.20f + 2.55f * std::pow(charge, 1.35f);
+    // Low tap (charge <= 0.42, i.e. ~0..120ms press) -> true grass-skimming bottom-corner curler (0.12..0.24m);
+    // medium hold (~0.65) -> waist/mid (~1.0m); strong hold (~0.75) -> top corner.
+    if (charge <= 0.42f) {
+      aimHeight = 0.12f + 0.12f * (charge / 0.42f);
+    } else {
+      float u = clamp((charge - 0.42f) / 0.58f, 0.0f, 1.0f);
+      aimHeight = 0.24f + 2.45f * std::pow(u, 1.35f);
+    }
+    // Arena-only over-charge ramp above 65% visible bar: 0..65% stays identical, ~80% clears the bar
+    // (~2.6-2.7m), and 100% rockets sky-high into the stands (~5.4m).
+    if (arenaCurlShot && visibleGauge > 0.65f) {
+      float ov = clamp((visibleGauge - 0.65f) / 0.35f, 0.0f, 1.0f);
+      aimHeight += 2.75f * std::pow(ov, 1.55f);
+    }
+  } else if (arenaNormalShot) {
+    // Open-play normal shot height curve in visible gauge-bar space (0..100%):
+    // 0..18% tap -> grass-skimming driven shot (0.12m); 40% -> low-mid (0.60m);
+    // 55% -> waist laser (1.02m); 65% -> mid-high (1.36m); 73% -> upper corner (1.65m);
+    // 78% -> top-90 under bar (~2.07m); over-charge above 73% clears bar cleanly at 85% (~2.92m).
+    if (arenaGauge <= 0.18f) {
+      aimHeight = 0.12f;
+    } else {
+      float u = clamp((arenaGauge - 0.18f) / 0.82f, 0.0f, 1.0f);
+      aimHeight = 0.22f + 2.55f * std::pow(u, 1.45f);
+      if (arenaGauge > 0.73f) {
+        float ov = clamp((arenaGauge - 0.73f) / 0.27f, 0.0f, 1.0f);
+        aimHeight += 2.60f * std::pow(ov, 1.45f);
+      }
+    }
   }
   float aimLateral = useAimTarget
                          ? currentAnim->originatingCommand.touchInfo.aimLateral
                          : setpiecelogic::CalculateAimLateral(from.coords[0], from.coords[1], desiredDirection2D.coords[0], desiredDirection2D.coords[1], player->GetTeam()->GetSide());
+  if (shotType == e_ShotType_Curl && !useAimTarget && !useSetPieceLaunch && autoDirectionBias > 0.0f) {
+    // Balanced finesse curl placement assist: requires deliberate stick aim to tuck into the
+    // far top corner instead of auto-magnetizing every shot to 92% of the post.
+    float innerPost = goalHalfWidth * 0.86f;
+    float normLat = clamp(aimLateral / innerPost, -1.0f, 1.0f);
+    float cornerPull = std::pow(fabs(normLat), 0.62f) * signSide(normLat);
+    float assistedLat = cornerPull * innerPost;
+    float curlAssist = clamp(autoDirectionBias + (1.0f - autoDirectionBias) * 0.35f, 0.0f, 1.0f);
+    if (arenaSpinTurn > 0.001f) curlAssist *= (1.0f - 0.85f * arenaSpinTurn);
+    aimLateral = aimLateral * (1.0f - curlAssist) + assistedLat * curlAssist;
+  } else if (arenaNormalShot && autoDirectionBias > 0.0f) {
+    // Open-play normal shot placement assist: keep aimed drives reliably inside the frame
+    // (~86% of goal half-width = 3.18m so natural scatter doesn't push aimed shots wide of the post).
+    float innerPost = goalHalfWidth * 0.86f;
+    float normLat = clamp(aimLateral / innerPost, -1.0f, 1.0f);
+    float cornerPull = std::pow(fabs(normLat), 0.55f) * signSide(normLat);
+    float assistedLat = cornerPull * innerPost;
+    float normalAssist = clamp(autoDirectionBias + (1.0f - autoDirectionBias) * 0.68f, 0.0f, 1.0f);
+    if (arenaSpinTurn > 0.001f) normalAssist *= (1.0f - 0.65f * arenaSpinTurn);
+    aimLateral = aimLateral * (1.0f - normalAssist) + assistedLat * normalAssist;
+  } else if (arenaChipShot && autoDirectionBias > 0.0f) {
+    // Arena-only chip shot placement assist: guide lobbed chips reliably inside the frame
+    // (~82% of goal half-width = 3.03m) while still responding cleanly to left/right stick aim.
+    float innerPost = goalHalfWidth * 0.82f;
+    float normLat = clamp(aimLateral / innerPost, -1.0f, 1.0f);
+    float cornerPull = std::pow(fabs(normLat), 0.68f) * signSide(normLat);
+    float assistedLat = cornerPull * innerPost;
+    float chipAssist = clamp(autoDirectionBias + (1.0f - autoDirectionBias) * 0.55f, 0.0f, 1.0f);
+    if (arenaSpinTurn > 0.001f) chipAssist *= (1.0f - 0.85f * arenaSpinTurn);
+    aimLateral = aimLateral * (1.0f - chipAssist) + assistedLat * chipAssist;
+  }
   Vector3 aim(player->GetTeam()->GetSide() * -pitchHalfW, aimLateral, aimHeight);
 
   // finesse trades some power for placement and curl
   if (shotType == e_ShotType_Curl) power *= _default_Shot_Curl_SpeedFactor;
   // a penalty launches at the reticle's planned speed, with its ballistic vertical uncapped
   float launchSpeed = useAimTarget ? std::max(currentAnim->originatingCommand.touchInfo.aimSpeed, 0.001f) : power;
-  float maxLift = useAimTarget ? std::numeric_limits<float>::max() : _default_Shot_MaxLift;
+  float maxLift = useAimTarget ? std::numeric_limits<float>::max()
+                               : (((arenaNormalShot || arenaCurlShot) && visibleGauge > 0.72f) ? 16.5f : _default_Shot_MaxLift);
 
   // Drag-compensated ballistic launch toward the aim point so long shots & penalties hit the
   // aimed height (including top corners) at realistic speeds.
@@ -551,17 +666,20 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
   const float dragK = 0.015f;
   float estFlightTime = (std::exp(std::min(dragK * horizDist, 1.5f)) - 1.0f) / std::max(dragK * vHoriz, 0.001f);
 
-  bool flatTurfShot = groundShot && !isHeader && (from.coords[2] <= 0.25f) && (shotType != e_ShotType_Curl);
+  bool flatTurfShot = !arenaNormalShot && groundShot && !isHeader && (from.coords[2] <= 0.25f) && (shotType != e_ShotType_Curl);
+  bool flatTurfNormal = arenaNormalShot && (from.coords[2] <= 0.25f) && (arenaGauge <= 0.18f);
+  bool flatTurfCurl = (shotType == e_ShotType_Curl) && !useAimTarget && !useSetPieceLaunch &&
+                      !isHeader && (from.coords[2] <= 0.25f) && (charge <= 0.42f);
 
   Vector3 desiredShot;
   if (useSetPieceLaunch) {
     desiredShot = currentAnim->originatingCommand.touchInfo.setPieceLaunch;
-  } else if (flatTurfShot) {
+  } else if (flatTurfShot || flatTurfCurl || flatTurfNormal) {
     desiredShot = aimDir * vHoriz;
   } else {
     float vz;
-    if (shotType == e_ShotType_Curl || useAimTarget) {
-      // Compensate vertical air drag so edge-of-box (16m) and long-range (27m) curlers reach
+    if (shotType == e_ShotType_Curl || arenaNormalShot || useAimTarget) {
+      // Compensate vertical air drag so edge-of-box (16m) and long-range (27m) strikes reach
       // consistent heights for the same charge without needing artificial sky-boosts.
       float a = dragK * horizDist;
       float climbFactor = (a > 0.001f) ? ((1.0f - std::exp(-a)) / a) : 1.0f;
@@ -574,7 +692,7 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
     float minVz = useAimTarget ? -std::numeric_limits<float>::max() : (isHeader ? -6.0f : -1.5f);
     vz = clamp(vz, minVz, maxLift);
     desiredShot = aimDir * vHoriz + Vector3(0.0f, 0.0f, vz);
-    if (!useAimTarget && desiredShot.GetLength() > std::max(power * 1.06f, 8.0f)) {
+    if (!useAimTarget && !arenaNormalShot && desiredShot.GetLength() > std::max(power * 1.06f, 8.0f)) {
       desiredShot = desiredShot.GetNormalized(aimDir) * (power * 1.06f);
     }
   }
@@ -588,27 +706,37 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
 
   Vector3 worstCaseDirection = currentAnim->originatingCommand.touchInfo.desiredDirection.Get2D();
 
-  // direction lag
-  float laggyDirectionBias = difficultyFactor * 0.8f;
+  // direction lag (normal drives & chips stay crisp; curlers keep moderate difficulty lag)
+  float laggyDirectionBias = (shotType == e_ShotType_Curl)
+                                 ? (difficultyFactor * 0.22f)
+                                 : (arenaNormalShot ? (difficultyFactor * 0.10f) : (arenaChipShot ? (difficultyFactor * 0.18f) : (difficultyFactor * 0.8f)));
   worstCaseDirection = (touchDirection * laggyDirectionBias + worstCaseDirection * (1.0f - laggyDirectionBias)).GetNormalized(0);
 
-  // random dir
-  worstCaseDirection = worstCaseDirection + (Vector3(random(-1, 1), random(-1, 1), random(-1, 1)) * 0.5f * difficultyFactor);
+  // random dir (tighter normal shots on clean footing; realistic long-range/high-charge curl variance)
+  float effDiff = (arenaSpinTurn > 0.001f) ? std::max(difficultyFactor, arenaSpinTurn * 0.85f) : difficultyFactor;
+  float curlLongExtra = (shotType == e_ShotType_Curl) ? clamp((horizDist - 15.0f) / 15.0f, 0.0f, 1.0f) * 0.06f : 0.0f;
+  float randSpread = (shotType == e_ShotType_Curl)
+                         ? ((0.16f + curlLongExtra + 0.32f * arenaSpinTurn) * effDiff)
+                         : (arenaNormalShot ? ((0.09f + 0.28f * arenaSpinTurn) * effDiff) : (arenaChipShot ? ((0.14f + 0.30f * arenaSpinTurn) * effDiff) : (0.5f * difficultyFactor)));
+  worstCaseDirection = worstCaseDirection + (Vector3(random(-1, 1), random(-1, 1), random(-1, 1)) * randSpread);
   worstCaseDirection.Normalize();
 
   float worstCaseHeight = curve(std::pow(difficultyFactor, 0.7f), 0.7f) * 0.7f;
 
   float worstCasePower =
-      power * (1.0f - difficultyFactor * 0.22f);
+      power * (1.0f - effDiff * ((shotType == e_ShotType_Curl) ? (0.12f + 0.14f * arenaSpinTurn) : ((arenaNormalShot || arenaChipShot) ? (0.10f + 0.14f * arenaSpinTurn) : 0.22f)));
 
   Vector3 worstCaseShot;
-  if (shotType == e_ShotType_Curl) {
-    // Keep curl miss elevation relative to the planned arc instead of yanking close-range
-    // curlers up toward a fixed ~20-deg launch angle over the crossbar.
+  if (shotType == e_ShotType_Curl || arenaNormalShot || arenaChipShot) {
+    // Keep miss elevation relative to the planned arc instead of yanking shots up into a ~20-deg parachute!
+    // On steep turnaround spins, allow realistic off-balance lift/scatter.
     float desiredSlope = desiredShot.coords[2] / std::max(desiredShot.Get2D().GetLength(), 1.0f);
-    float curlMissSlope = desiredSlope + std::pow(difficultyFactor, 0.8f) * 0.14f;
+    float missSlopeAdd = arenaNormalShot ? (std::pow(effDiff, 0.85f) * (0.03f + 0.14f * arenaSpinTurn))
+                                         : (arenaChipShot ? (std::pow(effDiff, 0.85f) * (0.05f + 0.14f * arenaSpinTurn))
+                                                          : (std::pow(effDiff, 0.8f) * (0.10f + 0.14f * arenaSpinTurn)));
+    float missSlope = desiredSlope + missSlopeAdd;
     Vector3 wcDir2D = worstCaseDirection.Get2D().GetNormalized(aimDir);
-    worstCaseShot = (wcDir2D + Vector3(0.0f, 0.0f, curlMissSlope)).GetNormalized() * worstCasePower;
+    worstCaseShot = (wcDir2D + Vector3(0.0f, 0.0f, missSlope)).GetNormalized() * worstCasePower;
   } else {
     worstCaseShot = (worstCaseDirection + Vector3(0, 0, worstCaseHeight)).GetNormalized() * worstCasePower;
   }
@@ -623,11 +751,20 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
   float worstCaseFactor = random(0.0f, 1.0f);
   worstCaseFactor =
       std::pow(worstCaseFactor, player->GetStat("technical_shot") * 0.7f);
-  // Finesse curlers are controlled finishes; avoid turning them into damped floaters.
-  if (shotType == e_ShotType_Curl) worstCaseFactor *= 0.55f;
+  // Controlled placement: normal drives are crisp on-frame, curlers have realistic high-angle variance, turnaround spins widen spread.
+  if (arenaNormalShot) {
+    worstCaseFactor *= (0.20f + 0.55f * arenaSpinTurn);
+  } else if (shotType == e_ShotType_Curl) {
+    float highCurlVar = (visibleGauge > 0.58f) ? clamp((visibleGauge - 0.58f) / 0.30f, 0.0f, 1.0f) * 0.10f : 0.0f;
+    worstCaseFactor *= (0.36f + highCurlVar + 0.55f * arenaSpinTurn);
+  } else if (arenaChipShot) {
+    worstCaseFactor *= (0.28f + 0.55f * arenaSpinTurn);
+  }
   // a penalty goes exactly to the sampled reticle point (the spread is applied there), so the
-  // skill-based worst-case deviation is skipped
-  if (useAimTarget) worstCaseFactor = 0.0f;
+  // skill-based worst-case deviation is skipped. Free kicks use dedicated soft skill spread below.
+  const bool arenaFreeKick = useSetPieceLaunch;
+  const bool arenaFreeKickLow = arenaFreeKick && (fabs(desiredShot.coords[2]) < 0.05f);
+  if (useAimTarget || arenaFreeKick) worstCaseFactor = 0.0f;
 
   Vector3 shot = desiredShot * (1.0f - worstCaseFactor) +
                  worstCaseShot * worstCaseFactor;
@@ -639,12 +776,34 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
   float plannedCurveFactor = 0.7f;
   float plannedCurl = currentAnim->originatingCommand.touchInfo.curl;
 
-  if (flatTurfShot) {
+  if (flatTurfCurl || flatTurfNormal || arenaFreeKickLow) {
+    // Keep xRot/yRot = 0 at launch so Euler->Quaternion conversion never corrupts omega;
+    // ball.cpp spins up clean natural grass roll on tick 1.
+    xRot = 0.0f;
+    yRot = 0.0f;
+  } else if (arenaFreeKick) {
+    // Driven / curled free kick over the wall: authentic topspin dip (28..40 rad/s) so the steeper
+    // over-wall launch clears the jumping wall cleanly and dips sharply back down under the bar.
+    float fkTopspin = 28.0f + 12.0f * fabs(plannedCurl);
+    xRot = -desiredDir2DNorm.coords[1] * fkTopspin;
+    yRot =  desiredDir2DNorm.coords[0] * fkTopspin;
+  } else if (flatTurfShot) {
     // Clean rolling forward spin along the turf
     Vector3 dir2 = shot.Get2D().GetNormalized(desiredDir2DNorm);
     float rollRate = shot.Get2D().GetLength() / 0.11f;
     xRot = dir2.coords[1] * rollRate;
     yRot = dir2.coords[0] * rollRate;
+  } else if (arenaChipShot || arenaPenaltyChip) {
+    // Authentic instep scoop backspin (~8.5..11.5 rad/s): gives the ball a floaty parachute arc
+    // over a rushing/diving goalkeeper and a soft braking bounce on the turf behind him.
+    float chipBackspin = arenaPenaltyChip ? 11.5f : (8.5f + 3.0f * (1.0f - visibleGauge));
+    xRot = -desiredDir2DNorm.coords[1] * chipBackspin + (random(-1.5f, 1.5f) * randomCurveFactor);
+    yRot = -desiredDir2DNorm.coords[0] * chipBackspin + (random(-1.5f, 1.5f) * randomCurveFactor);
+  } else if (arenaNormalShot) {
+    // Driven laces strike: near-zero neutral/subtle topspin (~1.5 rad/s) so the ball rockets flat
+    // and dips naturally instead of floating on backspin.
+    xRot = desiredDir2DNorm.coords[1] * 1.5f + (random(-2.0f, 2.0f) * randomCurveFactor);
+    yRot = desiredDir2DNorm.coords[0] * 1.5f + (random(-2.0f, 2.0f) * randomCurveFactor);
   } else if (!isHeader) {
     // Subtle realistic backspin (~6 rad/s) instead of -20 rad/s gravity-cancelling float
     xRot = -desiredDir2DNorm.coords[1] * 6.0f + (random(-4.0f, 4.0f) * randomCurveFactor);
@@ -654,48 +813,262 @@ Vector3 GetShotVector(Match *match, Player *player, const Vector3 &nextStartPos,
     yRot = random(-3.0f, 3.0f) * randomCurveFactor;
   }
 
-  // Natural subtle lateral curve on normal shots ONLY (skip on penalty reticle and on planned curl
-  // so we never double-rotate aim before planned curl).
+  // Natural subtle lateral curve on normal shots ONLY (skip on penalty reticle, free kicks,
+  // and planned curl so free kicks launch strictly along heading + soft skill spread).
   zRot = 0.0f;
-  if (!useAimTarget && plannedCurl == 0.0f) {
+  if (!useAimTarget && !arenaFreeKick && plannedCurl == 0.0f) {
     radian bodyTouchAngle = spatialState.bodyDirectionVec.GetAngle2D(shot) / pi;
     if (fabs(bodyTouchAngle) > 0.5f) bodyTouchAngle = (1.0f - fabs(bodyTouchAngle)) * signSide(bodyTouchAngle);
     bodyTouchAngle *= 2.0f;
     radian amount = bodyTouchAngle * 0.15f;
-    shot.Rotate2D(amount * 0.25f);
-    zRot = clamp(amount * -45.0f, -18.0f, 18.0f) + (random(-6.0f, 6.0f) * plannedCurveFactor);
+    if (arenaNormalShot || arenaChipShot) {
+      // Tame parasitic outside-foot slice on flank cuts while keeping subtle organic variation.
+      float sliceScale = arenaChipShot ? 0.02f : 0.05f;
+      shot.Rotate2D(amount * sliceScale);
+      zRot = arenaChipShot ? (random(-1.5f, 1.5f) * plannedCurveFactor)
+                           : (clamp(amount * -12.0f, -6.0f, 6.0f) + (random(-2.5f, 2.5f) * plannedCurveFactor));
+    } else {
+      shot.Rotate2D(amount * 0.25f);
+      zRot = clamp(amount * -45.0f, -18.0f, 18.0f) + (random(-6.0f, 6.0f) * plannedCurveFactor);
+    }
   }
 
   // shot variants: curl bends the ball with planned lateral spin, chip launches at a fixed
   // steep angle with charge scaling the whole kick
   if (plannedCurl != 0.0f) {
-    // Physics-matched aim-out: aim OUTSIDE the far post by the expected Magnus bend so the ball
-    // starts visibly wide and whips right back into the far corner, scaled by the user's curl_aim setting.
-    float curlSpin = GetConfiguration()->GetReal("gameplay_shot_curlspin", _default_Shot_Curl_ZRot);
-    float curlAimSetting = GetConfiguration()->GetReal("gameplay_shot_curlaimout", _default_Shot_Curl_AimOut);
-    float aimScale = clamp(curlAimSetting / std::max(_default_Shot_Curl_AimOut, 0.01f), 0.0f, 2.5f);
-    float spinDecay = flatTurfShot ? 1.2f : 0.22f;
-    float liftScale = flatTurfShot ? 0.85f : 1.0f;
-    float vAvg = horizDist / std::max(estFlightTime, 0.1f);
-    float wAvg = curlSpin * fabs(plannedCurl) * std::exp(-0.5f * spinDecay * estFlightTime);
-    float sr = (wAvg * 0.11f) / std::max(vAvg, 1.0f);
-    float cl = 0.30f * (sr / (sr + 0.25f));
-    float aM = 0.0542f * cl * vAvg * vAvg * liftScale;
-    float bendEst = 0.5f * aM * estFlightTime * estFlightTime;
-    float aimOut = clamp(std::atan2(bendEst, std::max(horizDist, 1.0f)) * 1.05f * aimScale, 0.0f, 0.30f);
+    if (arenaFreeKick) {
+      // Lab Arena free kick: launch along the player's exact aimed heading (NO aim-out kick
+      // rotation in the opposite direction!), then let pure Magnus bend the ball away from the
+      // aim line in the direction the stick was held during charge & run-up.
+      float fkCurlSpin = arenaFreeKickLow ? 72.0f : 96.0f;
+      zRot = -plannedCurl * fkCurlSpin;
+    } else {
+      // Physics-matched aim-out: match real airborne vs turf Magnus bend (flatTurfCurl rolls on grass
+      // with turfZSpinDecay=1.2 and 0.85x lift; lofted curlers fly airborne with airSpinDecay=0.22).
+      float curlSpin = GetConfiguration()->GetReal("gameplay_shot_curlspin", _default_Shot_Curl_ZRot);
+      float curlAimSetting = GetConfiguration()->GetReal("gameplay_shot_curlaimout", _default_Shot_Curl_AimOut);
+      float aimScale = clamp(curlAimSetting / std::max(_default_Shot_Curl_AimOut, 0.01f), 0.0f, 2.5f);
+      bool onTurf = flatTurfShot || flatTurfCurl;
+      float spinDecay = onTurf ? 1.2f : 0.22f;
+      float liftScale = onTurf ? 0.85f : 1.0f;
+      float actualV2D = std::max(shot.Get2D().GetLength(), 6.0f);
+      float effDrag = onTurf ? (dragK + 0.024f) : dragK;
+      float actualT = (std::exp(std::min(effDrag * horizDist, 1.5f)) - 1.0f) / std::max(effDrag * actualV2D, 0.001f);
+      float vAvg = horizDist / std::max(actualT, 0.1f);
+      float wAvg = curlSpin * 0.94f * fabs(plannedCurl) * std::exp(-0.5f * spinDecay * actualT);
+      float sr = (wAvg * 0.11f) / std::max(vAvg, 1.0f);
+      float cl = 0.30f * (sr / (sr + 0.25f));
+      float aM = 0.0542f * cl * vAvg * vAvg * liftScale;
+      float bendEst = 0.5f * aM * actualT * actualT;
+      float aimOut = clamp(std::atan2(bendEst, std::max(horizDist, 1.0f)) * 1.05f * aimScale, 0.0f, 0.32f);
 
-    shot.Rotate2D(signSide(plannedCurl) * aimOut);
-    zRot = -plannedCurl * curlSpin;
+      shot.Rotate2D(signSide(plannedCurl) * aimOut);
+      zRot = -plannedCurl * curlSpin;
+    }
   } else if (shotType == e_ShotType_Chip) {
-    Vector3 chipHorizontal(shot.coords[0], shot.coords[1], 0.0f);
-    float chipSpeed = chipHorizontal.GetLength() * _default_Shot_Chip_SpeedFactor;
-    Vector3 chipDirection = chipHorizontal.GetNormalized(desiredDirection2D);
-    shot = chipDirection * (chipSpeed * std::cos(_default_Shot_Chip_Angle)) +
-           Vector3(0.0f, 0.0f, chipSpeed * std::sin(_default_Shot_Chip_Angle));
+    if (arenaChipShot || arenaPenaltyChip) {
+      // Arena-only distance-aware chip/lob solver using exact ball.cpp 2D drag + backspin Magnus
+      // bisection so the ball ALWAYS clears the goalkeeper and hits the intended goal-line height:
+      // - Open play (6m..25m): charge bar maps to soft lob -> parachute -> over-bar.
+      // - Penalty Panenka / Chip (Q+D): floats softly right to the aimed reticle (center, corner, or top-90!).
+      float g = clamp(visibleGauge, 0.0f, 1.0f);
+      float effDist = arenaPenaltyChip ? clamp(horizDist, 5.5f, 20.0f) : clamp(horizDist, 5.5f, 25.0f);
+
+      float targetGoalZ;
+      float chipAngle;
+      float maxChipSpeed;
+      float chipBackspin;
+      if (arenaPenaltyChip) {
+        targetGoalZ = clamp(aim.coords[2], 0.50f, 3.25f);
+        float zU = clamp((targetGoalZ - 0.50f) / 1.94f, 0.0f, 1.0f);
+        float chipAngleDeg = 34.5f + 7.5f * zU;
+        chipAngle = chipAngleDeg * pi / 180.0f;
+        maxChipSpeed = 20.5f;
+        chipBackspin = 11.5f;
+      } else {
+        targetGoalZ = 0.25f + 2.35f * std::pow(g, 1.15f);
+        if (g > 0.65f) {
+          float ov = clamp((g - 0.65f) / 0.35f, 0.0f, 1.0f);
+          targetGoalZ += 1.95f * std::pow(ov, 1.45f);
+        }
+
+        // Launch angle: steep 45-47 deg up close (clears a rushing/diving 1v1 GK immediately!),
+        // smoothly flattening to 36-38 deg for 20-25m stranded-keeper lobs.
+        float distU = clamp((effDist - 8.0f) / 17.0f, 0.0f, 1.0f);
+        float chipAngleDeg = (46.0f - 10.0f * distU) + 2.5f * g;
+        chipAngle = clamp(chipAngleDeg, 33.0f, 50.0f) * pi / 180.0f;
+
+        float strideRatio = NormalizedClamp(touchVelocity, 0.0f, 2.8f);
+        float chipStand = 0.93f + 0.07f * std::pow(strideRatio, 0.70f);
+        float chipSpinPen = 1.0f - 0.25f * std::pow(arenaSpinTurn, 0.90f);
+        // Physical instep-chip speed ceiling (~21.4 m/s -> reaches ~25m max, falls short at 28m+)
+        maxChipSpeed = (20.8f + shotStat * 0.8f) * chipStand * chipSpinPen;
+        chipBackspin = 8.5f + 3.0f * (1.0f - g);
+      }
+      float z0 = std::max(from.coords[2], 0.11f);
+      float cosA = std::cos(chipAngle);
+      float sinA = std::sin(chipAngle);
+
+      // Simulate exact ball.cpp airborne drag (0.023->0.015) + backspin Magnus (omega x v)
+      // to find the exact launch speed v0 that crosses x = effDist at z = targetGoalZ.
+      auto evalGoalZ = [&](float vTest) -> float {
+        float px = 0.0f;
+        float pz = z0;
+        float vx = vTest * cosA;
+        float vz = vTest * sinA;
+        float wBack = chipBackspin; // backspin around -Y (omega x v = (-w*vz, 0, +w*vx))
+        const float dtSim = 0.02f;
+        for (int s = 0; s < 160; ++s) {
+          float prevX = px;
+          float prevZ = pz;
+          vz -= 9.81f * dtSim;
+          float spd = std::sqrt(vx * vx + vz * vz);
+          if (spd > 1e-4f) {
+            float re = NormalizedClamp(spd, 10.0f, 15.0f);
+            float kD = 0.023f * (1.0f - re) + 0.015f * re;
+            float nextSpd = std::max(0.0f, spd - kD * spd * spd * dtSim);
+            vx *= nextSpd / spd;
+            vz *= nextSpd / spd;
+          }
+          wBack *= std::exp(-0.22f * dtSim);
+          spd = std::sqrt(vx * vx + vz * vz);
+          if (spd > 0.5f && wBack > 0.1f) {
+            float sr = (wBack * 0.11f) / spd;
+            float cl = 0.30f * (sr / (sr + 0.25f));
+            float aM = 0.0542f * cl * spd * spd;
+            // Unit direction of (-vz, +vx)
+            vx += (-vz / spd) * (aM * dtSim);
+            vz += ( vx / spd) * (aM * dtSim);
+          }
+          px += vx * dtSim;
+          pz += vz * dtSim;
+          if (px >= effDist) {
+            float frac = (effDist - prevX) / std::max(px - prevX, 1e-4f);
+            return prevZ + (pz - prevZ) * clamp(frac, 0.0f, 1.0f);
+          }
+          if (pz < 0.11f && vz < 0.0f) {
+            // Landed short before reaching effDist: return negative shortfall proportional to remaining distance
+            return -(effDist - px);
+          }
+        }
+        return -effDist;
+      };
+
+      float lo = 6.5f;
+      float hi = maxChipSpeed;
+      for (int it = 0; it < 10; ++it) {
+        float mid = 0.5f * (lo + hi);
+        if (evalGoalZ(mid) < targetGoalZ) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      float finalSpeed = 0.5f * (lo + hi);
+      finalSpeed *= (1.0f - worstCaseFactor * (0.04f + 0.12f * arenaSpinTurn));
+      chipAngle = clamp(chipAngle + worstCaseFactor * (0.018f + 0.06f * arenaSpinTurn), 30.0f * pi / 180.0f, 54.0f * pi / 180.0f);
+
+      Vector3 chipDir = shot.Get2D().GetNormalized(aimDir);
+      shot = chipDir * (finalSpeed * std::cos(chipAngle)) +
+             Vector3(0.0f, 0.0f, finalSpeed * std::sin(chipAngle));
+    } else {
+      Vector3 chipHorizontal(shot.coords[0], shot.coords[1], 0.0f);
+      float chipSpeed = chipHorizontal.GetLength() * _default_Shot_Chip_SpeedFactor;
+      Vector3 chipDirection = chipHorizontal.GetNormalized(desiredDirection2D);
+      shot = chipDirection * (chipSpeed * std::cos(_default_Shot_Chip_Angle)) +
+             Vector3(0.0f, 0.0f, chipSpeed * std::sin(_default_Shot_Chip_Angle));
+    }
   }
 
-  // Only a flat turf foot drive zeros vertical speed; headers and curling shots keep their arc.
-  if (flatTurfShot) shot.coords[2] = 0.0f;
+  // Arena-only contextual shot spread (main match stays 100% untouched!):
+  // Composed strikes on a walk/dribble facing goal stay crisp & on-target (~90-95%),
+  // while genuine football risk factors widen the spread cone naturally:
+  //  1) Full sprint instability (approach speed > 4.9 m/s or sprint held into the kick)
+  //  2) Awkward body twist / off-balance turn (arenaRawTurnAngle > 35 deg -> 180 deg) or bouncing/offset ball
+  //  3) Over-forcing power (> 50% gauge) magnified by distance (14..26 m)
+  if (inArena) {
+    const float approachSpeed = std::max(touchVelocity, std::max(spatialState.floatVelocity, player->GetFloatVelocity()));
+    const float sprintCmdRisk = NormalizedClamp(currentAnim->originatingCommand.desiredVelocityFloat, 5.5f, 7.5f) * 0.90f;
+    const float sprintRisk = std::max(NormalizedClamp(approachSpeed, 4.9f, 6.8f), sprintCmdRisk);
+
+    // Opening the hips up to ~48 deg is normal inside-of-foot technique on a finesse curler;
+    // normal drives & chips start losing balance past ~35 deg.
+    const float turnFreeRad = (arenaCurlShot ? 48.0f : 35.0f) * pi / 180.0f;
+    const float turnRisk = clamp((arenaRawTurnAngle - turnFreeRad) / (pi - turnFreeRad), 0.0f, 1.0f);
+    const float offsetRisk = NormalizedClamp(positionOffset.GetLength(), 0.040f, 0.13f);
+    const float bounceRisk = NormalizedClamp(from.coords[2], 0.28f, 1.00f) * 0.55f +
+                             NormalizedClamp(playerMovBallMovPowerFactor, 0.40f, 1.0f) * 0.45f;
+    const float balanceRisk = clamp(std::max(turnRisk, std::max(offsetRisk * 0.70f, bounceRisk * 0.60f)), 0.0f, 1.0f);
+
+    const float powerRisk = NormalizedClamp(visibleGauge, 0.50f, 0.90f);
+    const float distRisk = NormalizedClamp(horizDist, 14.0f, 26.0f);
+    const float powerDistRisk = clamp(powerRisk * (0.45f + 0.55f * distRisk) + distRisk * 0.26f, 0.0f, 1.0f);
+
+    const float techShot = clamp(player->GetStat("technical_shot"), 0.0f, 1.0f);
+    const float skillScale = 1.18f - 0.26f * techShot;
+    // Finesse curlers trade raw power for cleaner placement; full-laces drives carry the widest cone.
+    const float typeScale = arenaCurlShot ? 0.78f : (arenaChipShot ? 0.84f : 1.0f);
+    // Compensate goal-mouth geometric foreshortening (1 / cos(angle)) at sharp flank angles so angular
+    // spread doesn't blow up 2x along the goal line and make sharp-angle curlers chronically under-bend.
+    const float goalNormalCos = clamp(fabs(aimDir.coords[0]), 0.42f, 1.0f);
+    const float angleForeshortenScale = 0.35f + 0.65f * goalNormalCos;
+
+    float maxLatRad = (0.036f +
+                       sprintRisk * 0.098f +
+                       balanceRisk * 0.115f +
+                       powerDistRisk * 0.098f) *
+                      skillScale * typeScale * angleForeshortenScale;
+    maxLatRad = std::min(maxLatRad, 0.215f);
+
+    // Triangular bell-curved sample in [-1, +1]: clusters near aimed spot with smooth, bounded tails.
+    float rLat = 0.5f * (random(-1.0f, 1.0f) + random(-1.0f, 1.0f));
+    shot.Rotate2D(rLat * maxLatRad);
+
+    const bool isFlatGround = flatTurfShot || flatTurfCurl || flatTurfNormal;
+    if (!isFlatGround) {
+      float vertRisk = sprintRisk * 0.48f + balanceRisk * 0.65f + powerDistRisk * 0.80f;
+      if (vertRisk > 0.01f) {
+        float maxVertRad = std::min((0.014f + vertRisk * 0.056f) * skillScale * typeScale, 0.100f);
+        float rVert = 0.5f * (random(-1.0f, 1.0f) + random(-1.0f, 1.0f));
+        float highBias = NormalizedClamp(visibleGauge, 0.64f, 0.92f) * (0.35f + 0.42f * distRisk);
+        float dPitch = (rVert + highBias) * maxVertRad;
+        float horizLen = shot.Get2D().GetLength();
+        float totalSpd = shot.GetLength();
+        if (horizLen > 1.0f && totalSpd > 1.0f) {
+          float curPitch = std::atan2(shot.coords[2], horizLen);
+          float newPitch = clamp(curPitch + dPitch, -0.05f, 56.0f * pi / 180.0f);
+          Vector3 hDir = shot.Get2D().GetNormalized(aimDir);
+          shot = hDir * (totalSpd * std::cos(newPitch)) + Vector3(0.0f, 0.0f, totalSpd * std::sin(newPitch));
+        }
+      }
+    }
+  }
+
+  // Soft skill-based free-kick spread in main match (!IsSoloArenaMode):
+  // replaces old coarse worstCaseShot while preserving 0.0f determinism in Lab Arena.
+  if (arenaFreeKick && match && !match->IsSoloArenaMode()) {
+    const float fkSkill = clamp(player->GetStat("technical_shot"), 0.0f, 1.0f);
+    const float inacc = 1.0f - fkSkill;
+    const float yawJitter = random(-1.0f, 1.0f) * (0.005f + 0.015f * inacc);
+    const float speedScale = 1.0f + random(-1.0f, 1.0f) * (0.005f + 0.015f * inacc);
+    shot.Rotate2D(yawJitter);
+    if (!arenaFreeKickLow) {
+      const float elevJitter = random(-1.0f, 1.0f) * (0.004f + 0.010f * inacc);
+      float horizLen = shot.Get2D().GetLength();
+      float totalSpd = shot.GetLength();
+      if (horizLen > 1.0f && totalSpd > 1.0f) {
+        float curPitch = std::atan2(shot.coords[2], horizLen);
+        float newPitch = clamp(curPitch + elevJitter, 0.02f, 50.0f * pi / 180.0f);
+        Vector3 hDir = shot.Get2D().GetNormalized(aimDir);
+        shot = hDir * (totalSpd * std::cos(newPitch)) + Vector3(0.0f, 0.0f, totalSpd * std::sin(newPitch));
+      }
+    }
+    shot *= speedScale;
+    if (arenaFreeKickLow) shot.coords[2] = 0.0f;
+  }
+
+  // Flat turf foot drives & low ground curlers stay hugging the grass.
+  if (flatTurfShot || flatTurfCurl || flatTurfNormal || arenaFreeKickLow) shot.coords[2] = 0.0f;
 
   //SetRedDebugPilon(match->GetBall()->Predict(0).Get2D() + touchVec.Get2D() * 0.4f);
 

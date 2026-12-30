@@ -58,9 +58,14 @@ class TeamAIController {
     // True while this player is standing in the live free-kick wall (#34). The ball collision code
     // uses it to let the wall block a shot even after the shooter's short touch-bias window expired.
     bool IsFreeKickWallPlayer(Player *player) const;
+    bool IsFreeKickWallBlocking(Player *player) const;
+    const Vector3 &GetFreeKickWallCenter() const { return freeKickWallCenter; }
+    bool IsFreeKickWallActive() const { return freeKickWallActive; }
+    void ClearFreeKickWall();
     void ApplyAttackingRun(Player *manualPlayer = 0);
     void ApplyTeamPressure();
     void ApplyKeeperRush();
+    void CancelKeeperRush() { endApplyKeeperRush_ms = 0; }
     void CalculateSituation();
 
     void UpdateTactics();
@@ -79,14 +84,14 @@ class TeamAIController {
 
     void Reset();
 
+    // Free-kick wall jump trigger (spec §10, #34): once the ball flies at the wall and is about to
+    // arrive, issue a single forced Special command to every wall player. Height-independent.
+    void UpdateFreeKickWallJump();
+
   protected:
 
     // Walks `taker` to its start position for the current set-piece type (throw-in retains).
     void PositionSetPieceTaker();
-
-    // Free-kick wall jump trigger (spec §10, #34): once the ball flies at the wall and is about to
-    // arrive, issue a single forced Special command to every wall player. Height-independent.
-    void UpdateFreeKickWallJump();
 
     Match *match;
     Team *team;
@@ -96,6 +101,7 @@ class TeamAIController {
     std::vector<Player*> freeKickWallPlayers;
     Vector3 freeKickWallCenter;
     bool freeKickWallActive;
+    unsigned long freeKickWallBlockUntil_ms;
 
     Properties baseTeamTactics;
     Properties teamTacticsModMultipliers;

@@ -485,6 +485,46 @@ void AnimCollection::Load(const std::string &directory) {
   Log(e_Notice, "AnimCollection", "Load", "Ready");
 }
 
+std::vector<Animation*> AnimCollection::LoadExtraAnimFile(const std::string &filepath) {
+  std::vector<Animation*> added;
+  if (filepath.empty()) return added;
+
+  // Avoid loading the same extra anim file twice on repeated Arena resets.
+  for (unsigned int i = 0; i < animations.size(); i++) {
+    if (animations.at(i)->GetName() == filepath) {
+      return added;
+    }
+  }
+
+  ObjectLoader loader;
+  blunted::IntrusivePtr<Node> playerNode;
+  playerNode = loader.LoadObject(scene3D, "media/objects/players/player.object");
+  playerNode->SetName("player");
+  playerNode->SetLocalMode(e_LocalMode_Absolute);
+
+  std::list<blunted::IntrusivePtr<Object>> bodyParts;
+  playerNode->GetObjects(e_ObjectType_Geometry, bodyParts, true);
+
+  std::map<const std::string, blunted::IntrusivePtr<Node>> nodeMap;
+  FillNodeMap(playerNode, nodeMap);
+
+  for (int mirror = 0; mirror < 2; mirror++) {
+    Animation *animation = new Animation();
+    std::shared_ptr<FootballAnimationExtension> extension(new FootballAnimationExtension(animation));
+    animation->AddExtension("football", extension);
+    if (!animation->LoadFromDisk(filepath) || animation->GetFrameCount() <= 1) {
+      delete animation;
+      continue;
+    }
+    if (mirror == 1) animation->Mirror();
+    _PrepareAnim(animation, playerNode, bodyParts, nodeMap, false);
+    added.push_back(animation);
+  }
+
+  playerNode->Exit();
+  return added;
+}
+
 const std::vector < Animation* > &AnimCollection::GetAnimations() const {
   return animations;
 }
@@ -498,6 +538,13 @@ void AnimCollection::CrudeSelection(DataSet &dataSet, const CrudeSelectionQuery 
   int animSize = animations.size();
 
   for (int i = 0; i < animSize; i++) {
+
+    // Exclude keeper_v2-only clips from generic outfield/legacy Humanoid CrudeSelection.
+    const std::string &animName = animations.at(i)->GetName();
+    if (animName.find("keeper_v2/") != std::string::npos ||
+        animName.find("keeper_v2\\") != std::string::npos) {
+      continue;
+    }
 
     const std::string &animType = animations.at(i)->GetAnimType();
 

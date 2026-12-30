@@ -17,8 +17,8 @@
 #include <thread>
 #include <vector>
 
+#include "data/matchdata.hpp"
 #include "data/teamdata.hpp"
-#include "onthepitch/net/netsim.hpp"
 
 class Match;
 class MatchData;
@@ -44,7 +44,9 @@ private:
     int phase_break_next_phase = 0;
     bool park_opponents = false;
     bool solo_dribble_mode = false;
+    bool solo_arena_mode = false;
     int solo_dribble_player_id = -1;
+    int solo_arena_opponent_id = -1;
     double sim_time_scale = 1.0;
     bool replay_active = false;
     bool replay_moment_pending = false;
@@ -66,6 +68,7 @@ private:
     int package_roles[2][6];
     float package_duration = 1.0f;
     float package_difficulty = 0.8f;
+    MatchRules package_rules;
 
     // Shell-owned controller setup. The shell (Godot) enumerates its input devices,
     // registers gamepads here and routes their raw buttons/axes. C++ keeps the
@@ -95,19 +98,12 @@ private:
     // to Match when the match starts; otherwise this node deletes it.
     MatchData *prematch_plan_data = nullptr;
     void ensure_prematch_plan_data();
-    void clear_prematch_plan_data();
 
     // LAN session. The original MenuTask owns the pointers the C++ runtime
     // checks; this node holds the same objects so the Godot shell can drive the
     // lobby before and during a match.
     std::shared_ptr<NetServer> net_server;
     std::shared_ptr<NetClient> net_client;
-
-    netsim::Net goal_nets[2];
-    netsim::Params goal_net_params;
-    blunted::Vector3 goal_net_prev_ball;
-    unsigned long goal_net_prev_time_ms = 0;
-    bool goal_nets_ready = false;
 
     // Match audio routed through Godot's AudioServer (AudioStreamPlayer
     // children on this node) instead of OpenAL. Using ObjectIDs avoids raw
@@ -131,7 +127,6 @@ private:
     void join_match_build();
     void step_one_tick();
     void put_frame(unsigned long put_time_ms);
-    void update_goal_nets(unsigned long put_time_ms);
     Dictionary build_player(int player_id) const;
     // Host: the team's HumanGamer selection. Thin client: the player the host
     // snapshot marks as owned by this peer (remoteOwnerId).
@@ -178,6 +173,8 @@ public:
     bool finish_match_build();
     bool set_match_package(const Dictionary &package);
     bool has_match_package() const;
+    void clear_prematch_plan_data();
+    Dictionary get_match_report() const;
 
     // System settings bridged from the Godot shell (SettingsStore). Gameplay
     // and camera values are read by the original runtime itself; gamepad
@@ -196,6 +193,16 @@ public:
     bool net_join(const String &address, int port, const String &name);
     bool net_leave();
     Dictionary net_lobby();
+    bool net_set_career_payload(const String &payload_json, int home_team_id, int away_team_id,
+                                double difficulty, double duration);
+    String net_get_career_payload() const;
+    void set_lobby_datapack(const String &datapack_id, const String &datapack_hash, bool host_has_custom_visuals = false);
+    bool net_send_match_bundle(const PackedByteArray &bytes);
+    Dictionary net_match_bundle_progress() const;
+    PackedByteArray net_take_match_bundle();
+    bool net_send_catalog_index(const PackedByteArray &bytes);
+    Dictionary net_catalog_index_progress() const;
+    PackedByteArray net_take_catalog_index();
     // An e_NetLobbyAction type (int) or its name ("set_side", "set_ready", ...).
     bool net_action(const Variant &action_type, int side, int value, int value2);
     // In-match game-plan commit: a flat list of op triples [type, a, b]
@@ -223,9 +230,27 @@ public:
     void step_fixed(int ticks);
     Dictionary get_snapshot() const;
     PackedInt32Array debug_get_plan_order(int team_id);
+    Dictionary get_goal_net_topology() const;
+    Dictionary get_goal_net_mesh(int goal) const;
     PackedVector3Array get_goal_net_positions(int goal) const;
     PackedInt32Array get_goal_net_edges() const;
     Dictionary get_goal_net_layout() const;
+    void debug_apply_remote_ball_snapshot(const Vector3 &ball_pos, int actual_time_ms);
+    Dictionary debug_test_net_fk_input(const Vector3 &direction, int buttons_mask);
+    void debug_set_player_stat(int player_id, const String &stat_name, float value);
+    Dictionary debug_keeper_v2_evaluate(const Dictionary &params) const;
+    Dictionary debug_keeper_v2_clips_summary() const;
+    void set_cpp_keeper_v2_enabled(bool enabled);
+    bool is_cpp_keeper_v2_enabled() const;
+    void set_lab_net_enabled(bool enabled);
+    void reset_lab_net();
+    Dictionary get_lab_net_layout() const;
+    Dictionary get_lab_net_mesh() const;
+    void set_lab_net_capsules(const Array &capsules);
+    Dictionary step_lab_net_external(const Vector3 &ball_pos_local,
+                                     const Vector3 &ball_vel_local,
+                                     bool ball_active,
+                                     float dt);
     Dictionary generate_pitch_maps(int width, int height, const Ref<Image> &grass, const Ref<Image> &overlay) const;
     Dictionary get_player_pose(int player_id) const;
     Array get_player_ids() const;
@@ -240,10 +265,23 @@ public:
     void start_open_play(int player_id);
     bool toggle_debug_park_opponents();
     void set_solo_dribble_mode(bool enabled, int player_id = -1);
+    void set_solo_arena_mode(bool enabled, int player_id = -1);
+    void set_solo_arena_duel_mode(bool enabled, int human_player_id = -1, int ai_player_id = -1);
+    void set_solo_arena_hold_player(bool hold);
+    bool load_arena_extra_anim(const String &abs_path);
     void debug_reset_solo_dribble(const Vector3 &player_pos, const Vector3 &ball_offset);
+    void debug_reset_arena_duel(const Vector3 &human_pos, const Vector3 &ai_pos, const Vector3 &ball_offset);
+    void debug_start_arena_set_piece(int set_piece_type, const Vector3 &ball_pos);
+    void debug_set_player_left_footed(bool left_footed);
+    bool debug_is_player_left_footed() const;
     void set_ball_touch_debug(const Dictionary &cfg);
     Dictionary get_ball_touch_debug() const;
     Dictionary get_dribble_debug_info() const;
+    void set_penalty_dive_debug(const Dictionary &cfg);
+    Dictionary get_penalty_dive_debug() const;
+    Dictionary get_penalty_dive_debug_info() const;
+    void debug_next_shootout_kick();
+    void debug_restart_shootout();
     void set_sim_time_scale(double scale);
     double get_sim_time_scale() const;
     bool begin_phase_break();
@@ -254,6 +292,8 @@ public:
     void set_replay_active(bool active);
     void pause_match();
     void resume_match();
+    void set_match_difficulty(float difficulty);
+    float get_match_difficulty() const;
     // Runtime substitutions (the shell decides, C++ applies at the next restart).
     bool queue_substitution(int team_id, int out_player_id, int in_player_id);
     bool cancel_substitution(int team_id, int out_slot);
@@ -278,6 +318,7 @@ public:
     int get_tick() const;
     void set_button(int index, bool pressed);
     void set_move(double x, double y);
+    void set_keyboard_direction_override(bool enabled, const Vector2 &dir);
 
     // Shell input devices. `register_gamepad` creates an extension-owned SDL
     // virtual joystick for a Godot joypad id and returns its id (-1 if none).
@@ -295,6 +336,8 @@ public:
     void debug_set_ball(const Vector3 &position, const Vector3 &momentum);
     void debug_set_last_touch_team(int team_id);
     void debug_give_yellow_card(int team_id, bool prefer_goalie = false);
+    void debug_give_red_card(int team_id, bool prefer_goalie = false);
+    void debug_simulate_touch(int team_id, int player_slot, int touch_type);
     // Test hook: feed Match::SpamMessage directly. The relay to a thin client
     // is the same one a real goal/referee call uses (snapshot message/counter),
     // without forcing a goal that would leave the match in a kickoff.
@@ -325,6 +368,8 @@ public:
     // peers receive the result (see _process/step_one_tick).
     int debug_get_iterations();
     String debug_get_animation_hash() const;
+    PackedByteArray debug_capture_snapshot_bytes() const;
+    bool debug_apply_remote_snapshot_bytes(const PackedByteArray &bytes);
     // F5: push the clock to the end of the current period so the referee's own
     // whistle ends it (the break latch then opens the period break).
     bool debug_skip_to_period_end();

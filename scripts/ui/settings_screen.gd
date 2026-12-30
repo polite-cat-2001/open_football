@@ -409,9 +409,12 @@ func _build() -> void:
 func _project_state() -> void:
 	var context_options: Dictionary = _context.get("options", {})
 	if not context_options.is_empty():
-		_context["options_editable"] = bool(context_options.get("editable", true))
-		_context["difficulty"] = float(context_options.get("difficulty", 0.8))
-		_context["duration"] = float(context_options.get("duration", 1.0))
+		var base_editable := bool(context_options.get("editable", true))
+		_context["options_editable"] = base_editable
+		_context["difficulty_editable"] = bool(context_options.get("difficulty_editable", base_editable))
+		_context["duration_editable"] = bool(context_options.get("duration_editable", base_editable))
+		_context["difficulty"] = float(context_options.get("difficulty", MatchPackage.DEFAULT_DIFFICULTY))
+		_context["duration"] = float(context_options.get("duration", MatchPackage.DEFAULT_DURATION))
 
 
 func _show_menu(focus: bool) -> void:
@@ -636,24 +639,34 @@ func _build_page() -> void:
 				0.01, "percent", "audio:music")
 			var music := get_node_or_null("/root/UiMusic")
 			if music == null or not music.has_tracks():
-				_add_note_row(UiText.t("settings.audio.no_tracks"))
+				_add_note_row(UiText.t("settings.audio.no_tracks_patch"))
 		"graphics":
 			_build_graphics_rows()
 		"options":
-			var editable := bool(_context.get("options_editable", true))
-			_add_slider_row(UiText.t("settings.options.difficulty"),
-				float(_context.get("difficulty", 0.8)), 0.6, 1.0, 0.05, "ratio",
-				"option:difficulty", editable)
+			var base_editable := bool(_context.get("options_editable", true))
+			var diff_editable := bool(_context.get("difficulty_editable", base_editable))
+			var dur_editable := bool(_context.get("duration_editable", base_editable))
+			_add_choice_row(UiText.t("settings.options.difficulty"),
+				MatchPackage.difficulty_values(),
+				float(_context.get("difficulty", MatchPackage.DEFAULT_DIFFICULTY)),
+				"difficulty", "option:difficulty", diff_editable)
 			var lengths: Array = []
 			for minutes in MatchPackage.LENGTH_PRESETS:
 				lengths.append(MatchPackage.duration_from_minutes(float(minutes)))
 			_add_choice_row(UiText.t("settings.options.match_length"),
 				lengths,
 				float(_context.get("duration", MatchPackage.DEFAULT_DURATION)),
-				"minutes", "option:duration", editable)
+				"minutes", "option:duration", dur_editable)
+			var host_assets_editable := base_editable and not bool(_context.get("in_match", false))
+			_add_string_choice_row(UiText.t("settings.options.host_assets"),
+				SettingsStore.NET_USE_HOST_ASSETS_VALUES,
+				SettingsStore.net_use_host_assets(),
+				"network:use_host_assets", host_assets_editable)
 			_add_note_row(UiText.t("settings.options.subs_note", {"count": 3}))
-			if not editable:
+			if not diff_editable and not dur_editable:
 				_add_note_row(UiText.t("settings.options.locked_note"))
+			elif not dur_editable:
+				_add_note_row(UiText.t("settings.options.length_locked_note"))
 		"controls":
 			_add_action_row(UiText.t("settings.controls.keyboard"),
 				UiText.t("settings.controls.configure"), "open:keyboard")
@@ -829,7 +842,17 @@ func _format_choice(value: float, format: String) -> String:
 			return UiText.t("settings.minutes_fmt", {
 				"minutes": int(round(MatchPackage.minutes_from_duration(value))),
 			})
+		"difficulty":
+			return _difficulty_label(value)
 	return "%0.2f" % value
+
+
+func _difficulty_label(value: float) -> String:
+	var preset := MatchPackage.difficulty_preset(value)
+	var id := str(preset.get("id", ""))
+	if not id.is_empty():
+		return UiText.t("settings.difficulty." + id)
+	return MatchPackage.difficulty_label(value)
 
 
 func _step_choice(row: Dictionary, delta: int) -> void:
@@ -837,8 +860,39 @@ func _step_choice(row: Dictionary, delta: int) -> void:
 	if values.is_empty() or delta == 0 or not bool(row.get("editable", true)):
 		return
 	row["index"] = posmod(int(row.get("index", 0)) + delta, values.size())
+	if str(row.get("kind", "")) == "string_choice":
+		_update_string_choice_value(row)
+		var target := str(row.get("target", ""))
+		if target == "network:use_host_assets":
+			SettingsStore.set_net_use_host_assets(str(values[row["index"]]))
+		return
 	_update_choice_value(row)
 	_on_slider_changed(float(values[row["index"]]), row)
+
+
+func _add_string_choice_row(caption: String, values: Array[String], current: String,
+		target: String, editable := true) -> void:
+	var row := _make_row(caption, editable)
+	row["kind"] = "string_choice"
+	row["target"] = target
+	row["values"] = values.duplicate()
+	row["editable"] = editable
+	var idx := values.find(current)
+	row["index"] = idx if idx >= 0 else 0
+	_update_string_choice_value(row)
+
+
+func _update_string_choice_value(row: Dictionary) -> void:
+	var values: Array = row["values"]
+	if values.is_empty():
+		return
+	var index := clampi(int(row.get("index", 0)), 0, values.size() - 1)
+	row["index"] = index
+	var val := str(values[index])
+	if str(row.get("target", "")) == "network:use_host_assets":
+		(row["value"] as Label).text = UiText.t("settings.options.host_assets." + val)
+	else:
+		(row["value"] as Label).text = val.to_upper()
 
 
 func _add_note_row(text: String) -> void:
@@ -917,6 +971,8 @@ func _update_row_value(row: Dictionary, value: float) -> void:
 			text = UiText.t("settings.minutes_fmt", {
 				"minutes": int(round(MatchPackage.minutes_from_duration(value))),
 			})
+		"difficulty":
+			text = _difficulty_label(value)
 		"percent":
 			text = "%d%%" % int(round(value * 100.0))
 		_:
@@ -925,9 +981,17 @@ func _update_row_value(row: Dictionary, value: float) -> void:
 
 
 func _on_row_pressed(row: Dictionary) -> void:
-	if row["kind"] in ["slider", "choice"]:
+	if row["kind"] == "slider":
 		_focus = _rows.find(row)
 		_refresh_rows()
+		return
+	if row["kind"] in ["choice", "string_choice"]:
+		var idx := _rows.find(row)
+		var already_focused := (idx == _focus)
+		_focus = idx
+		_refresh_rows()
+		if already_focused and bool(row.get("editable", true)):
+			_step_choice(row, 1)
 		return
 	_activate_row(row)
 
@@ -1541,7 +1605,7 @@ func _adjust_focused(delta: int) -> void:
 	if _focus < 0 or _focus >= _rows.size():
 		return
 	var row: Dictionary = _rows[_focus]
-	if str(row.get("kind", "")) == "choice":
+	if str(row.get("kind", "")) in ["choice", "string_choice"]:
 		_step_choice(row, delta)
 		return
 	var slider: HubValueSlider = row["slider"]

@@ -99,9 +99,17 @@ class NetServer {
     NetLobbyState GetLobbyState();
     void ApplyLobbyAction(const NetLobbyAction &action);
 
+    bool SetCareerPayload(const std::string &payloadJson, int homeTeamId, int awayTeamId, float difficulty, float duration);
+    void ClearCareerPayload();
+    bool IsCareerMode() const { return careerMode.load(); }
+    std::string GetCareerPayload();
+
     void SetCatalog(const std::vector<NetCatalogEntry> &catalog);
     std::vector<NetCatalogEntry> GetCatalog();
     void SetHostName(const std::string &name);
+    void SetLobbyDatapack(const std::string &id, const std::string &hash, bool hostHasCustomVisuals = false);
+    // Reliable chunked blob transfer (host -> all connected clients, 24 KB chunks, <= 4 MB).
+    bool BroadcastBlob(uint8_t kind, const std::vector<uint8_t> &payload);
 
     // Reliable broadcast on the control channel. Safe to call from any thread.
     void BroadcastMessage(e_NetMessageType type, NetBuffer &body);
@@ -209,6 +217,7 @@ class NetServer {
     void RemoveConnection(std::shared_ptr<NetServerConnection> connection);
     void RemovePlayer(uint32_t playerId);
     void BroadcastLobbyState();
+    void SendBlobToConnection(std::shared_ptr<NetServerConnection> connection, uint8_t kind, uint32_t transferId, const std::vector<uint8_t> &payload);
     void RecomputeChoppers();
     void RecomputeResumeReady(); // caller holds lobbyMutex
 
@@ -235,6 +244,8 @@ class NetServer {
     std::mutex lobbyMutex;
     NetLobbyState lobbyState;
     std::vector<NetCatalogEntry> catalog;
+    std::atomic<bool> careerMode{false};
+    std::string careerPayload; // guarded by lobbyMutex
 
     std::mutex pauseMutex;
     bool pauseRequestPending;
@@ -275,6 +286,11 @@ class NetServer {
 
     std::mutex retiredMutex;
     std::vector<std::shared_ptr<NetHIDDevice> > retiredDevices;
+
+    std::mutex blobMutex;
+    uint32_t nextBlobTransferId = 1;
+    std::vector<uint8_t> cachedCatalogIndexBlob;
+    uint32_t cachedCatalogIndexTransferId = 0;
 };
 
 #endif

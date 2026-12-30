@@ -118,7 +118,7 @@ struct NetLobbyPlayer {
 // Canonical, host-authoritative lobby state. Mirrored to every peer so that side
 // changes and the team cursor are visible live on all devices.
 struct NetLobbyState {
-  NetLobbyState() : revision(0), phase(e_NetLobbyPhase_Sides), sideSelect(false), hubVote(0) {
+  NetLobbyState() : revision(0), phase(e_NetLobbyPhase_Sides), sideSelect(false), hubVote(0), careerMode(false) {
     teamId[0] = -1;
     teamId[1] = -1;
     countryId[0] = -1;
@@ -135,6 +135,7 @@ struct NetLobbyState {
     listScroll[1] = 0;
     matchDifficulty = 0.8f;
     matchDuration = 1.0f;
+    hostHasCustomVisuals = false;
   }
 
   uint32_t revision;
@@ -155,6 +156,13 @@ struct NetLobbyState {
   // Host-chosen kickoff options, mirrored so clients can display them.
   float matchDifficulty;
   float matchDuration;
+  // True when hosting a Career 3D Match: Team Select is skipped and teamId/teamReady stay locked.
+  bool careerMode;
+  // Host's active DB datapack identity for pre-match compatibility checks.
+  std::string datapackId;
+  std::string datapackHash;
+  // True when host uses a custom DB datapack or >= 1 active cosmetic overlay.
+  bool hostHasCustomVisuals;
 };
 
 // Client intent. The server attributes it to the connection (playerId is filled in
@@ -304,6 +312,24 @@ struct NetKeepalive {
 
 void WriteKeepalive(NetBuffer &buffer, const NetKeepalive &keepalive);
 NetKeepalive ReadKeepalive(NetBuffer &buffer);
+
+const uint32_t net_maxCareerPayloadBytes = 524288;
+void WriteCareerPayload(NetBuffer &buffer, const std::string &payloadJson);
+std::string ReadCareerPayload(NetBuffer &buffer);
+
+// Chunked binary blob transfer (host -> clients) for MatchBundle / CatalogIndex.
+struct NetBlobChunk {
+  NetBlobChunk() : kind(0), transferId(0), totalBytes(0), offset(0) {}
+
+  uint8_t kind;
+  uint32_t transferId;
+  uint32_t totalBytes;
+  uint32_t offset;
+  std::vector<uint8_t> data;
+};
+
+void WriteBlobChunk(NetBuffer &buffer, const NetBlobChunk &chunk);
+NetBlobChunk ReadBlobChunk(NetBuffer &buffer);
 
 #endif
 

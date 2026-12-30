@@ -36,6 +36,10 @@ struct PlayerDataRaw {
   // age, so the match package is authoritative. Empty = derive from the profile
   // (database path).
   std::map<std::string, float> stats;
+  // Starting match condition (0.05..1.0; default 1.0 preserves Quick Match).
+  float initialFatigue = 1.0f;
+  // Unavailable in career (injured/suspended): kept in reserve tail, blocked from swaps/subs.
+  bool blocked = false;
 };
 
 class PlayerData {
@@ -53,6 +57,7 @@ class PlayerData {
     const std::vector<e_PlayerRole> &GetRoles() const;
 
     float GetStat(const char *name);
+    void SetStat(const char *name, float value) { stats.Set(name, value); }
 
     int GetSkinColor() { return raw.skinColor; }
     std::string GetHairStyle() { return raw.hairStyle; }
@@ -61,8 +66,10 @@ class PlayerData {
     // Preferred kicking foot: true == left-footed. Players without data (strong_foot absent or
     // empty in the DB) are treated as right-footed.
     bool IsLeftFooted() const { return raw.strongFoot == 1; }
+    void SetLeftFooted(bool leftFooted) { raw.strongFoot = leftFooted ? 1 : 0; }
 
     const PlayerDataRaw &GetRaw() const { return raw; }
+    bool IsBlocked() const { return raw.blocked; }
 
   protected:
     void Init();

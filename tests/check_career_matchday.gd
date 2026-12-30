@@ -216,15 +216,37 @@ func _check_hub_flow(catalog: TeamCatalog, league_clubs: Array,
 	_check(play_tile.has_focus(), "Down reaches PLAY on match day")
 
 	nav.confirmed.emit()
-	for _index in range(8):
+	for _index in range(4):
+		await process_frame
+	_check(bool(hub.get("_play_modal_open")),
+		"PLAY opens the 3D match mode modal")
+	nav.cancelled.emit()
+	for _index in range(4):
+		await process_frame
+	_check(not bool(hub.get("_play_modal_open")),
+		"Back closes the PLAY modal without simulating")
+
+	# Play through SIMULATION to verify matchday results -> table -> hub flow.
+	simulation_tile.grab_focus()
+	nav.confirmed.emit()
+	for _index in range(6):
+		await process_frame
+	nav.confirmed.emit()
+	for _index in range(4):
+		await process_frame
+	nav.confirmed.emit()
+	for _index in range(4):
+		await process_frame
+	nav.confirmed.emit()
+	for _index in range(6):
 		await process_frame
 	_check(str(hub.get("_match_phase")) == "matchday_results",
-		"PLAY opens the matchday results")
+		"match finishes into matchday results")
 	var overlay = hub.get("_match_overlay")
 	_check(overlay != null and overlay.is_open(), "the match overlay is open")
 	_check(ui_career.date == CareerSeason.add_days(
 		str(ui_fixture.get("date", "")), 1),
-		"PLAY advances the career past the match")
+		"finishing the match advances the career past the match")
 	nav.confirmed.emit()
 	for _index in range(4):
 		await process_frame

@@ -26,12 +26,17 @@ static var _data: Dictionary = {}
 
 static func data() -> Dictionary:
 	if _data.is_empty():
-		if not FileAccess.file_exists(PATH):
+		var path := PatchRegistry.resolve_data_json("europe_2026_27.json")
+		if not FileAccess.file_exists(path):
 			return {}
-		var raw = JSON.parse_string(FileAccess.get_file_as_string(PATH))
+		var raw = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if raw is Dictionary:
 			_data = raw
 	return _data
+
+
+static func reload() -> void:
+	_data.clear()
 
 
 static func season() -> String:
@@ -393,6 +398,7 @@ static func _rest_dates(career: Career, start: String, end: String,
 				break
 		dates.append(chosen)
 		busy[chosen] = true
+	dates.sort()
 	return dates
 
 
@@ -561,6 +567,7 @@ static func _knockout_dates(career: Career) -> Array:
 				break
 		dates.append(chosen)
 		busy[chosen] = true
+	dates.sort()
 	return dates
 
 

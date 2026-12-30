@@ -18,8 +18,52 @@ const TV_LOGO := "res://assets/gpf/media/menu/tvlogo.png"
 
 enum BannerMode { NONE, EVENT, GOAL, KICKOFF }
 
+
+class AggregatePlate extends Control:
+	const PLATE_W := 72.0
+	const CORNER_R := 6.0
+	const RAIL_H := 3.0
+
+	var _agg0 := 0
+	var _agg1 := 0
+	var _font_label: Font
+	var _font_score: Font
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		size = Vector2(PLATE_W, MatchScoreboard.PLATE_H)
+		_font_label = UiTheme.inter(700)
+		_font_score = UiTheme.barlow(800)
+
+	func apply(a0: int, a1: int) -> void:
+		if _agg0 == a0 and _agg1 == a1:
+			return
+		_agg0 = a0
+		_agg1 = a1
+		queue_redraw()
+
+	func score_text() -> String:
+		return "%d - %d" % [_agg0, _agg1]
+
+	func _draw() -> void:
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(UiTokens.FOCUS_FILL, 0.92)
+		box.corner_radius_top_left = int(CORNER_R)
+		box.corner_radius_top_right = int(CORNER_R)
+		box.corner_radius_bottom_left = int(CORNER_R)
+		box.corner_radius_bottom_right = int(CORNER_R)
+		box.border_width_bottom = int(RAIL_H)
+		box.border_color = UiTokens.RAIL
+		draw_style_box(box, Rect2(Vector2.ZERO, size))
+		draw_string(_font_label, Vector2(0.0, 12.0), UiText.t("match.hud.agg"),
+			HORIZONTAL_ALIGNMENT_CENTER, size.x, 10, UiTokens.FOCUS_INK_2)
+		draw_string(_font_score, Vector2(0.0, 33.0), score_text(),
+			HORIZONTAL_ALIGNMENT_CENTER, size.x, 20, UiTokens.FOCUS_INK)
+
+
 var hud: Label
 var scoreboard: MatchScoreboard
+var aggregate_plate: AggregatePlate
 var tv_logo: TextureRect
 var charge_bar: ChargeBar
 var set_piece_hints: SetPieceHints
@@ -135,6 +179,18 @@ func update(snap: Dictionary, display_player_id: int, actor_count: int,
 			_format_clock(int(snap.get("match_time_ms", 0))))
 		scoreboard.set_cards(int(snap.get("red_cards0", 0)), int(snap.get("red_cards1", 0)))
 		scoreboard.visible = chrome_visible
+	if aggregate_plate != null:
+		var show_agg := bool(snap.get("is_second_leg", false)) \
+			and scoreboard != null and scoreboard.visible
+		aggregate_plate.visible = show_agg
+		if show_agg:
+			var agg0 := int(snap.get("leg1_home", 0)) + int(snap.get("score0", 0))
+			var agg1 := int(snap.get("leg1_away", 0)) + int(snap.get("score1", 0))
+			aggregate_plate.apply(agg0, agg1)
+			aggregate_plate.position = Vector2(
+				scoreboard.position.x + scoreboard.size.x + 8.0,
+				scoreboard.position.y)
+			aggregate_plate.size = Vector2(AggregatePlate.PLATE_W, MatchScoreboard.PLATE_H)
 	if tv_logo != null:
 		tv_logo.visible = chrome_visible
 	_sync_banners(snap, chrome_visible)
@@ -253,6 +309,8 @@ func _apply_package_to_overlays() -> void:
 func _apply_locale() -> void:
 	if scoreboard != null:
 		scoreboard._apply_locale()
+	if aggregate_plate != null:
+		aggregate_plate.queue_redraw()
 	if event_banner != null:
 		event_banner._apply_locale()
 	if kickoff_banner != null:
@@ -566,10 +624,20 @@ func _sync_taker_ui(snap: Dictionary, display_player_id: int) -> void:
 			var keys := _action_keys(snap)
 			if piece == 6:
 				rows.append({"key": keys["shot"], "label": UiText.t("match.hint.shot")})
+				rows.append({"key": keys["panenka"], "label": UiText.t("match.hint.panenka")})
 			else:
 				rows.append({"key": keys["pass"], "label": UiText.t("match.hint.pass")})
 				rows.append({"key": keys["shot"], "label": UiText.t("match.hint.shot")})
 				rows.append({"key": keys["cross"], "label": UiText.t("match.hint.cross")})
+				if piece == 3:
+					rows.append({"key": keys["fk_down"], "label": UiText.t("match.hint.under_wall")})
+					rows.append({"key": keys["fk_curl"], "label": UiText.t("match.hint.curl_runup")})
+					if bool(snap.get("set_piece_low_shot", false)):
+						rows.append({
+							"key": UiText.t("match.hint.low_shot"),
+							"label": UiText.t("match.hint.active"),
+							"accent": true,
+						})
 		elif piece == 6:
 			var human_team := _human_team_of(snap, display_player_id)
 			if human_team >= 0 and int(snap.get("referee_team", -1)) != human_team:
@@ -585,6 +653,8 @@ func _human_team_of(snap: Dictionary, display_player_id: int) -> int:
 		for entry in _runtime.get_player_ids():
 			if int(entry.get("id", -1)) == display_player_id:
 				return int(entry.get("team", -1))
+		if bool(_runtime.is_net_active()):
+			return NetShell.local_team_id(_runtime.net_lobby())
 	elif snap.has("human_team"):
 		return int(snap.get("human_team", -1))
 	return -1
@@ -592,8 +662,14 @@ func _human_team_of(snap: Dictionary, display_player_id: int) -> int:
 
 func _action_keys(snap: Dictionary) -> Dictionary:
 	if _taker_owner_kind(snap) == "gamepad":
-		return {"pass": "A", "shot": "X", "cross": "B"}
-	return {"pass": "S", "shot": "D", "cross": "A"}
+		return {
+			"pass": "A", "shot": "X", "cross": "B", "panenka": "LB + X",
+			"fk_down": "LS DOWN", "fk_curl": "LS L/R",
+		}
+	return {
+		"pass": "S", "shot": "D", "cross": "A", "panenka": "Q + D",
+		"fk_down": "DOWN", "fk_curl": "LEFT/RIGHT",
+	}
 
 
 func _taker_owner_kind(snap: Dictionary) -> String:
@@ -908,6 +984,11 @@ func _build_hud() -> void:
 	scoreboard.name = "Scoreboard"
 	scoreboard.position = Vector2(24, 14)
 	layer.add_child(scoreboard)
+
+	aggregate_plate = AggregatePlate.new()
+	aggregate_plate.name = "AggregatePlate"
+	aggregate_plate.visible = false
+	layer.add_child(aggregate_plate)
 
 	tv_logo = TextureRect.new()
 	tv_logo.name = "TvLogo"

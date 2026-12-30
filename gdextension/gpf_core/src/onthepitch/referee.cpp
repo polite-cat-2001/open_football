@@ -242,28 +242,59 @@ void Referee::Process() {
             match->SetMatchPhase(e_MatchPhase_1stHalf);
           } else {
             // game over conditions
-            if (match->GetMatchPhase() == e_MatchPhase_1stExtraTime) {
-              if (match->GetScore(0) != match->GetScore(1)) {
-                match->GameOver();
-                return;
-              }
-            }
-            if (match->GetMatchPhase() == e_MatchPhase_Penalties) {
-              // A draw after extra time goes to the shootout series instead of ending the match.
-              // A decisive result (or an already running series) keeps the original game-over.
-              if (!match->IsShootoutActive() && match->GetScore(0) == match->GetScore(1)) {
-                if (!match->IsShootoutOrderPending()) {
-                  // Park the series once so the shell can show the host/P1 order
-                  // screen; the confirm path clears this flag and starts it.
+            const MatchRules &rules = match->GetMatchRules();
+            if (rules.strictRules) {
+              if (match->GetMatchPhase() == e_MatchPhase_1stExtraTime) {
+                match->RecordScoreAt90();
+                if (rules.allowDraw || !match->IsTieLevel(false)) {
+                  match->SetEndedInRegularTime(true);
+                  match->GameOver();
+                  return;
+                }
+                if (rules.tiebreakMethod == 2) {
+                  match->SetMatchPhase(e_MatchPhase_Penalties);
                   match->SetShootoutOrderPending(true);
                   match->Pause(true);
                   return;
                 }
-                match->StartShootout(true);
+              }
+              if (match->GetMatchPhase() == e_MatchPhase_Penalties) {
+                if (!match->IsShootoutActive() && match->IsTieLevel(true)) {
+                  if (!match->IsShootoutOrderPending()) {
+                    match->SetShootoutOrderPending(true);
+                    match->Pause(true);
+                    return;
+                  }
+                  match->StartShootout(true);
+                  return;
+                }
+                match->GameOver();
                 return;
               }
-              match->GameOver();
-              return;
+            } else {
+              if (match->GetMatchPhase() == e_MatchPhase_1stExtraTime) {
+                if (match->GetScore(0) != match->GetScore(1)) {
+                  match->GameOver();
+                  return;
+                }
+              }
+              if (match->GetMatchPhase() == e_MatchPhase_Penalties) {
+                // A draw after extra time goes to the shootout series instead of ending the match.
+                // A decisive result (or an already running series) keeps the original game-over.
+                if (!match->IsShootoutActive() && match->GetScore(0) == match->GetScore(1)) {
+                  if (!match->IsShootoutOrderPending()) {
+                    // Park the series once so the shell can show the host/P1 order
+                    // screen; the confirm path clears this flag and starts it.
+                    match->SetShootoutOrderPending(true);
+                    match->Pause(true);
+                    return;
+                  }
+                  match->StartShootout(true);
+                  return;
+                }
+                match->GameOver();
+                return;
+              }
             }
             match->sig_OnMatchPhaseChange(match);
           }
@@ -274,6 +305,11 @@ void Referee::Process() {
       }
 
       if (buffer.startTime == match->GetActualTime_ms()) {
+        // Record extra time as actually played for ALL matches (Quick Match and career)
+        // when the 1st extra time kickoff starts, so Penalties clocks stay accurate.
+        if (match->GetMatchPhase() == e_MatchPhase_1stExtraTime) {
+          match->MarkExtraTimePlayed();
+        }
         // Pending substitutions take effect as play resumes: the new players
         // come on at the restart, then set-piece positions are recomputed for
         // the updated XI (including a possibly new taker).
@@ -313,16 +349,27 @@ void Referee::PrepareSetPiece(e_SetPiece setPiece) {
 
   match->ResetSituation(buffer.restartPos);
 
-  // The shootout queues its takers: the taking team lays out around the forced taker instead of
-  // the designated role player.
+  // The shootout queues its takers; in Arena 1v1 sandbox we also force the single human striker
+  // as the set-piece taker and keep all 21 other players (including the legacy C++ GK) parked off-pitch.
+  Player *forcedTaker = shootoutForcedTaker;
+  if (!forcedTaker && match->IsSoloArenaMode()) {
+    forcedTaker = match->GetSoloArenaForcedTaker();
+  }
   match->GetTeam(0)->GetController()->PrepareSetPiece(
-      setPiece, buffer.teamID, buffer.teamID == 0 ? shootoutForcedTaker : 0);
+      setPiece, buffer.teamID, buffer.teamID == 0 ? forcedTaker : 0);
   match->GetTeam(1)->GetController()->PrepareSetPiece(
-      setPiece, buffer.teamID, buffer.teamID == 1 ? shootoutForcedTaker : 0);
+      setPiece, buffer.teamID, buffer.teamID == 1 ? forcedTaker : 0);
 
   buffer.taker = match->GetTeam(buffer.teamID)->GetController()->GetPieceTaker();
 
   if (setPiece == e_SetPiece_FreeKick) ClearFreeKickLane();
+  if (match->IsSoloArenaMode() && buffer.taker) {
+    match->GetTeam(buffer.teamID)->SelectPlayer(buffer.taker);
+    match->DebugParkAllExceptHuman(true, buffer.taker->GetID());
+  }
+  // Re-sync KeeperV2 controllers AFTER taker selection and free-kick wall setup so takers
+  // stay under Humanoid (no defensive stance on GoalKick) and defenders take exact positions.
+  match->ResetKeeperV2Controllers();
 }
 
 void Referee::ClearFreeKickLane() {
@@ -422,6 +469,25 @@ void Referee::DebugForceSetPiece(e_SetPiece setPiece, int teamID, const Vector3 
   buffer.endPhase = false;
 
   match->StopPlay();
+}
+
+void Referee::StartImmediateArenaSetPiece(e_SetPiece setPiece, int teamID, const Vector3 &restartPos) {
+  if (!match || !match->IsSoloArenaMode() || setPiece == e_SetPiece_None) return;
+
+  buffer.desiredSetPiece = setPiece;
+  buffer.teamID = teamID;
+  buffer.stopTime = match->GetActualTime_ms();
+  buffer.prepareTime = buffer.stopTime;
+  buffer.startTime = buffer.stopTime;
+  buffer.restartPos = restartPos;
+  buffer.active = true;
+  buffer.endPhase = false;
+
+  match->StopSetPiece();
+  match->StopPlay();
+  PrepareSetPiece(setPiece);
+  match->StartPlay();
+  match->StartSetPiece(setPiece);
 }
 
 void Referee::AlterSetPiecePrepareTime(unsigned long newTime_ms) {

@@ -73,6 +73,7 @@ class HumanController : public PlayerController {
 
     e_ButtonFunction actionButton;
     int actionBufferTime_ms;
+    int arenaSlideBuffer_ms = 0;
     int gauge_ms;
 
     e_ShotType pendingShotType;

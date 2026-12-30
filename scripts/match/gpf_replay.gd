@@ -92,6 +92,8 @@ func finish() -> void:
 		return
 	_active = false
 	_clear_state()
+	if _actors != null:
+		_actors.reset_keeper_ik()
 	_runtime.set_replay_active(false)
 	_hud.set_replay_mode(false)
 	_actors.set_labels_visible(true)
@@ -100,6 +102,8 @@ func finish() -> void:
 func reset() -> void:
 	_active = false
 	_clear_state()
+	if _actors != null:
+		_actors.reset_keeper_ik()
 	_hud.set_replay_mode(false)
 	_actors.set_labels_visible(true)
 
@@ -154,19 +158,20 @@ func _start() -> void:
 	if replay_hint != null:
 		replay_hint.visible = true
 	_hud.set_replay_mode(true)
+	_actors.reset_keeper_ik()
 	_actors.set_labels_visible(false)
 	_actors.set_reticle_visible(false)
 
 
 func _apply_frame(frame: Dictionary) -> void:
 	var poses: Dictionary = frame.get("poses", {})
-	for id in poses:
-		_actors.apply_pose(int(id), poses[id])
+	var ball_tf: Transform3D = frame.get("ball", _actors.capture_ball_transform())
+	_actors.apply_poses(poses, ball_tf.origin)
 	_camera.global_transform = frame.get("camera", _camera.global_transform)
 	_camera.fov = float(frame.get("camera_fov", _camera.fov))
 	_camera.near = float(frame.get("camera_near", _camera.near))
 	_camera.far = float(frame.get("camera_far", _camera.far))
-	_actors.apply_ball_transform(frame.get("ball", _actors.capture_ball_transform()))
+	_actors.apply_ball_transform(ball_tf)
 	_goal_nets.apply_positions(frame.get("net_positions", []))
 
 

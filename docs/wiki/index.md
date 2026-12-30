@@ -74,6 +74,7 @@ append-only `log.md` в корне репозитория.
 | [[settings]] | общий экран SettingsScreen в главном меню/паузе/хабе, `SettingsStore` (`user://settings.cfg`), мост настроек в C++ |
 | [[localization]] | 18 языков, `UiLocale`/`UiText` (CLDR-плюрали, `resolve_record`), шрифтовой fallback, `LanguagePickerView` с развевающимся флагом, `tools/check_locales.py` |
 | [[music]] | `UiMusic`: треки из `assets/music`, шафл, фейды, тишина в матче, now-playing пилюля, music volume |
+| [[patches]] | двухуровневая патч-система (`0..1` DB + `0..N` overlay), `PatchRegistry`/`TournamentNames`/`PatchManagerView`, чистая базовая поставка и аудит |
 
 ## Порт ядра
 

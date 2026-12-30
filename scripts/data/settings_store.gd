@@ -108,9 +108,13 @@ const CURL_AIM_MAX := 0.25
 const CAMERA_DEFAULTS := {"zoom": 0.5, "height": 0.3, "fov": 0.4, "angle": 0.0}
 const AUDIO_DEFAULT := 0.5
 const MUSIC_DEFAULT := 0.4
+const DIFFICULTY_MIN := 0.0
+const DIFFICULTY_MAX := 1.0
 # Main-menu MATCH OPTIONS defaults: the hub starts each match from these and
 # its own edits live only in ShellState for that match.
-const MATCH_DEFAULTS := {"difficulty": 0.8, "duration": MatchPackage.DEFAULT_DURATION}
+const MATCH_DEFAULTS := {"difficulty": MatchPackage.DEFAULT_DIFFICULTY, "duration": MatchPackage.DEFAULT_DURATION}
+const NET_USE_HOST_ASSETS_VALUES: Array[String] = ["auto", "always", "never"]
+const NET_USE_HOST_ASSETS_DEFAULT := "auto"
 
 static var config_path := CONFIG_PATH
 static var _config: ConfigFile = null
@@ -120,6 +124,7 @@ static var _camera: Dictionary = {}
 static var _audio := AUDIO_DEFAULT
 static var _music := MUSIC_DEFAULT
 static var _match: Dictionary = {}
+static var _net_use_host_assets := NET_USE_HOST_ASSETS_DEFAULT
 static var _graphics: Dictionary = {}
 static var _graphics_saved := false
 static var _graphics_applied_once := false
@@ -156,8 +161,13 @@ static func ensure_loaded() -> void:
 	_match = MATCH_DEFAULTS.duplicate(true)
 	for key in MATCH_DEFAULTS:
 		_match[key] = float(_config.get_value("match", key, MATCH_DEFAULTS[key]))
-	_match["difficulty"] = clampf(float(_match["difficulty"]), 0.6, 1.0)
+	_match["difficulty"] = clampf(float(_match["difficulty"]), DIFFICULTY_MIN, DIFFICULTY_MAX)
 	_match["duration"] = maxf(float(_match["duration"]), 0.0)
+
+	var raw_host_assets := str(_config.get_value("network", "use_host_assets",
+		NET_USE_HOST_ASSETS_DEFAULT)).strip_edges().to_lower()
+	_net_use_host_assets = raw_host_assets if NET_USE_HOST_ASSETS_VALUES.has(raw_host_assets) \
+		else NET_USE_HOST_ASSETS_DEFAULT
 
 	var size := DisplayServer.window_get_size()
 	if size.x <= 0 or size.y <= 0:
@@ -206,6 +216,7 @@ static func reset_for_tests() -> void:
 	_audio = AUDIO_DEFAULT
 	_music = MUSIC_DEFAULT
 	_match = {}
+	_net_use_host_assets = NET_USE_HOST_ASSETS_DEFAULT
 	_keys = []
 	_gp_buttons = []
 	_gp_functions = []
@@ -228,6 +239,7 @@ static func save() -> void:
 	_config.set_value("audio", "music_volume", _music)
 	for key in _match:
 		_config.set_value("match", key, _match[key])
+	_config.set_value("network", "use_host_assets", _net_use_host_assets)
 	for key in _graphics:
 		_config.set_value("graphics", key, _graphics[key])
 	for i in _keys.size():
@@ -313,6 +325,20 @@ static func set_audio(value: float) -> void:
 	apply_audio()
 
 
+static func net_use_host_assets() -> String:
+	ensure_loaded()
+	return _net_use_host_assets
+
+
+static func set_net_use_host_assets(value: String) -> void:
+	ensure_loaded()
+	var norm := value.strip_edges().to_lower()
+	if not NET_USE_HOST_ASSETS_VALUES.has(norm):
+		norm = NET_USE_HOST_ASSETS_DEFAULT
+	_net_use_host_assets = norm
+	save()
+
+
 static func music_volume() -> float:
 	ensure_loaded()
 	return _music
@@ -341,7 +367,7 @@ static func set_match_option(key: String, value: float) -> void:
 		return
 	_match[key] = maxf(value, 0.0)
 	if key == "difficulty":
-		_match[key] = clampf(_match[key], 0.6, 1.0)
+		_match[key] = clampf(_match[key], DIFFICULTY_MIN, DIFFICULTY_MAX)
 
 
 static func graphics() -> Dictionary:

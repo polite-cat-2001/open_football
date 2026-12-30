@@ -37,6 +37,11 @@ var _leaving := false
 var _last_signature := ""
 var _back_status := ""
 var _back_status_key := ""
+var _datapack_mismatch := false
+var _datapack_info: Dictionary = {}
+var _dp_banner: PanelContainer = null
+var _remote_catalog_index: Dictionary = {}
+var _catalog_index_sent := false
 
 
 func _ready() -> void:
@@ -52,8 +57,12 @@ func _ready() -> void:
 	if ui_locale != null and ui_locale.has_signal("locale_changed"):
 		ui_locale.locale_changed.connect(_on_locale_changed)
 	_setup_back_vote()
+	_dp_banner = NET_SHELL.build_datapack_banner(self, _on_switch_datapack)
 	_load_catalog()
 	_poll_lobby()
+	if DisplayServer.get_name() != "headless":
+		for path in [KIT_SCENE, SIDES_SCENE, NETWORK_MENU_SCENE]:
+			ResourceLoader.load_threaded_request(path, "PackedScene")
 	set_process(true)
 
 
@@ -62,6 +71,10 @@ func _exit_tree() -> void:
 	if ui_locale != null and ui_locale.has_signal("locale_changed") \
 			and ui_locale.locale_changed.is_connected(_on_locale_changed):
 		ui_locale.locale_changed.disconnect(_on_locale_changed)
+	for path in [KIT_SCENE, SIDES_SCENE, NETWORK_MENU_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
 
 
 func _setup_back_vote() -> void:
@@ -141,12 +154,21 @@ func _clear_entries() -> void:
 		side["live"] = false
 
 
+func _national_league_label() -> String:
+	if catalog != null and not national_league_id.is_empty():
+		var league := catalog.league_by_id(national_league_id)
+		var label := str(league.get("name", ""))
+		if not label.is_empty():
+			return label
+	return TeamCatalog.NATIONAL_LEAGUE_NAME
+
+
 func _build_country_entries() -> void:
 	country_entries.clear()
 	if not national_league_id.is_empty():
 		country_entries.append({
 			"id": "national",
-			"name": TeamCatalog.NATIONAL_LEAGUE_NAME,
+			"name": _national_league_label(),
 			"texture": null,
 			"_texture_loaded": true,
 		})
@@ -166,7 +188,7 @@ func _apply_country(side: Dictionary) -> void:
 	if str(entry.get("id", "")) == "national":
 		side["league_entries"] = [{
 			"id": str(national_league_id),
-			"name": TeamCatalog.NATIONAL_LEAGUE_NAME,
+			"name": _national_league_label(),
 			"texture": null,
 			"_texture_loaded": true,
 		}]
@@ -279,26 +301,70 @@ func _poll_lobby() -> void:
 		return
 
 	var lobby: Dictionary = info.get("lobby", {})
+	_update_datapack_check(info, lobby)
+	_poll_catalog_index(info)
 	var phase := int(lobby.get("phase", -1))
 	if phase == 0:
 		_leaving = true
-		UiTransition.change_scene(SIDES_SCENE)
+		UiTransition.change_scene_when_ready(SIDES_SCENE)
 		return
 	if phase == 2:
-		_enter_kits(lobby)
+		if not _datapack_mismatch:
+			_enter_kits(lobby)
 		return
 
 	var revision := int(lobby.get("revision", -1))
 	if revision != _last_revision:
 		_last_revision = revision
-		_apply_lobby_state(lobby)
+		if not _datapack_mismatch:
+			_apply_lobby_state(lobby)
 
 	_local_id = int(info.get("local_id", -1))
 	_chooser_sides = _chooser_sides_for(lobby, _local_id)
 	_update_owners(lobby)
-	for side in _chooser_sides:
-		_seed_defaults(int(side))
+	if not _datapack_mismatch:
+		for side in _chooser_sides:
+			_seed_defaults(int(side))
 	_refresh()
+
+
+func _update_datapack_check(info: Dictionary, lobby: Dictionary) -> void:
+	if bool(info.get("is_host", false)):
+		_datapack_mismatch = false
+		_datapack_info = {}
+		NET_SHELL.update_datapack_banner(_dp_banner, {"mismatch": false})
+		return
+	_datapack_info = NET_SHELL.check_lobby_datapack(lobby)
+	_datapack_mismatch = bool(_datapack_info.get("mismatch", false))
+	NET_SHELL.update_datapack_banner(_dp_banner, _datapack_info)
+
+
+func _on_switch_datapack() -> void:
+	var host_id := str(_datapack_info.get("host_id", ""))
+	if host_id.is_empty():
+		return
+	if NET_SHELL.switch_to_datapack(host_id):
+		_datapack_mismatch = false
+		_datapack_info = {}
+		NET_SHELL.update_datapack_banner(_dp_banner, {"mismatch": false})
+		_reload()
+
+
+func _poll_catalog_index(info: Dictionary) -> void:
+	var runtime := NET_SHELL.active_runtime(get_tree())
+	if runtime == null:
+		return
+	if bool(info.get("is_host", false)):
+		if not _catalog_index_sent and not _catalog_error and runtime.has_method("net_send_catalog_index"):
+			_catalog_index_sent = true
+			var idx_bytes := NET_SHELL.build_catalog_index_bytes(catalog)
+			if not idx_bytes.is_empty():
+				runtime.call("net_send_catalog_index", idx_bytes)
+		return
+	if _remote_catalog_index.is_empty() and runtime.has_method("net_take_catalog_index"):
+		var raw: PackedByteArray = runtime.call("net_take_catalog_index")
+		if not raw.is_empty():
+			_remote_catalog_index = NET_SHELL.decode_catalog_index_bytes(raw)
 
 
 func _chooser_sides_for(lobby: Dictionary, local_id: int) -> Array:
@@ -581,6 +647,15 @@ func _send_selection(side: int, field: String) -> void:
 
 func _on_side_confirm(side: int, input: Dictionary) -> void:
 	_note_input(input)
+	if _datapack_mismatch:
+		var msg := str(_datapack_info.get("message", ""))
+		if msg.is_empty():
+			_status_key = "net.err.datapack_mismatch"
+			msg = UiText.t(_status_key)
+		else:
+			_status_key = ""
+		_set_status(msg, true)
+		return
 	var model: Dictionary = sides[side]
 	if _catalog_error:
 		_reload()
@@ -644,7 +719,7 @@ func _enter_kits(lobby: Dictionary) -> void:
 	if _leaving:
 		return
 	_leaving = true
-	UiTransition.change_scene(KIT_SCENE)
+	UiTransition.change_scene_when_ready(KIT_SCENE)
 
 
 func _set_status(text: String, error := false) -> void:
@@ -702,7 +777,7 @@ func _leave_session() -> void:
 		back_vote.withdraw()
 	if NET_SHELL.is_active(get_tree()):
 		NET_SHELL.leave(get_tree())
-	UiTransition.change_scene(NETWORK_MENU_SCENE)
+	UiTransition.change_scene_when_ready(NETWORK_MENU_SCENE)
 
 
 func _process(_delta: float) -> void:

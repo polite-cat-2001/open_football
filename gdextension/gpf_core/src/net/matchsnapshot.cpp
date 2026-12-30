@@ -9,6 +9,8 @@
 #include "onthepitch/player/player.hpp"
 #include "onthepitch/player/playerbase.hpp"
 #include "onthepitch/player/controller/humancontroller.hpp"
+#include "onthepitch/player/keeper_v2/keeper_v2_controller.hpp"
+#include "onthepitch/setpiece/setpiecepresentation.hpp"
 
 #include "utils/animation.hpp"
 
@@ -27,6 +29,7 @@ void CapturePlayerPose(PlayerBase *player, int team, int slot, int ownerId, cons
   out.position = applyBuffer.position;
   out.orientation = applyBuffer.orientation;
   out.fatigue = player->GetFatigueFactorInv();
+  out.bodyPitch = player->GetDirectBodyPitch();
 }
 
 Snapshot CaptureSnapshot(Match *match) {
@@ -41,6 +44,8 @@ Snapshot CaptureSnapshot(Match *match) {
   snapshot.setPieceType = (int)match->GetSetPieceType();
   snapshot.setPieceTakerTeam = -1;
   snapshot.setPieceTakerSlot = -1;
+  snapshot.setPieceLowShot = match->GetSetPiecePresentation() ? match->GetSetPiecePresentation()->IsSetPieceLowShot() : false;
+  snapshot.setPieceCurl = match->GetSetPiecePresentation() ? match->GetSetPiecePresentation()->GetSetPieceCurl() : 0.0f;
   if (match->IsInSetPiece()) {
     const RefereeBuffer &refBuffer = match->GetRefereeBuffer();
     if (refBuffer.taker && refBuffer.teamID >= 0 && refBuffer.teamID <= 1) {
@@ -172,6 +177,28 @@ Snapshot CaptureSnapshot(Match *match) {
       CapturePlayerPose(all.at(i), team, (int)i, ownerId, animIDs, pose);
       snapshot.players.push_back(pose);
     }
+
+    // Keeper v2 IK & FSM state per team (v30)
+    const keeper_v2::KeeperV2Controller *kv2 = match->GetKeeperV2Controller(team);
+    Player *gk = match->GetTeam(team) ? match->GetTeam(team)->GetGoalie() : 0;
+    if (kv2 && gk && kv2->IsControlling(gk)) {
+      const int gkSlot = match->GetTeam(team)->GetPlayerSlot(gk->GetID());
+      if (gkSlot >= 0) {
+        const keeper_v2::KeeperIkTelemetry &tel = kv2->GetIkTelemetry();
+        SnapshotKeeperIk &kik = snapshot.keeperIk[team];
+        kik.playerSlot = gkSlot;
+        kik.gkState = tel.gkState;
+        kik.archetype = tel.archetype;
+        kik.flags = (tel.wantCatch ? 1u : 0u) |
+                    (tel.forceTwoHands ? 2u : 0u) |
+                    (tel.isPenalty ? 4u : 0u) |
+                    (tel.wrongPenaltyGuess ? 8u : 0u) |
+                    (tel.ballHeld ? 16u : 0u);
+        kik.tToImpact = tel.tToImpact;
+        kik.interceptPos = tel.interceptPosWorld;
+        kik.commitTarget = tel.commitTargetWorld;
+      }
+    }
   }
 
   std::vector<PlayerBase*> officials;
@@ -203,6 +230,7 @@ void WriteSnapshotPlayer(NetBuffer &buffer, const SnapshotPlayer &player) {
   buffer.PutVector3(player.position);
   buffer.PutFloat(player.orientation);
   buffer.PutFloat(player.fatigue);
+  buffer.PutFloat(player.bodyPitch);
 }
 
 SnapshotPlayer ReadSnapshotPlayer(NetBuffer &buffer) {
@@ -218,6 +246,7 @@ SnapshotPlayer ReadSnapshotPlayer(NetBuffer &buffer) {
   player.position = buffer.GetVector3();
   player.orientation = buffer.GetFloat();
   player.fatigue = buffer.GetFloat();
+  player.bodyPitch = buffer.GetFloat();
   return player;
 }
 
@@ -240,6 +269,8 @@ void WriteSnapshot(NetBuffer &buffer, const Snapshot &snapshot) {
   buffer.PutU32((uint32_t)snapshot.setPieceType);
   buffer.PutU32((uint32_t)snapshot.setPieceTakerTeam);
   buffer.PutU32((uint32_t)snapshot.setPieceTakerSlot);
+  buffer.PutBool(snapshot.setPieceLowShot);
+  buffer.PutFloat(snapshot.setPieceCurl);
   buffer.PutBool(snapshot.pause);
   buffer.PutU32((uint32_t)snapshot.bestPossessionTeamID);
   buffer.PutBool(snapshot.goalScored);
@@ -320,6 +351,17 @@ void WriteSnapshot(NetBuffer &buffer, const Snapshot &snapshot) {
     WriteSnapshotPlayer(buffer, snapshot.officials.at(i));
   }
 
+  for (int t = 0; t < 2; t++) {
+    const SnapshotKeeperIk &kik = snapshot.keeperIk[t];
+    buffer.PutU32((uint32_t)kik.playerSlot);
+    buffer.PutU8(kik.gkState);
+    buffer.PutU8(kik.archetype);
+    buffer.PutU8(kik.flags);
+    buffer.PutFloat(kik.tToImpact);
+    buffer.PutVector3(kik.interceptPos);
+    buffer.PutVector3(kik.commitTarget);
+  }
+
   buffer.PutVector3(snapshot.ballPosition);
   buffer.PutQuaternion(snapshot.ballOrientation);
 
@@ -342,6 +384,8 @@ Snapshot ReadSnapshot(NetBuffer &buffer) {
   snapshot.setPieceType = (int)buffer.GetU32();
   snapshot.setPieceTakerTeam = (int)buffer.GetU32();
   snapshot.setPieceTakerSlot = (int)buffer.GetU32();
+  snapshot.setPieceLowShot = buffer.GetBool();
+  snapshot.setPieceCurl = buffer.GetFloat();
   snapshot.pause = buffer.GetBool();
   snapshot.bestPossessionTeamID = (int)buffer.GetU32();
   snapshot.goalScored = buffer.GetBool();
@@ -428,6 +472,17 @@ Snapshot ReadSnapshot(NetBuffer &buffer) {
     snapshot.officials.at(i) = ReadSnapshotPlayer(buffer);
   }
 
+  for (int t = 0; t < 2; t++) {
+    SnapshotKeeperIk &kik = snapshot.keeperIk[t];
+    kik.playerSlot = (int32_t)buffer.GetU32();
+    kik.gkState = buffer.GetU8();
+    kik.archetype = buffer.GetU8();
+    kik.flags = buffer.GetU8();
+    kik.tToImpact = buffer.GetFloat();
+    kik.interceptPos = buffer.GetVector3();
+    kik.commitTarget = buffer.GetVector3();
+  }
+
   snapshot.ballPosition = buffer.GetVector3();
   snapshot.ballOrientation = buffer.GetQuaternion();
 
@@ -440,13 +495,14 @@ Snapshot ReadSnapshot(NetBuffer &buffer) {
   return snapshot;
 }
 
-void ApplySnapshotPose(PlayerBase *player, const SnapshotPlayer &pose, const std::vector<Animation*> &animTable) {
+void ApplySnapshotPose(PlayerBase *player, const SnapshotPlayer &pose, const std::vector<Animation*> &animTable, bool exactRootZ = false) {
   player->SetRemoteOwnerId(pose.ownerId);
   player->SetFatigueFactorInv(pose.fatigue);
   if (pose.animID < 0 || pose.animID >= (int)animTable.size()) return;
   Animation *animation = animTable.at(pose.animID);
   if (!animation) return;
-  player->SetRemotePose(animation, pose.frameNum, pose.position, (radian)pose.orientation, pose.noPos, pose.smooth, pose.smoothFactor);
+  player->SetRemotePose(animation, pose.frameNum, pose.position, (radian)pose.orientation, pose.noPos,
+                        pose.smooth, pose.smoothFactor, pose.bodyPitch, exactRootZ);
 }
 
 int ApplySnapshot(Match *match, const Snapshot &snapshot, const std::vector<Animation*> &animTable) {
@@ -475,7 +531,8 @@ int ApplySnapshot(Match *match, const Snapshot &snapshot, const std::vector<Anim
     // has on the pitch can still be inactive here (and pose-less).
     if (!all.at(pose.slot)->IsActive()) continue;
     if (pose.animID >= 0 && pose.animID < (int)animTable.size() && animTable.at(pose.animID)) {
-      ApplySnapshotPose(all.at(pose.slot), pose, animTable);
+      const bool isKeeperV2 = (snapshot.keeperIk[pose.team].playerSlot == pose.slot);
+      ApplySnapshotPose(all.at(pose.slot), pose, animTable, isKeeperV2);
       applied++;
     }
   }
@@ -539,6 +596,7 @@ void BlendPoses(std::vector<SnapshotPlayer> &newer, const std::vector<SnapshotPl
     }
     pb.orientation = LerpAngle(pa->orientation, pb.orientation, t);
     pb.fatigue = pa->fatigue + (pb.fatigue - pa->fatigue) * t;
+    pb.bodyPitch = pa->bodyPitch + (pb.bodyPitch - pa->bodyPitch) * t;
   }
 }
 }
@@ -547,6 +605,13 @@ Snapshot BlendSnapshots(const Snapshot &a, const Snapshot &b, float t, const std
   Snapshot out = b; // discrete state (score, phase, message, pause) from the newer
   BlendPoses(out.players, a.players, t, animTable);
   BlendPoses(out.officials, a.officials, t, animTable);
+  for (int k = 0; k < 2; k++) {
+    if (a.keeperIk[k].playerSlot == b.keeperIk[k].playerSlot && b.keeperIk[k].playerSlot >= 0) {
+      out.keeperIk[k].tToImpact = a.keeperIk[k].tToImpact + (b.keeperIk[k].tToImpact - a.keeperIk[k].tToImpact) * t;
+      out.keeperIk[k].interceptPos = a.keeperIk[k].interceptPos + (b.keeperIk[k].interceptPos - a.keeperIk[k].interceptPos) * t;
+      out.keeperIk[k].commitTarget = a.keeperIk[k].commitTarget + (b.keeperIk[k].commitTarget - a.keeperIk[k].commitTarget) * t;
+    }
+  }
   out.ballPosition = a.ballPosition + (b.ballPosition - a.ballPosition) * t;
   out.ballOrientation = a.ballOrientation.GetSlerped(t, b.ballOrientation);
   out.cameraNodePosition = a.cameraNodePosition + (b.cameraNodePosition - a.cameraNodePosition) * t;

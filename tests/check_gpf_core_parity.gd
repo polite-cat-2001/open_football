@@ -10,7 +10,7 @@ const GOLDEN_PATH := "res://tests/fixtures/gpf_core_parity_golden.json"
 const SCHEMA_VERSION := 1
 const SEED_AI := 20260808
 const SEED_SETPIECES := 20260809
-const NET_NODE_COUNT := 1274
+const NET_NODE_COUNT := 1740
 
 var mode := "verify"
 var runtime: Node
@@ -512,13 +512,15 @@ func _is_finite_vec(arr: Array) -> bool:
 			return false
 	return true
 
-func _in_stadium_bounds(pos: Array) -> bool:
+func _in_stadium_bounds(pos: Array, dead_ball_rollout: bool = false) -> bool:
 	if pos.size() < 3:
 		return false
 	var x := float(pos[0])
 	var y := float(pos[1])
 	var z := float(pos[2])
-	return absf(x) <= 65.0 and absf(y) <= 45.0 and z >= -1.0 and z <= 40.0
+	var max_x := 110.0 if dead_ball_rollout else 65.0
+	var max_y := 75.0 if dead_ball_rollout else 45.0
+	return absf(x) <= max_x and absf(y) <= max_y and z >= -1.0 and z <= 40.0
 
 func _verify_invariants(actual: Dictionary, golden: Dictionary) -> void:
 	# 1. Exact animation hash match
@@ -534,9 +536,10 @@ func _verify_invariants(actual: Dictionary, golden: Dictionary) -> void:
 		for key in ["ball_pos", "ball_sim_pos", "ball_rot", "ball_vel"]:
 			if not _is_finite_vec(s.get(key, [])):
 				finite_ok = false
-		if not _in_stadium_bounds(s.get("ball_pos", [])):
+		var dead_roll := not bool(s.get("in_play", true))
+		if not _in_stadium_bounds(s.get("ball_pos", []), dead_roll):
 			bounds_ok = false
-		if not _in_stadium_bounds(s.get("ball_sim_pos", [])):
+		if not _in_stadium_bounds(s.get("ball_sim_pos", []), dead_roll):
 			bounds_ok = false
 		for a in s.get("actors", []):
 			var apos: Array = a.get("pos", [])

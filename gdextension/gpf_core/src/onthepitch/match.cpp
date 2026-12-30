@@ -3,6 +3,7 @@
 // i do not offer support, so don't ask. to be used for inspiration :)
 
 #include "match.hpp"
+#include "player/keeper_v2/keeper_v2_controller.hpp"
 
 #include "../main.hpp"
 
@@ -26,6 +27,7 @@
 
 #include <cmath>
 #include <algorithm>
+#include <chrono>
 
 #include "../net/matchsnapshot.hpp"
 #include "../net/netclient.hpp"
@@ -38,126 +40,31 @@ const unsigned int camPosSize = 150;//180; //130
 
 namespace {
 
-// Procedural goal-net mesh (spec В§13, #38). The NetSim box is built in goal-local coordinates
-// (back panel at z=depth, +z points away from the pitch); these map it to GF world space, where
-// goal 0 sits at x = -pitchHalfW and goal 1 at x = +pitchHalfW.
-
-Vector3 GoalNetLocalToWorld(int goal, const Vector3 &p) {
-  return (goal == 0) ? Vector3(-(pitchHalfW + p.coords[2]), p.coords[0], p.coords[1])
-                     : Vector3( pitchHalfW + p.coords[2], p.coords[0], p.coords[1]);
+// Right-handed (det = +1) transforms between raw C++ match space and goal-local BoxNetSim space.
+//   goal = 0: raw -X (scene +X) -> local = (-raw.y, raw.z, -raw.x - pitchHalfW)
+//   goal = 1: raw +X (scene -X) -> local = ( raw.y, raw.z,  raw.x - pitchHalfW)
+inline Vector3 GoalRawToLocal(int goal, const Vector3 &raw) {
+  return (goal == 0)
+      ? Vector3(-raw.coords[1], raw.coords[2], -raw.coords[0] - pitchHalfW)
+      : Vector3( raw.coords[1], raw.coords[2],  raw.coords[0] - pitchHalfW);
 }
 
-Vector3 GoalNetDirToWorld(int goal, const Vector3 &d) {
-  return (goal == 0) ? Vector3(-d.coords[2], d.coords[0], d.coords[1])
-                     : Vector3( d.coords[2], d.coords[0], d.coords[1]);
+inline Vector3 GoalRawDirToLocal(int goal, const Vector3 &dir) {
+  return (goal == 0)
+      ? Vector3(-dir.coords[1], dir.coords[2], -dir.coords[0])
+      : Vector3( dir.coords[1], dir.coords[2],  dir.coords[0]);
 }
 
-// World ball position in the net's local frame (z = 0 at the goal line, growing into the box).
-Vector3 GoalNetBallToLocal(int goal, const Vector3 &world) {
-  return (goal == 0) ? Vector3(world.coords[1], world.coords[2], -world.coords[0] - pitchHalfW)
-                     : Vector3(world.coords[1], world.coords[2],  world.coords[0] - pitchHalfW);
+inline Vector3 GoalLocalToRaw(int goal, const Vector3 &loc) {
+  return (goal == 0)
+      ? Vector3(-pitchHalfW - loc.coords[2], -loc.coords[0], loc.coords[1])
+      : Vector3( pitchHalfW + loc.coords[2],  loc.coords[0], loc.coords[1]);
 }
 
-// World direction -> net-local direction (same rotation as the position map, no translation).
-Vector3 GoalNetDirToLocal(int goal, const Vector3 &world) {
-  return (goal == 0) ? Vector3(world.coords[1], world.coords[2], -world.coords[0])
-                     : Vector3(world.coords[1], world.coords[2],  world.coords[0]);
-}
-
-struct GoalNetVertex {
-  int node;          // NetSim node index
-  float u, v;        // texture coords (one tile per grid cell)
-  Vector3 tangent;   // goal-local
-  Vector3 bitangent; // goal-local
-};
-
-// Triangulate the four NetSim panels (back / top / left / right) into a double-sided triangle
-// soup (no indices, matching the ASE loader). Emitting both windings keeps the net visible from
-// either side under backface culling.
-void BuildGoalNetVertices(const netsim::Net &net, std::vector<GoalNetVertex> &verts) {
-  const int uDiv[4] = { NET_WIDTH_DIV, NET_WIDTH_DIV, NET_DEPTH_DIV, NET_DEPTH_DIV };
-  const int vDiv[4] = { NET_HEIGHT_DIV, NET_DEPTH_DIV, NET_HEIGHT_DIV, NET_HEIGHT_DIV };
-  const Vector3 tangent[4] = { Vector3(1, 0, 0), Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, 1) };
-  const Vector3 bitangent[4] = { Vector3(0, 1, 0), Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(0, 1, 0) };
-
-  verts.clear();
-  int base = 0;
-  for (int p = 0; p < 4; p++) {
-    const int cols = uDiv[p] + 1;
-    for (int j = 0; j < vDiv[p]; j++) {
-      for (int i = 0; i < uDiv[p]; i++) {
-        const int a = base + j * cols + i;
-        const int b = a + 1;
-        const int c = a + cols;
-        const int d = a + cols + 1;
-        const int tris[2][3] = { { a, b, d }, { a, d, c } };
-        const int triUV[2][6] = { { i, j, i + 1, j, i + 1, j + 1 }, { i, j, i + 1, j + 1, i, j + 1 } };
-        for (int t = 0; t < 2; t++) {
-          for (int side = 0; side < 2; side++) { // front then back winding
-            for (int k = 0; k < 3; k++) {
-              const int idx = (side == 0) ? k : 2 - k;
-              GoalNetVertex gv;
-              gv.node = tris[t][idx];
-              gv.u = static_cast<float>(triUV[t][idx * 2]);
-              gv.v = static_cast<float>(triUV[t][idx * 2 + 1]);
-              gv.tangent = tangent[p];
-              gv.bitangent = bitangent[p];
-              verts.push_back(gv);
-            }
-          }
-        }
-      }
-    }
-    base += cols * (vDiv[p] + 1);
-  }
-}
-
-// Fill one goal mesh's 5-block vertex array: position, normal, uv, tangent, bitangent. Normals are
-// derived from the emitted world positions per triangle, so they stay correct under the goal-0
-// mirror (a reflection flips a triangle's geometric normal relative to its winding).
-void WriteGoalNetMesh(int goal, const netsim::Net &net, const std::vector<GoalNetVertex> &verts, float *out) {
-  const int count = static_cast<int>(verts.size());
-  const int block = count * 3;
-  float *pos = out;
-  float *nor = out + block;
-  float *uv = out + block * 2;
-  float *tan = out + block * 3;
-  float *bit = out + block * 4;
-  for (int i = 0; i < count; i++) {
-    const GoalNetVertex &gv = verts[i];
-    const Vector3 wp = GoalNetLocalToWorld(goal, net.pos[gv.node]);
-    const Vector3 wt = GoalNetDirToWorld(goal, gv.tangent);
-    const Vector3 wb = GoalNetDirToWorld(goal, gv.bitangent);
-    pos[i * 3 + 0] = wp.coords[0]; pos[i * 3 + 1] = wp.coords[1]; pos[i * 3 + 2] = wp.coords[2];
-    uv[i * 3 + 0] = gv.u; uv[i * 3 + 1] = gv.v; uv[i * 3 + 2] = 0.0f;
-    tan[i * 3 + 0] = wt.coords[0]; tan[i * 3 + 1] = wt.coords[1]; tan[i * 3 + 2] = wt.coords[2];
-    bit[i * 3 + 0] = wb.coords[0]; bit[i * 3 + 1] = wb.coords[1]; bit[i * 3 + 2] = wb.coords[2];
-  }
-  for (int t = 0; t + 2 < count; t += 3) {
-    const Vector3 p0(pos[t * 3], pos[t * 3 + 1], pos[t * 3 + 2]);
-    const Vector3 p1( pos[(t + 1) * 3], pos[(t + 1) * 3 + 1], pos[(t + 1) * 3 + 2]);
-    const Vector3 p2( pos[(t + 2) * 3], pos[(t + 2) * 3 + 1], pos[(t + 2) * 3 + 2]);
-    const Vector3 n = (p1 - p0).GetCrossProduct(p2 - p0).GetNormalized(Vector3(0, 0, 1));
-    for (int k = 0; k < 3; k++) {
-      nor[(t + k) * 3 + 0] = n.coords[0]; nor[(t + k) * 3 + 1] = n.coords[1]; nor[(t + k) * 3 + 2] = n.coords[2];
-    }
-  }
-}
-
-netsim::Params DefaultGoalNetParams() {
-  netsim::Params p;
-  p.gravity = NET_GRAVITY;
-  p.damping = NET_DAMPING;
-  p.stiffness = NET_SPRING_STIFFNESS;
-  p.shapeReturn = NET_SHAPE_RETURN;
-  p.ballRadius = NET_BALL_RADIUS;
-  p.ballVelScale = NET_BALL_VEL_SCALE;
-  p.ballForce = NET_BALL_FORCE;
-  p.ballMinSpeed = NET_BALL_MIN_SPEED;
-  p.ballMaxImpact = NET_BALL_MAX_IMPACT;
-  p.constraintIterations = NET_CONSTRAINT_ITERATIONS;
-  p.constraintStiffness = NET_STIFFNESS;
-  return p;
+inline Vector3 GoalLocalDirToRaw(int goal, const Vector3 &dir) {
+  return (goal == 0)
+      ? Vector3(-dir.coords[2], -dir.coords[0], dir.coords[1])
+      : Vector3( dir.coords[2],  dir.coords[0], dir.coords[1]);
 }
 
 } // namespace
@@ -178,11 +85,11 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   replayState->dirty = false;
 
   nettingHasChanged = false;
-  goalNetMeshVertices[0] = 0;
-  goalNetMeshVertices[1] = 0;
-  goalNetReady = false;
-  goalNetPrevBallPos = Vector3(0);
-  goalNetPrevTime_ms = 0;
+  goalBoxNetSleeping[0] = true;
+  goalBoxNetSleeping[1] = true;
+  remoteNetPrevBallPos = Vector3(0);
+  remoteNetHasPrevBall = false;
+  remoteNetPrevTime_ms = 0;
 
   remotePresentation = false;
   remoteAnimTableReady = false;
@@ -310,6 +217,8 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   keeperHandsStart_ms[1] = 0;
   keeperDropStart_ms[0] = 0;
   keeperDropStart_ms[1] = 0;
+  keeperCleanFootStart_ms[0] = 0;
+  keeperCleanFootStart_ms[1] = 0;
 
 
   // teams
@@ -324,6 +233,17 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   teams[1] = new Team(1, this, matchData->GetTeamData(1));
   teams[0]->InitPlayers(fullbodyNode, colorCoords);
   teams[1]->InitPlayers(fullbodyNode, colorCoords);
+
+  for (int t = 0; t < 2; t++) {
+    startingDbIds[t].clear();
+    std::vector<Player*> starters;
+    teams[t]->GetActivePlayers(starters);
+    for (unsigned int i = 0; i < starters.size(); i++) {
+      if (starters.at(i) && starters.at(i)->GetPlayerData()) {
+        startingDbIds[t].push_back(starters.at(i)->GetPlayerData()->GetDatabaseID());
+      }
+    }
+  }
 
   std::vector<Player*> activePlayers;
   teams[0]->GetActivePlayers(activePlayers);
@@ -433,6 +353,14 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   lastTouchTeamID = -1;
   lastGoalScorer = 0;
   bestPossessionTeamID = -1;
+  lastIntentionalTouchPlayer = nullptr;
+  lastIntentionalTouchTeamID = -1;
+  lastIntentionalTouchActualTime_ms = 0;
+  prevIntentionalTouchPlayer = nullptr;
+  prevIntentionalTouchTeamID = -1;
+  prevIntentionalTouchActualTime_ms = 0;
+  lastRestartSetPiece = e_SetPiece_None;
+  touchesSinceRestart = 0;
   SetMatchPhase(e_MatchPhase_PreMatch);
 
   gameSequenceInfo = GetScheduler()->GetTaskSequenceInfo("game");
@@ -488,6 +416,9 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   debugRemoveOpponents = false;
 
   possessionSideHistory = new ValueHistory<float>(6000);
+
+  BuildGoalNets();
+  InitKeeperV2Controllers();
 
   Log(e_Notice, "Match", "Match", "Done creating match!");
 
@@ -632,6 +563,7 @@ void Match::SetSetPieceTaker(Player *newTaker) {
   referee->ClearFreeKickLane();
   team->SelectPlayerForTakerChange(oldTaker, newTaker);
   designatedPossessionPlayer = newTaker;
+  SyncKeeperV2OwnershipForTick();
 }
 
 bool Match::ConsumeReplayStop() {
@@ -706,6 +638,7 @@ void Match::SetSunParams(const Vector3 &position, const Vector3 &color) {
 }
 
 void Match::DebugParkOpponents(bool park) {
+  if (shootoutActive) return; // shootout owns player parking via ParkShootoutPlayers()
   for (int t = 0; t < 2; t++) {
     if (teams[t]->GetHumanGamerCount() > 0) continue; // never touch a team with a live human
     Player *goalie = teams[t]->GetGoalie();
@@ -723,28 +656,66 @@ void Match::DebugParkOpponents(bool park) {
   }
 }
 
+bool Match::LoadArenaExtraAnim(const std::string &filepath) {
+  if (!anims || filepath.empty()) return false;
+  std::vector<Animation*> added = anims->LoadExtraAnimFile(filepath);
+  for (unsigned int i = 0; i < added.size(); i++) {
+    Animation *someAnim = added.at(i);
+    std::vector<Vector3> positions;
+    Quaternion dud;
+    Vector3 position;
+    for (int frame = 0; frame < someAnim->GetFrameCount(); frame++) {
+      someAnim->GetKeyFrame("player", frame, dud, position, false, true);
+      position.coords[2] = 0.0f;
+      positions.push_back(position);
+    }
+    animPositionCache[someAnim] = positions;
+  }
+  return !added.empty();
+}
+
 void Match::DebugParkAllExceptHuman(bool park, int keepPlayerId) {
   Player *keep = nullptr;
+  Team *keepTeam = nullptr;
+  Player *keepOpp = nullptr;
+  const int oppId = (soloArenaMode && soloArenaOpponentId >= 0) ? soloArenaOpponentId : -1;
   for (int t = 0; t < 2; t++) {
     const std::vector<Player*> &players = teams[t]->GetAllPlayers();
     for (unsigned int p = 0; p < players.size(); p++) {
       Player *player = players.at(p);
       if (!player->IsActive()) continue;
       if (keepPlayerId >= 0) {
-        if (player->GetID() == keepPlayerId) keep = player;
+        if (player->GetID() == keepPlayerId) {
+          keep = player;
+          keepTeam = teams[t];
+        }
       } else if (player->GetExternalController() != nullptr) {
         keep = player;
+        keepTeam = teams[t];
+      }
+      if (oppId >= 0 && player->GetID() == oppId) {
+        keepOpp = player;
       }
     }
   }
+  if (park && soloArenaMode && keep && keepTeam &&
+      keepTeam->GetHumanGamerCount() > 0 && !keepTeam->IsHumanControlled(keep->GetID())) {
+    keepTeam->SelectPlayer(keep);
+  }
+  const bool duelMode = (park && soloArenaMode && keepOpp != nullptr);
   int slot = 0;
   for (int t = 0; t < 2; t++) {
     const std::vector<Player*> &players = teams[t]->GetAllPlayers();
+    TeamAIController *teamCtrl = teams[t]->GetController();
     for (unsigned int p = 0; p < players.size(); p++) {
       Player *player = players.at(p);
-      if (!player->IsActive() || player == keep) continue;
+      if (!player->IsActive() || player == keep || player == keepOpp) continue;
+      if (park && soloArenaMode && teamCtrl && teamCtrl->IsFreeKickWallPlayer(player)) continue;
       if (park) {
-        player->ResetPosition(Vector3(85.0f + t * 5.0f, -45.0f + slot * 3.5f, 0.0f), Vector3(85.0f + t * 5.0f, 0.0f, 0.0f));
+        // In Defender Duel mode or non-arena solo shot drills, park non-active players far behind
+        // the opposite goal (-X) so parked teammates are never ahead of an AI striker toward +X goal.
+        const float parkX = (duelMode || !soloArenaMode) ? (-95.0f - t * 5.0f) : (85.0f + t * 5.0f);
+        player->ResetPosition(Vector3(parkX, -45.0f + slot * 3.5f, 0.0f), Vector3(parkX, 0.0f, 0.0f));
       } else {
         Vector3 basePos = player->GetFormationEntry().position * Vector3(-teams[t]->GetSide() * pitchHalfW * 0.7f, -teams[t]->GetSide() * pitchHalfH * 0.7f, 0.0f);
         player->ResetPosition(basePos, Vector3(0, 0, 0));
@@ -755,6 +726,7 @@ void Match::DebugParkAllExceptHuman(bool park, int keepPlayerId) {
 }
 
 void Match::DebugResetSoloDribble(int playerId, const Vector3 &playerPos, const Vector3 &ballOffset) {
+  soloArenaOpponentId = -1;
   Player *target = nullptr;
   int targetTeam = -1;
   for (int t = 0; t < 2 && !target; t++) {
@@ -773,6 +745,13 @@ void Match::DebugResetSoloDribble(int playerId, const Vector3 &playerPos, const 
 
   SetMatchPhase(e_MatchPhase_1stHalf);
   StopSetPiece();
+  for (int t = 0; t < 2; t++) {
+    if (teams[t] && teams[t]->GetController()) {
+      teams[t]->GetController()->ClearFreeKickWall();
+    }
+  }
+  soloArenaForcedTaker = nullptr;
+  if (setPiecePresentation) setPiecePresentation->ResetCameraForShootout();
   SetGoalScored(false);
   SetBallRetainer(nullptr);
   StartPlay();
@@ -790,6 +769,140 @@ void Match::DebugResetSoloDribble(int playerId, const Vector3 &playerPos, const 
   ball->SetPosition(ballPos);
   ball->SetMomentum(Vector3(0.0f, 0.0f, 0.0f));
   ball->SetRotation(0.0f, 0.0f, 0.0f, 1.0f);
+}
+
+bool Match::IsSoloArenaDefenderDuel() const {
+  if (!soloArenaMode || soloArenaOpponentId < 0) return false;
+  for (int t = 0; t < 2; ++t) {
+    if (!teams[t]) continue;
+    Player *gk = teams[t]->GetGoalie();
+    if (gk && gk->GetID() == soloArenaOpponentId) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void Match::DebugResetArenaDuel(int humanPlayerId, const Vector3 &humanPos, int aiPlayerId, const Vector3 &aiPos, const Vector3 &ballOffsetFromAi) {
+  Player *human = nullptr;
+  Player *ai = nullptr;
+  int humanTeam = -1;
+  int aiTeam = -1;
+  for (int t = 0; t < 2; t++) {
+    const std::vector<Player*> &players = teams[t]->GetAllPlayers();
+    for (unsigned int p = 0; p < players.size(); p++) {
+      Player *player = players.at(p);
+      if (!player->IsActive()) continue;
+      if (player->GetID() == humanPlayerId) {
+        human = player;
+        humanTeam = t;
+      }
+      if (player->GetID() == aiPlayerId) {
+        ai = player;
+        aiTeam = t;
+      }
+    }
+  }
+  if (!human || !ai) return;
+
+  SetMatchPhase(e_MatchPhase_1stHalf);
+  StopSetPiece();
+  for (int t = 0; t < 2; t++) {
+    if (teams[t] && teams[t]->GetController()) {
+      teams[t]->GetController()->ClearFreeKickWall();
+    }
+  }
+  soloArenaForcedTaker = nullptr;
+  soloArenaHoldTaker = false;
+  soloArenaOpponentId = ai->GetID();
+  if (setPiecePresentation) setPiecePresentation->ResetCameraForShootout();
+  SetGoalScored(false);
+  SetBallRetainer(nullptr);
+  StartPlay();
+
+  Vector3 aiLookAt = Vector3(-teams[aiTeam]->GetSide() * pitchHalfW, aiPos.coords[1] * 0.4f, 0.0f);
+  human->ResetPosition(humanPos, aiPos);
+  ai->ResetPosition(aiPos, aiLookAt);
+  if (human->GetController()) human->GetController()->Reset();
+  if (ai->GetController()) ai->GetController()->Reset();
+  if (humanTeam >= 0) {
+    teams[humanTeam]->SelectPlayer(human);
+  }
+  DebugParkAllExceptHuman(true, human->GetID());
+
+  Vector3 ballPos = aiPos + ballOffsetFromAi;
+  if (ballPos.coords[2] < 0.11f) ballPos.coords[2] = 0.11f;
+  ball->ResetSituation(Vector3(ballPos.coords[0], ballPos.coords[1], 0.0f));
+  ball->SetPosition(ballPos);
+  ball->SetMomentum(Vector3(0.0f, 0.0f, 0.0f));
+  ball->SetRotation(0.0f, 0.0f, 0.0f, 1.0f);
+  if (aiTeam >= 0) {
+    teams[aiTeam]->SetLastTouchPlayer(ai, e_TouchType_Intentional_Nonkicked);
+  }
+}
+
+void Match::DebugStartArenaSetPiece(int playerId, e_SetPiece setPiece, const Vector3 &ballPos) {
+  if (!soloArenaMode || setPiece == e_SetPiece_None) return;
+  soloArenaOpponentId = -1;
+  Player *target = nullptr;
+  int targetTeam = -1;
+  for (int t = 0; t < 2 && !target; t++) {
+    const std::vector<Player*> &players = teams[t]->GetAllPlayers();
+    for (unsigned int p = 0; p < players.size(); p++) {
+      Player *player = players.at(p);
+      if (!player->IsActive()) continue;
+      if (playerId >= 0 ? (player->GetID() == playerId) : (player->GetExternalController() != nullptr)) {
+        target = player;
+        targetTeam = t;
+        break;
+      }
+    }
+  }
+  if (!target || targetTeam < 0) return;
+
+  SetMatchPhase(e_MatchPhase_1stHalf);
+  StopSetPiece();
+  if (setPiecePresentation) setPiecePresentation->ResetCameraForShootout();
+  SetGoalScored(false);
+  SetBallRetainer(nullptr);
+
+  soloArenaForcedTaker = target;
+  teams[targetTeam]->SelectPlayer(target);
+  referee->StartImmediateArenaSetPiece(setPiece, targetTeam, Vector3(ballPos.coords[0], ballPos.coords[1], 0.0f));
+  if (setPiecePresentation) {
+    setPiecePresentation->Process();
+    setPiecePresentation->UpdateCamera();
+  }
+}
+
+void Match::DebugSetPlayerLeftFooted(int playerId, bool leftFooted) {
+  for (int t = 0; t < 2; t++) {
+    const std::vector<Player*> &players = teams[t]->GetAllPlayers();
+    for (unsigned int p = 0; p < players.size(); p++) {
+      Player *player = players.at(p);
+      if (!player->IsActive()) continue;
+      if (playerId >= 0 ? (player->GetID() == playerId) : (player->GetExternalController() != nullptr)) {
+        if (player->GetPlayerData()) {
+          player->GetPlayerData()->SetLeftFooted(leftFooted);
+        }
+        return;
+      }
+    }
+  }
+}
+
+bool Match::DebugIsPlayerLeftFooted(int playerId) const {
+  for (int t = 0; t < 2; t++) {
+    const std::vector<Player*> &players = teams[t]->GetAllPlayers();
+    for (unsigned int p = 0; p < players.size(); p++) {
+      Player *player = players.at(p);
+      if (!player->IsActive()) continue;
+      if (playerId >= 0 ? (player->GetID() == playerId) : (player->GetExternalController() != nullptr)) {
+        return player->IsLeftFooted();
+      }
+    }
+  }
+  return false;
 }
 
 void Match::GetMatchEnvironment(NetMatchEnvironment &environment) {
@@ -903,6 +1016,79 @@ void Match::OnPlayerLeftPitch(Player *player) {
   if (!player) return;
   if (ballRetainer == player) ballRetainer = 0;
   if (lastGoalScorer == player) lastGoalScorer = 0;
+  if (lastIntentionalTouchPlayer == player) {
+    lastIntentionalTouchPlayer = nullptr;
+    lastIntentionalTouchTeamID = -1;
+    lastIntentionalTouchActualTime_ms = 0;
+  }
+  if (prevIntentionalTouchPlayer == player) {
+    prevIntentionalTouchPlayer = nullptr;
+    prevIntentionalTouchTeamID = -1;
+    prevIntentionalTouchActualTime_ms = 0;
+  }
+}
+
+void Match::OnPlayerTouch(Player *player, e_TouchType touchType) {
+  if (!player || !player->GetTeam()) return;
+  if (touchType != e_TouchType_Intentional_Kicked && touchType != e_TouchType_Intentional_Nonkicked) {
+    return;
+  }
+  touchesSinceRestart++;
+  const int teamID = player->GetTeam()->GetID();
+  if (lastIntentionalTouchPlayer == nullptr || teamID != lastIntentionalTouchTeamID) {
+    prevIntentionalTouchPlayer = nullptr;
+    prevIntentionalTouchTeamID = -1;
+    prevIntentionalTouchActualTime_ms = 0;
+    lastIntentionalTouchPlayer = player;
+    lastIntentionalTouchTeamID = teamID;
+    lastIntentionalTouchActualTime_ms = actualTime_ms;
+  } else if (player != lastIntentionalTouchPlayer) {
+    prevIntentionalTouchPlayer = lastIntentionalTouchPlayer;
+    prevIntentionalTouchTeamID = lastIntentionalTouchTeamID;
+    prevIntentionalTouchActualTime_ms = lastIntentionalTouchActualTime_ms;
+    lastIntentionalTouchPlayer = player;
+    lastIntentionalTouchTeamID = teamID;
+    lastIntentionalTouchActualTime_ms = actualTime_ms;
+  } else {
+    lastIntentionalTouchActualTime_ms = actualTime_ms;
+  }
+}
+
+void Match::RecordCard(int teamID, int playerDbId, const std::string &kind) {
+  if (teamID < 0 || teamID > 1 || playerDbId <= 0) return;
+  CardRecord rec;
+  rec.teamId = teamID;
+  rec.playerDbId = playerDbId;
+  rec.minute = std::clamp((int)(matchTime_ms / 60000) + 1, 1, 120);
+  rec.kind = kind;
+  cardRecords.push_back(rec);
+}
+
+void Match::RecordScoreAt90() {
+  if (scoreAt90Recorded) return;
+  scoreAt90[0] = matchData->GetGoalCount(0);
+  scoreAt90[1] = matchData->GetGoalCount(1);
+  scoreAt90Recorded = true;
+}
+
+bool Match::IsTieLevel(bool afterExtraTime) const {
+  const MatchRules &rules = matchData->GetMatchRules();
+  const int s0 = matchData->GetGoalCount(0);
+  const int s1 = matchData->GetGoalCount(1);
+  if (!rules.isSecondLeg) {
+    return s0 == s1;
+  }
+  const int agg0 = rules.leg1Home + s0;
+  const int agg1 = rules.leg1Away + s1;
+  if (agg0 != agg1) return false;
+  if (rules.awayGoals) {
+    const int away0 = rules.leg1Home;
+    const int away1 = (!afterExtraTime || rules.awayGoalsExtraTime)
+        ? s1
+        : (scoreAt90Recorded ? scoreAt90[1] : s1);
+    if (away0 != away1) return false;
+  }
+  return true;
 }
 
 void Match::GetAllTeamPlayers(int teamID, std::vector<Player*> &players) {
@@ -925,6 +1111,7 @@ bool Match::QueueSubstitution(int teamID, int outPlayerID, int inPlayerID) {
   Player *out = team->GetPlayer(outPlayerID);
   Player *in = team->GetPlayer(inPlayerID);
   if (!out || !in || outPlayerID == inPlayerID) return false;
+  if (out->GetPlayerData()->IsBlocked() || in->GetPlayerData()->IsBlocked()) return false;
   if (team->HasLeftPitch(inPlayerID)) return false; // already went off; no return
 
   // The outgoing player must be on the pitch now, or already queued to come on
@@ -1061,6 +1248,14 @@ int Match::ApplyPendingSubstitutions() {
       notice.time_ms = actualTime_ms;
       substitutionNotices.push_back(notice);
       substitutionNoticeCounter++;
+
+      SubRecord srec;
+      srec.teamId = sub.teamID;
+      srec.outDbId = out->GetPlayerData() ? out->GetPlayerData()->GetDatabaseID() : -1;
+      srec.inDbId = (inPlayer && inPlayer->GetPlayerData()) ? inPlayer->GetPlayerData()->GetDatabaseID() : -1;
+      srec.minute = std::clamp((int)(matchTime_ms / 60000) + 1, 1, 120);
+      subRecords.push_back(srec);
+
       applied++;
     } else {
       remaining.push_back(sub);
@@ -1097,6 +1292,8 @@ void Match::ResetSituation(const Vector3 &focusPos) {
   keeperHandsStart_ms[1] = 0;
   keeperDropStart_ms[0] = 0;
   keeperDropStart_ms[1] = 0;
+  keeperCleanFootStart_ms[0] = 0;
+  keeperCleanFootStart_ms[1] = 0;
   penaltyDefense[0] = PenaltyDefense();
   penaltyDefense[1] = PenaltyDefense();
   SetGoalScored(false);
@@ -1112,6 +1309,14 @@ void Match::ResetSituation(const Vector3 &focusPos) {
   lastTouchTeamID = -1;
   lastGoalScorer = 0;
   bestPossessionTeamID = -1;
+  lastIntentionalTouchPlayer = nullptr;
+  lastIntentionalTouchTeamID = -1;
+  lastIntentionalTouchActualTime_ms = 0;
+  prevIntentionalTouchPlayer = nullptr;
+  prevIntentionalTouchTeamID = -1;
+  prevIntentionalTouchActualTime_ms = 0;
+  lastRestartSetPiece = e_SetPiece_None;
+  touchesSinceRestart = 0;
 
   mentalImages.clear();
   possessionSideHistory->Clear();
@@ -1121,6 +1326,8 @@ void Match::ResetSituation(const Vector3 &focusPos) {
   ball->ResetSituation(focusPos);
   teams[0]->ResetSituation(focusPos);
   teams[1]->ResetSituation(focusPos);
+  ResetGoalNets();
+  ResetKeeperV2Controllers();
 
   // reset temporalsmoother vars
   // todo: not sure if we may access buf_ vars here
@@ -1138,11 +1345,12 @@ void Match::SetMatchPhase(e_MatchPhase newMatchPhase) {
   else if (matchPhase == e_MatchPhase_2ndHalf)      matchTime_ms = 2700000;
   else if (matchPhase == e_MatchPhase_1stExtraTime) matchTime_ms = 5400000;
   else if (matchPhase == e_MatchPhase_2ndExtraTime) matchTime_ms = 6300000;
-  else if (matchPhase == e_MatchPhase_Penalties)    matchTime_ms = 7200000;
+  else if (matchPhase == e_MatchPhase_Penalties)    matchTime_ms = extraTimePlayed ? 7200000 : 5400000;
 
   if (matchPhase == e_MatchPhase_2ndHalf) {
     teams[0]->RelaxFatigue(0.05f);
     teams[1]->RelaxFatigue(0.05f);
+    ResetKeeperV2Controllers();
   }
 }
 
@@ -1236,6 +1444,7 @@ void Match::StartShootout(bool allowFromStoppedPlay) {
   if (IsInSetPiece()) return;
   if (!allowFromStoppedPlay && (!IsInPlay() || IsGoalScored())) return;
   shootoutOrderPending = false;
+  debugRemoveOpponents = false;
 
   shootoutActive = true;
   shootoutPhase = e_ShootoutPhase_KickSetup;
@@ -1290,6 +1499,7 @@ void Match::StartShootout(bool allowFromStoppedPlay) {
   shootoutTakerTeam = random(0.0f, 1.0f) < 0.5f ? 0 : 1;
   shootoutPhase = e_ShootoutPhase_Transition;
   shootoutPhaseStart_ms = actualTime_ms;
+  ResetGoalNets();
 }
 
 void Match::SetupShootoutKick() {
@@ -1338,6 +1548,8 @@ void Match::SetupShootoutKick() {
   SetBallRetainer(0);
   SetGoalScored(false);
   ballIsInGoal = false;
+  ResetGoalNets();
+  ResetKeeperV2Controllers();
 
   referee->SetShootoutForcedTaker(shootoutTaker);
   referee->DebugForceSetPiece(e_SetPiece_Penalty, shootoutTakerTeam,
@@ -1485,6 +1697,9 @@ void Match::ResolveShootoutOutcome(e_ShootoutOutcome outcome) {
         shootoutEmotionPlayer = shootoutTaker;
         TriggerPlayerEmotion(shootoutTaker, shootoutEmotionSad, shootoutEmotionMadeGoalNormal);
       }
+    }
+    for (int t = 0; t < 2; ++t) {
+      if (teamKeepers[t]) teamKeepers[t]->DisableIkTelemetry();
     }
   } else {
     shootoutPhase = e_ShootoutPhase_OutcomeHold;
@@ -1798,6 +2013,7 @@ void Match::ProcessState(EnvState *state) {
   for (int t = 0; t < 2; t++) state->process(keeperStates[t]);
   for (int t = 0; t < 2; t++) state->process(keeperHandsStart_ms[t]);
   for (int t = 0; t < 2; t++) state->process(keeperDropStart_ms[t]);
+  for (int t = 0; t < 2; t++) state->process(keeperCleanFootStart_ms[t]);
 
   // Penalty defense (spec В§9, #33): host-sim gameplay state.
   for (int t = 0; t < 2; t++) {
@@ -1812,6 +2028,8 @@ void Match::Process() {
 
   // Thin LAN client: the host is authoritative, so never simulate locally.
   if (remotePresentation) return;
+
+  const auto processStartTime = std::chrono::steady_clock::now();
 
   // Simulation time is advanced internally (10 ms per Process call); it is not
   // tied to the real-time clock, which makes headless runs deterministic.
@@ -1919,9 +2137,12 @@ void Match::Process() {
 
     // Penalty defense (#33): drift the defending keeper along the line while the kick is live,
     // then latch the dive the moment the taker's touch ends the set piece (fresh ball predictions).
-    UpdatePenaltyDefense();
-    if (penaltyBefore == e_SetPiece_Penalty && setPieceType == e_SetPiece_None && penaltyTakerTeam >= 0) {
-      CommitPenaltyDive(penaltyTakerTeam);
+    // Penalty defense (#33): legacy override runs only when C++ KeeperV2 is inactive.
+    if (!IsCppKeeperV2Active()) {
+      UpdatePenaltyDefense();
+      if (penaltyBefore == e_SetPiece_Penalty && setPieceType == e_SetPiece_None && penaltyTakerTeam >= 0) {
+        CommitPenaltyDive(penaltyTakerTeam);
+      }
     }
 
 
@@ -1930,7 +2151,7 @@ void Match::Process() {
     MentalImage *mentalImage = new MentalImage(this);
     mentalImage->TakeSnapshot();
     mentalImages.insert(mentalImages.begin(), mentalImage);
-    if (mentalImages.size() > 45) {
+    if (mentalImages.size() > 60) {
       MentalImage *mentalImageToDelete = mentalImages.back();
       mentalImages.pop_back();
       delete mentalImageToDelete;
@@ -1941,16 +2162,20 @@ void Match::Process() {
 
     teams[0]->UpdateSwitch();
     teams[1]->UpdateSwitch();
+    SyncKeeperV2OwnershipForTick();
     teams[0]->Process();
     teams[1]->Process();
+    ProcessKeeperV2Controllers((int)penaltyBefore, penaltyTakerTeam);
     officials->Process();
 
-    // Penalty dive (#33): slide the diving keeper's body at the zone after the players moved.
-    DrivePenaltyDive();
-    TryPenaltyDiveSave();
+    // Penalty dive (#33): legacy drive/save runs only when C++ KeeperV2 is inactive.
+    if (!IsCppKeeperV2Active()) {
+      DrivePenaltyDive();
+      TryPenaltyDiveSave();
+    }
 
     // debug (F2): keep the parked team off the pitch while the toggle is on
-    if (debugRemoveOpponents) DebugParkOpponents(true);
+    if (debugRemoveOpponents && !shootoutActive) DebugParkOpponents(true);
 
     teams[0]->UpdatePossessionStats();
     teams[1]->UpdatePossessionStats();
@@ -1967,11 +2192,30 @@ void Match::Process() {
       signed int bestTeamID = GetBestPossessionTeamID();
       if (bestTeamID != -1) {
         Player *candidate = teams[GetBestPossessionTeamID()]->GetDesignatedTeamPossessionPlayer();
-        if (candidate != GetDesignatedPossessionPlayer()) {
-          unsigned int designatedTime = GetDesignatedPossessionPlayer()->GetTimeNeededToGetToBall_ms();
-          unsigned int candidateTime = candidate->GetTimeNeededToGetToBall_ms();
-          float timeRating = (float)(candidateTime + 10) / (float)(designatedTime + 10);
-          if (timeRating < 0.85f) designatedPossessionPlayer = candidate;
+        Player *currentDesignated = GetDesignatedPossessionPlayer();
+        if (candidate != currentDesignated) {
+          bool allowSwitch = true;
+          if (currentDesignated && currentDesignated->IsMidSprintDribble()) {
+            // Sprint dribble pushes the ball ~1.2-1.6m ahead (sprintDribblePowerScale=1.32),
+            // spiking the dribbler's timeNeededToGetToBall_ms mid-stride. Keep ownership on
+            // the dribbler until an opponent genuinely contests the ball or takes possession.
+            if (candidate->GetTeamID() == currentDesignated->GetTeamID()) {
+              allowSwitch = candidate->HasPossession();
+            } else {
+              const Vector3 ballPos2D = ball->Predict(0).Get2D();
+              const float candDist = (ballPos2D - candidate->GetPosition()).GetLength();
+              const float desigDist = (ballPos2D - currentDesignated->GetPosition()).GetLength();
+              allowSwitch = candidate->HasPossession() ||
+                            (candidate->GetTimeNeededToGetToBall_ms() < 200 &&
+                             candDist < desigDist + 0.10f && candDist < 1.35f);
+            }
+          }
+          if (allowSwitch) {
+            unsigned int designatedTime = currentDesignated->GetTimeNeededToGetToBall_ms();
+            unsigned int candidateTime = candidate->GetTimeNeededToGetToBall_ms();
+            float timeRating = (float)(candidateTime + 10) / (float)(designatedTime + 10);
+            if (timeRating < 0.85f) designatedPossessionPlayer = candidate;
+          }
         }
       } else {
         // just stick with current team
@@ -2053,6 +2297,9 @@ void Match::Process() {
         teams[0]->GetController()->UpdateTactics();
       }
       if (t1goal || t2goal) {
+        for (int t = 0; t < 2; ++t) {
+          if (teamKeepers[t]) teamKeepers[t]->DisableIkTelemetry();
+        }
 
         // find out who scored
         bool ownGoal = true;
@@ -2074,6 +2321,32 @@ void Match::Process() {
           } else {
             SpamMessage("It's an OWN GOAL! oh noes!", 4000);
           }
+        }
+
+        if (!shootoutActive) {
+          const int goalTeamID = GetLastGoalTeamID();
+          const bool isDirectPenalty = (lastRestartSetPiece == e_SetPiece_Penalty && touchesSinceRestart == 1);
+          const int scorerDbId = (lastGoalScorer && lastGoalScorer->GetPlayerData())
+              ? lastGoalScorer->GetPlayerData()->GetDatabaseID() : -1;
+          int assistDbId = -1;
+          if (!ownGoal && !isDirectPenalty &&
+              prevIntentionalTouchPlayer != nullptr &&
+              prevIntentionalTouchPlayer != lastGoalScorer &&
+              prevIntentionalTouchTeamID == goalTeamID &&
+              prevIntentionalTouchPlayer->GetPlayerData() != nullptr &&
+              actualTime_ms >= prevIntentionalTouchActualTime_ms &&
+              (actualTime_ms - prevIntentionalTouchActualTime_ms) <= 10000) {
+            assistDbId = prevIntentionalTouchPlayer->GetPlayerData()->GetDatabaseID();
+          }
+          GoalRecord grec;
+          grec.teamId = goalTeamID;
+          grec.scorerDbId = scorerDbId;
+          grec.assistDbId = assistDbId;
+          grec.minute = std::clamp((int)(matchTime_ms / 60000) + 1, 1, 120);
+          grec.penalty = (!ownGoal && isDirectPenalty);
+          grec.ownGoal = ownGoal;
+          grec.extraTime = (matchPhase == e_MatchPhase_1stExtraTime || matchPhase == e_MatchPhase_2ndExtraTime);
+          goalRecords.push_back(grec);
         }
 
       }
@@ -2125,6 +2398,8 @@ void Match::Process() {
   iterations.Lock();
   iterations.data++;
   iterations.Unlock();
+  const auto processEndTime = std::chrono::steady_clock::now();
+  lastMatchProcessUs = std::chrono::duration<double, std::micro>(processEndTime - processStartTime).count();
 }
 
 void Match::ResolveRemoteAnimTable(const std::vector<std::string> &names) {
@@ -2203,6 +2478,7 @@ void Match::ApplyRemoteSnapshot(const Snapshot &snapshot) {
   }
   // Thin client: build the presentation identity from the snapshot (type + actual taker team/slot).
   setPiecePresentation->SetRemoteIdentity(setPieceType, snapshot.setPieceTakerTeam, snapshot.setPieceTakerSlot);
+  setPiecePresentation->SetRemoteFreeKickState(snapshot.setPieceLowShot, snapshot.setPieceCurl);
   // Sent-off players: the client's scoreboard and kickoff banner read this list.
   std::vector<std::pair<int, int>> remoteRedCards;
   for (unsigned int i = 0; i < snapshot.redCards.size(); i++) {
@@ -2325,9 +2601,56 @@ void Match::ApplyRemoteSnapshot(const Snapshot &snapshot) {
 
   ApplySnapshot(this, snapshot, remoteAnimTable);
 
+  // Store relayed Keeper v2 IK & FSM telemetry for thin-client GpfKeeperIk (v30).
+  for (int t = 0; t < 2; ++t) {
+    keeper_v2::KeeperIkTelemetry tel;
+    const SnapshotKeeperIk &kik = snapshot.keeperIk[t];
+    if (kik.playerSlot >= 0 && teams[t]) {
+      const std::vector<Player*> &all = teams[t]->GetAllPlayers();
+      if (kik.playerSlot < (int)all.size() && all.at(kik.playerSlot) && all.at(kik.playerSlot)->IsActive()) {
+        Player *gk = all.at(kik.playerSlot);
+        tel.active = true;
+        tel.playerId = gk->GetID();
+        tel.gkState = kik.gkState;
+        tel.archetype = kik.archetype;
+        tel.wantCatch = (kik.flags & 1u) != 0;
+        tel.forceTwoHands = (kik.flags & 2u) != 0;
+        tel.isPenalty = (kik.flags & 4u) != 0;
+        tel.wrongPenaltyGuess = (kik.flags & 8u) != 0;
+        tel.ballHeld = (kik.flags & 16u) != 0;
+        tel.tToImpact = kik.tToImpact;
+        tel.interceptPosWorld = kik.interceptPos;
+        tel.commitTargetWorld = kik.commitTarget;
+        tel.bodyPitchRad = gk->GetDirectBodyPitch();
+      }
+    }
+    remoteKeeperIk[t] = tel;
+  }
+
   // Possession players drive the name captions; without Process() those fields
   // are frozen on the client, so point them at the action.
   const Vector3 ballPos = ball->GetStatePosition();
+
+  // Thin-client local presentation step for XPBD goal nets (with teleport guard).
+  const float rawNetDt = (remoteNetHasPrevBall && snapshot.actualTime_ms > remoteNetPrevTime_ms)
+      ? static_cast<float>(snapshot.actualTime_ms - remoteNetPrevTime_ms) * 0.001f
+      : 0.01f;
+  const float netDt = clamp(rawNetDt, 0.005f, 0.05f);
+  const Vector3 ballDelta = remoteNetHasPrevBall ? (ballPos - remoteNetPrevBallPos) : Vector3(0.0f);
+  const bool ballTeleported = !remoteNetHasPrevBall || (ballDelta.GetLength() > 2.5f);
+  if (ballTeleported) {
+    ResetGoalNetBallTracking();
+  }
+  const Vector3 inferredVel = ballTeleported ? Vector3(0.0f) : (ballDelta * (1.0f / netDt));
+  for (int g = 0; g < 2; ++g) {
+    Vector3 tmpPos = ballTeleported ? ballPos : remoteNetPrevBallPos;
+    Vector3 tmpVel = inferredVel;
+    bool dummyTouched = false;
+    StepGoalBoxNet(g, tmpPos, tmpVel, !ballTeleported, netDt, false, dummyTouched);
+  }
+  remoteNetPrevBallPos = ballPos;
+  remoteNetPrevTime_ms = snapshot.actualTime_ms;
+  remoteNetHasPrevBall = true;
   Player *closestPlayer = 0;
   float closestDistance = 0.0f;
   Player *closestByTeam[2] = {0, 0};
@@ -2693,6 +3016,26 @@ void Match::CalculateBestPossessionTeamID() {
     int retainTeamID = GetBallRetainer()->GetTeamID();
     bestPossessionTeamID = retainTeamID;
   } else {
+    if (designatedPossessionPlayer && designatedPossessionPlayer->IsActive() &&
+        designatedPossessionPlayer->IsMidSprintDribble()) {
+      const int dribblerTeamID = designatedPossessionPlayer->GetTeamID();
+      const int oppTeamID = abs(dribblerTeamID - 1);
+      Player *oppBest = teams[oppTeamID]->GetBestPossessionPlayer();
+      const Vector3 ballPos2D = ball->Predict(0).Get2D();
+      bool oppContesting = teams[oppTeamID]->HasPossession();
+      if (!oppContesting && oppBest) {
+        const float oppDist = (ballPos2D - oppBest->GetPosition()).GetLength();
+        const float desigDist = (ballPos2D - designatedPossessionPlayer->GetPosition()).GetLength();
+        oppContesting = oppBest->HasPossession() ||
+                        (oppBest->GetTimeNeededToGetToBall_ms() < 200 &&
+                         oppDist < desigDist + 0.10f && oppDist < 1.35f);
+      }
+      if (!oppContesting) {
+        bestPossessionTeamID = dribblerTeamID;
+        return;
+      }
+    }
+
     int bestTime_ms[2] = { 100000, 100000 };
     for (int teamID = 0; teamID < 2; teamID++) {
       bestTime_ms[teamID] = teams[teamID]->GetTimeNeededToGetToBall_ms();
@@ -2730,6 +3073,12 @@ void Match::UpdatePenaltyDefense() {
     // Stop driving a lunge once it has run its course.
     PenaltyDefense &p = penaltyDefense[t];
     if (p.divePending && actualTime_ms >= p.diveUntil_ms) p.divePending = false;
+    if (penaltyDiveDebug.fixGetUpAfterDive && p.divePending) {
+      Player *goalie = teams[t]->GetGoalie();
+      if (goalie && goalie->GetCurrentFunctionType() == e_FunctionType_Deflect) {
+        p.diveAnimStarted = true;
+      }
+    }
   }
 }
 
@@ -2739,12 +3088,15 @@ void Match::CommitPenaltyDive(int takerTeamID) {
   const float lineX = teams[defTeam]->GetSide() * pitchHalfW;
   PenaltyDefense &p = penaltyDefense[defTeam];
 
-  // Zone: the defending human's stick direction, or the AI's symmetric weighted draw.
+  // Zone: lab override if set, else the defending human's stick direction, or the AI's symmetric weighted draw.
   Vector3 stick;
-  const e_KeeperDiveZone zone =
+  e_KeeperDiveZone zone =
       GetDefenderStick(defTeam, stick)
           ? keeperlogic::StickToDiveZone(stick.coords[0], stick.coords[1], penaltyKeeperStickDeadzone)
           : keeperlogic::RandomDiveZone();
+  if (penaltyDiveDebug.forcedDiveZone >= 0 && penaltyDiveDebug.forcedDiveZone <= (int)e_KeeperDiveZone_Center) {
+    zone = static_cast<e_KeeperDiveZone>(penaltyDiveDebug.forcedDiveZone);
+  }
 
   // Where the struck ball actually crosses the defended goal line (fresh predictions).
   float worldLateral = 0.0f;
@@ -2774,6 +3126,25 @@ void Match::CommitPenaltyDive(int takerTeamID) {
   const float lateral = guessed ? clamp(std::fabs(worldLateral), 0.0f, penaltyKeeperDiveLateral) : penaltyKeeperDiveLateral;
   Player *goalie = teams[defTeam]->GetGoalie();
   const float targetX = goalie ? goalie->GetPosition().coords[0] : lineX;
+
+  // Also sample the exact crossing at the keeper's own X plane for real Arm/Foot IK targeting.
+  bool keeperCrossed = false;
+  Vector3 keeperCrossPos(targetX, worldLateral, clamp(crossHeight, 0.11f, goalHeight));
+  unsigned long keeperCrossOffset_ms = 0;
+  for (unsigned int t = 0; t + 10 < ballPredictionSize_ms; t += 10) {
+    const Vector3 p0 = ball->Predict(t);
+    const Vector3 p1 = ball->Predict(t + 10);
+    if ((p0.coords[0] - targetX) * (p1.coords[0] - targetX) <= 0.0f && p0.coords[0] != p1.coords[0]) {
+      const float u = (targetX - p0.coords[0]) / (p1.coords[0] - p0.coords[0]);
+      keeperCrossPos = Vector3(
+          targetX,
+          p0.coords[1] + (p1.coords[1] - p0.coords[1]) * u,
+          clamp(p0.coords[2] + (p1.coords[2] - p0.coords[2]) * u, 0.11f, goalHeight));
+      keeperCrossOffset_ms = t + (unsigned long)std::round(u * 10.0f);
+      keeperCrossed = true;
+      break;
+    }
+  }
   const float centerY = clamp(crossHeight, 0.0f, goalHeight);
   p.diveTarget = keeperlogic::DiveZoneTarget(zone, targetX, takerSide, lateral,
                                              penaltyKeeperDiveLowY, penaltyKeeperDiveMidY, penaltyKeeperDiveHighY, centerY);
@@ -2790,6 +3161,60 @@ void Match::CommitPenaltyDive(int takerTeamID) {
                                                  penaltyKeeperDiveLowY, penaltyKeeperDiveMidY, penaltyKeeperDiveHighY, centerY);
   p.diveUntil_ms = actualTime_ms + penaltyKeeperDiveDuration_ms;
   p.divePending = true;
+  p.diveZone = zone;
+  p.diveGuessed = guessed;
+  p.ballCrossValid = keeperCrossed || crossed;
+  p.ballCrossPos = keeperCrossPos;
+  p.ballCrossTime_ms = actualTime_ms + (keeperCrossed ? keeperCrossOffset_ms : 450);
+  p.saveResolved = false;
+  p.lastSavePart = 0;
+  p.diveAnimStarted = false;
+  p.lastDriveSpeed = 0.0f;
+  p.lastAnimLatSpeed = 0.0f;
+  p.driveOffsetTotal = 0.0f;
+
+  // Fix: when keeper chooses Center, do NOT launch a fake air-catch clip if the ball flies wide into a corner.
+  if (penaltyDiveDebug.fixCenterNoAirCatch && zone == e_KeeperDiveZone_Center) {
+    const bool ballNearCenter = crossed && std::fabs(worldLateral) <= (penaltyKeeperCenterBand + 0.55f);
+    if (!ballNearCenter) {
+      p.divePending = false;
+      p.diveTarget = goalie ? goalie->GetPosition() : Vector3(targetX, 0.0f, 0.0f);
+      p.diveClipTarget = p.diveTarget;
+    } else {
+      p.diveTarget = p.ballCrossPos;
+      p.diveClipTarget = p.ballCrossPos;
+    }
+  }
+}
+
+void Match::DebugNextShootoutKick() {
+  if (!shootoutActive || gameOver || shootoutPhase == e_ShootoutPhase_Finished) {
+    DebugRestartShootout();
+    return;
+  }
+  Pause(false);
+  SetAutoUpdateIngameCamera(true);
+  penaltyDefense[0].divePending = false;
+  penaltyDefense[1].divePending = false;
+  StopPlay();
+  setPieceType = e_SetPiece_None;
+  referee->ResetBufferForShootout();
+  shootoutTakerTeam = abs(shootoutTakerTeam - 1);
+  shootoutNext[shootoutTakerTeam]++;
+  SetupShootoutKick();
+}
+
+void Match::DebugRestartShootout() {
+  Pause(false);
+  SetAutoUpdateIngameCamera(true);
+  gameOver = false;
+  shootoutActive = false;
+  penaltyDefense[0].divePending = false;
+  penaltyDefense[1].divePending = false;
+  StopPlay();
+  setPieceType = e_SetPiece_None;
+  referee->ResetBufferForShootout();
+  StartShootout(true);
 }
 
 bool Match::GetPenaltyDiveClipTarget(int teamID, Vector3 &target) {
@@ -2805,17 +3230,96 @@ void Match::DrivePenaltyDive() {
   // overwrite it; the keeper's body is driven at the zone until it arrives (or the lunge expires).
   for (int t = 0; t < 2; t++) {
     PenaltyDefense &p = penaltyDefense[t];
+    p.lastDriveSpeed = 0.0f;
+    p.lastAnimLatSpeed = 0.0f;
     if (!p.divePending) continue;
     Player *goalie = teams[t]->GetGoalie();
     if (!goalie) continue;
+    if (penaltyDiveDebug.fixGetUpAfterDive) {
+      if (goalie->GetCurrentFunctionType() == e_FunctionType_Deflect) {
+        p.diveAnimStarted = true;
+      } else if (p.diveAnimStarted) {
+        // Dive clip already finished and keeper is standing up / idle: do not slide while getting up.
+        continue;
+      }
+    }
     Vector3 toTarget = (p.diveTarget - goalie->GetPosition()).Get2D();
     float dist = toTarget.GetLength();
     if (dist <= 0.01f) continue;
-    float step = penaltyKeeperDiveSpeed * 0.01f;
+    Vector3 dir = toTarget.GetNormalized(Vector3(1, 0, 0));
+
+    // Measure the animation's own authored lateral velocity toward diveTarget for telemetry & capping.
+    float animLatSpeed = 0.0f;
+    bool groundedOrDone = false;
+    const Anim *curAnim = goalie->GetCurrentAnim();
+    if (curAnim && curAnim->anim) {
+      const int fn = curAnim->frameNum;
+      if (fn > 0 && fn < (int)curAnim->positions.size()) {
+        Vector3 animVel = (curAnim->positions.at(fn) - curAnim->positions.at(fn - 1)).Get2D() * 100.0f;
+        animLatSpeed = animVel.GetDotProduct(dir);
+      }
+      if (curAnim->functionType == e_FunctionType_Deflect) {
+        Quaternion dummyRot;
+        Vector3 rootPos;
+        curAnim->anim->GetKeyFrame("player", fn, dummyRot, rootPos, false, true);
+        const bool pastTouch = (curAnim->touchFrame > 0 && fn > curAnim->touchFrame + 10);
+        const bool onTurf = (rootPos.coords[2] < -0.55f);
+        groundedOrDone = pastTouch || onTurf;
+      }
+    }
+    p.lastAnimLatSpeed = animLatSpeed;
+
+    if (penaltyDiveDebug.driveMode == 1) continue; // Pure anim root motion: no external slide
+    if (penaltyDiveDebug.stopDriveOnGround && groundedOrDone) continue;
+
+    float desiredSpeed = penaltyDiveDebug.driveSpeed;
+    if (penaltyDiveDebug.driveMode == 2) {
+      // Velocity-capped assist: top up only the deficit above the clip's own lateral dive speed.
+      desiredSpeed = std::max(0.0f, desiredSpeed - std::max(0.0f, animLatSpeed));
+    }
+    if (desiredSpeed <= 0.001f) continue;
+
+    float step = desiredSpeed * 0.01f;
     if (step > dist) step = dist;
-    goalie->OffsetPosition(toTarget.GetNormalized(Vector3(1, 0, 0)) * step);
+    goalie->OffsetPosition(dir * step);
+    p.lastDriveSpeed = step * 100.0f;
+    p.driveOffsetTotal += step;
   }
 }
+
+namespace {
+float SegmentPointDist(const Vector3 &segA, const Vector3 &segB, const Vector3 &pt, Vector3 &closestOut) {
+  Vector3 ab = segB - segA;
+  const float lenSq = ab.GetDotProduct(ab);
+  float u = 0.0f;
+  if (lenSq > 1e-8f) {
+    u = clamp((pt - segA).GetDotProduct(ab) / lenSq, 0.0f, 1.0f);
+  }
+  closestOut = segA + ab * u;
+  return (pt - closestOut).GetLength();
+}
+
+float SegmentSegmentDist(const Vector3 &a0, const Vector3 &a1, const Vector3 &b0, const Vector3 &b1) {
+  // Sample 5 points along limb segment a0..a1 against swept ball segment b0..b1 (fast & exact enough for 0.35m limbs).
+  float best = 1e9f;
+  Vector3 tmp;
+  for (int i = 0; i <= 4; i++) {
+    const float t = (float)i * 0.25f;
+    Vector3 p = a0 + (a1 - a0) * t;
+    const float d = SegmentPointDist(b0, b1, p, tmp);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+bool TryGetNodePosRot(const NodeMap &nm, const char *name, Vector3 &posOut, Quaternion &rotOut) {
+  auto it = nm.find(name);
+  if (it == nm.end() || !it->second) return false;
+  posOut = it->second->GetDerivedPosition();
+  rotOut = it->second->GetDerivedRotation();
+  return true;
+}
+} // namespace
 
 void Match::TryPenaltyDiveSave() {
   // The diving keeper's body was driven at the zone; when the ball reaches the hand, punch it clear.
@@ -2824,40 +3328,214 @@ void Match::TryPenaltyDiveSave() {
   // over its head, nor a high dive a ball at its feet.
   for (int t = 0; t < 2; t++) {
     PenaltyDefense &p = penaltyDefense[t];
-    if (!p.divePending) continue;
     Player *goalie = teams[t]->GetGoalie();
     if (!goalie) continue;
     Vector3 ballPos = ball->Predict(0);
-    if (ball->GetMovement().GetLength() < 2.0f || (ballPos - p.diveClipTarget).GetLength() > penaltyKeeperSaveRadius) continue;
-    // Deflect away from the defended goal and up a little; mark it as an accidental keeper touch.
-    Vector3 away = (ballPos.Get2D() - Vector3(teams[t]->GetSide() * pitchHalfW, 0.0f, 0.0f)).GetNormalized(Vector3(-teams[t]->GetSide(), 0.0f, 0.0f));
-    Vector3 punch = away * std::max(ball->GetMovement().GetLength() * 0.5f, 8.0f) + Vector3(0.0f, 0.0f, 2.0f);
+    const float ballSpeed = ball->GetMovement().GetLength();
+    if (ballSpeed < 2.0f) continue;
+
+    if (!penaltyDiveDebug.realContactSave) {
+      if (!p.divePending) continue;
+      if ((ballPos - p.diveClipTarget).GetLength() > penaltyKeeperSaveRadius) continue;
+      // Deflect away from the defended goal and up a little; mark it as an accidental keeper touch.
+      Vector3 away = (ballPos.Get2D() - Vector3(teams[t]->GetSide() * pitchHalfW, 0.0f, 0.0f)).GetNormalized(Vector3(-teams[t]->GetSide(), 0.0f, 0.0f));
+      Vector3 punch = away * std::max(ballSpeed * 0.5f, 8.0f) + Vector3(0.0f, 0.0f, 2.0f);
+      ball->Touch(punch);
+      goalie->GetTeam()->SetLastTouchPlayer(goalie, e_TouchType_Accidental);
+      p.divePending = false;
+      p.saveResolved = true;
+      p.lastSavePart = 1;
+      continue;
+    }
+
+    // Real swept hand / body / foot contact save (no invisible 0.8m air sphere at diveClipTarget).
+    if (p.saveResolved) continue;
+    const bool liveWindow = p.divePending ||
+                            (p.ballCrossValid && actualTime_ms <= p.diveUntil_ms);
+    if (!liveWindow) continue;
+    // Only check when ball is heading toward this team's goal (don't re-deflect an already cleared ball).
+    const int goalSide = teams[t]->GetSide();
+    if (ball->GetMovement().coords[0] * goalSide <= 0.5f) continue;
+
+    const Vector3 segA = previousBallPos;
+    const Vector3 segB = ballPos;
+    const float scale = goalie->GetPlayerData()->GetHeight() / defaultPlayerHeight;
+    const NodeMap &nm = goalie->GetNodeMap();
+
+    Vector3 bodyPos, midPos, neckPos;
+    Vector3 lSh, lEl, rSh, rEl;
+    Vector3 lTh, lKn, lAn, rTh, rKn, rAn;
+    Quaternion dummyQ, lElQ, rElQ, lAnQ, rAnQ;
+    if (!TryGetNodePosRot(nm, "body", bodyPos, dummyQ) ||
+        !TryGetNodePosRot(nm, "middle", midPos, dummyQ) ||
+        !TryGetNodePosRot(nm, "left_shoulder", lSh, dummyQ) ||
+        !TryGetNodePosRot(nm, "left_elbow", lEl, lElQ) ||
+        !TryGetNodePosRot(nm, "right_shoulder", rSh, dummyQ) ||
+        !TryGetNodePosRot(nm, "right_elbow", rEl, rElQ) ||
+        !TryGetNodePosRot(nm, "left_thigh", lTh, dummyQ) ||
+        !TryGetNodePosRot(nm, "left_knee", lKn, dummyQ) ||
+        !TryGetNodePosRot(nm, "left_ankle", lAn, lAnQ) ||
+        !TryGetNodePosRot(nm, "right_thigh", rTh, dummyQ) ||
+        !TryGetNodePosRot(nm, "right_knee", rKn, dummyQ) ||
+        !TryGetNodePosRot(nm, "right_ankle", rAn, rAnQ)) {
+      continue;
+    }
+    TryGetNodePosRot(nm, "neck", neckPos, dummyQ);
+
+    const Vector3 lPalm = lEl + lElQ * (Vector3(0.012f, -0.003f, -0.350f) * scale);
+    const Vector3 rPalm = rEl + rElQ * (Vector3(-0.012f, -0.003f, -0.350f) * scale);
+    const Vector3 lBoot = lAn + lAnQ * (Vector3(0.0f, -0.06f, -0.06f) * scale);
+    const Vector3 rBoot = rAn + rAnQ * (Vector3(0.0f, -0.06f, -0.06f) * scale);
+
+    int hitPart = 0; // 1 = hand, 2 = body, 3 = foot
+
+    // 1) Hands / forearms (direct contact, plus reachable Arm-IK glove envelope when enabled)
+    const float dLeftArm = SegmentSegmentDist(lEl, lPalm, segA, segB);
+    const float dRightArm = SegmentSegmentDist(rEl, rPalm, segA, segB);
+    if (std::min(dLeftArm, dRightArm) <= 0.25f) {
+      hitPart = 1;
+    } else if (penaltyDiveDebug.penaltyRealIk) {
+      // Check if either arm's anatomical reach covers the ball on this crossing tick (matching GpfKeeperIk).
+      Vector3 cL, cR;
+      const float dShL = SegmentPointDist(segA, segB, lSh, cL);
+      const float dShR = SegmentPointDist(segA, segB, rSh, cR);
+      const float armReach = 0.68f * scale + 0.14f; // arm + ball radius + slight torso lean
+      const float rawGapL = (cL - lPalm).GetLength();
+      const float rawGapR = (cR - rPalm).GetLength();
+      if ((dShL <= armReach && rawGapL <= 0.62f) || (dShR <= armReach && rawGapR <= 0.62f)) {
+        hitPart = 1;
+      }
+    }
+
+    // 2) Torso / head
+    if (hitPart == 0) {
+      const float dTorso = SegmentSegmentDist(bodyPos, midPos + (midPos - bodyPos) * 0.6f, segA, segB);
+      Vector3 cNeck;
+      const float dHead = SegmentPointDist(segA, segB, neckPos, cNeck);
+      if (dTorso <= 0.28f || dHead <= 0.22f) {
+        hitPart = 2;
+      }
+    }
+
+    // 3) Legs / boots + mid-air trailing-leg Foot Save IK
+    if (hitPart == 0) {
+      const float dLeftLeg = SegmentSegmentDist(lKn, lBoot, segA, segB);
+      const float dRightLeg = SegmentSegmentDist(rKn, rBoot, segA, segB);
+      if (std::min(dLeftLeg, dRightLeg) <= 0.23f) {
+        hitPart = 3;
+      } else if (penaltyDiveDebug.footSaveIk && ballPos.coords[2] <= 1.25f) {
+        Vector3 cFL, cFR;
+        const float dHipL = SegmentPointDist(segA, segB, lTh, cFL);
+        const float dHipR = SegmentPointDist(segA, segB, rTh, cFR);
+        const float legReach = 0.88f * scale + 0.14f;
+        const float rawFootGapL = (cFL - lBoot).GetLength();
+        const float rawFootGapR = (cFR - rBoot).GetLength();
+        if ((dHipL <= legReach && rawFootGapL <= 0.58f && cFL.coords[2] <= 1.25f) ||
+            (dHipR <= legReach && rawFootGapR <= 0.58f && cFR.coords[2] <= 1.25f)) {
+          hitPart = 3;
+        }
+      }
+    }
+
+    if (hitPart == 0) continue;
+
+    Vector3 away = (ballPos.Get2D() - Vector3(goalSide * pitchHalfW, 0.0f, 0.0f)).GetNormalized(Vector3(-goalSide, 0.0f, 0.0f));
+    const float zPop = (hitPart == 3) ? 3.2f : 2.0f;
+    const float speedScale = (hitPart == 2) ? 0.35f : 0.50f;
+    Vector3 punch = away * std::max(ballSpeed * speedScale, 7.5f) + Vector3(0.0f, 0.0f, zPop);
     ball->Touch(punch);
     goalie->GetTeam()->SetLastTouchPlayer(goalie, e_TouchType_Accidental);
     p.divePending = false;
+    p.saveResolved = true;
+    p.lastSavePart = hitPart;
   }
 }
 
 void Match::UpdateKeeperState() {
   for (int t = 0; t < 2; t++) {
     Player *goalie = teams[t]->GetGoalie();
+    if (IsCppKeeperV2Active() && teamKeepers[t] && teamKeepers[t]->IsControllingActiveGk()) {
+      // C++ KeeperV2Controller owns HOLDING_BALL / DISTRIBUTE / timeouts for this keeper.
+      const bool holdsBall = (goalie && GetBallRetainer() == goalie);
+      keeperStates[t] = holdsBall ? e_KeeperState_Hands : e_KeeperState_None;
+      keeperCleanFootStart_ms[t] = 0;
+      if (holdsBall && !IsShootoutActive() && teams[t]->GetHumanGamerCount() > 0 &&
+          !teams[t]->IsHumanControlled(goalie->GetID())) {
+        teams[t]->SelectPlayer(goalie);
+        designatedPossessionPlayer = goalie;
+      }
+      continue;
+    }
     if (!goalie || !IsInPlay() || IsInSetPiece()) {
       // The keeper layer is open-play only; set pieces have their own roles (#30, #29).
       keeperStates[t] = e_KeeperState_None;
+      keeperCleanFootStart_ms[t] = 0;
       continue;
     }
 
+    const bool applyRushOut =
+        teams[t]->GetController() &&
+        (teams[t]->GetController()->GetEndApplyKeeperRush_ms() > actualTime_ms);
+    const bool oppHasBall = teams[abs(t - 1)]->HasPossession();
+
+    // Track sustained clean foot possession by the goalkeeper (no opponent contesting nearby).
+    // If the keeper cleanly intercepts during a rush-out and holds the ball calmly for >= 220 ms,
+    // transfer control to him as an outfield player just like after a backpass.
+    float closestOppToBall = 999.0f;
+    {
+      const Vector3 bPos = ball->Predict(0).Get2D();
+      std::vector<Player*> opps;
+      teams[abs(t - 1)]->GetActivePlayers(opps);
+      for (Player *op : opps) {
+        if (!op) continue;
+        const float d = (op->GetPosition().Get2D() - bPos).GetLength();
+        if (d < closestOppToBall) closestOppToBall = d;
+      }
+    }
+    const bool cleanFootPossessionNow =
+        (GetBallRetainer() == 0) &&
+        (GetLastTouchPlayer() == goalie) &&
+        goalie->HasUniquePossession() &&
+        !oppHasBall &&
+        (closestOppToBall > 3.2f);
+    if (cleanFootPossessionNow) {
+      if (keeperCleanFootStart_ms[t] == 0) {
+        keeperCleanFootStart_ms[t] = actualTime_ms;
+      }
+    } else {
+      keeperCleanFootStart_ms[t] = 0;
+    }
+    const bool cleanFootHeldLongEnough =
+        cleanFootPossessionNow &&
+        (actualTime_ms - keeperCleanFootStart_ms[t] >= 220u);
+
     switch (keeperStates[t]) {
       case e_KeeperState_None:
-        // Caught it (Hands), or has the ball at his feet (Outfield). The backpass that put the ball
-        // at his feet is what hands the keeper to the human in the first place: the pass touch calls
-        // Team::SelectPlayer(receiver) (humanoid.cpp), which has no keeper exclusion.
+        // Caught it (Hands), or cleanly won / received the ball at his feet (Outfield).
+        // During an active KeeperRush we never steal human control on a 1v1 duel flicker;
+        // only transfer to Outfield once the keeper holds clean possession with space (>= 220 ms)
+        // or after rush is released.
         if (GetBallRetainer() == goalie) {
           keeperStates[t] = e_KeeperState_Hands;
           keeperHandsStart_ms[t] = actualTime_ms;
-        } else if (goalie->HasPossession()) {
+          if (!IsShootoutActive() && teams[t]->GetHumanGamerCount() > 0 &&
+              !teams[t]->IsHumanControlled(goalie->GetID())) {
+            teams[t]->SelectPlayer(goalie);
+            designatedPossessionPlayer = goalie;
+          }
+        } else if ((!applyRushOut && goalie->HasUniquePossession() &&
+                    (GetLastTouchPlayer() == goalie || GetLastTouchTeamID() == t)) ||
+                   cleanFootHeldLongEnough) {
+          if (teams[t]->GetController()) {
+            teams[t]->GetController()->CancelKeeperRush();
+          }
           keeperStates[t] = e_KeeperState_Outfield;
           keeperDropStart_ms[t] = actualTime_ms;
+          if (!IsShootoutActive() && teams[t]->GetHumanGamerCount() > 0 &&
+              !teams[t]->IsHumanControlled(goalie->GetID())) {
+            teams[t]->SelectPlayer(goalie);
+            designatedPossessionPlayer = goalie;
+          }
         }
         break;
 
@@ -2880,16 +3558,54 @@ void Match::UpdateKeeperState() {
         if (GetBallRetainer() == goalie) { // collected it
           keeperStates[t] = e_KeeperState_Hands;
           keeperHandsStart_ms[t] = actualTime_ms;
-        } else if (!goalie->HasPossession() &&
-                   actualTime_ms - keeperDropStart_ms[t] > (unsigned long)keeperDropGrace_ms) {
-          // Passed, shot, cleared or lost the ball as a field player: run back to goal (spec В§8.5).
-          // The grace lets a just-dropped ball fall from the hands to the feet first.
+        } else if (applyRushOut || oppHasBall) {
+          // Opponent won/contested the ball or user resumed KeeperRush: immediately release
+          // human control off the keeper so he stays under AI sweeper control.
           keeperStates[t] = e_KeeperState_Returning;
           ReleaseKeeperControl(t);
+        } else if (!goalie->HasPossession() &&
+                   actualTime_ms - keeperDropStart_ms[t] > (unsigned long)keeperDropGrace_ms) {
+          // Keep Outfield control if a lobbed backpass is still bouncing right at the keeper's feet.
+          const float gkBallDist = (ball->Predict(0).Get2D() - goalie->GetPosition().Get2D()).GetLength();
+          const bool bouncingAtFeet =
+              (GetLastTouchTeamID() == t && gkBallDist < 2.2f && ball->GetMovement().GetLength() < 4.5f);
+          if (!bouncingAtFeet) {
+            // Passed, shot, cleared or lost the ball as a field player: run back to goal (spec В§8.5).
+            // The grace lets a just-dropped ball fall from the hands to the feet first.
+            keeperStates[t] = e_KeeperState_Returning;
+            ReleaseKeeperControl(t);
+          }
+        } else if (goalie->HasUniquePossession() && !IsShootoutActive() && teams[t]->GetHumanGamerCount() > 0 &&
+                   !teams[t]->IsHumanControlled(goalie->GetID())) {
+          teams[t]->SelectPlayer(goalie);
+          designatedPossessionPlayer = goalie;
         }
         break;
 
       case e_KeeperState_Returning:
+        if (GetBallRetainer() == goalie) {
+          keeperStates[t] = e_KeeperState_Hands;
+          keeperHandsStart_ms[t] = actualTime_ms;
+          if (!IsShootoutActive() && teams[t]->GetHumanGamerCount() > 0 &&
+              !teams[t]->IsHumanControlled(goalie->GetID())) {
+            teams[t]->SelectPlayer(goalie);
+            designatedPossessionPlayer = goalie;
+          }
+          break;
+        }
+        if (cleanFootHeldLongEnough) {
+          if (teams[t]->GetController()) {
+            teams[t]->GetController()->CancelKeeperRush();
+          }
+          keeperStates[t] = e_KeeperState_Outfield;
+          keeperDropStart_ms[t] = actualTime_ms;
+          if (!IsShootoutActive() && teams[t]->GetHumanGamerCount() > 0 &&
+              !teams[t]->IsHumanControlled(goalie->GetID())) {
+            teams[t]->SelectPlayer(goalie);
+            designatedPossessionPlayer = goalie;
+          }
+          break;
+        }
         // Keep the returning keeper under AI: a manual Switch must not re-grab him (spec В§8.5).
         ReleaseKeeperControl(t);
         {
@@ -3000,6 +3716,7 @@ void Match::CheckHumanoidCollisions() {
 
       //if (playerBounces.at(i1).size() > 0) printf("\n");
       // okay, accumulated all, now distribute them in normalized fashion
+      bounceVec.coords[2] = 0.0f;
       players.at(i1)->OffsetPosition(bounceVec * 0.01f * 1.0f);
       //printf("moving player %i\n", i1);
     }
@@ -3128,6 +3845,8 @@ void Match::CheckHumanoidCollision(Player *p1, Player *p2, std::vector<PlayerBou
       }
 
       // can not bump faster than sprint
+      offset1.coords[2] = 0.0f;
+      offset2.coords[2] = 0.0f;
       offset1.NormalizeMax(sprintVelocity * 0.01f);
       offset2.NormalizeMax(sprintVelocity * 0.01f);
 
@@ -3403,6 +4122,11 @@ void Match::CheckBallCollisions() {
   //printf("lasttouchbias: %f, isnul?: %s\n", GetLastTouchBias(200), GetLastTouchBias(200) == 0.0f ? "true" : "false");
   for (int i = 0; i < (signed int)players.size(); i++) {
 
+    // C++ KeeperV2Controller owns swept 14-bone capsule contact — skip BallBodyCollider to prevent double bounce.
+    if (IsPlayerControlledByKeeperV2(players[i])) {
+      continue;
+    }
+
     bool biggestRatio = false;
     int teamID = players[i]->GetTeam()->GetID();
 
@@ -3414,7 +4138,7 @@ void Match::CheckBallCollisions() {
     // The free-kick wall (#34) deliberately stands in the shot line: let it block even after the
     // shooter's short touch-bias window has expired (the ball flies ~9.15 m, often longer than the
     // 200 ms window), otherwise every shot sails through the wall.
-    bool freeKickWallBlock = players[i]->GetTeam()->GetController()->IsFreeKickWallPlayer(players[i]);
+    bool freeKickWallBlock = players[i]->GetTeam()->GetController()->IsFreeKickWallBlocking(players[i]);
 
     if (freeKickWallBlock || (lastTouchBias <= 0.01f && oppLastTouchBias > 0.01f/* && ballTowardsPlayer*/)) { // cannot collide if opp didn't recently touch ball (we would be able to predict ball by then), or if player itself already did (to overcome the 'perpetuum collision' problem, and to allow for 'controlled ball collisions' in humanoid class)
 
@@ -3444,7 +4168,7 @@ void Match::CheckBallCollisions() {
         printf("onlyWhenDirectionChangedUnexpectedly: %i, directionChangedUnexpectedly: %i\n", onlyWhenDirectionChangedUnexpectedly, directionChangedUnexpectedly);
       }
 
-      if (collisionAnim && !players[i]->HasUniquePossession() && (onlyWhenDirectionChangedUnexpectedly == directionChangedUnexpectedly)) {
+      if (collisionAnim && (freeKickWallBlock || !players[i]->HasUniquePossession()) && (onlyWhenDirectionChangedUnexpectedly == directionChangedUnexpectedly)) {
 
         float boundingBoxSizeOffset = -0.1f; // fake a big AABB for more blocking fun, or a small one for less bouncy bounce
         if (!players[i]->HasPossession()) boundingBoxSizeOffset += 0.03f; else
@@ -3455,6 +4179,12 @@ void Match::CheckBallCollisions() {
         }
         if (players[i]->GetCurrentFunctionType() == e_FunctionType_Deflect) {
           boundingBoxSizeOffset += 0.2f * GetGoalkeeperSkill();
+        }
+        // On lower difficulties, don't inflate CPU defender shot-block hitboxes artificially.
+        const bool isCpuDefender = !freeKickWallBlock && (players[i]->GetTeam()->GetHumanGamerCount() == 0);
+        const float cpuDiff = clamp(matchDifficulty, 0.0f, 1.0f);
+        if (isCpuDefender && cpuDiff < 0.75f && ball->GetMovement().GetLength() > 13.5f) {
+          boundingBoxSizeOffset -= (0.75f - cpuDiff) * 0.08f;
         }
 
         if (((players[i]->GetPosition() + Vector3(0, 0, 0.8f)) - ball->Predict(0)).GetLength() < 2.5f) { // premature optimization is the root of all evil :D
@@ -3468,7 +4198,8 @@ void Match::CheckBallCollisions() {
             if (objAABB.Intersects(ball->Predict(0), ballRadius)) {
               if (Verbose()) printf("HIT: %s\n", (*objIter)->GetName().c_str());
 
-              if (players[i] == players[i]->GetTeam()->GetDesignatedTeamPossessionPlayer() && GetLastTouchBias(200) < 0.01f) { // todo: use reaction time stat
+              const bool allowControlledBlock = !(isCpuDefender && cpuDiff < 0.70f && ball->GetMovement().GetLength() > 13.5f);
+              if (!freeKickWallBlock && allowControlledBlock && players[i] == players[i]->GetTeam()->GetDesignatedTeamPossessionPlayer() && GetLastTouchBias(200) < 0.01f) { // todo: use reaction time stat
 
                 players[i]->TriggerControlledBallCollision();
 
@@ -3625,6 +4356,197 @@ void Match::ProcessReplayMessages() {
 
 }
 
+void Match::BuildGoalNets() {
+  boxnet::Params params;
+  params.wDiv = 42;
+  params.hDiv = 14;
+  params.dDiv = 14;
+  for (int g = 0; g < 2; ++g) {
+    goalBoxNets[g].Build(goalHalfWidth * 2.0f, goalHeight, NET_DEPTH, params);
+    goalBoxNetSleeping[g] = true;
+  }
+  remoteNetHasPrevBall = false;
+  remoteNetPrevTime_ms = 0;
+}
+
+void Match::ResetGoalNets() {
+  for (int g = 0; g < 2; ++g) {
+    if (goalBoxNets[g].IsBuilt()) {
+      goalBoxNets[g].Reset();
+    }
+    goalBoxNetSleeping[g] = true;
+  }
+  remoteNetHasPrevBall = false;
+  remoteNetPrevTime_ms = 0;
+}
+
+void Match::ResetGoalNetBallTracking() {
+  for (int g = 0; g < 2; ++g) {
+    if (goalBoxNets[g].IsBuilt()) {
+      goalBoxNets[g].ResetBallSideTracking();
+    }
+  }
+}
+
+void Match::CollectGoalNetCapsules(int goal, std::vector<boxnet::Capsule> &outCapsules) const {
+  outCapsules.clear();
+  if (goal < 0 || goal > 1) return;
+
+  if (goal == 1 && !labNetCapsules.empty()) {
+    for (const boxnet::Capsule &c : labNetCapsules) {
+      if (std::max(c.a.coords[2], c.b.coords[2]) >= -0.85f &&
+          std::min(c.a.coords[2], c.b.coords[2]) <= NET_DEPTH + 1.5f) {
+        outCapsules.push_back(c);
+      }
+    }
+  }
+
+  const float goalX = (goal == 0) ? -pitchHalfW : pitchHalfW;
+  struct Candidate {
+    Player *player;
+    float distSq;
+  };
+  Candidate candidates[24];
+  int candCount = 0;
+
+  for (int t = 0; t < 2; ++t) {
+    if (!teams[t]) continue;
+    const std::vector<Player*> &allPlayers = teams[t]->GetAllPlayers();
+    for (Player *p : allPlayers) {
+      if (!p || !p->IsActive()) continue;
+      const Vector3 pos = p->GetPosition();
+      if (std::fabs(pos.coords[0] - goalX) > NET_DEPTH + 1.5f ||
+          std::fabs(pos.coords[1]) > goalHalfWidth + 1.5f) {
+        continue;
+      }
+      const Vector3 locPos = GoalRawToLocal(goal, pos);
+      if (locPos.coords[2] < -0.85f || locPos.coords[2] > NET_DEPTH + 1.5f) {
+        continue;
+      }
+      const float dx = pos.coords[0] - goalX;
+      const float dy = pos.coords[1];
+      if (candCount < 24) {
+        candidates[candCount++] = Candidate{p, dx * dx + dy * dy};
+      }
+    }
+  }
+
+  if (candCount == 0) return;
+
+  std::sort(candidates, candidates + candCount, [](const Candidate &a, const Candidate &b) {
+    return a.distSq < b.distSq;
+  });
+
+  const int maxPlayers = std::min(candCount, 3);
+  for (int i = 0; i < maxPlayers; ++i) {
+    Player *p = candidates[i].player;
+    const Vector3 pPos = p->GetPosition();
+    Vector3 bodyPos = pPos + Vector3(0.0f, 0.0f, 0.96f);
+    Vector3 neckPos = pPos + Vector3(0.0f, 0.0f, 1.62f);
+    Vector3 ankleMid = pPos + Vector3(0.0f, 0.0f, 0.10f);
+
+    const NodeMap &nmap = p->GetNodeMap();
+    auto itBody = nmap.find("body");
+    auto itNeck = nmap.find("neck");
+    auto itLA = nmap.find("left_ankle");
+    auto itRA = nmap.find("right_ankle");
+    if (itBody != nmap.end() && itNeck != nmap.end() &&
+        itLA != nmap.end() && itRA != nmap.end() &&
+        itBody->second && itNeck->second && itLA->second && itRA->second) {
+      const Vector3 bDerived = itBody->second->GetDerivedPosition();
+      if ((bDerived - pPos).Get2D().GetLength() < 2.5f) {
+        bodyPos = bDerived;
+        neckPos = itNeck->second->GetDerivedPosition();
+        ankleMid = (itLA->second->GetDerivedPosition() + itRA->second->GetDerivedPosition()) * 0.5f;
+      }
+    }
+
+    boxnet::Capsule torso;
+    torso.a = GoalRawToLocal(goal, bodyPos);
+    torso.b = GoalRawToLocal(goal, neckPos);
+    torso.radius = 0.24f;
+    outCapsules.push_back(torso);
+
+    boxnet::Capsule legs;
+    legs.a = GoalRawToLocal(goal, bodyPos);
+    legs.b = GoalRawToLocal(goal, ankleMid);
+    legs.radius = 0.20f;
+    outCapsules.push_back(legs);
+  }
+}
+
+bool Match::StepGoalBoxNet(int goal,
+                           Vector3 &ballRawPos,
+                           Vector3 &ballRawVel,
+                           bool ballActive,
+                           float dt,
+                           bool applyBallFeedback,
+                           bool &outTouchedNet) {
+  outTouchedNet = false;
+  if (goal < 0 || goal > 1 || !goalBoxNets[goal].IsBuilt()) return false;
+  const auto tStart = std::chrono::steady_clock::now();
+
+  const float goalX = (goal == 0) ? -pitchHalfW : pitchHalfW;
+  auto inActivityBox = [goalX](const Vector3 &p) -> bool {
+    return std::fabs(p.coords[0] - goalX) <= NET_DEPTH + 2.5f &&
+           std::fabs(p.coords[1]) <= goalHalfWidth + 2.5f &&
+           p.coords[2] <= goalHeight + 2.5f;
+  };
+  const Vector3 ballEndPos = ballRawPos + ballRawVel * dt;
+  const bool nearBox = inActivityBox(ballRawPos) || inActivityBox(ballEndPos);
+  const bool ballInBox = ballActive && nearBox;
+
+  // Even on woodwork-hit ticks (ballActive == false), keep BoxNetSim's inside/outside
+  // side tracking synchronized with the post-bounce ball position so a post/crossbar
+  // ricochet into the goal never misses the goal-mouth crossing.
+  if (!ballActive && nearBox) {
+    goalBoxNets[goal].ObserveBallPosition(GoalRawToLocal(goal, ballRawPos));
+  }
+
+  std::vector<boxnet::Capsule> capsules;
+  CollectGoalNetCapsules(goal, capsules);
+  const bool hasPlayerCapsule = !capsules.empty();
+
+  if (!ballInBox && !hasPlayerCapsule) {
+    if (goalBoxNetSleeping[goal]) {
+      const auto tEnd = std::chrono::steady_clock::now();
+      goalBoxNetLastStepUsec[goal] = std::chrono::duration<double, std::micro>(tEnd - tStart).count();
+      return false;
+    }
+    if (goalBoxNets[goal].MaxParticleSpeed() <= 0.015f &&
+        goalBoxNets[goal].MaxDisplacementFromEquilibrium() <= 0.004f) {
+      goalBoxNetSleeping[goal] = true;
+      const auto tEnd = std::chrono::steady_clock::now();
+      goalBoxNetLastStepUsec[goal] = std::chrono::duration<double, std::micro>(tEnd - tStart).count();
+      return false;
+    }
+  }
+
+  goalBoxNetSleeping[goal] = false;
+  const Vector3 localPos = GoalRawToLocal(goal, ballRawPos);
+  const Vector3 localVel = GoalRawDirToLocal(goal, ballRawVel);
+  const boxnet::StepResult res =
+      goalBoxNets[goal].StepCoupled(localPos, localVel, ballInBox, dt, capsules);
+
+  if (ballInBox) {
+    outTouchedNet = res.touchedNet;
+    if (applyBallFeedback) {
+      ballRawPos = GoalLocalToRaw(goal, res.ballPos);
+      ballRawVel = GoalLocalDirToRaw(goal, res.ballVel);
+    }
+  }
+
+  if (!ballInBox && !hasPlayerCapsule &&
+      goalBoxNets[goal].MaxParticleSpeed() <= 0.015f &&
+      goalBoxNets[goal].MaxDisplacementFromEquilibrium() <= 0.004f) {
+    goalBoxNetSleeping[goal] = true;
+  }
+
+  const auto tEnd = std::chrono::steady_clock::now();
+  goalBoxNetLastStepUsec[goal] = std::chrono::duration<double, std::micro>(tEnd - tStart).count();
+  return ballInBox && applyBallFeedback;
+}
+
 void Match::PrepareGoalNetting() {
 }
 
@@ -3632,6 +4554,119 @@ void Match::UpdateGoalNetting() {
 }
 
 void Match::UploadGoalNetting() {
+}
+
+void Match::InitKeeperV2Controllers() {
+  if (!anims) return;
+  if (!keeperV2Clips) {
+    keeperV2Clips = std::make_shared<keeper_v2::KeeperV2Clips>();
+    keeperV2Clips->BindAnimCollection(*anims);
+  }
+  for (int t = 0; t < 2; ++t) {
+    teamKeepers[t] = std::make_unique<keeper_v2::KeeperV2Controller>(this, t, keeperV2Clips);
+    teamKeepers[t]->ResetToStance();
+  }
+}
+
+void Match::ResetKeeperV2Controllers() {
+  for (int t = 0; t < 2; ++t) {
+    if (teamKeepers[t]) {
+      teamKeepers[t]->ResetToStance();
+    }
+  }
+}
+
+void Match::SetCppKeeperV2Enabled(bool enabled) {
+  cppKeeperV2ExplicitOverride = true;
+  if (cppKeeperV2Enabled == enabled) return;
+  cppKeeperV2Enabled = enabled;
+  if (enabled) {
+    ResetKeeperV2Controllers();
+  } else {
+    for (int t = 0; t < 2; ++t) {
+      Player *gk = teams[t] ? teams[t]->GetGoalie() : nullptr;
+      if (gk && gk->CastHumanoid()) {
+        gk->CastHumanoid()->ClearDirectPoseOverride();
+      }
+    }
+  }
+}
+
+Match::e_KeeperMode Match::GetKeeperMode(int teamID) const {
+  if (teamID < 0 || teamID > 1 || !teams[teamID] || !referee) {
+    return e_KeeperMode_DeadBall;
+  }
+  Player *gk = teams[teamID]->GetGoalie();
+  if (!IsCppKeeperV2Active() || !gk || !gk->IsActive()) {
+    return e_KeeperMode_DeadBall;
+  }
+
+  const RefereeBuffer &rb = referee->GetBuffer();
+
+  // Goal celebration, shootout celebration, match end, or phase-end whistle: dead ball.
+  if (gameOver || goalScored || IsShootoutCelebrating() || (!inPlay && rb.active && rb.endPhase)) {
+    return e_KeeperMode_DeadBall;
+  }
+
+  // Active set piece (post-whistle): taker GK stays under Humanoid, defending GK under KeeperV2.
+  if (IsInSetPiece()) {
+    if (rb.taker == gk || (setPieceType == e_SetPiece_GoalKick && rb.teamID == teamID)) {
+      return e_KeeperMode_SetPieceTaker;
+    }
+    return e_KeeperMode_DefendGoal;
+  }
+
+  // Play stopped between whistle and restart:
+  // - Before prepareTime: ball is dead out of bounds / foul pause -> DeadBall.
+  // - From prepareTime..startTime (after PrepareSetPiece): taker GK -> SetPieceTaker;
+  //   defending GK -> DefendGoal so penalty/FK/corner stance is already ready before the whistle.
+  if (!inPlay) {
+    if (!rb.active || actualTime_ms < rb.prepareTime) {
+      return e_KeeperMode_DeadBall;
+    }
+    if (rb.taker == gk || (rb.desiredSetPiece == e_SetPiece_GoalKick && rb.teamID == teamID)) {
+      return e_KeeperMode_SetPieceTaker;
+    }
+    return e_KeeperMode_DefendGoal;
+  }
+
+  return e_KeeperMode_DefendGoal;
+}
+
+bool Match::IsPlayerControlledByKeeperV2(const Player *player) const {
+  if (!player || !IsCppKeeperV2Active()) return false;
+  for (int t = 0; t < 2; ++t) {
+    if (teamKeepers[t] && teamKeepers[t]->IsControlling(player)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void Match::SyncKeeperV2OwnershipForTick() {
+  if (!IsCppKeeperV2Active()) {
+    return;
+  }
+  for (int t = 0; t < 2; ++t) {
+    if (teamKeepers[t]) {
+      teamKeepers[t]->SyncOwnershipForTick();
+    }
+  }
+}
+
+void Match::ProcessKeeperV2Controllers(int penaltyBeforeSetPiece, int penaltyTakerTeam) {
+  if (!IsCppKeeperV2Active()) {
+    lastKeeperV2StepUs = 0.0;
+    return;
+  }
+  const auto tStart = std::chrono::steady_clock::now();
+  for (int t = 0; t < 2; ++t) {
+    if (teamKeepers[t]) {
+      teamKeepers[t]->StepForTick(penaltyBeforeSetPiece, penaltyTakerTeam);
+    }
+  }
+  const auto tEnd = std::chrono::steady_clock::now();
+  lastKeeperV2StepUs = std::chrono::duration<double, std::micro>(tEnd - tStart).count();
 }
 
 /*

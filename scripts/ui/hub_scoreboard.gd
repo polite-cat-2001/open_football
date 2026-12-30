@@ -29,10 +29,11 @@ func setup(state: Dictionary) -> void:
 		_meta.text = UiText.upper(UiText.t("hub.international"))
 	else:
 		_meta.text = upper_comp
-	var difficulty := float(meta.get("difficulty", 0.8))
+	var difficulty := float(meta.get("difficulty", MatchPackage.DEFAULT_DIFFICULTY))
 	var duration := float(meta.get("duration", 1.0))
+	var diff_id := str(MatchPackage.difficulty_preset(difficulty).get("id", "pro"))
 	_meta_strong.text = UiText.t("hub.meta_line", {
-		"difficulty": "%.2f" % difficulty,
+		"difficulty": UiText.t("settings.difficulty.%s" % diff_id),
 		"minutes": int(round(MatchPackage.minutes_from_duration(duration))),
 	})
 	var sides: Array = state.get("sides", [])

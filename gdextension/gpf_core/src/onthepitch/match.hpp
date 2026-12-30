@@ -16,7 +16,8 @@
 #include "player/humanoid/animcollection.hpp"
 #include "AIsupport/mentalimage.hpp"
 #include "keeper/keeperlogic.hpp"
-#include "net/netsim.hpp"
+#include "net/box_net_sim.hpp"
+#include "player/keeper_v2/keeper_v2_telemetry.hpp"
 
 #include "../session/gpf_session_state.hpp"
 
@@ -74,6 +75,30 @@ struct SubstitutionNotice {
   unsigned long time_ms;
 };
 
+struct GoalRecord {
+  int teamId = 0;
+  int scorerDbId = -1;
+  int assistDbId = -1;
+  int minute = 1;
+  bool penalty = false;
+  bool ownGoal = false;
+  bool extraTime = false;
+};
+
+struct CardRecord {
+  int teamId = 0;
+  int playerDbId = -1;
+  int minute = 1;
+  std::string kind; // "yellow" | "yellow_red" | "red"
+};
+
+struct SubRecord {
+  int teamId = 0;
+  int outDbId = -1;
+  int inDbId = -1;
+  int minute = 1;
+};
+
 struct PlayerBounce {
   Player *opp;
   float force;
@@ -85,11 +110,27 @@ struct PlayerBounce {
 // to the deflect path, carrying the keeper's body into the latched zone (into empty space when the
 // guess is wrong; at the real crossing lateral when it is right).
 struct PenaltyDefense {
-  PenaltyDefense() : divePending(false), diveUntil_ms(0), diveTarget(), diveClipTarget() {}
+  PenaltyDefense()
+      : divePending(false), diveUntil_ms(0), diveTarget(), diveClipTarget(),
+        diveZone(e_KeeperDiveZone_Center), diveGuessed(false),
+        ballCrossValid(false), ballCrossPos(), ballCrossTime_ms(0),
+        saveResolved(false), lastSavePart(0), diveAnimStarted(false),
+        lastDriveSpeed(0.0f), lastAnimLatSpeed(0.0f), driveOffsetTotal(0.0f) {}
   bool divePending;    // the committed lunge is still running
   unsigned long diveUntil_ms; // when the lunge stops driving (host sim time)
   Vector3 diveTarget;      // positional target (body slide + save)
   Vector3 diveClipTarget;  // synthetic ball point that makes the animator pick the far dive clip
+  e_KeeperDiveZone diveZone;
+  bool diveGuessed;
+  bool ballCrossValid;
+  Vector3 ballCrossPos;
+  unsigned long ballCrossTime_ms;
+  bool saveResolved;
+  int lastSavePart; // 0 = none, 1 = hand, 2 = body, 3 = foot
+  bool diveAnimStarted; // true once the Deflect clip for this kick has started (prevents 2nd dive / lay_front RED ALERT snap)
+  float lastDriveSpeed;
+  float lastAnimLatSpeed;
+  float driveOffsetTotal;
 };
 
 struct ReplayState {
@@ -150,6 +191,8 @@ class Match {
     void DebugParkAllExceptHuman(bool park, int keepPlayerId = -1);
     // Dribble Lab: reset one player + ball in open play at the given position.
     void DebugResetSoloDribble(int playerId, const Vector3 &playerPos, const Vector3 &ballOffset);
+    // Arena 1v1 Defender Duel: reset human defender + AI attacker + ball in open play.
+    void DebugResetArenaDuel(int humanPlayerId, const Vector3 &humanPos, int aiPlayerId, const Vector3 &aiPos, const Vector3 &ballOffsetFromAi);
 
     struct BallTouchDebugConfig {
       bool syncHumanoidSmoother = true;             // Step 1: feed TemporalSmoother every 10ms tick
@@ -184,6 +227,110 @@ class Match {
     void SetBallTouchDebug(const BallTouchDebugConfig &cfg) { ballTouchDebug = cfg; }
     const LastTouchDebugInfo &GetLastTouchDebug() const { return lastTouchDebug; }
     void RecordLastTouchDebug(const LastTouchDebugInfo &info) { lastTouchDebug = info; }
+
+    // Penalty Lab opt-in A/B config (all defaults preserve current live match behavior bit-for-bit).
+    struct PenaltyDiveDebugConfig {
+      bool allowMixamo = true;                  // false -> Legacy 090_* only on synthetic penalty dives
+      bool skipCompactBlocks = false;           // skip body_block_compact_* and standing 000_high_* on side dives
+      bool bestFitClip = false;                 // pick lowest-error candidate instead of first alphabetical match
+      bool ignoreForwardPenaltyOffset = false;  // match penalty clips on lateral + Z (allow forward-leaping dives like diving_save_9)
+      bool disableSyntheticSmuggle = false;     // zero out actionSmuggle toward fake diveClipTarget
+      int driveMode = 0;                        // 0 = current additive, 1 = off (pure anim), 2 = velocity-capped assist
+      float driveSpeed = penaltyKeeperDiveSpeed;// m/s cap/speed for DrivePenaltyDive
+      bool stopDriveOnGround = false;           // stop DrivePenaltyDive once keeper is grounded or past touch window
+      int forcedDiveZone = -1;                  // -1 = normal human/AI, 0..6 = LowL/MidL/HighL/LowR/MidR/HighR/Center
+      bool fixCenterNoAirCatch = false;         // when Center is chosen and shot goes wide, stand still instead of catching air
+      bool realContactSave = false;             // resolve saves against real swept hand/body/foot capsules instead of 0.8m air sphere
+      bool penaltyRealIk = false;               // feed real goal-plane ball crossing pos & timing to Godot Arm IK
+      bool footSaveIk = false;                  // enable mid-air trailing-leg 2-bone Foot Save IK + foot capsule reach
+      bool fixGetUpAfterDive = false;           // prevent lay_front RED ALERT -> ResetPosition upright snap after short dive clips
+    };
+    const PenaltyDiveDebugConfig &GetPenaltyDiveDebug() const { return penaltyDiveDebug; }
+    void SetPenaltyDiveDebug(const PenaltyDiveDebugConfig &cfg) { penaltyDiveDebug = cfg; }
+    // Lab-only Arena 1v1 flag (always false in real matches; gates experimental Arena shot tuning).
+    bool IsSoloArenaMode() const { return soloArenaMode; }
+    void SetSoloArenaMode(bool enabled) {
+      soloArenaMode = enabled;
+      if (!cppKeeperV2ExplicitOverride) {
+        cppKeeperV2Enabled = !enabled;
+      }
+      if (!enabled) {
+        soloArenaForcedTaker = nullptr;
+        soloArenaHoldTaker = false;
+        soloArenaOpponentId = -1;
+      }
+    }
+    enum e_KeeperMode {
+      e_KeeperMode_DefendGoal = 0,
+      e_KeeperMode_SetPieceTaker = 1,
+      e_KeeperMode_OutfieldPlay = 2,
+      e_KeeperMode_DeadBall = 3
+    };
+
+    bool IsCppKeeperV2Active() const { return cppKeeperV2Enabled && !remotePresentation; }
+    bool IsCppKeeperV2Enabled() const { return cppKeeperV2Enabled; }
+    void SetCppKeeperV2Enabled(bool enabled);
+    e_KeeperMode GetKeeperMode(int teamID) const;
+    bool IsPlayerControlledByKeeperV2(const Player *player) const;
+    const keeper_v2::KeeperV2Controller *GetKeeperV2Controller(int teamID) const {
+      if (teamID < 0 || teamID > 1) return nullptr;
+      return teamKeepers[teamID].get();
+    }
+    const Vector3 &GetPreviousBallPos() const { return previousBallPos; }
+    double GetLastKeeperV2StepUs() const { return lastKeeperV2StepUs; }
+    double GetLastMatchProcessUs() const { return lastMatchProcessUs; }
+    void InitKeeperV2Controllers();
+    void ResetKeeperV2Controllers();
+    void SyncKeeperV2OwnershipForTick();
+    void ProcessKeeperV2Controllers(int penaltyBeforeSetPiece, int penaltyTakerTeam);
+    void ReleaseKeeperControl(int teamID);
+    bool GetDefenderStick(int teamID, Vector3 &stick);
+    bool IsSoloArenaDefenderDuel() const;
+    int GetSoloArenaOpponentId() const { return soloArenaOpponentId; }
+    void SetSoloArenaOpponentId(int playerId) { soloArenaOpponentId = playerId; }
+    bool IsSoloArenaHoldTaker() const { return soloArenaMode && soloArenaHoldTaker; }
+    void SetSoloArenaHoldTaker(bool hold) { soloArenaHoldTaker = hold; }
+    Player *GetSoloArenaForcedTaker() const { return soloArenaForcedTaker; }
+
+    // Two-way coupled XPBD European-box goal nets (goal 0 = raw -X, goal 1 = raw +X).
+    void BuildGoalNets();
+    void ResetGoalNets();
+    void ResetGoalNetBallTracking();
+    boxnet::BoxNetSim &GetGoalBoxNet(int goal) { return goalBoxNets[goal == 0 ? 0 : 1]; }
+    const boxnet::BoxNetSim &GetGoalBoxNet(int goal) const { return goalBoxNets[goal == 0 ? 0 : 1]; }
+    bool IsGoalBoxNetSleeping(int goal) const { return goalBoxNetSleeping[goal == 0 ? 0 : 1]; }
+    void SetGoalBoxNetSleeping(int goal, bool sleeping) { goalBoxNetSleeping[goal == 0 ? 0 : 1] = sleeping; }
+    double GetLastGoalBoxNetStepUsec(int goal) const { return goalBoxNetLastStepUsec[goal == 0 ? 0 : 1]; }
+    bool StepGoalBoxNet(int goal, Vector3 &ballRawPos, Vector3 &ballRawVel,
+                        bool ballActive, float dt, bool applyBallFeedback, bool &outTouchedNet);
+    void CollectGoalNetCapsules(int goal, std::vector<boxnet::Capsule> &outCapsules) const;
+
+    // Backwards-compatible lab aliases delegating to goalBoxNets[1] (+X goal).
+    void SetLabNetEnabled(bool enabled) {
+      if (enabled && !goalBoxNets[1].IsBuilt()) {
+        BuildGoalNets();
+      }
+    }
+    bool IsLabNetEnabled() const { return goalBoxNets[1].IsBuilt(); }
+    void ResetLabNet() {
+      if (goalBoxNets[1].IsBuilt()) {
+        goalBoxNets[1].Reset();
+        goalBoxNetSleeping[1] = true;
+      }
+    }
+    boxnet::BoxNetSim &GetLabBoxNet() { return goalBoxNets[1]; }
+    const boxnet::BoxNetSim &GetLabBoxNet() const { return goalBoxNets[1]; }
+    void SetLabNetCapsules(const std::vector<boxnet::Capsule> &caps) { labNetCapsules = caps; }
+    const std::vector<boxnet::Capsule> &GetLabNetCapsules() const { return labNetCapsules; }
+    bool LoadArenaExtraAnim(const std::string &filepath);
+    void DebugStartArenaSetPiece(int playerId, e_SetPiece setPiece, const Vector3 &ballPos);
+    void DebugSetPlayerLeftFooted(int playerId, bool leftFooted);
+    bool DebugIsPlayerLeftFooted(int playerId) const;
+    unsigned int GetLastBodyBallCollisionTime_ms() const { return lastBodyBallCollisionTime_ms; }
+    const PenaltyDefense &GetPenaltyDefense(int teamID) const { return penaltyDefense[teamID == 1 ? 1 : 0]; }
+    bool HasPenaltyDiveAnimStarted(int teamID) const { return penaltyDefense[teamID == 1 ? 1 : 0].diveAnimStarted; }
+    void DebugNextShootoutKick();
+    void DebugRestartShootout();
     // Host pause options: sun (weather) + kit numbers, mirrored to clients.
     void GetMatchEnvironment(NetMatchEnvironment &environment);
     void BroadcastMatchOptions();
@@ -241,6 +388,11 @@ class Match {
     int GetRemoteChargeSlot(int team) const {
         return (team >= 0 && team < 2) ? remoteChargeSlot[team] : -1;
     }
+    // Thin-client relayed Keeper v2 IK & FSM telemetry (v30).
+    const keeper_v2::KeeperIkTelemetry *GetRemoteKeeperIk(int teamID) const {
+        return (teamID >= 0 && teamID < 2) ? &remoteKeeperIk[teamID] : nullptr;
+    }
+
     // The host's sent-off players (team, database id), relayed in snapshots.
     void SetRemoteRedCards(const std::vector<std::pair<int, int>> &cards) {
         remoteRedCards = cards;
@@ -324,7 +476,11 @@ class Match {
     // The set-piece type is the single source of truth: `inSetPiece` is derived
     // (type != None) and is never serialized on its own. Taker identity stays in
     // the RefereeBuffer on the host and arrives via the snapshot on a thin client.
-    void StartSetPiece(e_SetPiece setPiece) { setPieceType = setPiece; }
+    void StartSetPiece(e_SetPiece setPiece) {
+      setPieceType = setPiece;
+      lastRestartSetPiece = setPiece;
+      touchesSinceRestart = 0;
+    }
     void StopSetPiece() {
       setPieceType = e_SetPiece_None;
       // The taker menu is only valid for the live set piece (#30).
@@ -336,7 +492,7 @@ class Match {
     e_SetPiece GetSetPieceType() const { return setPieceType; }
     Referee *GetReferee() { return referee; }
     Officials *GetOfficials() { return officials; }
-    const RefereeBuffer &GetRefereeBuffer() { return referee->GetBuffer(); };
+    const RefereeBuffer &GetRefereeBuffer() const { return referee->GetBuffer(); };
     // Set-piece presentation carrier (spec §2): roles, phase and HUD state for the local players.
     SetPiecePresentation *GetSetPiecePresentation() { return setPiecePresentation; }
 
@@ -345,6 +501,21 @@ class Match {
     int GetLastGoalTeamID() const { return lastGoalTeamID; }
     Player *GetLastGoalScorer() const { return lastGoalScorer; }
     void SetLastTouchTeamID(int id, e_TouchType touchType = e_TouchType_Intentional_Kicked) { lastTouchTeamIDs[touchType] = id; lastTouchTeamID = id; referee->BallTouched(); }
+    void OnPlayerTouch(Player *player, e_TouchType touchType);
+    void RecordCard(int teamID, int playerDbId, const std::string &kind);
+    const MatchRules &GetMatchRules() const { return matchData->GetMatchRules(); }
+    void SetEndedInRegularTime(bool value) { endedInRegularTime = value; }
+    bool HasEndedInRegularTime() const { return endedInRegularTime; }
+    void MarkExtraTimePlayed() { extraTimePlayed = true; }
+    bool WasExtraTimePlayed() const { return extraTimePlayed; }
+    void RecordScoreAt90();
+    bool HasScoreAt90Recorded() const { return scoreAt90Recorded; }
+    int GetScoreAt90(int teamID) const { return (teamID >= 0 && teamID < 2) ? scoreAt90[teamID] : 0; }
+    bool IsTieLevel(bool afterExtraTime) const;
+    const std::vector<int> &GetStartingDbIds(int teamID) const { return startingDbIds[teamID]; }
+    const std::vector<GoalRecord> &GetGoalRecords() const { return goalRecords; }
+    const std::vector<CardRecord> &GetCardRecords() const { return cardRecords; }
+    const std::vector<SubRecord> &GetSubRecords() const { return subRecords; }
     int GetLastTouchTeamID(e_TouchType touchType) const { return lastTouchTeamIDs[touchType]; }
     int GetLastTouchTeamID() const { return lastTouchTeamID; }
     Team *GetLastTouchTeam(e_TouchType touchType) { if (lastTouchTeamIDs[touchType] != -1) return teams[lastTouchTeamIDs[touchType]]; else return 0; }
@@ -556,13 +727,8 @@ class Match {
     void DrivePenaltyDive();
     // After the slide: resolve the save when the ball reaches the diving keeper.
     void TryPenaltyDiveSave();
-    // Raw stick of the first human gamer on `teamID`, if any (false for an AI team).
-    bool GetDefenderStick(int teamID, Vector3 &stick);
     // Nearest active outfield teammate (keeper excluded) to a position; null when there is none.
     Player *GetNearestOutfieldPlayer(int teamID, const Vector3 &position);
-    // On entering Returning, hand control from the human keeper to a field player so the AI runs
-    // the keeper back to goal (spec §8.5, #32). No-op for AI keepers.
-    void ReleaseKeeperControl(int teamID);
     // Collapse queued substitution chains (X->Z + Z->W == X->W, X<->Z cancels).
     void NormalizePendingSubstitutions();
     void CheckHumanoidCollisions();
@@ -642,6 +808,7 @@ class Match {
     bool debugRemoveOpponents; // F2 debug: non-human outfield players parked off the pitch
     BallTouchDebugConfig ballTouchDebug;
     LastTouchDebugInfo lastTouchDebug;
+    PenaltyDiveDebugConfig penaltyDiveDebug;
     e_SetPiece setPieceType;
     bool goalScored; // true after goal scored, false again after next match state change
     bool ballIsInGoal;
@@ -658,6 +825,9 @@ class Match {
     // Time the keeper last put the ball down to his feet (Outfield); a short grace keeps him in
     // Outfield while the ball is still falling (HasPossession flickers false).
     unsigned long keeperDropStart_ms[2];
+    // Time the keeper began holding clean unique possession at his feet (used to transfer
+    // outfield control smoothly after a clean rush-out interception without stealing 1v1 duels).
+    unsigned long keeperCleanFootStart_ms[2];
 
     // Penalty defense (spec §9, #33), one entry per defending team.
     PenaltyDefense penaltyDefense[2];
@@ -672,6 +842,26 @@ class Match {
     int remoteAppliedSubstitutions;
 
     bool gameOver;
+    bool endedInRegularTime = false;
+    bool extraTimePlayed = false;
+    int scoreAt90[2] = {0, 0};
+    bool scoreAt90Recorded = false;
+
+    // Assist & restart touch tracking (host-authoritative).
+    Player *lastIntentionalTouchPlayer = nullptr;
+    int lastIntentionalTouchTeamID = -1;
+    unsigned long lastIntentionalTouchActualTime_ms = 0;
+    Player *prevIntentionalTouchPlayer = nullptr;
+    int prevIntentionalTouchTeamID = -1;
+    unsigned long prevIntentionalTouchActualTime_ms = 0;
+    e_SetPiece lastRestartSetPiece = e_SetPiece_None;
+    int touchesSinceRestart = 0;
+
+    // Match report telemetry journals.
+    std::vector<int> startingDbIds[2];
+    std::vector<GoalRecord> goalRecords;
+    std::vector<CardRecord> cardRecords;
+    std::vector<SubRecord> subRecords;
 
     blunted::IntrusivePtr<Node> fullbodyNode;
     std::map<Vector3, Vector3> colorCoords;
@@ -739,23 +929,29 @@ class Match {
 
     std::map < Animation*, std::vector<Vector3> > animPositionCache;
 
-    // Procedural goal net (spec §13, #38). One NetSim soft body per goal; `goalNetMeshVertices`
-    // point at the position block of each goal's dynamic mesh in the goals GeometryData, and
-    // `goalNetNodeIndices[v]` maps triangle-soup vertex v to its NetSim node.
-    netsim::Net goalNets[2];
-    netsim::Params goalNetParams;
-    float *goalNetMeshVertices[2];
-    std::vector<int> goalNetNodeIndices;
-    bool goalNetReady;
-    // Ball position at the previous net step (sweep) and its wall-clock time (frame delta).
-    Vector3 goalNetPrevBallPos;
-    unsigned long goalNetPrevTime_ms;
-
-    //blunted::IntrusivePtr<Light> lightTest[100];
-
-    //std::vector<MissingAnim> missingAnims;
-
     float matchDifficulty;
+    bool soloArenaMode = false;
+    bool soloArenaHoldTaker = false;
+    int soloArenaOpponentId = -1;
+    Player *soloArenaForcedTaker = nullptr;
+
+    // C++ Keeper v2 (11v11 default ON when !soloArenaMode, OFF in SoloArenaMode lab)
+    bool cppKeeperV2Enabled = true;
+    bool cppKeeperV2ExplicitOverride = false;
+    std::shared_ptr<keeper_v2::KeeperV2Clips> keeperV2Clips;
+    std::unique_ptr<keeper_v2::KeeperV2Controller> teamKeepers[2];
+    double lastKeeperV2StepUs = 0.0;
+    double lastMatchProcessUs = 0.0;
+
+    // Two-way coupled XPBD goal nets (0 = raw -X / scene +X, 1 = raw +X / scene -X).
+    boxnet::BoxNetSim goalBoxNets[2];
+    bool goalBoxNetSleeping[2] = {true, true};
+    double goalBoxNetLastStepUsec[2] = {0.0, 0.0};
+    std::vector<boxnet::Capsule> labNetCapsules;
+    // Thin-client presentation ball tracking for teleport-safe local net stepping.
+    Vector3 remoteNetPrevBallPos;
+    bool remoteNetHasPrevBall = false;
+    unsigned long remoteNetPrevTime_ms = 0;
 
     // ── Penalty shootout state ───────────────────────────────────────────────────────────────────
     void BuildShootoutOrder(int teamID);
@@ -813,6 +1009,7 @@ class Match {
     int remoteRefereeTeam;
     unsigned long remoteRefereePrepareTime_ms;
     std::vector<Animation*> remoteAnimTable;
+    keeper_v2::KeeperIkTelemetry remoteKeeperIk[2];
 };
 
 #endif

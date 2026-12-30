@@ -214,6 +214,8 @@ bool NetServer::Start() {
 
   {
     std::unique_lock<std::mutex> lock(lobbyMutex);
+    careerMode.store(false);
+    careerPayload.clear();
     lobbyState = NetLobbyState();
     NetLobbyPlayer host;
     host.id = 0;
@@ -466,8 +468,13 @@ void NetServer::SetSideSelectMode(bool on) {
       lobbyState.players.at(i).ready = false;
       lobbyState.players.at(i).resumeReady = false;
     }
-    lobbyState.teamReady[0] = false;
-    lobbyState.teamReady[1] = false;
+    if (!lobbyState.careerMode) {
+      lobbyState.teamReady[0] = false;
+      lobbyState.teamReady[1] = false;
+    } else {
+      lobbyState.teamReady[0] = true;
+      lobbyState.teamReady[1] = true;
+    }
     lobbyState.revision++;
     RecomputeChoppers();
   }
@@ -477,6 +484,50 @@ void NetServer::SetSideSelectMode(bool on) {
     sideSelectCancelPending = false;
   }
   BroadcastLobbyState();
+}
+
+bool NetServer::SetCareerPayload(const std::string &payloadJson, int homeTeamId, int awayTeamId, float difficulty, float duration) {
+  if (payloadJson.size() > (size_t)net_maxCareerPayloadBytes) {
+    return false;
+  }
+  {
+    std::unique_lock<std::mutex> lock(lobbyMutex);
+    careerMode.store(true);
+    careerPayload = payloadJson;
+    lobbyState.careerMode = true;
+    lobbyState.teamId[0] = homeTeamId;
+    lobbyState.teamId[1] = awayTeamId;
+    lobbyState.teamReady[0] = true;
+    lobbyState.teamReady[1] = true;
+    lobbyState.matchDifficulty = std::clamp(difficulty, 0.0f, 1.0f);
+    lobbyState.matchDuration = std::clamp(duration, 0.0f, 1.0f);
+    lobbyState.revision++;
+  }
+  if (running.load()) {
+    NetBuffer payloadBuffer;
+    WriteCareerPayload(payloadBuffer, payloadJson);
+    BroadcastMessage(e_NetMessage_CareerPayload, payloadBuffer);
+    BroadcastLobbyState();
+  }
+  return true;
+}
+
+void NetServer::ClearCareerPayload() {
+  {
+    std::unique_lock<std::mutex> lock(lobbyMutex);
+    careerMode.store(false);
+    careerPayload.clear();
+    lobbyState.careerMode = false;
+    lobbyState.revision++;
+  }
+  if (running.load()) {
+    BroadcastLobbyState();
+  }
+}
+
+std::string NetServer::GetCareerPayload() {
+  std::unique_lock<std::mutex> lock(lobbyMutex);
+  return careerPayload;
 }
 
 void NetServer::RecomputeResumeReady() {
@@ -629,16 +680,17 @@ void NetServer::HandleClientHello(std::shared_ptr<NetServerConnection> connectio
   const std::string localDataHash = NetGetDataHash();
   const std::string localAnimationHash = NetGetAnimationHash();
 
+  const bool isCareer = careerMode.load();
   if (hello.protocolVersion != net_protocolVersion) {
     response.reason = e_NetReject_ProtocolMismatch;
     response.reasonText = "protocol version mismatch";
   } else if (hello.buildHash != localBuild) {
     response.reason = e_NetReject_BuildMismatch;
     response.reasonText = "build mismatch";
-  } else if (hello.dataVersion != localDataVersion) {
+  } else if (!isCareer && hello.dataVersion != localDataVersion) {
     response.reason = e_NetReject_DataVersionMismatch;
     response.reasonText = "data version mismatch";
-  } else if (hello.dataHash != localDataHash) {
+  } else if (!isCareer && hello.dataHash != localDataHash) {
     response.reason = e_NetReject_DataHashMismatch;
     response.reasonText = "data hash mismatch";
   } else if (hello.animationHash != localAnimationHash) {
@@ -681,6 +733,16 @@ void NetServer::HandleClientHello(std::shared_ptr<NetServerConnection> connectio
   connection->SendMessage(e_NetMessage_ServerHello, buffer);
 
   if (response.accepted) {
+    if (isCareer) {
+      std::string payloadCopy;
+      {
+        std::unique_lock<std::mutex> lock(lobbyMutex);
+        payloadCopy = careerPayload;
+      }
+      NetBuffer payloadBuffer;
+      WriteCareerPayload(payloadBuffer, payloadCopy);
+      connection->SendMessage(e_NetMessage_CareerPayload, payloadBuffer);
+    }
     NetBuffer catalogBuffer;
     {
       std::unique_lock<std::mutex> lock(lobbyMutex);
@@ -688,6 +750,18 @@ void NetServer::HandleClientHello(std::shared_ptr<NetServerConnection> connectio
     }
     connection->SendMessage(e_NetMessage_Catalog, catalogBuffer);
     BroadcastLobbyState();
+
+    // Send cached catalog index blob (if any) to the newly joined client.
+    std::vector<uint8_t> cachedBlob;
+    uint32_t cachedId = 0;
+    {
+      std::unique_lock<std::mutex> lock(blobMutex);
+      cachedBlob = cachedCatalogIndexBlob;
+      cachedId = cachedCatalogIndexTransferId;
+    }
+    if (!cachedBlob.empty()) {
+      SendBlobToConnection(connection, net_blobKind_CatalogIndex, cachedId, cachedBlob);
+    }
   }
 }
 
@@ -861,8 +935,13 @@ void NetServer::ApplyLobbyAction(const NetLobbyAction &action) {
       } else if (action.type == e_NetLobbyAction_DeviceLost) {
         lobbyState.phase = e_NetLobbyPhase_Sides;
         for (unsigned int i = 0; i < lobbyState.players.size(); i++) lobbyState.players.at(i).ready = false;
-        lobbyState.teamReady[0] = false;
-        lobbyState.teamReady[1] = false;
+        if (!lobbyState.careerMode) {
+          lobbyState.teamReady[0] = false;
+          lobbyState.teamReady[1] = false;
+        } else {
+          lobbyState.teamReady[0] = true;
+          lobbyState.teamReady[1] = true;
+        }
         clearHubVotes();
         RecomputeChoppers();
         changed = true;
@@ -881,11 +960,22 @@ void NetServer::ApplyLobbyAction(const NetLobbyAction &action) {
         }
       } else if (action.type == e_NetLobbyAction_BackToTeams) {
         // Any peer may back out of the options screen: return to team selection
-        // and clear both confirmations so it doesn't bounce straight back.
+        // (or directly to Sides in careerMode, where teams stay locked).
         if (lobbyState.phase == e_NetLobbyPhase_Options) {
-          lobbyState.phase = e_NetLobbyPhase_Teams;
-          lobbyState.teamReady[0] = false;
-          lobbyState.teamReady[1] = false;
+          if (lobbyState.careerMode) {
+            lobbyState.phase = e_NetLobbyPhase_Sides;
+            for (unsigned int i = 0; i < lobbyState.players.size(); i++) {
+              lobbyState.players.at(i).ready = false;
+              lobbyState.players.at(i).resumeReady = false;
+            }
+            lobbyState.teamReady[0] = true;
+            lobbyState.teamReady[1] = true;
+            RecomputeChoppers();
+          } else {
+            lobbyState.phase = e_NetLobbyPhase_Teams;
+            lobbyState.teamReady[0] = false;
+            lobbyState.teamReady[1] = false;
+          }
           clearHubVotes();
           changed = true;
         }
@@ -900,8 +990,13 @@ void NetServer::ApplyLobbyAction(const NetLobbyAction &action) {
               lobbyState.players.at(i).ready = false;
               lobbyState.players.at(i).resumeReady = false;
             }
-            lobbyState.teamReady[0] = false;
-            lobbyState.teamReady[1] = false;
+            if (!lobbyState.careerMode) {
+              lobbyState.teamReady[0] = false;
+              lobbyState.teamReady[1] = false;
+            } else {
+              lobbyState.teamReady[0] = true;
+              lobbyState.teamReady[1] = true;
+            }
             clearHubVotes();
             RecomputeChoppers();
             changed = true;
@@ -914,8 +1009,13 @@ void NetServer::ApplyLobbyAction(const NetLobbyAction &action) {
               lobbyState.players.at(i).ready = false;
               lobbyState.players.at(i).resumeReady = false;
             }
-            lobbyState.teamReady[0] = false;
-            lobbyState.teamReady[1] = false;
+            if (!lobbyState.careerMode) {
+              lobbyState.teamReady[0] = false;
+              lobbyState.teamReady[1] = false;
+            } else {
+              lobbyState.teamReady[0] = true;
+              lobbyState.teamReady[1] = true;
+            }
             clearHubVotes();
             RecomputeChoppers();
             changed = true;
@@ -976,7 +1076,20 @@ void NetServer::ApplyLobbyAction(const NetLobbyAction &action) {
         }
         lobbyState.hubVote = all ? agreed : e_NetHubVote_None;
         if (all) {
-          if (agreed == e_NetHubVote_BackToSides && lobbyState.phase == e_NetLobbyPhase_Teams) {
+          if (lobbyState.careerMode && lobbyState.phase == e_NetLobbyPhase_Options &&
+              (agreed == e_NetHubVote_BackToSides || agreed == e_NetHubVote_BackToTeams)) {
+            // Career hub/kits -> side select: keep locked career teams/ready and
+            // move immediately to Sides without setting hubVoteResultPending.
+            lobbyState.phase = e_NetLobbyPhase_Sides;
+            for (unsigned int i = 0; i < lobbyState.players.size(); i++) {
+              lobbyState.players.at(i).ready = false;
+              lobbyState.players.at(i).resumeReady = false;
+            }
+            lobbyState.teamReady[0] = true;
+            lobbyState.teamReady[1] = true;
+            RecomputeChoppers();
+            clearHubVotes();
+          } else if (agreed == e_NetHubVote_BackToSides && lobbyState.phase == e_NetLobbyPhase_Teams) {
             // Team select -> side select: reset the confirmations and move the
             // canonical phase back; both peers route from the mirrored phase.
             lobbyState.phase = e_NetLobbyPhase_Sides;
@@ -1003,7 +1116,7 @@ void NetServer::ApplyLobbyAction(const NetLobbyAction &action) {
           if (!lobbyState.players.at(i).ready) { allReady = false; break; }
         }
         if (allReady && !lobbyState.sideSelect) {
-          lobbyState.phase = e_NetLobbyPhase_Teams;
+          lobbyState.phase = lobbyState.careerMode ? e_NetLobbyPhase_Options : e_NetLobbyPhase_Teams;
           clearHubVotes();
           RecomputeChoppers();
           changed = true;
@@ -1086,6 +1199,10 @@ void NetServer::RemovePlayer(uint32_t playerId) {
     // Sides/choosers may have shifted; everyone re-confirms.
     lobbyState.phase = e_NetLobbyPhase_Sides;
     for (unsigned int i = 0; i < lobbyState.players.size(); i++) lobbyState.players.at(i).ready = false;
+    if (lobbyState.careerMode) {
+      lobbyState.teamReady[0] = true;
+      lobbyState.teamReady[1] = true;
+    }
     lobbyState.revision++;
     RecomputeChoppers();
     // If the player who left was the only one still refusing to resume, the
@@ -1172,4 +1289,56 @@ void NetServer::SetHostName(const std::string &name) {
     lobbyState.revision++;
   }
   BroadcastLobbyState();
+}
+
+void NetServer::SetLobbyDatapack(const std::string &id, const std::string &hash, bool hostHasCustomVisuals) {
+  {
+    std::unique_lock<std::mutex> lock(lobbyMutex);
+    lobbyState.datapackId = id.size() > 64 ? id.substr(0, 64) : id;
+    lobbyState.datapackHash = hash.size() > 16 ? hash.substr(0, 16) : hash;
+    lobbyState.hostHasCustomVisuals = hostHasCustomVisuals;
+    lobbyState.revision++;
+  }
+  BroadcastLobbyState();
+}
+
+void NetServer::SendBlobToConnection(std::shared_ptr<NetServerConnection> connection,
+                                     uint8_t kind, uint32_t transferId,
+                                     const std::vector<uint8_t> &payload) {
+  if (!connection || payload.empty() || payload.size() > net_blobMaxBytes) return;
+  const uint32_t total = (uint32_t)payload.size();
+  for (uint32_t offset = 0; offset < total; offset += net_blobChunkSize) {
+    const uint32_t len = (std::min)(net_blobChunkSize, total - offset);
+    NetBlobChunk chunk;
+    chunk.kind = kind;
+    chunk.transferId = transferId;
+    chunk.totalBytes = total;
+    chunk.offset = offset;
+    chunk.data.assign(payload.begin() + offset, payload.begin() + offset + len);
+    NetBuffer buf;
+    WriteBlobChunk(buf, chunk);
+    connection->SendMessage(e_NetMessage_BlobChunk, buf);
+  }
+}
+
+bool NetServer::BroadcastBlob(uint8_t kind, const std::vector<uint8_t> &payload) {
+  if (payload.empty() || payload.size() > net_blobMaxBytes) return false;
+  uint32_t transferId = 0;
+  {
+    std::unique_lock<std::mutex> lock(blobMutex);
+    transferId = nextBlobTransferId++;
+    if (kind == net_blobKind_CatalogIndex) {
+      cachedCatalogIndexBlob = payload;
+      cachedCatalogIndexTransferId = transferId;
+    }
+  }
+  std::vector<std::shared_ptr<NetServerConnection> > current;
+  {
+    std::unique_lock<std::mutex> lock(connectionsMutex);
+    current = connections;
+  }
+  for (unsigned int i = 0; i < current.size(); i++) {
+    SendBlobToConnection(current.at(i), kind, transferId, payload);
+  }
+  return true;
 }

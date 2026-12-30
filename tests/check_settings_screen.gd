@@ -137,13 +137,36 @@ func _run() -> void:
 
 	# Match-option defaults live in settings.cfg; the hub overrides its copy.
 	var defaults := SettingsStore.match_options()
-	_check(absf(float(defaults["difficulty"]) - 0.8) < 0.001,
-		"match difficulty defaults to 0.8")
+	_check(absf(float(defaults["difficulty"]) - MatchPackage.DEFAULT_DIFFICULTY) < 0.001,
+		"match difficulty defaults to PRO (0.75)")
 	_check(absf(float(defaults["duration"]) - MatchPackage.DEFAULT_DURATION) < 0.001,
 		"match length defaults to the package length")
-	SettingsStore.set_match_option("difficulty", 0.6)
-	_check(absf(float(SettingsStore.match_options()["difficulty"]) - 0.6) < 0.001,
-		"match difficulty can be changed from the main menu")
+	_check(MatchPackage.difficulty_label(0.25) == "NOVICE"
+		and MatchPackage.difficulty_label(0.50) == "AMATEUR"
+		and MatchPackage.difficulty_label(0.75) == "PRO"
+		and MatchPackage.difficulty_label(1.00) == "LEGEND",
+		"all 4 difficulty presets map to NOVICE / AMATEUR / PRO / LEGEND")
+	# Cycle through presets in Match Options page.
+	screen.open({"options": defaults, "options_editable": true}, "options")
+	var diff_row := screen.focused_row()
+	_check(str(diff_row.get("kind", "")) == "choice" and str(diff_row["value"].text) == "PRO",
+		"difficulty row renders as preset choice starting at PRO")
+	screen.handle_nav(Vector2i.RIGHT)
+	_check(str(screen.focused_row()["value"].text) == "LEGEND",
+		"Right steps PRO -> LEGEND")
+	screen.handle_nav(Vector2i.RIGHT)
+	_check(str(screen.focused_row()["value"].text) == "NOVICE",
+		"Right wraps LEGEND -> NOVICE")
+	screen.handle_nav(Vector2i.RIGHT)
+	_check(str(screen.focused_row()["value"].text) == "AMATEUR",
+		"Right steps NOVICE -> AMATEUR")
+	screen.handle_cancel()
+	SettingsStore.set_match_option("difficulty", -0.2)
+	_check(absf(float(SettingsStore.match_options()["difficulty"]) - 0.0) < 0.001,
+		"match difficulty clamps at lower bound 0.0")
+	SettingsStore.set_match_option("difficulty", 0.25)
+	_check(absf(float(SettingsStore.match_options()["difficulty"]) - 0.25) < 0.001,
+		"match difficulty can be lowered to NOVICE (0.25) from the main menu")
 	SettingsStore.save()
 
 	# Persistence: reload from disk and see the edited values again.
@@ -152,9 +175,9 @@ func _run() -> void:
 	_check(SettingsStore.key_for_function(0) == KEY_K, "the key binding survives a reload")
 	_check(absf(float(SettingsStore.gameplay()["shortpass_direction"]) - after) < 0.001,
 		"the slider value survives a reload")
-	_check(absf(SettingsStore.music_volume() - music_after) < 0.001,
+	_check(absf(float(SettingsStore.music_volume()) - music_after) < 0.001,
 		"the music volume survives a reload")
-	_check(absf(float(SettingsStore.match_options()["difficulty"]) - 0.6) < 0.001,
+	_check(absf(float(SettingsStore.match_options()["difficulty"]) - 0.25) < 0.001,
 		"the match-option default survives a reload")
 
 	var runtime_values := SettingsStore.gameplay_for_runtime()

@@ -99,7 +99,7 @@ class GpfSessionState {
 
   protected:
     void ProcessNetworkPlanEdits();
-    void ApplyPlanSwap(int side, int dbA, int dbB);
+    bool ApplyPlanSwap(int side, int dbA, int dbB);
     void ApplyPlanScheme(int side, int scheme);
     void ApplyPlanRole(int side, int role, int slot);
     void ApplyPlanCommit(int side, const std::vector<NetPlanOp> &ops, bool broadcast);

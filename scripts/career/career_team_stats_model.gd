@@ -151,7 +151,7 @@ static func build(career: Career, catalog: TeamCatalog, competition_id: String,
 				elif kind == "r":
 					stats[target_id]["red"] = int(stats[target_id]["red"]) + 1
 			for g in (mev as Dictionary).get("goals", []):
-				if not (g is Dictionary):
+				if not (g is Dictionary) or bool(g.get("og", false)):
 					continue
 				var target_id := h_id if str(g.get("t", "h")) == "h" else a_id
 				var pid := str(g.get("p", ""))

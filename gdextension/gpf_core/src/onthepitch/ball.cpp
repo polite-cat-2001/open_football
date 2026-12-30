@@ -109,6 +109,9 @@ void Ball::SetPosition(const Vector3 &target) {
   ballPosHistory.clear();
   previousMomentum = momentum;
   previousPosition = positionBuffer;
+  if (match) {
+    match->ResetGoalNetBallTracking();
+  }
 }
 
 void Ball::SetMomentum(const Vector3 &target) {
@@ -134,7 +137,7 @@ void Ball::SetRotation(const Vector3 &rot, float bias) { // radians per second f
   SetRotation(rot.coords[0], rot.coords[1], rot.coords[2], bias);
 }
 
-BallSpatialInfo Ball::CalculatePrediction() {
+BallSpatialInfo Ball::CalculatePrediction(bool stepCoupledNet) {
 
   Vector3 newMomentum;
   Quaternion newRotation_ms;
@@ -398,12 +401,26 @@ BallSpatialInfo Ball::CalculatePrediction() {
     }
 
 
-    // netting (two-sided, swept): the ball cannot cross a goal-net plane within a step - it is
-    // placed on the surface and its normal velocity is absorbed (NET_BOUNCE). Works from inside
-    // the goal and from outside, so the ball never tunnels through or renders past the net
-    // (spec §13 findings, #38). Runs on the first prediction step only.
+    // netting: two-way coupled XPBD BoxNetSim on the live step (predictTime_ms <= 10, stepCoupledNet == true),
+    // and lightweight geometric goal-box containment on future prediction steps (predictTime_ms > 10 or !stepCoupledNet).
 
-    if (predictTime_ms <= 10 && netting_enabled && !woodworkHit) {
+    bool handledByBoxNet = false;
+    if (predictTime_ms <= 10 && stepCoupledNet && netting_enabled && match) {
+      for (int goal = 0; goal < 2; ++goal) {
+        bool touched = false;
+        const bool ballHandled = match->StepGoalBoxNet(
+            goal, nextPos, momentumPredict, !woodworkHit && !handledByBoxNet,
+            timeStep, true, touched);
+        if (ballHandled) {
+          handledByBoxNet = true;
+          if (touched) {
+            ballTouchesNet = true;
+            // Gentle twine-leather spin damping on contact.
+            omega *= 0.90f;
+          }
+        }
+      }
+    } else if (netting_enabled && !woodworkHit) {
 
       const float r = ballRadius;
       const signed int side = signSide(nextPos.coords[0]);
@@ -466,14 +483,14 @@ BallSpatialInfo Ball::CalculatePrediction() {
         }
       }
 
-      if (hit) ballTouchesNet = true;
+      if (hit && predictTime_ms <= 10) ballTouchesNet = true;
 
     } // </goal collisions>
 
 
     // predict next ms
 
-    if (!woodworkHit) {
+    if (!woodworkHit && !handledByBoxNet) {
       nextPos += momentumPredict * timeStep;
     }
 
@@ -542,7 +559,7 @@ void Ball::Process() {
     SetRotation(0, 0, 0);
   }
 
-  BallSpatialInfo spatialInfo = CalculatePrediction();
+  BallSpatialInfo spatialInfo = CalculatePrediction(true);
   momentum = spatialInfo.momentum;
   rotation_ms = spatialInfo.rotation_ms;
 
@@ -586,6 +603,9 @@ void Ball::ResetSituation(const Vector3 &focusPos) {
   positionBuffer = Vector3(focusPos + Vector3(0, 0, 0.11));
   orientationBuffer = QUATERNION_IDENTITY;
   ballTouchesNet = false;
+  if (match) {
+    match->ResetGoalNetBallTracking();
+  }
 }
 
 void Ball::ProcessState(EnvState *state) {

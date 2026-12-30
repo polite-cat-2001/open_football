@@ -90,15 +90,15 @@ func _run() -> void:
 
 	var uefa := CareerIntro.facts(_career("131"), "CL", catalog)
 	var uefa_text := " | ".join(uefa.get("lines", []))
-	_check(str(uefa.get("label", "")) == "UEFA Champions League",
-		"the Champions League intro names the competition")
+	_check(str(uefa.get("label", "")) == TournamentNames.label("CL"),
+		"the Champions Cup intro names the competition via TournamentNames")
 	_check(uefa_text.contains("36 clubs") and uefa_text.contains("share one table"),
-		"the Champions League intro explains the league phase: " + uefa_text)
+		"the Champions Cup intro explains the league phase: " + uefa_text)
 
 	var afc := CareerIntro.facts(_career("131"), "ACLE", catalog)
 	var afc_text := " | ".join(afc.get("lines", []))
-	_check(str(afc.get("label", "")) == "AFC Champions League Elite",
-		"the AFC label comes from the format")
+	_check(str(afc.get("label", "")) == TournamentNames.label("ACLE"),
+		"the AFC label resolves via TournamentNames")
 	_check(afc_text.contains("groups of"), "the AFC intro names the groups: " + afc_text)
 
 	var career := _career("131")

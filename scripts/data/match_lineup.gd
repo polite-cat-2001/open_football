@@ -73,11 +73,12 @@ func apply_plan(plan: Dictionary) -> void:
 	var reserves: Array[int] = []
 	for index in order.size():
 		var player_id := int(order[index])
-		if player_by_id(player_id).is_empty():
+		var player := player_by_id(player_id)
+		if player.is_empty():
 			continue
 		if starters.size() < SLOT_COUNT:
 			starters.append(player_id)
-		elif subs.size() < BENCH_SIZE:
+		elif subs.size() < BENCH_SIZE and bool(player.get("available", true)):
 			subs.append(player_id)
 		else:
 			reserves.append(player_id)

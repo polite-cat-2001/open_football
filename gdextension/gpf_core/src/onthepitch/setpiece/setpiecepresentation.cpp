@@ -29,6 +29,9 @@ SetPiecePresentation::SetPiecePresentation(Match *match) : match(match) {
   setPieceAim.angle = 0.0f;
   setPieceAimInitialized = false;
   setPieceCurl = 0.0f;
+  setPieceLowShot = false;
+  setPieceKickCommitted = false;
+  setPieceWasButtonHeld = false;
   lastSetPieceAimTime_ms = 0;
 
   camActive = false;
@@ -216,6 +219,86 @@ void SetPiecePresentation::UpdateSetPieceAim(float stickX, bool hasInput, bool c
   }
 }
 
+void SetPiecePresentation::UpdateFreeKickInput(float stickX, float stickY, bool buttonHeld, bool actionActive, unsigned long now) {
+  if (!setpiecelogic::SetPieceAimingUsed(type) || !CameraTaker()) return;
+
+  if (!setPieceAimInitialized) {
+    setPieceAim.angle = 0.0f;
+    setPieceCurl = 0.0f;
+    setPieceLowShot = false;
+    setPieceKickCommitted = false;
+    setPieceWasButtonHeld = false;
+    setPieceAimInitialized = true;
+    lastSetPieceAimTime_ms = now;
+  }
+
+  float dt = (now - lastSetPieceAimTime_ms) / 1000.0f;
+  lastSetPieceAimTime_ms = now;
+  if (dt <= 0.0f || dt > 0.2f) dt = 0.01f;
+
+  const float absX = std::fabs(stickX);
+  const float absY = std::fabs(stickY);
+  // Under-wall low drive requires a deliberate straight-DOWN stick input (narrow bottom cone:
+  // stickY <= -0.60 and |stickX| < |stickY| * 0.60, i.e. within ~31 deg of pure down).
+  // Pushing sideways for aim or curl (even slightly below horizontal like (0.9, -0.4)) MUST NEVER
+  // accidentally trigger a low under-wall shot!
+  const bool stickStrictlyDown = (stickY <= -0.60f) && (absX < absY * 0.60f);
+  const bool hasX = (absX >= _default_SetPiece_AimDeadzone) && !stickStrictlyDown;
+
+  if (buttonHeld) {
+    // While holding the kick button: heading is locked.
+    // Low under-wall shot is active ONLY while holding strictly down; pushing sideways for curl
+    // immediately cancels it back to the default over-wall lofted shot.
+    if (stickStrictlyDown) {
+      setPieceLowShot = true;
+    } else if (absX >= 0.30f || stickY > -0.35f) {
+      setPieceLowShot = false;
+    }
+    if (hasX) {
+      setPieceCurl = clamp(setPieceCurl + stickX * 2.8f * dt, -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
+    }
+  } else if (actionActive || setPieceKickCommitted) {
+    // After releasing the kick button (on the release tick and during run-up until touchFrame):
+    // heading & low-shot mode stay locked, while lateral stick freely sets/adjusts curl!
+    if (absX >= _default_SetPiece_AimDeadzone) {
+      setPieceCurl = clamp(setPieceCurl + stickX * 2.8f * dt, -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
+    }
+  } else {
+    // Pre-kick aiming: pure down previews under-wall low shot (without rotating camera);
+    // sideways stick turns camera/heading cleanly.
+    setPieceLowShot = stickStrictlyDown;
+    setPieceCurl = 0.0f;
+    if (hasX) {
+      setPieceAim = setpiecelogic::RotateSetPieceAim(setPieceAim, stickX, dt, type);
+    }
+  }
+
+  setPieceWasButtonHeld = buttonHeld;
+}
+
+void SetPiecePresentation::SetAIFreeKickPlan(const Vector3 &heading, bool lowShot, float curl) {
+  if (type != e_SetPiece_FreeKick) return;
+  Player *kickTaker = match->IsRemotePresentation() ? taker : match->GetRefereeBuffer().taker;
+  if (!kickTaker) return;
+  const int side = kickTaker->GetTeam()->GetSide();
+  const Vector3 spot = CameraSpot();
+  const Vector3 base = setpiecelogic::SetPieceBaseHeading(e_SetPiece_FreeKick, spot, side).Get2D().GetNormalized(Vector3(-side, 0.0f, 0.0f));
+  const Vector3 h = heading.Get2D().GetNormalized(base);
+  const float angle = std::atan2(base.coords[0] * h.coords[1] - base.coords[1] * h.coords[0],
+                                 base.coords[0] * h.coords[0] + base.coords[1] * h.coords[1]);
+  setPieceAimType = e_SetPiece_FreeKick;
+  setPieceAim.angle = clamp(angle, -setpiecelogic::SetPieceAimArc(e_SetPiece_FreeKick),
+                            setpiecelogic::SetPieceAimArc(e_SetPiece_FreeKick));
+  setPieceLowShot = lowShot;
+  setPieceCurl = clamp(curl, -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
+  setPieceAimInitialized = true;
+}
+
+void SetPiecePresentation::SetRemoteFreeKickState(bool lowShot, float curl) {
+  setPieceLowShot = lowShot;
+  setPieceCurl = clamp(curl, -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
+}
+
 bool SetPiecePresentation::PlanSetPieceKick(e_FunctionType functionType, float charge, float stickY, setpiecelogic::SetPieceKickPlan &plan) const {
   if (!setpiecelogic::SetPieceAimingUsed(type)) return false;
   Player *kickTaker = match->IsRemotePresentation() ? taker : match->GetRefereeBuffer().taker;
@@ -225,6 +308,31 @@ bool SetPiecePresentation::PlanSetPieceKick(e_FunctionType functionType, float c
   Vector3 base = setpiecelogic::SetPieceBaseHeading(type, spot, side);
   Vector3 heading = setpiecelogic::SetPieceAimHeading(base, setPieceAim);
   plan = setpiecelogic::PlanSetPieceKick(type, heading, spot, side, functionType, charge, stickY, setPieceCurl);
+
+  // Free-kick shot tuning (all matches):
+  // - Pure aimed heading (no goal-centre magnet pulling shots back into the wall).
+  // - Stick-down under-wall driven shot: flat along the grass (vz = 0) with charge-scaled speed
+  //   from 21 m/s (tap) up to 42 m/s (full gauge) passing cleanly under the jumping wall.
+  if (type == e_SetPiece_FreeKick && functionType == e_FunctionType_Shot) {
+    float hold = clamp(charge, 0.0f, 1.0f);
+    Vector3 dir = heading.Get2D().GetNormalized(heading.Get2D());
+    plan.desiredDirection = dir;
+    plan.useLaunch = true;
+    if (setPieceLowShot) {
+      float lowSpeed = 21.0f + 21.0f * hold;
+      plan.launch = dir * lowSpeed;
+    } else {
+      // Default Arena free-kick: lofted over-wall arc with topspin dip (13..26 deg, 23.5..33.0 m/s)
+      // so normal 40-55% strikes reliably clear the jumping wall and dip under the crossbar.
+      const float fkElevMin = 13.0f * pi / 180.0f;
+      const float fkElevMax = 26.0f * pi / 180.0f;
+      const float fkSpeedMin = 23.5f;
+      const float fkSpeedMax = 33.0f;
+      float speed = fkSpeedMin + (fkSpeedMax - fkSpeedMin) * hold;
+      float elevation = fkElevMin + (fkElevMax - fkElevMin) * hold;
+      plan.launch = dir * (speed * std::cos(elevation)) + Vector3(0.0f, 0.0f, speed * std::sin(elevation));
+    }
+  }
   return true;
 }
 
@@ -233,6 +341,9 @@ void SetPiecePresentation::ResetSetPieceAim() {
   setPieceAim.angle = 0.0f;
   setPieceAimInitialized = false;
   setPieceCurl = 0.0f;
+  setPieceLowShot = false;
+  setPieceKickCommitted = false;
+  setPieceWasButtonHeld = false;
   lastSetPieceAimTime_ms = 0;
 }
 
@@ -355,6 +466,7 @@ void SetPiecePresentation::ReleaseCamera() {
 }
 
 void SetPiecePresentation::NotifyKickerCommitted(bool isShot) {
+  setPieceKickCommitted = true;
   // The kick is committed the moment the action button is released (spec §4): freeze the view
   // immediately so aim stops turning, keep watching the taker's run-up, and release (or start the
   // post-strike hold timer) once the ball is actually struck.
@@ -409,8 +521,13 @@ void SetPiecePresentation::UpdateRemoteSetPieceAim() {
   remoteKickHeld = charging;
   remoteKickWasShot = charging && shotHeld;
 
-  bool hasInput = fabs(rawX) >= _default_SetPiece_AimDeadzone;
-  UpdateSetPieceAim(rawX, hasInput, charging, match->GetActualTime_ms());
+  if (type == e_SetPiece_FreeKick) {
+    float rawY = localDevice->GetButtonValue(e_ButtonFunction_Up) - localDevice->GetButtonValue(e_ButtonFunction_Down);
+    UpdateFreeKickInput(rawX, rawY, charging, charging || setPieceKickCommitted, match->GetActualTime_ms());
+  } else {
+    bool hasInput = fabs(rawX) >= _default_SetPiece_AimDeadzone;
+    UpdateSetPieceAim(rawX, hasInput, charging, match->GetActualTime_ms());
+  }
 }
 
 void SetPiecePresentation::ResetCameraForShootout() {

@@ -149,6 +149,19 @@ func _run() -> void:
 			"the lobby runtime has no match yet")
 		_check(runtime != null and bool(runtime.is_runtime_ready()),
 			"the lobby runtime started without a match")
+		var host_dp_lobby: Dictionary = NET_SHELL.lobby(self).get("lobby", {})
+		_check(String(host_dp_lobby.get("datapack_id", "")) == PatchRegistry.active_database_id()
+			and not String(host_dp_lobby.get("datapack_id", "")).is_empty(),
+			"the host publishes active datapack_id in the lobby snapshot")
+		_check(String(host_dp_lobby.get("datapack_hash", "")) == PatchRegistry.active_database_hash(),
+			"the host publishes active datapack_hash in the lobby snapshot")
+		_check(not bool(NET_SHELL.check_lobby_datapack(host_dp_lobby).get("mismatch", true)),
+			"matching datapack reports no mismatch")
+		_check(bool(NET_SHELL.check_lobby_datapack({
+			"datapack_id": "other_pack",
+			"datapack_hash": "0123456789abcdef",
+		}).get("mismatch", false)),
+			"different datapack reports mismatch")
 
 	var sides := current_scene
 	if sides != null and sides.name == "NetworkSides":
@@ -278,12 +291,11 @@ func _run() -> void:
 			hub_view.settings_screen.handle_nav(Vector2i.DOWN)
 			hub_view.settings_screen.handle_nav(Vector2i.RIGHT)
 			hub_view.settings_screen.handle_confirm()
-			var difficulty: HubValueSlider = hub_view.settings_screen.focused_row()["slider"]
-			difficulty.set_value(0.9)
+			hub_view.settings_screen.handle_nav(Vector2i.RIGHT)
 			await _frames(8)
 			var lobby_now: Dictionary = NET_SHELL.lobby(self).get("lobby", {})
-			_check(absf(float(lobby_now.get("match_difficulty", 0.0)) - 0.9) < 0.001,
-				"the host difficulty reaches the lobby")
+			_check(absf(float(lobby_now.get("match_difficulty", 0.0)) - 1.0) < 0.001,
+				"the host difficulty preset (LEGEND 1.0) reaches the lobby")
 			hub_view.settings_screen.close()
 		options.call("_start_host")
 		await _frames(12)

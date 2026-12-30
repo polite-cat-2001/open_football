@@ -396,6 +396,7 @@ func _build_events_body() -> void:
 			"p": str(g.get("p", "")),
 			"a": str(g.get("a", "")),
 			"pen": bool(g.get("pen", false)),
+			"og": bool(g.get("og", false)),
 		}
 		if str(g.get("t", "h")) == "h":
 			home_items.append(item)
@@ -521,11 +522,19 @@ func _make_event_row(item: Dictionary, is_home: bool) -> Control:
 	var main_lbl := _label(14, UiTheme.inter(600), UiTokens.INK)
 
 	if str(item.get("kind", "")) == "goal":
+		var is_og := bool(item.get("og", false))
+		var is_pen := bool(item.get("pen", false))
 		bp_style.bg_color = UiTokens.FOCUS_FILL
-		badge_lbl.text = UiText.t("career.match_report.badge.pen" if bool(item.get("pen", false)) else "career.match_report.badge.goal")
+		badge_lbl.text = UiText.t(
+			"career.match_report.badge.og" if is_og else (
+				"career.match_report.badge.pen" if is_pen else "career.match_report.badge.goal"
+			)
+		)
 		badge_lbl.add_theme_color_override(&"font_color", UiTokens.FOCUS_MARK)
-		var pen_suffix := " " + UiText.t("career.match_report.pen_tag") if bool(item.get("pen", false)) else ""
-		main_lbl.text = UiText.ltr_isolate(pname) + pen_suffix
+		var goal_suffix := " " + UiText.t("career.match_report.og_tag") if is_og else (
+			" " + UiText.t("career.match_report.pen_tag") if is_pen else ""
+		)
+		main_lbl.text = UiText.ltr_isolate(pname) + goal_suffix
 	else:
 		var ck := str(item.get("card", "y"))
 		if ck == "y":

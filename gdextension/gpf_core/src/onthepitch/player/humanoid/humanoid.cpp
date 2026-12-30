@@ -24,10 +24,12 @@
 #include "../player.hpp"
 #include "../../team.hpp"
 #include "../../match.hpp"
+#include "../../setpiece/setpiecepresentation.hpp"
 
 #include "../../../main.hpp"
 
 #include "../../AIsupport/AIfunctions.hpp"
+#include "../../setpiece/setpiecelogic.hpp"
 
 #include "utils/animationextensions/footballanimationextension.hpp"
 
@@ -96,6 +98,7 @@ bool _PassFiddlingEnabled() {
 
 void Humanoid::Process() {
 
+  ClearDirectPoseOverride();
   _cache_AgilityFactor = GetConfiguration()->GetReal("gameplay_agilityfactor", _default_AgilityFactor);
   _cache_AccelerationFactor = GetConfiguration()->GetReal("gameplay_accelerationfactor", _default_AccelerationFactor);
 
@@ -214,6 +217,23 @@ void Humanoid::Process() {
   // okay, see if we need to requeue
 
   if (mayReQueue) {
+    interruptAnim = e_InterruptAnim_ReQueue;
+  }
+
+  // Penalty dive: interrupt idle/movement on the exact tick CommitPenaltyDive latches,
+  // instead of waiting up to 250 ms for the current idle cycle to finish while the ball is in flight.
+  if (interruptAnim == e_InterruptAnim_None &&
+      CastPlayer()->GetFormationEntry().role == e_PlayerRole_GK &&
+      currentAnim->functionType == e_FunctionType_Movement) {
+    Vector3 dummyDiveTarget;
+    if (match->GetPenaltyDiveClipTarget(team->GetID(), dummyDiveTarget)) {
+      interruptAnim = e_InterruptAnim_ReQueue;
+    }
+  }
+
+  // Fire the wall jump immediately on the exact trigger tick so all wall players
+  // leap synchronously and peak right as a fast free-kick arrives (no 80ms/end-of-idle lag).
+  if (freeKickWallJumpPending && interruptAnim == e_InterruptAnim_None) {
     interruptAnim = e_InterruptAnim_ReQueue;
   }
 
@@ -392,7 +412,8 @@ void Humanoid::Process() {
   float lastTouchBias = CastPlayer()->GetLastTouchBias(1500);
   float oppLastTouchBias = match->GetTeam(abs(team->GetID() - 1))->GetLastTouchBias(240);
 
-  if (CastPlayer() == match->GetDesignatedPossessionPlayer() &&
+  const bool wallBlocking = team->GetController()->IsFreeKickWallBlocking(CastPlayer());
+  if (!wallBlocking && CastPlayer() == match->GetDesignatedPossessionPlayer() &&
     (
       (lastTouchBias <= 0.01f && oppLastTouchBias <= 0.01f && currentAnim->functionType == e_FunctionType_Movement &&
        ballDistanceNow < 0.6f && ballDistanceFuture > 0.65f && ballDistanceFuture > ballDistanceNow) // 0.5 / 0.6
@@ -651,6 +672,11 @@ void Humanoid::Process() {
           float extraChargeLift = (currentAnim->functionType == e_FunctionType_HighPass) ? (clamp(ballPower, 0.0f, 1.0f) * 5.0f) : 0.0f;
           touchVec.coords[2] += std::sqrt(2.0f * _default_Shot_Gravity * currentAnim->originatingCommand.touchInfo.aimHeight) + extraChargeLift;
         }
+        if (setPiecePass && match->GetSetPiecePresentation()) {
+          currentAnim->originatingCommand.touchInfo.curl = clamp(
+              match->GetSetPiecePresentation()->GetSetPieceCurl() * _default_SetPiece_CurlScale,
+              -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
+        }
         if (currentAnim->originatingCommand.touchInfo.curl != 0.0f) {
           float spCurl = currentAnim->originatingCommand.touchInfo.curl;
           if (currentAnim->functionType == e_FunctionType_HighPass) {
@@ -701,6 +727,43 @@ void Humanoid::Process() {
           //SetGreenDebugPilon(GetTouchPos() + ballDirection * 3);
         } else {
           ballDirection = ballDirectionAltered;
+        }
+
+        if (currentAnim->originatingCommand.touchInfo.shotType == e_ShotType_Curl) {
+          const int touchedSpv = atoi(currentAnim->anim->GetVariable("specialvar2").c_str());
+          lastCurlWasMixamo = (touchedSpv == 5);
+          // Apply the live kick-frame assisted direction & curl sign so late stick/key adjustments
+          // steer curled finesse shots cleanly into the aimed corner, while keeping the spin sign
+          // physically consistent with the kicking foot's inside-of-foot animation (right foot ->
+          // CCW / bend left -> curl = -1; left foot -> CW / bend right -> curl = +1).
+          currentAnim->originatingCommand.touchInfo.desiredDirection = ballDirection;
+          const std::string touchFootTag = currentAnim->anim->GetVariable("touchfoot");
+          if (touchFootTag == "right") {
+            currentAnim->originatingCommand.touchInfo.curl = -1.0f;
+          } else if (touchFootTag == "left") {
+            currentAnim->originatingCommand.touchInfo.curl = 1.0f;
+          } else {
+            Vector3 curFrom = match->GetBall()->Predict(0);
+            int teamSide = team->GetSide();
+            float curLat = setpiecelogic::CalculateAimLateral(curFrom.coords[0], curFrom.coords[1], ballDirection.coords[0], ballDirection.coords[1], teamSide);
+            float latRef = (fabs(curLat) > 0.05f) ? curLat : curFrom.coords[1];
+            currentAnim->originatingCommand.touchInfo.curl = (float)(-teamSide * signSide(latRef));
+          }
+        } else if (CastPlayer()->GetExternalController() &&
+                   !currentAnim->originatingCommand.touchInfo.useAimTarget &&
+                   !currentAnim->originatingCommand.touchInfo.useSetPieceLaunch &&
+                   (currentAnim->originatingCommand.touchInfo.shotType == e_ShotType_Normal ||
+                    currentAnim->originatingCommand.touchInfo.shotType == e_ShotType_Chip)) {
+          // Normal & chip shot tuning: apply live kick-frame assisted direction for human players,
+          // matching the responsiveness of curled shots.
+          currentAnim->originatingCommand.touchInfo.desiredDirection = ballDirection;
+        } else if (currentAnim->originatingCommand.touchInfo.useSetPieceLaunch &&
+                   match->GetSetPiecePresentation()) {
+          // Free-kick curl: pull the live stick curl accumulated during the run-up
+          // right up to the exact boot-to-ball contact frame!
+          currentAnim->originatingCommand.touchInfo.curl = clamp(
+              match->GetSetPiecePresentation()->GetSetPieceCurl() * _default_SetPiece_CurlScale,
+              -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
         }
 
         radian xRot = 0;
@@ -1111,6 +1174,16 @@ void Humanoid::Process() {
     animApplyBuffer.noPos = false;
   }
 
+  if (currentAnim->functionType == e_FunctionType_Special &&
+      currentAnim->originatingCommand.useSpecialVar1 &&
+      currentAnim->originatingCommand.specialVar1 == freeKickWallJumpSpecialVar1 &&
+      currentAnim->frameNum >= 26 && currentAnim->frameNum <= 68) {
+    // Authentic athletic wall jump arc (~48cm total pelvic rise, ~38cm boot clearance above turf)
+    // so driven under-wall shots zip cleanly beneath the jumping wall's boots on real 3D AABBs.
+    float u = clamp((currentAnim->frameNum - 26.0f) / 42.0f, 0.0f, 1.0f);
+    animApplyBuffer.position.coords[2] += 0.24f * std::sin(u * pi);
+  }
+
   animApplyBuffer.offsets = offsets;
 }
 
@@ -1128,6 +1201,8 @@ void Humanoid::CalculateGeomOffsets() {
   SetOffset("left_elbow", 0.0, QUATERNION_IDENTITY);
   SetOffset("right_elbow", 0.0, QUATERNION_IDENTITY);
   SetOffset("body", 0.0, QUATERNION_IDENTITY);
+
+  if (!currentMentalImage) return;
 
   bool adaptLegsToTrueVelocity = true;
   float adaptLegsToTrueVelocity_influence = 0.7f;
@@ -1689,6 +1764,13 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
 
   query.heedForcedFoot = forceStrongFoot;
   query.strongFoot = CastPlayer()->IsLeftFooted() ? e_Foot_Left : e_Foot_Right;
+  const bool wantCurlFoot = (command.desiredFunctionType == e_FunctionType_Shot) &&
+                            (command.touchInfo.shotType == e_ShotType_Curl) &&
+                            (command.touchInfo.curl != 0.0f) && !forceStrongFoot;
+  const e_Foot desiredCurlFoot = (command.touchInfo.curl < 0.0f) ? e_Foot_Right : e_Foot_Left;
+  if (wantCurlFoot) {
+    query.strongFoot = desiredCurlFoot;
+  }
 
   // hax: long pass uses same anims as short pass
   if (query.functionType == e_FunctionType_LongPass) query.functionType = e_FunctionType_ShortPass;
@@ -1798,8 +1880,223 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
 
   if (currentAnim->anim->GetVariable("outgoing_special_state").compare("") != 0) query.incomingVelocity = e_Velocity_Idle; // standing up anims always start out idle
 
+  const bool isArenaPenaltyChip =
+      command.desiredFunctionType == e_FunctionType_Shot &&
+      command.touchInfo.shotType == e_ShotType_Chip &&
+      match->IsInSetPiece() &&
+      setPieceType == e_SetPiece_Penalty &&
+      match->GetRefereeBuffer().taker == CastPlayer() &&
+      !command.useSpecialVar2;
+
+  const bool arenaSetPieceKickAnim =
+      !isArenaPenaltyChip &&
+      isKickingAction &&
+      match->IsInSetPiece() &&
+      match->GetRefereeBuffer().taker == CastPlayer() &&
+      (setPieceType == e_SetPiece_Penalty ||
+       setPieceType == e_SetPiece_FreeKick ||
+       setPieceType == e_SetPiece_Corner) &&
+      spatialState.enumVelocity == e_Velocity_Idle &&
+      !command.useSpecialVar2;
+
+  const bool arenaChipAnim = !arenaSetPieceKickAnim &&
+                             command.desiredFunctionType == e_FunctionType_Shot &&
+                             command.touchInfo.shotType == e_ShotType_Chip &&
+                             !command.useSpecialVar2;
+
+  const bool arenaCurlAnim = !arenaSetPieceKickAnim &&
+                             command.desiredFunctionType == e_FunctionType_Shot &&
+                             command.touchInfo.shotType == e_ShotType_Curl &&
+                             !command.useSpecialVar2;
+
   DataSet dataSet;
-  anims->CrudeSelection(dataSet, query);
+  DataSet chipFallbackDataSet;
+  if (arenaSetPieceKickAnim) {
+    // Arena 1v1 dedicated root-motion set-piece run-up kick for Penalty, Free Kick, and Corner:
+    //   specialvar2=3 -> Placed inside-foot ("щёчка") for softer / placed kicks & short passes
+    //   specialvar2=4 -> Power instep / laces ("подъём") for strong shots & hard whipped crosses
+    // Automatically mirrors for left-footed takers via AnimCollection::LoadExtraAnimFile.
+    const float spPower = command.touchInfo.desiredPower;
+    bool wantPowerInstep = false;
+    if (setPieceType == e_SetPiece_Penalty) {
+      // Penalty desiredPower = pow(charge, 0.6f); 0.62f corresponds to ~45% charge bar.
+      wantPowerInstep = (spPower >= 0.62f);
+    } else if (command.desiredFunctionType == e_FunctionType_Shot) {
+      // Free kick desiredPower = raw charge (0..1); >= 45% charge bar drives with the instep.
+      wantPowerInstep = (spPower >= 0.45f);
+    } else if (command.desiredFunctionType == e_FunctionType_HighPass ||
+               command.desiredFunctionType == e_FunctionType_LongPass) {
+      // Whipped hard cross / driven long free kick >= 55% bar uses instep; softer uses side-foot.
+      wantPowerInstep = (spPower >= 0.55f);
+    }
+    const int primarySpVar = wantPowerInstep ? 4 : 3;
+    const int secondarySpVar = wantPowerInstep ? 3 : 4;
+
+    auto spQuery = query;
+    spQuery.functionType = e_FunctionType_Shot;
+    spQuery.byFoot = false;
+    spQuery.byOutgoingBallDirection = false;
+    spQuery.heedForcedFoot = true;
+    spQuery.strongFoot = CastPlayer()->IsLeftFooted() ? e_Foot_Left : e_Foot_Right;
+    spQuery.incomingVelocity = e_Velocity_Idle;
+    spQuery.incomingVelocity_Strict = true;
+    spQuery.incomingBodyDirection_ForceLinearity = false;
+    spQuery.properties.Set("specialvar2", primarySpVar);
+    anims->CrudeSelection(dataSet, spQuery);
+
+    if (dataSet.empty()) {
+      spQuery.properties.Set("specialvar2", secondarySpVar);
+      anims->CrudeSelection(dataSet, spQuery);
+    }
+
+    if (dataSet.empty()) {
+      query.properties.Set("specialvar2", 0);
+      anims->CrudeSelection(dataSet, query);
+    } else if (!isArenaPenaltyChip) {
+      query.properties.Set("specialvar2", 0);
+      anims->CrudeSelection(chipFallbackDataSet, query);
+    }
+  } else if (arenaChipAnim) {
+    // Arena 1v1 dedicated chip-kick routing:
+    //   specialvar2=1 -> Straight sagittal chip (zero sideways heel swing, dead turf stop)
+    //   specialvar2=2 -> Sideways / flank Mixamo chip (inside-foot diagonal scoop)
+    const float attackSide = (float)(-team->GetSide()); // +1 attacking +X goal, -1 attacking -X goal
+    e_Foot chipFoot = query.strongFoot;
+    bool useSidewaysChip = false;
+
+    if (isArenaPenaltyChip) {
+      // Penalty Panenka / Chip: taker ALWAYS uses his strong foot (Right for right-footed, Left for left-footed).
+      // - Right-footed: aiming LEFT (natural inside-foot scoop) -> sideways right-foot chip (var2=2);
+      //                 aiming CENTER or RIGHT -> straight right-foot chip (var2=1).
+      // - Left-footed:  aiming RIGHT (natural inside-foot scoop) -> sideways left-foot chip (var2=2);
+      //                 aiming CENTER or LEFT -> straight left-foot chip (var2=1).
+      const bool leftFooted = CastPlayer()->IsLeftFooted();
+      chipFoot = leftFooted ? e_Foot_Left : e_Foot_Right;
+      const float aimLeft = command.touchInfo.aimLateral * attackSide; // >0 shooter's LEFT, <0 shooter's RIGHT
+      const float scoopAim = leftFooted ? -aimLeft : aimLeft;
+      useSidewaysChip = (scoopAim >= 1.05f);
+    } else {
+      // Open-play foot selection rule:
+      //   - Right flank (flankY < -4.0m) -> ALWAYS Right foot, regardless of aimed corner
+      //   - Left flank  (flankY > +4.0m) -> ALWAYS Left foot, regardless of aimed corner
+      //   - Center (|flankY| <= 4.0m)    -> Straight chip uses strong foot; angled sideways
+      //     chip uses the inside foot matching the scoop direction.
+      const float flankY = spatialState.position.coords[1] * attackSide; // >0 = left flank, <0 = right flank
+      Vector3 relOut = query.byOutgoingBallDirection
+                           ? query.outgoingBallDirection.Get2D().GetNormalized(Vector3(0.0f, -1.0f, 0.0f))
+                           : Vector3(0.0f, -1.0f, 0.0f);
+      // In player-local anim space: forward=(0,-1,0), left=(+1,0,0), right=(-1,0,0).
+      const float shotLeftDeg = atan2f(relOut.coords[0], -relOut.coords[1]) * (180.0f / pi);
+
+      if (flankY < -4.0f) {
+        chipFoot = e_Foot_Right;
+      } else if (flankY > 4.0f) {
+        chipFoot = e_Foot_Left;
+      } else if (fabsf(shotLeftDeg) > 18.0f) {
+        chipFoot = (shotLeftDeg > 0.0f) ? e_Foot_Right : e_Foot_Left;
+      }
+
+      // How strongly the shot bends in this foot's natural sideways-scoop direction
+      // (right foot scoops left +X; left foot scoops right -X).
+      const float scoopAlignDeg = (chipFoot == e_Foot_Right) ? shotLeftDeg : -shotLeftDeg;
+      useSidewaysChip =
+          (scoopAlignDeg >= 16.0f) ||
+          (fabsf(flankY) > 6.5f && scoopAlignDeg >= 10.0f);
+    }
+    const int primaryChipVar = useSidewaysChip ? 2 : 1;
+    const int secondaryChipVar = useSidewaysChip ? 1 : 2;
+
+    auto chipQuery = query;
+    chipQuery.incomingBodyDirection_ForceLinearity = false;
+    chipQuery.byFoot = false;
+    if (isArenaPenaltyChip) chipQuery.byOutgoingBallDirection = false;
+    chipQuery.heedForcedFoot = true;
+    chipQuery.strongFoot = chipFoot;
+    chipQuery.incomingVelocity_Strict = true;
+    chipQuery.properties.Set("specialvar2", primaryChipVar);
+    anims->CrudeSelection(dataSet, chipQuery);
+
+    if (dataSet.empty()) {
+      chipQuery.incomingVelocity_Strict = false;
+      anims->CrudeSelection(dataSet, chipQuery);
+    }
+
+    if (dataSet.empty()) {
+      chipQuery.incomingVelocity_Strict = true;
+      chipQuery.properties.Set("specialvar2", secondaryChipVar);
+      anims->CrudeSelection(dataSet, chipQuery);
+      if (dataSet.empty()) {
+        chipQuery.incomingVelocity_Strict = false;
+        anims->CrudeSelection(dataSet, chipQuery);
+      }
+    }
+
+    if (dataSet.empty()) {
+      query.properties.Set("specialvar2", 0);
+      anims->CrudeSelection(dataSet, query);
+    } else if (!isArenaPenaltyChip) {
+      query.properties.Set("specialvar2", 0);
+      anims->CrudeSelection(chipFallbackDataSet, query);
+    }
+  } else if (arenaCurlAnim) {
+    // Arena 1v1 open-play curl ("щёчка с закруткой"): alternate cleanly between our
+    // Mixamo wide-arm inside-foot clips (specialvar2=5) and native GPF curl shots
+    // (specialvar2=0), keeping the other pool as fallback so every shot stays snappy!
+    const float predBallZ = currentMentalImage->GetBallPrediction(220).coords[2];
+    DataSet mixamoCurlSet;
+    if (predBallZ <= 0.35f) {
+      const e_Foot curlFoot = wantCurlFoot ? desiredCurlFoot : query.strongFoot;
+      auto curlQuery = query;
+      curlQuery.incomingBodyDirection_ForceLinearity = false;
+      curlQuery.byFoot = false;
+      curlQuery.heedForcedFoot = true;
+      curlQuery.strongFoot = curlFoot;
+      curlQuery.incomingVelocity_Strict = true;
+      curlQuery.properties.Set("specialvar2", 5);
+      anims->CrudeSelection(mixamoCurlSet, curlQuery);
+
+      if (mixamoCurlSet.empty()) {
+        curlQuery.incomingVelocity_Strict = false;
+        anims->CrudeSelection(mixamoCurlSet, curlQuery);
+      }
+    }
+
+    DataSet nativeCurlSet;
+    auto nativeQuery = query;
+    nativeQuery.properties.Set("specialvar2", 0);
+    anims->CrudeSelection(nativeCurlSet, nativeQuery);
+    if (nativeCurlSet.empty()) {
+      nativeQuery.incomingBodyDirection_ForceLinearity = false;
+      anims->CrudeSelection(nativeCurlSet, nativeQuery);
+    }
+
+    if (!lastCurlWasMixamo && !mixamoCurlSet.empty()) {
+      dataSet = mixamoCurlSet;
+    } else if (!nativeCurlSet.empty()) {
+      dataSet = nativeCurlSet;
+    } else {
+      dataSet = mixamoCurlSet;
+    }
+  } else {
+    anims->CrudeSelection(dataSet, query);
+  }
+  // shot/idle has no ground 180-deg turnaround clip (only 020, 090, and airborne 180_bicycle),
+  // so allow walk/180_turn.anim directly from Idle when shooting back-to-goal for an instant first-touch
+  // turnaround strike on button release (zero pre-turning during charge, zero stuck charge bar!).
+  if (command.desiredFunctionType == e_FunctionType_Shot &&
+      query.incomingVelocity == e_Velocity_Idle && query.byOutgoingBallDirection) {
+    Vector3 relOut2D = query.outgoingBallDirection.Get2D();
+    if (relOut2D.GetLength() > 0.05f &&
+        fabs(Vector3(0.0f, -1.0f, 0.0f).GetAngle2D(relOut2D.GetNormalized())) > 105.0f * pi / 180.0f) {
+      DataSet turnSet;
+      auto turnQuery = query;
+      turnQuery.incomingVelocity = e_Velocity_Walk;
+      anims->CrudeSelection(turnSet, turnQuery);
+      for (int id : turnSet) {
+        dataSet.push_back(id);
+      }
+    }
+  }
   if (dataSet.size() == 0 && command.useSpecialVar1 && match->GetBallRetainer() == player) {
     query.properties.Set("specialvar1", 0);
     anims->CrudeSelection(dataSet, query);
@@ -2136,6 +2433,27 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
     #endif
   }
 
+  if (wantCurlFoot) {
+    // Prioritize clips whose kicking foot (touchfoot) matches the planned inside-of-foot curl
+    // direction (curl < 0 -> CCW / bend left -> right foot; curl > 0 -> CW / bend right -> left foot)
+    // so an inside-of-foot animation never plays with an outside-of-foot (trivela) trajectory.
+    auto compareCurlFoot = [this, desiredCurlFoot](int a, int b) {
+      auto matchesCurlFoot = [this, desiredCurlFoot](int id) {
+        Animation *anim = anims->GetAnim(id);
+        const std::string taggedFoot = anim->GetVariable("touchfoot");
+        if (taggedFoot == "left") return desiredCurlFoot == e_Foot_Left;
+        if (taggedFoot == "right") return desiredCurlFoot == e_Foot_Right;
+        return anim->GetCurrentFoot() == desiredCurlFoot;
+      };
+      return matchesCurlFoot(a) && !matchesCurlFoot(b);
+    };
+    #ifdef dataSetSortable
+    dataSet.sort(compareCurlFoot);
+    #else
+    std::stable_sort(dataSet.begin(), dataSet.end(), compareCurlFoot);
+    #endif
+  }
+
   /*
   DataSet::iterator iter = dataSet.begin();
   while (iter != dataSet.end()) {
@@ -2196,6 +2514,9 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
            command.desiredFunctionType == e_FunctionType_Shot) {
     float hasteFactor = GetHasteFactor(false);
     selectedAnimID = GetBestCheatableAnimID(dataSet, command.useDesiredMovement, command.desiredDirection, command.desiredVelocityFloat, command.useDesiredLookAt, desiredBodyDirectionRel, positions_tmp, touchFrame_tmp, radiusOffset_tmp, touchPos_tmp, fullActionSmuggle_tmp, actionSmuggle_tmp, rotationSmuggle_tmp, hasteFactor, localInterruptAnim, command.touchInfo, preferPassAndShot);
+    if (selectedAnimID == -1 && !chipFallbackDataSet.empty()) {
+      selectedAnimID = GetBestCheatableAnimID(chipFallbackDataSet, command.useDesiredMovement, command.desiredDirection, command.desiredVelocityFloat, command.useDesiredLookAt, desiredBodyDirectionRel, positions_tmp, touchFrame_tmp, radiusOffset_tmp, touchPos_tmp, fullActionSmuggle_tmp, actionSmuggle_tmp, rotationSmuggle_tmp, hasteFactor, localInterruptAnim, command.touchInfo, preferPassAndShot);
+    }
 /*
     if (player->GetDebug()) {
       if (CastPlayer()->AllowLastDitch()) printf("  * lastditch allowed\n");
@@ -2529,12 +2850,45 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
   Vector3 dud;
 
   bool found = false;
-  while (iter != sortedDataSet.end() && found == false) {
+  const Match::PenaltyDiveDebugConfig &penDbg = match->GetPenaltyDiveDebug();
+  const bool usePenaltyBestFit =
+      (functionType == e_FunctionType_Deflect) && touchInfo.useSyntheticBallTarget && penDbg.bestFitClip;
+  const bool useArenaCurlBestFit =
+      functionType == e_FunctionType_Shot &&
+      touchInfo.shotType == e_ShotType_Curl &&
+      !sortedDataSet.empty() &&
+      atoi(anims->GetAnim(*sortedDataSet.begin())->GetVariable("specialvar2").c_str()) == 5;
+  const bool useBestFit = usePenaltyBestFit || useArenaCurlBestFit;
+  float bestPenaltyScore = 1e9f;
+  std::vector<Vector3> bestPositions;
+  radian bestRotationSmuggle = 0;
+  radian bestPredictedAngle = 0;
+  Vector3 bestAdaptedOutgoingMovement;
+
+  while (iter != sortedDataSet.end() && (found == false || useBestFit)) {
 
     Animation *anim = anims->GetAnim(*iter);
-    if (touchInfo.useSyntheticBallTarget && atof(anim->GetVariable("no_penalty").c_str()) > 0.0) {
-      iter++;
-      continue;
+    if (touchInfo.useSyntheticBallTarget) {
+      if (atof(anim->GetVariable("no_penalty").c_str()) > 0.0) {
+        iter++;
+        continue;
+      }
+      if (!penDbg.allowMixamo && atof(anim->GetVariable("keeper_priority").c_str()) > 0.0) {
+        iter++;
+        continue;
+      }
+      if (penDbg.skipCompactBlocks) {
+        const std::string &aname = anim->GetName();
+        const float targetLat = fabs((touchInfo.syntheticBallTarget - spatialState.position).GetRotated2D(-spatialState.angle).coords[0]);
+        if (targetLat > 0.5f) {
+          if (aname.find("body_block_compact") != std::string::npos ||
+              aname.find("000_high_deflect_sideclose") != std::string::npos ||
+              aname.find("000_high_deflect_close") != std::string::npos) {
+            iter++;
+            continue;
+          }
+        }
+      }
     }
     bool isBase = (anim->GetVariable("baseanim").compare("true") == 0);
 
@@ -2583,7 +2937,7 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
       count++;
     }
 
-    while (touchNum < totalTouches && found == false) {
+    while (touchNum < totalTouches && (found == false || usePenaltyBestFit)) {
 
       bool exists = footballExtension->GetTouch(touchIDs[touchNum], animBallPos, animTouchFrame);
       assert(exists);
@@ -2736,7 +3090,33 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
         if (functionType == e_FunctionType_ShortPass) { radiusFactor *= 1.3f; radiusCheatOffset += 0.15f; }
         if (functionType == e_FunctionType_LongPass) { radiusFactor *= 1.3f; radiusCheatOffset += 0.15f; }
         if (functionType == e_FunctionType_HighPass) { radiusFactor *= 1.3f; radiusCheatOffset += 0.15f; }
-        if (functionType == e_FunctionType_Shot) { radiusFactor *= 1.3f; radiusCheatOffset += 0.15f; }
+        if (functionType == e_FunctionType_Shot) {
+          radiusFactor *= 1.3f;
+          radiusCheatOffset += 0.15f;
+          // Allow walk/180_turn.anim (authored with a 1.21m walking stride) to trigger
+          // immediately as a first-touch turnaround shot from a dead-stop back-to-goal stance
+          // (where the stationary ball sits ~0.25-0.75m ahead), instead of hanging or pre-turning!
+          if (spatialState.enumVelocity == e_Velocity_Idle) {
+            Vector3 abDir = GetVectorFromString(anim->GetVariable("balldirection")).Get2D();
+            if (abDir.GetLength() > 0.05f &&
+                fabs(Vector3(0.0f, -1.0f, 0.0f).GetAngle2D(abDir.GetNormalized())) > 105.0f * pi / 180.0f) {
+              radiusCheatOffset += 0.75f;
+            }
+          }
+        }
+        // Grant natural stride-adjustment reach for Mixamo chip (specialvar2=1/2),
+        // set-piece run-up kick (specialvar2=3/4), and open-play curl (specialvar2=5) clips.
+        if (functionType == e_FunctionType_Shot ||
+            functionType == e_FunctionType_ShortPass ||
+            functionType == e_FunctionType_LongPass ||
+            functionType == e_FunctionType_HighPass) {
+          const int spv = atoi(anim->GetVariable("specialvar2").c_str());
+          if (spv == 5) {
+            radiusCheatOffset += 0.36f;
+          } else if (spv > 0) {
+            radiusCheatOffset += 0.55f;
+          }
+        }
 
         if ((functionType == e_FunctionType_Trap || functionType == e_FunctionType_BallControl) && preferPassAndShot == true) {
           radiusFactor *= 0.3f;
@@ -2764,24 +3144,69 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
           radiusFactor *= factor;
           radiusCheatOffset *= factor;
         }
+        // Keep Mixamo chip clips responsive right after a dribble touch (only 6 base clips vs 15+ standard shots).
+        if (functionType == e_FunctionType_Shot &&
+            atof(anim->GetVariable("specialvar2").c_str()) > 0.5) {
+          radiusCheatOffset = std::max(radiusCheatOffset, 0.38f);
+        }
 
 
         bool debug = false;
 
         float touchFramedRadiusFactor = radiusFactor * touchFrameFactor;
-        float bodyBallDistanceAdvantage = GetBodyBallDistanceAdvantage(anim, functionType, animTouchMovement, touchMovement, incomingMovement, adaptedOutgoingMovement, predictedAngle, bodyPos, FFO, animBallPos.Get2D(), ballPos.Get2D(), ballMovement.Get2D(), touchFramedRadiusFactor, radiusCheatOffset, 1.0f, debug);
+        Vector3 matchBallPos2D = ballPos.Get2D();
+        if (functionType == e_FunctionType_Deflect && touchInfo.useSyntheticBallTarget && penDbg.ignoreForwardPenaltyOffset) {
+          // Synthetic diveClipTarget sits on the goal-line plane (y = 0); allow forward-leaping dives
+          // (like mixamo_diving_save_9 at y = -1.11m) by matching their lateral reach without forward penalty.
+          matchBallPos2D.coords[1] = animBallPos.coords[1];
+        }
+        float bodyBallDistanceAdvantage = GetBodyBallDistanceAdvantage(anim, functionType, animTouchMovement, touchMovement, incomingMovement, adaptedOutgoingMovement, predictedAngle, bodyPos, FFO, animBallPos.Get2D(), matchBallPos2D, ballMovement.Get2D(), touchFramedRadiusFactor, radiusCheatOffset, 1.0f, debug);
 
         if (bodyBallDistanceAdvantage >= 1.0f || match->GetBallRetainer() == player || touchInfo.forceTouch) {
 
           //SetGreenDebugPilon(spatialState.position + animBallPos.GetRotated2D(spatialState.angle));
+          bool accept = true;
+          if (usePenaltyBestFit) {
+            const float latErr = fabs(ballPos.coords[0] - animBallPos.coords[0]);
+            const float fwdErr = penDbg.ignoreForwardPenaltyOffset ? 0.0f : fabs(ballPos.coords[1] - animBallPos.coords[1]);
+            const bool isMixamo = (atof(anim->GetVariable("keeper_priority").c_str()) > 0.0);
+            const bool isCatch = !anim->GetVariable("outgoing_retain_state").empty();
+            float score = std::sqrt(latErr * latErr + fwdErr * fwdErr) + ballDistanceZ * 2.2f;
+            if (isCatch) score += 1.5f;
+            if (penDbg.allowMixamo && isMixamo) score -= 0.35f;
+            if (score >= bestPenaltyScore) {
+              accept = false;
+            } else {
+              bestPenaltyScore = score;
+            }
+          } else if (useArenaCurlBestFit) {
+            // Pick the Mixamo curl stride length (short vs long) & speed clip whose natural foot
+            // placement lands closest to the live dribbling ball with minimal foot skating.
+            const float smuggleLen = actionSmuggleVec2D.GetLength();
+            const float velDiff = fabs(anim->GetIncomingVelocity() - spatialState.floatVelocity);
+            float score = smuggleLen + velDiff * 0.08f + (float)animTouchFrame * 0.004f;
+            if (score >= bestPenaltyScore) {
+              accept = false;
+            } else {
+              bestPenaltyScore = score;
+            }
+          }
 
-          found = true;
+          if (accept) {
+            found = true;
 
-          bestAnimID = (signed int)*iter;
-          bestActionSmuggleVec2D = actionSmuggleVec2D;
-          bestTouchMovementAbs = touchMovement.GetRotated2D(spatialState.angle);
-          animTouchFrame_ret = animTouchFrame;
-          radiusOffset_ret = 1000.0f;//radiusOffset; todo? is this still in use?
+            bestAnimID = (signed int)*iter;
+            bestActionSmuggleVec2D = actionSmuggleVec2D;
+            bestTouchMovementAbs = touchMovement.GetRotated2D(spatialState.angle);
+            animTouchFrame_ret = animTouchFrame;
+            radiusOffset_ret = 1000.0f;//radiusOffset; todo? is this still in use?
+            if (useBestFit) {
+              bestPositions = positions_ret;
+              bestRotationSmuggle = rotationSmuggle_ret_tmp;
+              bestPredictedAngle = predictedAngle;
+              bestAdaptedOutgoingMovement = adaptedOutgoingMovement;
+            }
+          }
         }
 
       }
@@ -2791,6 +3216,12 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
   }
 
   if (found) {
+    if (useBestFit) {
+      positions_ret = bestPositions;
+      rotationSmuggle_ret_tmp = bestRotationSmuggle;
+      predictedAngle = bestPredictedAngle;
+      adaptedOutgoingMovement = bestAdaptedOutgoingMovement;
+    }
 
     touchPos_ret = touchInfo.useSyntheticBallTarget
                        ? touchInfo.syntheticBallTarget
@@ -2799,11 +3230,17 @@ signed int Humanoid::GetBestCheatableAnimID(const DataSet &sortedDataSet, bool u
     fullActionSmuggle_ret = bestActionSmuggleVec2D.GetRotated2D(spatialState.angle);
     actionSmuggle_ret = fullActionSmuggle_ret;
 
-    if (forceFullActionSmuggleDiscard) {
+    const int spVar = (bestAnimID >= 0 && anims->GetAnim(bestAnimID))
+                          ? atoi(anims->GetAnim(bestAnimID)->GetVariable("specialvar2").c_str())
+                          : 0;
+    const bool isArenaSetPieceAnim = (spVar == 3 || spVar == 4);
+
+    if (forceFullActionSmuggleDiscard ||
+        (functionType == e_FunctionType_Deflect && touchInfo.useSyntheticBallTarget && penDbg.disableSyntheticSmuggle)) {
 
       actionSmuggle_ret = 0;
 
-    } else if (enableActionSmuggleDiscard) {
+    } else if (enableActionSmuggleDiscard && !isArenaSetPieceAnim) {
 
       // cheat discard distance (don't show some amount of cheat, like, a cheat-cheat :D CHEATCEPTION)
       float smuggleDistance = actionSmuggle_ret.GetLength();

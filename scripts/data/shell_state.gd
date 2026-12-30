@@ -9,7 +9,7 @@ extends RefCounted
 
 const DEFAULT_MATCH_OPTIONS := {
 	"duration": MatchPackage.DEFAULT_DURATION,
-	"difficulty": 0.8,
+	"difficulty": MatchPackage.DEFAULT_DIFFICULTY,
 }
 # Quick Match's default pairing. The network team lobby seeds the same pair so
 # a fresh LAN match opens on the teams the host sees in Quick Match by default.

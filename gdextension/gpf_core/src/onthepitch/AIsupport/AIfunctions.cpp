@@ -941,6 +941,10 @@ bool AI_HasPossession(Ball *ball, Player *player) {
 
   bool distanceOK = true;
   float radius = 1.0f;
+  if (player->IsMidSprintDribble()) {
+    float sprintT = NormalizedClamp(playerMovement.Get2D().GetLength(), walkVelocity, sprintVelocity);
+    radius += 0.35f + 0.45f * sprintT; // match extended sprint dribble push (~1.2-1.7m ahead)
+  }
   Vector3 center = player->GetPosition() + player->GetMovement() * 0.05f + player->GetDirectionVec() * 0.1f;//was: 0.05f
   if ((ball->Predict(0).Get2D() - center).GetLength() > radius) distanceOK = false;
 

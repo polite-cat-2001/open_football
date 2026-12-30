@@ -41,6 +41,8 @@ class Player : public PlayerBase {
     Vector3 GetTouchPos() { return CastHumanoid()->GetTouchPos(); }
     int GetTouchFrame() { return CastHumanoid()->GetTouchFrame(); }
     int GetCurrentFrame() { return CastHumanoid()->GetCurrentFrame(); }
+    bool HasSetPieceLaunch() { return CastHumanoid()->HasSetPieceLaunch(); }
+    Vector3 GetSetPieceLaunch() { return CastHumanoid()->GetSetPieceLaunch(); }
 
     void SelectRetainAnim() { CastHumanoid()->SelectRetainAnim(); }
 
@@ -59,6 +61,7 @@ void TriggerEmotion(int emotionType, int madeGoal) { CastHumanoid()->ForceEmotio
     bool HasPossession() const;
     bool HasBestPossession() const;
     bool HasUniquePossession() const;
+    bool IsMidSprintDribble() const;
     inline int GetPossessionDuration_ms() const { return possessionDuration_ms; }
     inline int GetTimeNeededToGetToBall_ms() const { return timeNeededToGetToBall_ms; }
     inline int GetTimeNeededToGetToBall_optimistic_ms() const { return timeNeededToGetToBall_optimistic_ms; }
@@ -85,8 +88,8 @@ void TriggerEmotion(int emotionType, int madeGoal) { CastHumanoid()->ForceEmotio
     void Put2D();
     void Hide2D();
 
-    void GiveYellowCard(unsigned long giveTime_ms) { cards++; cardEffectiveTime_ms = giveTime_ms; }
-    void GiveRedCard(unsigned long giveTime_ms) { cards += 3; cardEffectiveTime_ms = giveTime_ms; }
+    void GiveYellowCard(unsigned long giveTime_ms);
+    void GiveRedCard(unsigned long giveTime_ms);
     int GetCards() const { return cards; }
 
     void ProcessState(EnvState *state);
@@ -95,6 +98,7 @@ void TriggerEmotion(int emotionType, int madeGoal) { CastHumanoid()->ForceEmotio
 
     float GetStaminaStat() const;
     virtual float GetStat(const char *name) const;
+    virtual float GetVelocityMultiplier() const;
     // Preferred kicking foot (players without DB data count as right-footed).
     bool IsLeftFooted() { return GetPlayerData()->IsLeftFooted(); }
 
