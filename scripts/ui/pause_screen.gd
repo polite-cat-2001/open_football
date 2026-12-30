@@ -240,6 +240,7 @@ func _build_once() -> void:
 	settings_screen.set_scrim(false)
 	settings_screen.closed.connect(_on_settings_closed)
 	settings_screen.side_select_requested.connect(_on_settings_side_select)
+	settings_screen.match_options_changed.connect(_on_match_option_changed)
 
 	lineup_tile.pressed.connect(func(): game_plan_requested.emit())
 	continue_tile.pressed.connect(_request_resume)
@@ -699,16 +700,37 @@ func _on_pager_page(target: int) -> void:
 # breadcrumb, grid and hints, so the pause chrome is hidden behind it.
 func _settings_context() -> Dictionary:
 	var options: Dictionary = _package.get("options", {})
+	var is_net := _runtime != null and is_instance_valid(_runtime) and bool(_runtime.is_net_active())
+	var current_difficulty := float(options.get("difficulty", MatchPackage.DEFAULT_DIFFICULTY))
+	if _runtime != null and is_instance_valid(_runtime) and _runtime.has_method("get_match_difficulty"):
+		current_difficulty = float(_runtime.get_match_difficulty())
 	return {
 		"runtime": _runtime,
 		"animate_close": true,
 		"options": {
-			"difficulty": float(options.get("difficulty", 0.8)),
-			"duration": float(options.get("duration", 1.0)),
+			"difficulty": current_difficulty,
+			"duration": float(options.get("duration", MatchPackage.DEFAULT_DURATION)),
 			"editable": false,
+			"difficulty_editable": not is_net,
+			"duration_editable": false,
 		},
 		"side_select_available": true,
 	}
+
+
+func _on_match_option_changed(field: String, value: float) -> void:
+	if field != "difficulty":
+		return
+	var snapped := float(MatchPackage.difficulty_preset(value)["value"])
+	if _runtime != null and is_instance_valid(_runtime):
+		if bool(_runtime.is_net_active()):
+			return
+		if _runtime.has_method("set_match_difficulty"):
+			_runtime.set_match_difficulty(snapped)
+	if not (_package.get("options") is Dictionary):
+		_package["options"] = {}
+	(_package["options"] as Dictionary)["difficulty"] = snapped
+	ShellState.match_options["difficulty"] = snapped
 
 
 func _process(_delta: float) -> void:

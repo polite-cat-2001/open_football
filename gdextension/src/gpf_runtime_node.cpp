@@ -410,6 +410,8 @@ void GpfRuntimeNode::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_replay_active", "active"), &GpfRuntimeNode::set_replay_active);
     ClassDB::bind_method(D_METHOD("pause_match"), &GpfRuntimeNode::pause_match);
     ClassDB::bind_method(D_METHOD("resume_match"), &GpfRuntimeNode::resume_match);
+    ClassDB::bind_method(D_METHOD("set_match_difficulty", "difficulty"), &GpfRuntimeNode::set_match_difficulty);
+    ClassDB::bind_method(D_METHOD("get_match_difficulty"), &GpfRuntimeNode::get_match_difficulty);
     ClassDB::bind_method(D_METHOD("queue_substitution", "team_id", "out_player_id", "in_player_id"),
                          &GpfRuntimeNode::queue_substitution);
     ClassDB::bind_method(D_METHOD("cancel_substitution", "team_id", "out_slot"), &GpfRuntimeNode::cancel_substitution);
@@ -3237,6 +3239,24 @@ void GpfRuntimeNode::resume_match() {
     if (runtime_ready && match) {
         match->Pause(false);
     }
+}
+
+void GpfRuntimeNode::set_match_difficulty(float difficulty) {
+    const float clamped = std::clamp(difficulty, 0.0f, 1.0f);
+    package_difficulty = clamped;
+    if (runtime_ready && GetConfiguration()) {
+        GetConfiguration()->Set("match_difficulty", clamped);
+    }
+    if (runtime_ready && match) {
+        match->SetMatchDifficulty(clamped);
+    }
+}
+
+float GpfRuntimeNode::get_match_difficulty() const {
+    if (runtime_ready && match) {
+        return match->GetMatchDifficulty();
+    }
+    return package_difficulty;
 }
 
 bool GpfRuntimeNode::queue_substitution(int team_id, int out_player_id, int in_player_id) {

@@ -279,6 +279,8 @@ public:
     void set_replay_active(bool active);
     void pause_match();
     void resume_match();
+    void set_match_difficulty(float difficulty);
+    float get_match_difficulty() const;
     // Runtime substitutions (the shell decides, C++ applies at the next restart).
     bool queue_substitution(int team_id, int out_player_id, int in_player_id);
     bool cancel_substitution(int team_id, int out_slot);

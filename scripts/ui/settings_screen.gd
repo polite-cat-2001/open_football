@@ -369,9 +369,12 @@ func _build() -> void:
 func _project_state() -> void:
 	var context_options: Dictionary = _context.get("options", {})
 	if not context_options.is_empty():
-		_context["options_editable"] = bool(context_options.get("editable", true))
-		_context["difficulty"] = float(context_options.get("difficulty", 0.8))
-		_context["duration"] = float(context_options.get("duration", 1.0))
+		var base_editable := bool(context_options.get("editable", true))
+		_context["options_editable"] = base_editable
+		_context["difficulty_editable"] = bool(context_options.get("difficulty_editable", base_editable))
+		_context["duration_editable"] = bool(context_options.get("duration_editable", base_editable))
+		_context["difficulty"] = float(context_options.get("difficulty", MatchPackage.DEFAULT_DIFFICULTY))
+		_context["duration"] = float(context_options.get("duration", MatchPackage.DEFAULT_DURATION))
 
 
 func _show_menu(focus: bool) -> void:
@@ -526,21 +529,25 @@ func _build_page() -> void:
 		"graphics":
 			_build_graphics_rows()
 		"options":
-			var editable := bool(_context.get("options_editable", true))
+			var base_editable := bool(_context.get("options_editable", true))
+			var diff_editable := bool(_context.get("difficulty_editable", base_editable))
+			var dur_editable := bool(_context.get("duration_editable", base_editable))
 			_add_choice_row("difficulty (human vs cpu)",
 				MatchPackage.difficulty_values(),
 				float(_context.get("difficulty", MatchPackage.DEFAULT_DIFFICULTY)),
-				"difficulty", "option:difficulty", editable)
+				"difficulty", "option:difficulty", diff_editable)
 			var lengths: Array = []
 			for minutes in MatchPackage.LENGTH_PRESETS:
 				lengths.append(MatchPackage.duration_from_minutes(float(minutes)))
 			_add_choice_row("match length",
 				lengths,
 				float(_context.get("duration", MatchPackage.DEFAULT_DURATION)),
-				"minutes", "option:duration", editable)
+				"minutes", "option:duration", dur_editable)
 			_add_note_row("substitutions per match: 3")
-			if not editable:
+			if not diff_editable and not dur_editable:
 				_add_note_row("applies to the next match (locked while playing)")
+			elif not dur_editable:
+				_add_note_row("match length is locked while playing")
 		"controls":
 			_add_action_row("keyboard", "configure", "open:keyboard")
 			_add_action_row("gamepad(s)", "configure", "open:gamepads")

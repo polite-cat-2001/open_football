@@ -166,9 +166,25 @@ func _run(package: Dictionary) -> void:
 	menu.handle_key(_key(KEY_ESCAPE))
 	_check(menu.screen.settings_screen.mode_name() == "menu",
 		"Esc returns to the category grid")
-	# Local in-match side selection: opens over the settings, commits back.
+	# Local in-match difficulty change: Match Options allows switching difficulty live
+	# while keeping match length locked.
+	var diff_before := float(runtime.get_match_difficulty())
 	menu.handle_key(_key(KEY_DOWN))
 	menu.handle_key(_key(KEY_RIGHT))
+	menu.handle_key(_key(KEY_ENTER))
+	_check(menu.screen.settings_screen.mode_name() == "options",
+		"Match Options opens from pause settings")
+	menu.handle_key(_key(KEY_LEFT))
+	var diff_after := float(runtime.get_match_difficulty())
+	_check(is_equal_approx(diff_after, 0.50),
+		"local pause Match Options steps live match difficulty 0.75 -> 0.50 (got %.2f)" % diff_after)
+	menu.handle_key(_key(KEY_RIGHT))
+	_check(is_equal_approx(float(runtime.get_match_difficulty()), diff_before),
+		"local pause Match Options steps difficulty back to %.2f" % diff_before)
+	menu.handle_key(_key(KEY_ESCAPE))
+	_check(menu.screen.settings_screen.mode_name() == "menu",
+		"Esc returns from Match Options to the category grid")
+	# Local in-match side selection: opens over the settings, commits back.
 	menu.handle_key(_key(KEY_RIGHT))
 	menu.handle_key(_key(KEY_ENTER))
 	_check(menu.screen.has_local_side_select(), "Side Selection opens in a local match")
