@@ -405,7 +405,84 @@ void NetClient::Dispatch(e_NetMessageType type, NetBuffer &buffer) {
     planRoles.push_back(ReadPlanRole(buffer));
   } else if (type == e_NetMessage_Keepalive) {
     HandleKeepalive(ReadKeepalive(buffer));
+  } else if (type == e_NetMessage_BlobChunk) {
+    HandleBlobChunk(ReadBlobChunk(buffer));
   }
+}
+
+NetClient::BlobReceiver *NetClient::SelectBlobReceiver(uint8_t kind) {
+  if (kind == net_blobKind_MatchBundle) return &matchBundleRecv;
+  if (kind == net_blobKind_CatalogIndex) return &catalogIndexRecv;
+  return nullptr;
+}
+
+void NetClient::HandleBlobChunk(const NetBlobChunk &chunk) {
+  std::unique_lock<std::mutex> lock(pendingMutex);
+  BlobReceiver *r = SelectBlobReceiver(chunk.kind);
+  if (!r) return;
+  if (chunk.totalBytes == 0 || chunk.totalBytes > net_blobMaxBytes ||
+      chunk.data.empty() || chunk.offset > chunk.totalBytes ||
+      chunk.data.size() > chunk.totalBytes - chunk.offset) {
+    r->buffer.clear();
+    r->receivedBytes = 0;
+    r->totalBytes = 0;
+    r->state = 4; // error
+    return;
+  }
+  if (chunk.transferId != r->transferId || r->state != 1) {
+    r->transferId = chunk.transferId;
+    r->totalBytes = chunk.totalBytes;
+    r->receivedBytes = 0;
+    r->buffer.assign(chunk.totalBytes, 0);
+    r->state = 1; // receiving
+  }
+  if (chunk.totalBytes != r->totalBytes) {
+    r->buffer.clear();
+    r->receivedBytes = 0;
+    r->totalBytes = 0;
+    r->state = 4; // error
+    return;
+  }
+  std::copy(chunk.data.begin(), chunk.data.end(), r->buffer.begin() + chunk.offset);
+  uint32_t newEnd = chunk.offset + (uint32_t)chunk.data.size();
+  if (newEnd > r->receivedBytes) {
+    r->receivedBytes = newEnd;
+  }
+  r->lastChunkTime_ms = SteadyNow_ms();
+  if (r->receivedBytes >= r->totalBytes) {
+    r->completed.swap(r->buffer);
+    r->buffer.clear();
+    r->hasCompleted = true;
+    r->state = 2; // ready
+  }
+}
+
+void NetClient::GetBlobProgress(uint8_t kind, int &outState, uint32_t &outReceived, uint32_t &outTotal) {
+  std::unique_lock<std::mutex> lock(pendingMutex);
+  BlobReceiver *r = SelectBlobReceiver(kind);
+  if (!r) {
+    outState = 0;
+    outReceived = 0;
+    outTotal = 0;
+    return;
+  }
+  if (r->state == 1 && (SteadyNow_ms() - r->lastChunkTime_ms) > net_blobTimeout_ms) {
+    r->buffer.clear();
+    r->state = 3; // timeout
+  }
+  outState = r->state;
+  outReceived = r->receivedBytes;
+  outTotal = r->totalBytes;
+}
+
+bool NetClient::ConsumeBlob(uint8_t kind, std::vector<uint8_t> &out) {
+  std::unique_lock<std::mutex> lock(pendingMutex);
+  BlobReceiver *r = SelectBlobReceiver(kind);
+  if (!r || !r->hasCompleted) return false;
+  out.swap(r->completed);
+  r->completed.clear();
+  r->hasCompleted = false;
+  return true;
 }
 
 bool NetClient::ConsumeMatchSetup(NetMatchSetup &setup) {

@@ -21,6 +21,8 @@ var _stat_labels: Array[Label] = []
 var _stat_values: Array[Label] = []
 var _kits_title: Label
 var _kit_arts: Array[KitArt] = []
+var _kit_thumbs: Array[TextureRect] = []
+var _kit_keys: Array[String] = ["", "", "", ""]
 var _kit_labels: Array[Label] = []
 var _kit_catalog: KitCatalog
 var _club: Dictionary = {}
@@ -34,6 +36,10 @@ func _ready() -> void:
 	_build()
 	resized.connect(_layout_content)
 	call_deferred("_layout_content")
+
+
+func _exit_tree() -> void:
+	KitThumbnail3D.cancel(self)
 
 
 func setup(club: Dictionary, squad: Array) -> void:
@@ -127,6 +133,14 @@ func _build() -> void:
 		art.name = "Kit%d" % index
 		add_child(art)
 		_kit_arts.append(art)
+		var thumb := TextureRect.new()
+		thumb.name = "KitThumb%d" % index
+		thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		thumb.visible = false
+		add_child(thumb)
+		_kit_thumbs.append(thumb)
 		var label := _label("KitLabel", 12, UiTheme.inter(700), UiTokens.FOCUS_INK_2)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		add_child(label)
@@ -195,16 +209,42 @@ func _refresh() -> void:
 	var kits: Array = []
 	if _kit_catalog != null and not _club.is_empty():
 		kits = _kit_catalog.kits_for(_club)
+	KitThumbnail3D.cancel(self)
 	_kits_title.visible = not kits.is_empty()
 	for index in _kit_arts.size():
 		var shown: bool = index < kits.size()
-		_kit_arts[index].visible = shown
 		_kit_labels[index].visible = shown
+		_kit_keys[index] = ""
 		if shown:
 			var kit: Dictionary = kits[index]
 			_kit_arts[index].set_kit(kit)
 			_kit_labels[index].text = str(kit.get("label", ""))
+			var key := KitTexture.key_for(kit)
+			_kit_keys[index] = key
+			var tex := KitThumbnail3D.request(kit, _on_kit_thumb_ready.bind(index), self)
+			if tex != null:
+				_kit_thumbs[index].texture = tex
+				_kit_thumbs[index].visible = true
+				_kit_arts[index].visible = false
+			else:
+				_kit_thumbs[index].texture = null
+				_kit_thumbs[index].visible = false
+				_kit_arts[index].visible = true
+		else:
+			_kit_arts[index].visible = false
+			_kit_thumbs[index].visible = false
+			_kit_thumbs[index].texture = null
 	_layout_content()
+
+
+func _on_kit_thumb_ready(tex: Texture2D, key: String, index: int) -> void:
+	if tex == null or index < 0 or index >= _kit_keys.size():
+		return
+	if _kit_keys[index] != key:
+		return
+	_kit_thumbs[index].texture = tex
+	_kit_thumbs[index].visible = true
+	_kit_arts[index].visible = false
 
 
 func _describe(club_name: String, league: String, country: String, founded: String,
@@ -286,6 +326,9 @@ func _layout_content() -> void:
 		var art := _kit_arts[index]
 		art.position = Vector2(pad + float(index) * (kit_width + kit_gap), 606.0)
 		art.size = Vector2(kit_width, 140.0)
+		if index < _kit_thumbs.size():
+			_kit_thumbs[index].position = art.position
+			_kit_thumbs[index].size = art.size
 		var label := _kit_labels[index]
 		label.position = Vector2(art.position.x, 750.0)
 		label.size = Vector2(kit_width, 18.0)

@@ -46,6 +46,9 @@ var _status_text := ""
 var _status_until_ms := 0
 var _teams_signature := ""
 var _career_own_side := ""
+var _datapack_mismatch := false
+var _datapack_info: Dictionary = {}
+var _dp_banner: PanelContainer = null
 
 
 func _ready() -> void:
@@ -65,6 +68,8 @@ func _ready() -> void:
 	view.row_confirm_requested.connect(_on_row_confirm)
 	view.row_cancel_requested.connect(_on_row_cancel)
 	view.back_requested.connect(_on_back)
+	if not resume_mode:
+		_dp_banner = NET_SHELL.build_datapack_banner(self, _on_switch_datapack)
 	var init_info := NET_SHELL.lobby(get_tree())
 	var init_lobby: Dictionary = init_info.get("lobby", {})
 	# A client joining an already-running match (side_select == true) waits for
@@ -166,10 +171,14 @@ func _poll_lobby() -> void:
 	_sync_career_teams(lobby)
 	_refresh_players(info, lobby)
 	_assign_guest_side(info)
+	_update_datapack_check(info, lobby)
 	# A running match keeps the curtain up until the match scene closes it; a normal
 	# pre-match lobby has nothing to wait for, so reveal this screen.
-	if not bool(lobby.get("side_select", false)):
+	if _datapack_mismatch or not bool(lobby.get("side_select", false)):
 		_hide_connecting()
+
+	if _datapack_mismatch:
+		return
 
 	var phase := int(lobby.get("phase", -1))
 	if career_mode and phase == 2:
@@ -189,6 +198,28 @@ func _poll_lobby() -> void:
 			var setup: Dictionary = runtime.net_take_match_setup()
 			if not setup.is_empty():
 				_enter_match(setup, lobby)
+
+
+func _update_datapack_check(info: Dictionary, lobby: Dictionary) -> void:
+	if resume_mode or bool(info.get("is_host", false)) or bool(lobby.get("career_mode", false)):
+		_datapack_mismatch = false
+		_datapack_info = {}
+		NET_SHELL.update_datapack_banner(_dp_banner, {"mismatch": false})
+		return
+	_datapack_info = NET_SHELL.check_lobby_datapack(lobby)
+	_datapack_mismatch = bool(_datapack_info.get("mismatch", false))
+	NET_SHELL.update_datapack_banner(_dp_banner, _datapack_info)
+
+
+func _on_switch_datapack() -> void:
+	var host_id := str(_datapack_info.get("host_id", ""))
+	if host_id.is_empty():
+		return
+	if NET_SHELL.switch_to_datapack(host_id):
+		_datapack_mismatch = false
+		_datapack_info = {}
+		NET_SHELL.update_datapack_banner(_dp_banner, {"mismatch": false})
+		_poll_lobby()
 
 
 # The in-match page: NetworkSideSelectBackend::Process/PollClosed. The host
@@ -468,6 +499,10 @@ func _note_input(input: Dictionary) -> void:
 
 
 func _toggle_ready() -> void:
+	if not resume_mode and _datapack_mismatch:
+		if view != null:
+			view.set_status(str(_datapack_info.get("message", "Datapack mismatch.")))
+		return
 	var local := _local_participant()
 	if local.is_empty():
 		return

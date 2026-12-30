@@ -81,6 +81,15 @@ func _run() -> void:
 	_check(_clubs(england_qualified, "UCOL") == ["7"],
 		"an already-qualified EFL Cup winner cascades the Conference place")
 
+	# Stable competition_id lookup (works regardless of cup display-name renames)
+	var england_by_id := CareerBerths.for_country("England", rows,
+		{"FAC": {"winner": "19", "runner_up": "17"}, "CGB": {"winner": "18", "runner_up": "16"}})
+	_check(_clubs(england_by_id, "EL").has("19") and _clubs(england_by_id, "UCOL") == ["18"],
+		"England resolves FAC and CGB berths strictly by competition_id")
+	var spain_by_id := CareerBerths.for_country("Spain", rows, {"CDR": {"winner": "19", "runner_up": "15"}})
+	_check(_clubs(spain_by_id, "EL").has("19"),
+		"Spain resolves CDR berth strictly by competition_id")
+
 	var bosnia := CareerBerths.for_country("Bosnia and Herzegovina", rows,
 		{"Bosnia and Herzegovina Football Cup": "19"})
 	_check(int(_counts(bosnia).get("CL", 0)) == 1

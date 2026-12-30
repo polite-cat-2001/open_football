@@ -73,6 +73,7 @@ append-only `log.md` в корне репозитория.
 | [[ui-design-system]] | `UiTokens`/`UiTheme`/`UiNav`/`UiTransition`, общий Stage/`UiScreen`, бенто-меню, `SideSelectView`/`TeamSelectView`/`KitSelectView`/`MatchHubView`, сетевые меню/OSK/Back-голосование |
 | [[settings]] | общий экран SettingsScreen в главном меню/паузе/хабе, `SettingsStore` (`user://settings.cfg`), мост настроек в C++ |
 | [[music]] | `UiMusic`: треки из `assets/music`, шафл, фейды, тишина в матче, now-playing пилюля, music volume |
+| [[patches]] | двухуровневая патч-система (`0..1` DB + `0..N` overlay), `PatchRegistry`/`TournamentNames`/`PatchManagerView`, чистая базовая поставка и аудит |
 
 ## Порт ядра
 

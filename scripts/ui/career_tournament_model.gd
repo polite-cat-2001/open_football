@@ -9,14 +9,6 @@ const KIND_LABELS := {
 	"league": "LEAGUE", "cup": "CUP", "super_cup": "SUPER CUP",
 	"continental": "CONTINENTAL",
 }
-const ZONE_LABELS := {
-	"CL": "UCL", "EL": "UEL", "UCOL": "UECL",
-	"CLI": "LIBERTADORES", "CS": "SUDAMERICANA",
-	"libertadores": "LIBERTADORES", "sudamericana": "SUDAMERICANA",
-	"acl_elite": "AFC CL", "acl_two": "AFC CL2",
-	"afc_challenge_league": "AFC CHALLENGE",
-	"champions_cup": "CONCACAF CL",
-}
 const MAIN_ENTRIES := ["league_phase", "group_stage", "league_stage"]
 const PLAYOFF_ENTRIES := ["playoff", "playoff_round", "knockout_playoff"]
 
@@ -119,7 +111,7 @@ static func for_archived_league(archive_entry: Dictionary, league_id: String,
 	if league_id.is_empty() or archive_entry.is_empty():
 		return {"competitions": [], "sections": {}, "club_id": ""}
 	var lg := catalog.league_by_id(league_id) if catalog != null else {}
-	var league_name := str(lg.get("name", league_id))
+	var league_name := TournamentNames.label(league_id, str(lg.get("name", league_id)))
 	var country_name := _country_name_for_league(catalog, lg)
 	var header := {
 		"id": league_id,
@@ -136,7 +128,8 @@ static func for_archived_league(archive_entry: Dictionary, league_id: String,
 		var entry = decided[stage_id]
 		if not (entry is Dictionary):
 			continue
-		var st_label := str(stage_id).replace("_", " ").capitalize()
+		var st_fallback := str(stage_id).replace("_", " ").capitalize()
+		var st_label := TournamentNames.label(str(stage_id), st_fallback)
 		var winner := str((entry as Dictionary).get("winner", ""))
 		var loser := str((entry as Dictionary).get("loser", ""))
 		if not winner.is_empty():
@@ -283,9 +276,10 @@ static func _competitions(snapshot: Dictionary, career: Career,
 			continue
 		if not _as_array((entry as Dictionary).get("entrants", [])).has(career.club_id):
 			continue
+		var cid := str((entry as Dictionary).get("id", ""))
 		var header := {
-			"id": str((entry as Dictionary).get("id", "")), "kind": kind,
-			"label": str((entry as Dictionary).get("label", "")),
+			"id": cid, "kind": kind,
+			"label": TournamentNames.label(cid, str((entry as Dictionary).get("label", cid))),
 			"country": str((entry as Dictionary).get("country", "")),
 			"logo_type": "tournament",
 		}
@@ -318,8 +312,9 @@ static func _continental_competitions(career: Career,
 		var facts := CareerIntro.facts(career, str(competition), catalog)
 		result.append({
 			"id": str(competition), "kind": "continental",
-			"label": str(facts.get("label", competition)),
-			"country": "UEFA", "logo_type": "tournament",
+			"label": TournamentNames.label(str(competition), str(facts.get("label", competition)), "UEFA"),
+			"country": TournamentNames.confederation_label("UEFA"),
+			"logo_type": "tournament",
 		})
 	var confederations: Dictionary = _as_dict(block.get("confederations", {}))
 	for confederation in confederations:
@@ -332,8 +327,8 @@ static func _continental_competitions(career: Career,
 			var facts := CareerIntro.facts(career, str(competition), catalog)
 			result.append({
 				"id": str(competition), "kind": "continental",
-				"label": str(facts.get("label", competition)),
-				"country": str(confederation).to_upper(),
+				"label": TournamentNames.label(str(competition), str(facts.get("label", competition)), str(confederation)),
+				"country": TournamentNames.confederation_label(str(confederation)),
 				"logo_type": "tournament",
 			})
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -922,13 +917,7 @@ static func _continental_zones(career: Career, rows: Array,
 static func _zone_label(slot: Dictionary) -> String:
 	var competition := str(slot.get("competition", ""))
 	var confederation := str(slot.get("confederation", ""))
-	var base := str(ZONE_LABELS.get(competition, competition.to_upper()))
-	if confederation == "CAF":
-		base = "CAF CL" if competition == "champions_league" else "CAF CONF"
-	elif confederation == "OFC":
-		base = "OFC CL"
-	elif confederation == "CONCACAF":
-		base = "CONCACAF CL"
+	var base := TournamentNames.short_label(competition, competition.to_upper(), confederation)
 	var entry := str(slot.get("entry", ""))
 	if MAIN_ENTRIES.has(entry):
 		return base

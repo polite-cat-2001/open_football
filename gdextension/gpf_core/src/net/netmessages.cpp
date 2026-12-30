@@ -70,6 +70,9 @@ void WriteLobbyState(NetBuffer &buffer, const NetLobbyState &state) {
   buffer.PutFloat(state.matchDuration);
   buffer.PutU32((uint32_t)state.hubVote);
   buffer.PutBool(state.careerMode);
+  buffer.PutString(state.datapackId.size() > 64 ? state.datapackId.substr(0, 64) : state.datapackId);
+  buffer.PutString(state.datapackHash.size() > 16 ? state.datapackHash.substr(0, 16) : state.datapackHash);
+  buffer.PutBool(state.hostHasCustomVisuals);
 }
 
 NetLobbyState ReadLobbyState(NetBuffer &buffer) {
@@ -104,6 +107,11 @@ NetLobbyState ReadLobbyState(NetBuffer &buffer) {
   state.matchDuration = buffer.GetFloat();
   state.hubVote = (int)buffer.GetU32();
   state.careerMode = buffer.GetBool();
+  state.datapackId = buffer.GetString();
+  if (state.datapackId.size() > 64) state.datapackId.resize(64);
+  state.datapackHash = buffer.GetString();
+  if (state.datapackHash.size() > 16) state.datapackHash.resize(16);
+  state.hostHasCustomVisuals = buffer.GetBool();
   return state;
 }
 
@@ -317,6 +325,24 @@ std::string ReadCareerPayload(NetBuffer &buffer) {
     out[i] = (char)buffer.GetU8();
   }
   return out;
+}
+
+void WriteBlobChunk(NetBuffer &buffer, const NetBlobChunk &chunk) {
+  buffer.PutU8(chunk.kind);
+  buffer.PutU32(chunk.transferId);
+  buffer.PutU32(chunk.totalBytes);
+  buffer.PutU32(chunk.offset);
+  buffer.PutBytes(chunk.data.empty() ? nullptr : &chunk.data[0], chunk.data.size());
+}
+
+NetBlobChunk ReadBlobChunk(NetBuffer &buffer) {
+  NetBlobChunk chunk;
+  chunk.kind = buffer.GetU8();
+  chunk.transferId = buffer.GetU32();
+  chunk.totalBytes = buffer.GetU32();
+  chunk.offset = buffer.GetU32();
+  buffer.GetBytes(chunk.data, net_blobChunkSize * 2);
+  return chunk;
 }
 
 

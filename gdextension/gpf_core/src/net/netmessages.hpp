@@ -135,6 +135,7 @@ struct NetLobbyState {
     listScroll[1] = 0;
     matchDifficulty = 0.8f;
     matchDuration = 1.0f;
+    hostHasCustomVisuals = false;
   }
 
   uint32_t revision;
@@ -157,6 +158,11 @@ struct NetLobbyState {
   float matchDuration;
   // True when hosting a Career 3D Match: Team Select is skipped and teamId/teamReady stay locked.
   bool careerMode;
+  // Host's active DB datapack identity for pre-match compatibility checks.
+  std::string datapackId;
+  std::string datapackHash;
+  // True when host uses a custom DB datapack or >= 1 active cosmetic overlay.
+  bool hostHasCustomVisuals;
 };
 
 // Client intent. The server attributes it to the connection (playerId is filled in
@@ -310,6 +316,20 @@ NetKeepalive ReadKeepalive(NetBuffer &buffer);
 const uint32_t net_maxCareerPayloadBytes = 524288;
 void WriteCareerPayload(NetBuffer &buffer, const std::string &payloadJson);
 std::string ReadCareerPayload(NetBuffer &buffer);
+
+// Chunked binary blob transfer (host -> clients) for MatchBundle / CatalogIndex.
+struct NetBlobChunk {
+  NetBlobChunk() : kind(0), transferId(0), totalBytes(0), offset(0) {}
+
+  uint8_t kind;
+  uint32_t transferId;
+  uint32_t totalBytes;
+  uint32_t offset;
+  std::vector<uint8_t> data;
+};
+
+void WriteBlobChunk(NetBuffer &buffer, const NetBlobChunk &chunk);
+NetBlobChunk ReadBlobChunk(NetBuffer &buffer);
 
 #endif
 

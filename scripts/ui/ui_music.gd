@@ -136,6 +136,28 @@ func shortcuts_enabled() -> bool:
 	return _shortcut_blockers.is_empty()
 
 
+func stop_for_reload() -> void:
+	_bump()
+	_advancing = false
+	_fade_total = 0.0
+	set_process(false)
+	_hide_pill_now()
+	if _player != null:
+		_player.stop()
+		_player.stream = null
+	_tracks.clear()
+	_current = -1
+
+
+func reload_tracks() -> void:
+	var was_started := _started
+	stop_for_reload()
+	_tracks = _scan_tracks()
+	_started = false
+	if not _tracks.is_empty() and not instant and not _match_active and was_started:
+		start_if_needed()
+
+
 func skip_next() -> void:
 	_advance()
 
@@ -224,19 +246,40 @@ static func _strip_site_tags(name: String) -> String:
 
 func _scan_tracks() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	if not DirAccess.dir_exists_absolute(TRACK_DIR):
-		return result
-	for name in ResourceLoader.list_directory(TRACK_DIR):
-		if name.ends_with("/") or name.get_extension().to_lower() != "mp3":
+	var patch_music := PatchRegistry.active_music_sources()
+	var replace_base := bool(patch_music.get("replace_base", false))
+	if not replace_base and DirAccess.dir_exists_absolute(TRACK_DIR):
+		for name in ResourceLoader.list_directory(TRACK_DIR):
+			if name.ends_with("/") or name.get_extension().to_lower() != "mp3":
+				continue
+			var path := TRACK_DIR.path_join(name)
+			var stream := load(path) as AudioStream
+			if stream == null:
+				continue
+			result.append({
+				"path": path,
+				"title": display_name(path),
+				"stream": stream,
+			})
+	for raw_path in patch_music.get("paths", []):
+		var abs_path := str(raw_path)
+		if abs_path.is_empty() or not FileAccess.file_exists(abs_path):
 			continue
-		var path := TRACK_DIR.path_join(name)
-		var stream := load(path) as AudioStream
-		if stream == null:
+		var probe := FileAccess.open(abs_path, FileAccess.READ)
+		var fsize := probe.get_length() if probe != null else 0
+		if probe != null:
+			probe.close()
+		if fsize <= 0:
+			push_warning("UiMusic: skipping unreadable patch track: %s" % abs_path)
+			continue
+		var ext_stream := AudioStreamMP3.load_from_file(abs_path)
+		if ext_stream == null or ext_stream.data.is_empty():
+			push_warning("UiMusic: skipping unreadable patch track: %s" % abs_path)
 			continue
 		result.append({
-			"path": path,
-			"title": display_name(path),
-			"stream": stream,
+			"path": abs_path,
+			"title": display_name(abs_path),
+			"stream": ext_stream,
 		})
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return str(a["path"]) < str(b["path"]))

@@ -40,6 +40,7 @@ func _ready() -> void:
 	osk.closed.connect(_on_osk_closed)
 	_connect_nav()
 	hints.setup(_keyboard_hints())
+	hints.set_status("HOST MATCH ASSETS: %s" % SettingsStore.net_use_host_assets().to_upper())
 
 	_layout()
 	get_viewport().size_changed.connect(_layout)

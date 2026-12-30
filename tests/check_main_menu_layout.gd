@@ -140,8 +140,11 @@ func _check_navigation() -> void:
 	await _frames(4)
 	_check(tab.get_active_tab() == 1, "RB switches to Settings")
 	_check(settings_grid.visible, "Settings grid is shown")
-	_check(screen.get_node("Design/PanelWrap/SettingsGrid").get("columns") == 6,
-		"six settings tiles use a 6-column grid")
+	_check(screen.get_node("Design/PanelWrap/SettingsGrid").get("columns") == 4,
+		"seven settings tiles use a 4-column grid")
+	var datapacks := screen.get_node_or_null(
+		"Design/PanelWrap/SettingsGrid/DatapacksTile") as BentoTile
+	_check(datapacks != null, "Datapacks tile exists in SettingsGrid")
 
 	# Down from the tab bar must land on the first tile, not skip to the bottom row.
 	tab.focus_tab(1)
@@ -155,12 +158,12 @@ func _check_navigation() -> void:
 	ui_nav.moved.emit(Vector2i.DOWN)
 	await _frames(2)
 
-	audio.grab_focus()
+	camera.grab_focus()
 	await _frames(2)
 	ui_nav.moved.emit(Vector2i.UP)
 	await _frames(2)
 	_check(viewport.gui_get_focus_owner() == gameplay,
-		"UP from Audio focuses Gameplay")
+		"UP from Camera focuses Gameplay")
 	ui_nav.moved.emit(Vector2i.UP)
 	await _frames(2)
 	_check(viewport.gui_get_focus_owner() == tab.get_tab_button(1),

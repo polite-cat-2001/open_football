@@ -629,6 +629,9 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 	career.data["season_start"] = new_start
 	career.data["date"] = new_start
 	career.data["league_id"] = new_league_id
+	var _next_lg := catalog.league_by_id(new_league_id)
+	if not _next_lg.is_empty():
+		career.data["league_name"] = str(_next_lg.get("name", ""))
 	career.data["seasons_completed"] = int(career.data.get("seasons_completed", 0)) + 1
 	career.data["league_club_ids"] = next_ids_unique
 	var history := {}
@@ -666,13 +669,16 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 		})
 	career.data["competition_history"] = archive
 	history["cups"] = archive
-	var cups_by_label := {}
+	var cups_by_id := {}
 	for entry in career.data.get("competitions", []):
 		if not (entry is Dictionary) or str(entry.get("kind", "")) != "cup":
 			continue
 		if str(entry.get("winner", "")).is_empty():
 			continue
-		cups_by_label[str(entry.get("label", ""))] = {
+		var cup_id := str(entry.get("id", ""))
+		if cup_id.is_empty():
+			continue
+		cups_by_id[cup_id] = {
 			"winner": str(entry.get("winner", "")),
 			"runner_up": str(entry.get("runner_up", "")),
 		}
@@ -691,7 +697,7 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 	if not world_cups.has(career.season_start):
 		var simulated := CareerWorld.world_cups(catalog, career.season_start,
 			career.seed, base_strengths)
-		simulated[country] = cups_by_label
+		simulated[country] = cups_by_id
 		world_cups[career.season_start] = simulated
 		career.data["world_cups"] = world_cups
 	var top_by_country := {}
@@ -756,7 +762,7 @@ static func next_season(career: Career, catalog: TeamCatalog, transition_data: D
 				rows = world_seasons.get(career.season_start, {}).get(top_id, [])
 		var cup_map: Dictionary = {}
 		if name == country:
-			cup_map = cups_by_label
+			cup_map = cups_by_id
 		else:
 			var by_country = world_cups.get(career.season_start, {})
 			if by_country is Dictionary:
@@ -954,6 +960,9 @@ static func next_season_async(tree: SceneTree, career: Career, catalog: TeamCata
 	career.data["season_start"] = new_start
 	career.data["date"] = new_start
 	career.data["league_id"] = new_league_id
+	var _next_lg := catalog.league_by_id(new_league_id)
+	if not _next_lg.is_empty():
+		career.data["league_name"] = str(_next_lg.get("name", ""))
 	career.data["seasons_completed"] = int(career.data.get("seasons_completed", 0)) + 1
 	career.data["league_club_ids"] = next_ids_unique
 	var history := {}
@@ -991,13 +1000,16 @@ static func next_season_async(tree: SceneTree, career: Career, catalog: TeamCata
 		})
 	career.data["competition_history"] = archive
 	history["cups"] = archive
-	var cups_by_label := {}
+	var cups_by_id := {}
 	for entry in career.data.get("competitions", []):
 		if not (entry is Dictionary) or str(entry.get("kind", "")) != "cup":
 			continue
 		if str(entry.get("winner", "")).is_empty():
 			continue
-		cups_by_label[str(entry.get("label", ""))] = {
+		var cup_id := str(entry.get("id", ""))
+		if cup_id.is_empty():
+			continue
+		cups_by_id[cup_id] = {
 			"winner": str(entry.get("winner", "")),
 			"runner_up": str(entry.get("runner_up", "")),
 		}
@@ -1016,7 +1028,7 @@ static func next_season_async(tree: SceneTree, career: Career, catalog: TeamCata
 	if not world_cups.has(career.season_start):
 		var simulated := await CareerWorld.world_cups_async(tree, catalog, career.season_start,
 			career.seed, base_strengths, budget_ms, force_slice)
-		simulated[country] = cups_by_label
+		simulated[country] = cups_by_id
 		world_cups[career.season_start] = simulated
 		career.data["world_cups"] = world_cups
 	await tree.process_frame
@@ -1083,7 +1095,7 @@ static func next_season_async(tree: SceneTree, career: Career, catalog: TeamCata
 				rows = world_seasons.get(career.season_start, {}).get(top_id, [])
 		var cup_map: Dictionary = {}
 		if name == country:
-			cup_map = cups_by_label
+			cup_map = cups_by_id
 		else:
 			var by_country = world_cups.get(career.season_start, {})
 			if by_country is Dictionary:

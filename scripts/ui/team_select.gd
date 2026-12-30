@@ -148,12 +148,21 @@ func _clear_entries() -> void:
 		side["editable"] = false
 
 
+func _national_league_label() -> String:
+	if catalog != null and not national_league_id.is_empty():
+		var league := catalog.league_by_id(national_league_id)
+		var label := str(league.get("name", ""))
+		if not label.is_empty():
+			return label
+	return TeamCatalog.NATIONAL_LEAGUE_NAME
+
+
 func _build_country_entries() -> void:
 	country_entries.clear()
 	if not national_league_id.is_empty():
 		country_entries.append({
 			"id": "national",
-			"name": TeamCatalog.NATIONAL_LEAGUE_NAME,
+			"name": _national_league_label(),
 			"texture": null,
 			"_texture_loaded": true,
 		})
@@ -173,7 +182,7 @@ func _apply_country(side: Dictionary) -> void:
 	if str(entry.get("id", "")) == "national":
 		side["league_entries"] = [{
 			"id": str(national_league_id),
-			"name": TeamCatalog.NATIONAL_LEAGUE_NAME,
+			"name": _national_league_label(),
 			"texture": null,
 			"_texture_loaded": true,
 		}]
@@ -522,7 +531,9 @@ func _restore_team(side_index: int, team_id: int) -> void:
 	var league := catalog.league_by_id(str(team.get("league_id", "")))
 	if league.is_empty():
 		return
-	var national := str(league.get("name", "")) == TeamCatalog.NATIONAL_LEAGUE_NAME
+	var lid := str(league.get("id", ""))
+	var national := lid == TeamCatalog.NATIONAL_LEAGUE_ID \
+		or (not national_league_id.is_empty() and lid == national_league_id)
 	var country_id := "national" if national else str(league.get("country_id", 0))
 	var country_index := -1
 	for index in country_entries.size():

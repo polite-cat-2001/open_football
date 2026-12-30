@@ -329,6 +329,20 @@ void GpfRuntimeNode::_bind_methods() {
                          &GpfRuntimeNode::net_set_career_payload);
     ClassDB::bind_method(D_METHOD("net_get_career_payload"),
                          &GpfRuntimeNode::net_get_career_payload);
+    ClassDB::bind_method(D_METHOD("set_lobby_datapack", "datapack_id", "datapack_hash", "host_has_custom_visuals"),
+                         &GpfRuntimeNode::set_lobby_datapack, DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("net_send_match_bundle", "bytes"),
+                         &GpfRuntimeNode::net_send_match_bundle);
+    ClassDB::bind_method(D_METHOD("net_match_bundle_progress"),
+                         &GpfRuntimeNode::net_match_bundle_progress);
+    ClassDB::bind_method(D_METHOD("net_take_match_bundle"),
+                         &GpfRuntimeNode::net_take_match_bundle);
+    ClassDB::bind_method(D_METHOD("net_send_catalog_index", "bytes"),
+                         &GpfRuntimeNode::net_send_catalog_index);
+    ClassDB::bind_method(D_METHOD("net_catalog_index_progress"),
+                         &GpfRuntimeNode::net_catalog_index_progress);
+    ClassDB::bind_method(D_METHOD("net_take_catalog_index"),
+                         &GpfRuntimeNode::net_take_catalog_index);
     ClassDB::bind_method(D_METHOD("net_action", "action_type", "side", "value", "value2"),
                          &GpfRuntimeNode::net_action);
     ClassDB::bind_method(D_METHOD("net_commit_plan", "team_id", "ops"),
@@ -1047,6 +1061,9 @@ Dictionary GpfRuntimeNode::net_lobby() {
     lobby["list_scroll"] = list_scroll;
     lobby["match_difficulty"] = state.matchDifficulty;
     lobby["match_duration"] = state.matchDuration;
+    lobby["datapack_id"] = String::utf8(state.datapackId.c_str());
+    lobby["datapack_hash"] = String::utf8(state.datapackHash.c_str());
+    lobby["host_has_custom_visuals"] = state.hostHasCustomVisuals;
     result["lobby"] = lobby;
     return result;
 }
@@ -1084,6 +1101,87 @@ String GpfRuntimeNode::net_get_career_payload() const {
         return String::utf8(payload.c_str(), (int)payload.size());
     }
     return String();
+}
+
+void GpfRuntimeNode::set_lobby_datapack(const String &datapack_id, const String &datapack_hash, bool host_has_custom_visuals) {
+    if (!net_server) return;
+    const CharString id_utf8 = datapack_id.utf8();
+    const CharString hash_utf8 = datapack_hash.utf8();
+    net_server->SetLobbyDatapack(
+        std::string(id_utf8.get_data(), id_utf8.length()),
+        std::string(hash_utf8.get_data(), hash_utf8.length()),
+        host_has_custom_visuals
+    );
+}
+
+static String blob_state_name(int state) {
+    switch (state) {
+        case 1: return "receiving";
+        case 2: return "ready";
+        case 3: return "timeout";
+        case 4: return "error";
+        default: return "idle";
+    }
+}
+
+bool GpfRuntimeNode::net_send_match_bundle(const PackedByteArray &bytes) {
+    if (!net_server || bytes.is_empty()) return false;
+    std::vector<uint8_t> payload((size_t)bytes.size());
+    std::memcpy(payload.data(), bytes.ptr(), (size_t)bytes.size());
+    return net_server->BroadcastBlob(net_blobKind_MatchBundle, payload);
+}
+
+Dictionary GpfRuntimeNode::net_match_bundle_progress() const {
+    Dictionary out;
+    int st = 0;
+    uint32_t rec = 0, tot = 0;
+    if (net_client) {
+        net_client->GetBlobProgress(net_blobKind_MatchBundle, st, rec, tot);
+    }
+    out["state"] = blob_state_name(st);
+    out["received_bytes"] = (int64_t)rec;
+    out["total_bytes"] = (int64_t)tot;
+    return out;
+}
+
+PackedByteArray GpfRuntimeNode::net_take_match_bundle() {
+    PackedByteArray out;
+    if (!net_client) return out;
+    std::vector<uint8_t> raw;
+    if (!net_client->ConsumeBlob(net_blobKind_MatchBundle, raw) || raw.empty()) return out;
+    out.resize((int64_t)raw.size());
+    std::memcpy(out.ptrw(), raw.data(), raw.size());
+    return out;
+}
+
+bool GpfRuntimeNode::net_send_catalog_index(const PackedByteArray &bytes) {
+    if (!net_server || bytes.is_empty()) return false;
+    std::vector<uint8_t> payload((size_t)bytes.size());
+    std::memcpy(payload.data(), bytes.ptr(), (size_t)bytes.size());
+    return net_server->BroadcastBlob(net_blobKind_CatalogIndex, payload);
+}
+
+Dictionary GpfRuntimeNode::net_catalog_index_progress() const {
+    Dictionary out;
+    int st = 0;
+    uint32_t rec = 0, tot = 0;
+    if (net_client) {
+        net_client->GetBlobProgress(net_blobKind_CatalogIndex, st, rec, tot);
+    }
+    out["state"] = blob_state_name(st);
+    out["received_bytes"] = (int64_t)rec;
+    out["total_bytes"] = (int64_t)tot;
+    return out;
+}
+
+PackedByteArray GpfRuntimeNode::net_take_catalog_index() {
+    PackedByteArray out;
+    if (!net_client) return out;
+    std::vector<uint8_t> raw;
+    if (!net_client->ConsumeBlob(net_blobKind_CatalogIndex, raw) || raw.empty()) return out;
+    out.resize((int64_t)raw.size());
+    std::memcpy(out.ptrw(), raw.data(), raw.size());
+    return out;
 }
 
 bool GpfRuntimeNode::net_action(const Variant &action_type, int side, int value, int value2) {

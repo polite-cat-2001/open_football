@@ -750,6 +750,18 @@ void NetServer::HandleClientHello(std::shared_ptr<NetServerConnection> connectio
     }
     connection->SendMessage(e_NetMessage_Catalog, catalogBuffer);
     BroadcastLobbyState();
+
+    // Send cached catalog index blob (if any) to the newly joined client.
+    std::vector<uint8_t> cachedBlob;
+    uint32_t cachedId = 0;
+    {
+      std::unique_lock<std::mutex> lock(blobMutex);
+      cachedBlob = cachedCatalogIndexBlob;
+      cachedId = cachedCatalogIndexTransferId;
+    }
+    if (!cachedBlob.empty()) {
+      SendBlobToConnection(connection, net_blobKind_CatalogIndex, cachedId, cachedBlob);
+    }
   }
 }
 
@@ -1277,4 +1289,56 @@ void NetServer::SetHostName(const std::string &name) {
     lobbyState.revision++;
   }
   BroadcastLobbyState();
+}
+
+void NetServer::SetLobbyDatapack(const std::string &id, const std::string &hash, bool hostHasCustomVisuals) {
+  {
+    std::unique_lock<std::mutex> lock(lobbyMutex);
+    lobbyState.datapackId = id.size() > 64 ? id.substr(0, 64) : id;
+    lobbyState.datapackHash = hash.size() > 16 ? hash.substr(0, 16) : hash;
+    lobbyState.hostHasCustomVisuals = hostHasCustomVisuals;
+    lobbyState.revision++;
+  }
+  BroadcastLobbyState();
+}
+
+void NetServer::SendBlobToConnection(std::shared_ptr<NetServerConnection> connection,
+                                     uint8_t kind, uint32_t transferId,
+                                     const std::vector<uint8_t> &payload) {
+  if (!connection || payload.empty() || payload.size() > net_blobMaxBytes) return;
+  const uint32_t total = (uint32_t)payload.size();
+  for (uint32_t offset = 0; offset < total; offset += net_blobChunkSize) {
+    const uint32_t len = (std::min)(net_blobChunkSize, total - offset);
+    NetBlobChunk chunk;
+    chunk.kind = kind;
+    chunk.transferId = transferId;
+    chunk.totalBytes = total;
+    chunk.offset = offset;
+    chunk.data.assign(payload.begin() + offset, payload.begin() + offset + len);
+    NetBuffer buf;
+    WriteBlobChunk(buf, chunk);
+    connection->SendMessage(e_NetMessage_BlobChunk, buf);
+  }
+}
+
+bool NetServer::BroadcastBlob(uint8_t kind, const std::vector<uint8_t> &payload) {
+  if (payload.empty() || payload.size() > net_blobMaxBytes) return false;
+  uint32_t transferId = 0;
+  {
+    std::unique_lock<std::mutex> lock(blobMutex);
+    transferId = nextBlobTransferId++;
+    if (kind == net_blobKind_CatalogIndex) {
+      cachedCatalogIndexBlob = payload;
+      cachedCatalogIndexTransferId = transferId;
+    }
+  }
+  std::vector<std::shared_ptr<NetServerConnection> > current;
+  {
+    std::unique_lock<std::mutex> lock(connectionsMutex);
+    current = connections;
+  }
+  for (unsigned int i = 0; i < current.size(); i++) {
+    SendBlobToConnection(current.at(i), kind, transferId, payload);
+  }
+  return true;
 }

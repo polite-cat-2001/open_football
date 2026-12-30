@@ -226,6 +226,8 @@ func _open_lobby() -> void:
 			port_row.grab_focus()
 			_focus_index = 0
 			return
+	NetShell.set_lobby_datapack(get_tree(), PatchRegistry.active_database_id(),
+		PatchRegistry.active_database_hash(), NetShell.host_has_custom_visuals())
 	NetworkSettings.save_host(port, name)
 	NetShell.set_host_port(port)
 	UiTransition.change_scene(SIDES_SCENE)

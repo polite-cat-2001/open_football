@@ -27,6 +27,7 @@ func _ready() -> void:
 	host_tile.pressed.connect(_open_scene.bind(HOST_SCENE))
 	join_tile.pressed.connect(_open_scene.bind(JOIN_SCENE))
 	hints.setup(_keyboard_hints())
+	hints.set_status("HOST MATCH ASSETS: %s" % SettingsStore.net_use_host_assets().to_upper())
 	UiNav.moved.connect(_on_nav_moved)
 	UiNav.confirmed.connect(_on_nav_confirmed)
 	UiNav.cancelled.connect(_on_nav_cancelled)

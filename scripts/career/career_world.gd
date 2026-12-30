@@ -186,12 +186,12 @@ static func world_cups(catalog: TeamCatalog, season_start: String,
 		var result := CareerCompetitions.simulate_cup(catalog, record, cup_id, seed, bs)
 		if result.is_empty():
 			continue
-		var by_label: Dictionary = cups.get(country, {})
-		by_label[str(record.get("label", cup_id))] = {
+		var by_id: Dictionary = cups.get(country, {})
+		by_id[str(cup_id)] = {
 			"winner": str(result.get("winner", "")),
 			"runner_up": str(result.get("runner_up", "")),
 		}
-		cups[country] = by_label
+		cups[country] = by_id
 	return cups
 
 
@@ -233,12 +233,12 @@ static func world_cups_async(tree: SceneTree, catalog: TeamCatalog, season_start
 		var result := CareerCompetitions.simulate_cup(catalog, record, cup_id, seed, bs)
 		if result.is_empty():
 			continue
-		var by_label: Dictionary = cups.get(country, {})
-		by_label[str(record.get("label", cup_id))] = {
+		var by_id: Dictionary = cups.get(country, {})
+		by_id[str(cup_id)] = {
 			"winner": str(result.get("winner", "")),
 			"runner_up": str(result.get("runner_up", "")),
 		}
-		cups[country] = by_label
+		cups[country] = by_id
 	return cups
 
 

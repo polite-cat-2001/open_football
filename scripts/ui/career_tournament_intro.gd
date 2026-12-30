@@ -74,9 +74,9 @@ func _label(size: int, font: Font, color: Color) -> Label:
 func setup(facts: Dictionary) -> void:
 	_open = false
 	var competition := str(facts.get("competition", ""))
-	_title.text = str(facts.get("label", competition))
+	_title.text = TournamentNames.label(competition, str(facts.get("label", competition)))
 	var parts: Array = []
-	var country := str(facts.get("country", ""))
+	var country := TournamentNames.confederation_label(str(facts.get("country", "")))
 	if not country.is_empty():
 		parts.append(country.to_upper())
 	parts.append(str(KINDS.get(str(facts.get("kind", "")), "TOURNAMENT")))

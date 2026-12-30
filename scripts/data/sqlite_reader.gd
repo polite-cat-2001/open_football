@@ -79,6 +79,14 @@ func has_table(table_name: String) -> bool:
 	return _tables.has(table_name)
 
 
+func has_column(table_name: String, column_name: String) -> bool:
+	var info: Dictionary = _tables.get(table_name, {})
+	if info.is_empty():
+		return false
+	var columns: PackedStringArray = info.get("columns", PackedStringArray())
+	return columns.has(column_name)
+
+
 func table_names() -> PackedStringArray:
 	return PackedStringArray(_tables.keys())
 

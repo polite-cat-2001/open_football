@@ -70,6 +70,11 @@ class NetClient {
     // Authoritative designated-role picks relayed by the host. One-shot reads.
     bool ConsumePlanRole(NetPlanRole &role);
 
+    // Chunked binary blob intake (MatchBundle / CatalogIndex).
+    // state: 0=idle, 1=receiving, 2=ready, 3=timeout, 4=error.
+    void GetBlobProgress(uint8_t kind, int &outState, uint32_t &outReceived, uint32_t &outTotal);
+    bool ConsumeBlob(uint8_t kind, std::vector<uint8_t> &out);
+
   private:
     void Run();
     void StartPingTimer();
@@ -92,6 +97,7 @@ class NetClient {
     void HandleHeader(const asio::error_code &error);
     void HandleBody(const asio::error_code &error);
     void Dispatch(e_NetMessageType type, NetBuffer &buffer);
+    void HandleBlobChunk(const NetBlobChunk &chunk);
     void Fail(const e_NetRejectReason reason, const std::string &reasonText);
     void DoWrite();
     void HandleWrite(const asio::error_code &error);
@@ -148,6 +154,20 @@ class NetClient {
     std::deque<NetPlanSwap> planSwaps; // guarded by pendingMutex
     std::deque<NetPlanScheme> planSchemes; // guarded by pendingMutex
     std::deque<NetPlanRole> planRoles; // guarded by pendingMutex
+
+    struct BlobReceiver {
+      uint32_t transferId = 0;
+      uint32_t totalBytes = 0;
+      uint32_t receivedBytes = 0;
+      unsigned long lastChunkTime_ms = 0;
+      int state = 0; // 0=idle, 1=receiving, 2=ready, 3=timeout, 4=error
+      std::vector<uint8_t> buffer;
+      std::vector<uint8_t> completed;
+      bool hasCompleted = false;
+    };
+    BlobReceiver *SelectBlobReceiver(uint8_t kind);
+    BlobReceiver matchBundleRecv;  // guarded by pendingMutex
+    BlobReceiver catalogIndexRecv; // guarded by pendingMutex
 };
 
 #endif

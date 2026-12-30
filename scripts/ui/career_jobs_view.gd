@@ -410,7 +410,7 @@ func _load_leagues() -> void:
 		return
 	var cid := int((_countries[_country_idx] as Dictionary).get("id", 0))
 	for l in _catalog.leagues_for_country(cid):
-		if l is Dictionary and str(l.get("name", "")) != TeamCatalog.NATIONAL_LEAGUE_NAME:
+		if l is Dictionary and str(l.get("id", "")) != TeamCatalog.NATIONAL_LEAGUE_ID:
 			_leagues.append(l)
 	_league_idx = 0
 	_load_clubs(true)

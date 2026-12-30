@@ -53,6 +53,13 @@ void NetBuffer::PutString(const std::string &value) {
   data.insert(data.end(), value.begin(), value.end());
 }
 
+void NetBuffer::PutBytes(const uint8_t *bytes, size_t length) {
+  PutU32((uint32_t)length);
+  if (bytes && length > 0) {
+    data.insert(data.end(), bytes, bytes + length);
+  }
+}
+
 void NetBuffer::PutVector3(const blunted::Vector3 &value) {
   PutFloat(value.coords[0]);
   PutFloat(value.coords[1]);
@@ -130,6 +137,19 @@ std::string NetBuffer::GetString() {
   std::string value((const char *)&data[readPos], length);
   readPos += length;
   return value;
+}
+
+void NetBuffer::GetBytes(std::vector<uint8_t> &out, size_t maxLength) {
+  out.clear();
+  uint32_t length = GetU32();
+  if (failed || length > maxLength || readPos + length > data.size()) {
+    failed = true;
+    return;
+  }
+  if (length > 0) {
+    out.assign(data.begin() + readPos, data.begin() + readPos + length);
+    readPos += length;
+  }
 }
 
 blunted::Vector3 NetBuffer::GetVector3() {

@@ -19,6 +19,8 @@ var _entries: Array = []
 var _rows: Array = []
 var _focus_index := 0
 var _delete_modal
+var _compat_modal
+var _pending_load_entry: Dictionary = {}
 
 
 func _ready() -> void:
@@ -44,6 +46,12 @@ func _ready() -> void:
 	_delete_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_delete_modal.action_chosen.connect(_on_delete_action)
 	_delete_modal.closed.connect(_on_delete_closed)
+	_compat_modal = UI_MODAL.new()
+	_compat_modal.name = "CompatModal"
+	add_child(_compat_modal)
+	_compat_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_compat_modal.action_chosen.connect(_on_compat_action)
+	_compat_modal.closed.connect(_on_compat_closed)
 	_refresh()
 	_layout()
 	get_viewport().size_changed.connect(_layout)
@@ -91,6 +99,12 @@ func _refresh() -> void:
 		for value in [entry.get("league_name", ""), entry.get("country_name", "")]:
 			if not str(value).is_empty():
 				tags.append(str(value))
+		if bool(entry.get("datapack_mismatch", false)):
+			var dp_label := str(entry.get("datapack_name", ""))
+			if dp_label.is_empty():
+				dp_label = str(entry.get("datapack_id", ""))
+			if not dp_label.is_empty():
+				tags.append("DATAPACK: %s" % dp_label)
 		row.set_content(
 			str(entry.get("club_name", "")),
 			str(entry.get("manager_name", "")),
@@ -149,6 +163,9 @@ func _on_row_focused(index: int, row: Control) -> void:
 
 
 func _on_nav_moved(direction: Vector2i) -> void:
+	if _compat_modal != null and _compat_modal.is_open():
+		_compat_modal.move_focus(direction)
+		return
 	if _delete_modal.is_open():
 		_delete_modal.move_focus(direction)
 		return
@@ -165,6 +182,9 @@ func _on_nav_moved(direction: Vector2i) -> void:
 
 
 func _on_nav_confirmed() -> void:
+	if _compat_modal != null and _compat_modal.is_open():
+		_compat_modal.activate_focused()
+		return
 	if _delete_modal.is_open():
 		_delete_modal.activate_focused()
 		return
@@ -176,7 +196,8 @@ func _on_nav_confirmed() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _delete_modal == null or _delete_modal.is_open() or UiNav.is_modal():
+	if (_compat_modal != null and _compat_modal.is_open()) \
+			or _delete_modal == null or _delete_modal.is_open() or UiNav.is_modal():
 		return
 	var wants_delete := false
 	if event is InputEventKey:
@@ -237,7 +258,8 @@ func _on_delete_closed() -> void:
 
 
 func _on_device_changed(_gamepad: bool) -> void:
-	if _delete_modal != null and _delete_modal.is_open():
+	if (_compat_modal != null and _compat_modal.is_open()) \
+			or (_delete_modal != null and _delete_modal.is_open()):
 		hints.setup(_modal_hints())
 		return
 	hints.setup(_gamepad_hints() if UiNav.using_gamepad() else _keyboard_hints())
@@ -248,6 +270,94 @@ func _load_entry(index: int) -> void:
 	if not bool(entry.get("compatible", false)):
 		hints.set_status(str(entry.get("problem", "This save cannot be loaded.")), true)
 		return
+	if UiTransition.is_busy():
+		return
+	var status := str(entry.get("compat_status", "ok"))
+	if status != "ok":
+		_open_compat_modal(entry, status)
+		return
+	_finish_load_entry(entry)
+
+
+func _open_compat_modal(entry: Dictionary, status: String) -> void:
+	_pending_load_entry = entry
+	var confirm_key := "A" if UiNav.using_gamepad() else "ENTER"
+	var cancel_key := "B" if UiNav.using_gamepad() else "ESC"
+	var dp_id := str(entry.get("datapack_id", ""))
+	var dp_label := str(entry.get("datapack_name", ""))
+	if dp_label.is_empty():
+		dp_label = dp_id
+	match status:
+		"switch_available":
+			_compat_modal.open(
+				"This career uses datapack \"%s\".\n\nSwitch datapack and load?" % dp_label,
+				[
+					{"id": "switch_load", "label": "SWITCH & LOAD", "key": confirm_key},
+					{"id": "cancel", "label": "CANCEL", "key": cancel_key},
+				]
+			)
+		"missing_can_force":
+			_compat_modal.open(
+				"This career uses datapack \"%s\" (id: %s), which is not installed.\n\nLoading with the active database may cause team or player mismatches." % [dp_label, dp_id],
+				[
+					{"id": "load_anyway", "label": "LOAD ANYWAY", "key": confirm_key},
+					{"id": "cancel", "label": "BACK", "key": cancel_key},
+				]
+			)
+		"missing_blocked":
+			_compat_modal.open(
+				"This career requires datapack \"%s\" (id: %s), which is not installed.\n\nIts club or league does not exist in the current database." % [dp_label, dp_id],
+				[
+					{"id": "cancel", "label": "BACK", "key": cancel_key},
+				]
+			)
+		"hash_warn":
+			_compat_modal.open(
+				"Datapack \"%s\" was updated since this save was created.\n\nLoad anyway?" % dp_label,
+				[
+					{"id": "load_anyway", "label": "LOAD", "key": confirm_key},
+					{"id": "cancel", "label": "CANCEL", "key": cancel_key},
+				]
+			)
+		"hash_blocked":
+			_compat_modal.open(
+				"Datapack \"%s\" was updated since this save was created, and this save's club or league no longer exists in the database." % dp_label,
+				[
+					{"id": "cancel", "label": "BACK", "key": cancel_key},
+				]
+			)
+		_:
+			_pending_load_entry = {}
+			_finish_load_entry(entry)
+			return
+	hints.setup(_modal_hints())
+
+
+func _on_compat_action(id: String) -> void:
+	var entry := _pending_load_entry
+	_pending_load_entry = {}
+	_compat_modal.close()
+	if id == "switch_load" and not entry.is_empty():
+		var dp_id := str(entry.get("datapack_id", ""))
+		var draft := PatchRegistry.current_load_order()
+		draft["active_database"] = dp_id
+		if not PatchRegistry.apply_and_reload(draft, true):
+			hints.set_status("Could not switch to datapack '%s'." % dp_id, true)
+			return
+		_catalog = TeamCatalog.shared()
+		if not _catalog.is_loaded():
+			_catalog.load_data_root()
+		_finish_load_entry(entry)
+	elif id == "load_anyway" and not entry.is_empty():
+		_finish_load_entry(entry)
+
+
+func _on_compat_closed() -> void:
+	_pending_load_entry = {}
+	_on_delete_closed()
+
+
+func _finish_load_entry(entry: Dictionary) -> void:
 	if UiTransition.is_busy():
 		return
 	var busy := get_node_or_null("/root/UiBusy")
@@ -274,6 +384,9 @@ func _load_entry(index: int) -> void:
 
 
 func _back() -> void:
+	if _compat_modal != null and _compat_modal.is_open():
+		_compat_modal.close()
+		return
 	if _delete_modal != null and _delete_modal.is_open():
 		_delete_modal.close()
 		return
