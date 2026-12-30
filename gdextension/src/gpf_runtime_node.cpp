@@ -36,6 +36,7 @@
 #include "onthepitch/player/playerofficial.hpp"
 #include "onthepitch/player/keeper_v2/keeper_v2_brain.hpp"
 #include "onthepitch/player/keeper_v2/keeper_v2_clips.hpp"
+#include "onthepitch/player/keeper_v2/keeper_v2_controller.hpp"
 #include "onthepitch/referee.hpp"
 #include "onthepitch/setpiece/setpiecepresentation.hpp"
 #include "onthepitch/team.hpp"
@@ -1780,7 +1781,12 @@ void GpfRuntimeNode::step_one_tick() {
             match->GetBall()->SetPosition(bpos);
             match->GetBall()->SetMomentum(bmom);
         }
-        if ((!allow_arena_sp && match->IsInSetPiece()) || !match->IsInPlay()) {
+        // In C++ Keeper Arena (solo_arena_mode && C++ KeeperV2 active), keep goalScored / !inPlay
+        // intact after a goal or out-of-bounds until the arena resets the attack — otherwise a ball
+        // rebounding back out of the net makes KeeperV2 think play is live again and scoop a dead ball!
+        const bool keep_arena_dead_ball = solo_arena_mode && match->IsCppKeeperV2Active() &&
+                                          (match->IsGoalScored() || match->IsBallInGoal() || !match->IsInPlay());
+        if (!keep_arena_dead_ball && ((!allow_arena_sp && match->IsInSetPiece()) || !match->IsInPlay())) {
             match->StopSetPiece();
             match->SetGoalScored(false);
             match->StartPlay();
@@ -2255,9 +2261,10 @@ Dictionary GpfRuntimeNode::build_player(int player_id) const {
         result["gk_retain_in"] = String(cur_anim->anim->GetVariable("incoming_retain_state").c_str());
         result["gk_drop_frame"] = atoi(cur_anim->anim->GetVariable("drop_frame").c_str());
         result["gk_has_ball"] = (match->GetBallRetainer() == actor);
+        blunted::IntrusivePtr<blunted::Geometry> gk_ball_geom = match->GetBall()->GetBallGeom();
         const blunted::Vector3 gk_ball_pos = match->IsRemotePresentation()
             ? match->GetBall()->GetStatePosition()
-            : match->GetBall()->Predict(0);
+            : (gk_ball_geom ? gk_ball_geom->GetDerivedPosition() : match->GetBall()->Predict(0));
         result["gk_ball_pos"] = to_godot(gk_ball_pos);
         result["gk_ball_vel"] = to_godot(match->GetBall()->GetMovement());
         blunted::Vector3 anim_touch_pos(0.0f, 0.0f, 0.0f);
@@ -2317,8 +2324,14 @@ Dictionary GpfRuntimeNode::build_player(int player_id) const {
             result["gk_wrong_penalty_guess"] = active_tel->wrongPenaltyGuess;
             result["gk_has_ball"] = active_tel->ballHeld;
             result["gk_body_pitch"] = (double)active_tel->bodyPitchRad;
+            result["gk_cpp_ik_baked"] = active_tel->cppIkBaked;
+            result["gk_ik_arm_weight"] = (double)active_tel->ikArmWeight;
+            result["gk_ik_left_weight"] = (double)active_tel->ikLeftWeight;
+            result["gk_ik_right_weight"] = (double)active_tel->ikRightWeight;
+            result["gk_ik_target_pos"] = to_godot(active_tel->ikTargetWorld);
         } else {
             result["gk_v2_active"] = false;
+            result["gk_cpp_ik_baked"] = false;
             result["gk_body_pitch"] = 0.0;
         }
     }

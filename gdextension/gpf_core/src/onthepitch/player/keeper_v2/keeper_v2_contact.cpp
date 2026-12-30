@@ -107,11 +107,13 @@ KeeperSkeletonFK KeeperV2Contact::ComputeSkeletonFK(const KeeperPose &worldPose,
   fk.leftKnee = worldPos[kBoneLeftKnee];
   fk.rightKnee = worldPos[kBoneRightKnee];
 
-  // Exact forearm->palm (-0.28m Z) and ankle->boot (0, -0.10, -0.07) offsets matching keeper_v2_ik.gd
-  const blunted::Vector3 palmOff(0.0f, 0.0f, -0.28f * zMultiplier);
+  // Exact forearm->palm (+-0.012, -0.003, -0.350) matching GpfHands latex palm center & KeeperArmIk,
+  // and ankle->boot (0, -0.10, -0.07) offsets matching keeper_v2_ik.gd.
+  const blunted::Vector3 leftPalmOff(0.012f * zMultiplier, -0.003f * zMultiplier, -0.350f * zMultiplier);
+  const blunted::Vector3 rightPalmOff(-0.012f * zMultiplier, -0.003f * zMultiplier, -0.350f * zMultiplier);
   const blunted::Vector3 bootOff(0.0f, -0.10f * zMultiplier, -0.07f * zMultiplier);
-  fk.leftPalm = fk.leftElbow + (worldRot[kBoneLeftElbow] * palmOff);
-  fk.rightPalm = fk.rightElbow + (worldRot[kBoneRightElbow] * palmOff);
+  fk.leftPalm = fk.leftElbow + (worldRot[kBoneLeftElbow] * leftPalmOff);
+  fk.rightPalm = fk.rightElbow + (worldRot[kBoneRightElbow] * rightPalmOff);
   fk.leftBoot = worldPos[kBoneLeftAnkle] + (worldRot[kBoneLeftAnkle] * bootOff);
   fk.rightBoot = worldPos[kBoneRightAnkle] + (worldRot[kBoneRightAnkle] * bootOff);
   return fk;
@@ -192,7 +194,7 @@ void KeeperV2Contact::ApplyAnatomicalIkReach(KeeperSkeletonFK &fk,
     armWeight = reachGate * armTimeW;
 
     if (armWeight > 0.02f) {
-      const float armMaxLen = 0.65f * zMultiplier;
+      const float armMaxLen = 0.68f * zMultiplier;
       const bool useBoth = motor.plan.wantCatch || motor.plan.forceTwoHands ||
                            (std::max(dShL, dShR) <= armMaxLen + 0.24f);
       const bool useLeft = useBoth || (dShL <= dShR);
@@ -338,11 +340,35 @@ ContactResult KeeperV2Contact::CheckAndResolve(const blunted::Vector3 &prevPos,
 
   const blunted::Vector3 palmMid = (fk.leftPalm + fk.rightPalm) * 0.5f;
   const float dMid = SegPointDist(prevPos, curPos, palmMid);
+  const float dLPalmExact = SegPointDist(prevPos, curPos, fk.leftPalm);
+  const float dRPalmExact = SegPointDist(prevPos, curPos, fk.rightPalm);
+  const float dPalmExact = std::min(dLPalmExact, dRPalmExact);
+
+  // During a calm intentional LOW ground pickup (e.g. catch_scoop off the grass, z < 0.55 m),
+  // never trigger an early 21.5 cm fingertip/forearm air-grab before the ball physically reaches
+  // the actual palms. Never apply this rejection to high airborne catches (z >= 0.55 m) where
+  // grazing fingertips must still catch/deflect instead of letting chips ghost through the gloves!
+  const bool isLowGroundPickup = (curPos.coords[2] < 0.55f);
+  const bool tightPalmContact = (dPalmExact <= 0.165f || dMid <= 0.175f || (palmsTogether && dHandBridge <= 0.145f));
+  if (ctx.isCatch && isLowGroundPickup && speed < 14.0f && !tightPalmContact &&
+      (hitPart == ContactPart::FINGERTIP ||
+       (hitPart == ContactPart::HAND && curPos.coords[1] < palmMid.coords[1] - 0.02f))) {
+    return out;
+  }
+  // During an intentional standing/scoop catch, if the incoming/slow ball grazes the keeper's
+  // bent-over shin/knee/upper-arm slightly in front of his cupped gloves, let it travel the last
+  // ~15-25 cm straight into his actual palms instead of bouncing off or magnet-snapping early!
+  if (ctx.isCatch && isLowGroundPickup && (hitPart == ContactPart::FOOT || hitPart == ContactPart::BODY) &&
+      dMid > 0.19f && dMid <= 0.65f &&
+      ballVel.coords[1] > -0.5f && curPos.coords[1] < palmMid.coords[1] - 0.03f) {
+    return out;
+  }
   const bool cleanCatchHit =
       (hitPart == ContactPart::HAND && (twoHands || ctx.isCatch)) ||
-      (ctx.isCatch && hitPart == ContactPart::FINGERTIP && (twoHands || dMid <= 0.34f || speed <= 19.0f)) ||
-      (ctx.isCatch && hitPart == ContactPart::BODY && speed <= maxCatchSpeed) ||
-      (ctx.isCatch && hitPart == ContactPart::FOOT && dMid <= 0.58f && speed <= maxCatchSpeed);
+      (ctx.isCatch && hitPart == ContactPart::FINGERTIP &&
+       ((!isLowGroundPickup || speed >= 14.0f) ? (twoHands || dMid <= 0.24f || speed <= 19.0f) : tightPalmContact)) ||
+      (ctx.isCatch && hitPart == ContactPart::BODY && dMid <= 0.26f && speed <= maxCatchSpeed) ||
+      (ctx.isCatch && hitPart == ContactPart::FOOT && dMid <= 0.20f && speed <= maxCatchSpeed);
 
   if (ctx.allowCatch && cleanCatchHit && speed <= maxCatchSpeed && !ctx.isTipOver) {
     out.hit = true;
@@ -416,8 +442,9 @@ ContactResult KeeperV2Contact::CheckAndResolve(const blunted::Vector3 &prevPos,
   switch (hitPart) {
     case ContactPart::HAND: {
       const float handBudget = LerpF(19.5f, 25.5f, skill) * (twoHands ? 1.28f : 0.94f);
+      const float latFromKeeper = std::fabs(curPos.coords[0] - fk.middle.coords[0]);
       if (!ctx.isLob && speed > handBudget && !twoHands &&
-          (std::fabs(curPos.coords[0]) > 1.15f || curPos.coords[2] > 1.65f)) {
+          (latFromKeeper > 0.52f || curPos.coords[2] > 1.65f)) {
         poweredThrough = true;
         const blunted::Vector3 inNH = NormalizedOr(ballVel, blunted::Vector3(0.0f, 1.0f, 0.0f));
         const blunted::Vector3 nudgeH = NormalizedOr(
@@ -435,8 +462,9 @@ ContactResult KeeperV2Contact::CheckAndResolve(const blunted::Vector3 &prevPos,
     case ContactPart::FINGERTIP: {
       const float tipBudget = LerpF(14.5f, 20.5f, skill);
       const blunted::Vector3 inN = NormalizedOr(ballVel, blunted::Vector3(0.0f, 1.0f, 0.0f));
+      const float latFromKeeper = std::fabs(curPos.coords[0] - fk.middle.coords[0]);
       if (!ctx.isLob && speed > tipBudget &&
-          (std::fabs(curPos.coords[0]) > 1.35f || curPos.coords[2] > 1.50f)) {
+          (latFromKeeper > 0.52f || curPos.coords[2] > 1.50f)) {
         poweredThrough = true;
         const blunted::Vector3 graze = NormalizedOr(
             blunted::Vector3(sideSign * 0.34f, -0.06f, (curPos.coords[2] > 1.55f) ? 0.22f : 0.06f),

@@ -706,13 +706,13 @@ void HumanoidBase::PreparePutBuffers(unsigned long snapshotTime_ms) {
     if ((selfPos - focusPos).GetLength() > 14.0f) buf_LowDetailMode = true;
   }
 
-  if (match->GetBallTouchDebug().syncHumanoidSmoother) {
+  if (directPoseOverride || match->GetBallTouchDebug().syncHumanoidSmoother) {
     SampleTemporalPose(buf_animApplyBuffer);
   }
 }
 
 void HumanoidBase::SampleTemporalPose(AnimApplyBuffer &buf) {
-  if (!buf.anim) return;
+  if (!directPoseOverride && !buf.anim) return;
   if (hasSampledTemporalPose && buf.snapshotTime_ms == lastSampledSnapshotTime_ms) {
     return;
   }
@@ -793,7 +793,7 @@ void HumanoidBase::FetchPutBuffers(unsigned long putTime_ms) {
 
 void HumanoidBase::Put() {
 
-  if (match->GetBallTouchDebug().syncHumanoidSmoother) {
+  if (directPoseOverride || match->GetBallTouchDebug().syncHumanoidSmoother) {
     if (!hasSampledTemporalPose || lastSampledSnapshotTime_ms != fetchedbuf_animApplyBuffer.snapshotTime_ms) {
       SampleTemporalPose(fetchedbuf_animApplyBuffer);
     }

@@ -165,7 +165,8 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
   // cancel action buffer
   if (actionMode == 2 && !match->IsInSetPiece() &&
       (actionBufferTime_ms > 2000 ||
-       CastPlayer()->GetTimeNeededToGetToBall_ms() > CastPlayer()->GetTimeNeededToGetToBall_previous_ms() + 700 ||
+       (!CastPlayer()->IsMidSprintDribble() &&
+        CastPlayer()->GetTimeNeededToGetToBall_ms() > CastPlayer()->GetTimeNeededToGetToBall_previous_ms() + 700) ||
       (CastPlayer()->GetCurrentFunctionType() == e_FunctionType_Interfere))) {
     actionMode = 0;
     gauge_ms = 0;
@@ -387,7 +388,10 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
 
       }
 
-      if (actionButton == e_ButtonFunction_KeeperRush) {
+      if ((actionButton == e_ButtonFunction_KeeperRush ||
+           (match->IsInPlay() && !match->IsInSetPiece() && hid->GetButton(e_ButtonFunction_KeeperRush))) &&
+          CastPlayer()->GetFormationEntry().role != e_PlayerRole_GK &&
+          match->GetKeeperState(team->GetID()) != e_KeeperState_Outfield) {
 
         team->GetController()->ApplyKeeperRush();
 
@@ -398,6 +402,20 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
       // action button released!
       actionMode = 0;
 
+    }
+  }
+
+  // Allow holding KeeperRush (Y / W) at any time while defending opponent possession or chasing an
+  // opponent's through ball, even while also holding Pressure / TeamPressure or switching defenders.
+  if (match->IsInPlay() && !match->IsInSetPiece() && match->GetBallRetainer() == 0 &&
+      CastPlayer()->GetFormationEntry().role != e_PlayerRole_GK &&
+      match->GetKeeperState(team->GetID()) != e_KeeperState_Outfield &&
+      actionMode != 2 && hid->GetButton(e_ButtonFunction_KeeperRush)) {
+    const Player *desig = match->GetDesignatedPossessionPlayer();
+    const bool oppHasBall = (desig && desig->GetTeamID() != team->GetID());
+    const bool oppLastTouched = (match->GetLastTouchTeamID() != team->GetID());
+    if ((oppHasBall || oppLastTouched) && !CastPlayer()->HasPossession()) {
+      team->GetController()->ApplyKeeperRush();
     }
   }
 
@@ -605,6 +623,7 @@ void HumanController::Process() {
       if (hid->GetButton(e_ButtonFunction_Pressure)) possessionContext -= 0.15f;
       if (hid->GetButton(e_ButtonFunction_Sliding)) possessionContext -= 0.15f;
       if (hid->GetButton(e_ButtonFunction_TeamPressure)) possessionContext -= 0.15f;
+      if (hid->GetButton(e_ButtonFunction_KeeperRush)) possessionContext -= 0.15f;
 
       if (match->GetBall()->Predict(0).coords[2] > 1.5f) possessionContext += 0.2f;
     }
@@ -652,7 +671,7 @@ void HumanController::Process() {
         actionButton = e_ButtonFunction_TeamPressure;
       }
 
-      if (hid->GetButton(e_ButtonFunction_KeeperRush) && !hid->GetPreviousButtonState(e_ButtonFunction_KeeperRush) && allowKeeperRush) {
+      if (hid->GetButton(e_ButtonFunction_KeeperRush) && allowKeeperRush) {
         actionMode = 1;
         actionButton = e_ButtonFunction_KeeperRush;
       }
@@ -761,6 +780,26 @@ void HumanController::Process() {
   }
 
   if (hid->GetButton(e_ButtonFunction_Special) && hasPossession) team->GetController()->ApplyAttackingRun();
+
+  // Manual KeeperRush (Y / W): refresh every 10 ms tick inside Process() (NOT only inside
+  // RequestCommand(), which can pause 400-800 ms between movement clip requeues when the
+  // selected outfielder is >10 m from the ball, letting endApplyKeeperRush_ms (+300 ms) expire
+  // repeatedly and making the keeper rush in stop-start jerks). Works anywhere on the pitch
+  // (own half, midfield, or opponent's half) whenever the opponent has/touched the ball.
+  if (match->IsInPlay() && !match->IsInSetPiece() && match->GetBallRetainer() == 0 &&
+      CastPlayer()->GetFormationEntry().role != e_PlayerRole_GK &&
+      match->GetKeeperState(team->GetID()) != e_KeeperState_Outfield &&
+      hid->GetButton(e_ButtonFunction_KeeperRush)) {
+    const Player *desig = match->GetDesignatedPossessionPlayer();
+    const bool oppHasBall = (desig && desig->GetTeamID() != team->GetID());
+    const bool oppLastTouched = (match->GetLastTouchTeamID() != team->GetID());
+    const bool chargingOtherAction = (actionMode == 2 && actionButton != e_ButtonFunction_LongPass);
+    const bool ownOutfieldHasUnique = team->HasUniquePossession() && CastPlayer()->GetFormationEntry().role != e_PlayerRole_GK && CastPlayer()->HasUniquePossession();
+    if ((oppHasBall || oppLastTouched || !team->HasUniquePossession() || possessionAmount < 1.0f) &&
+        !ownOutfieldHasUnique && !chargingOtherAction) {
+      team->GetController()->ApplyKeeperRush();
+    }
+  }
 
   _UpdatePenaltyAim();
   _UpdateSetPieceAim();

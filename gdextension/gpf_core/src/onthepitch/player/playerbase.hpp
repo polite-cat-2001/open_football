@@ -91,16 +91,18 @@ class PlayerBase {
     void UpdateFullbodyModel() { humanoid->UpdateFullbodyModel(); }
 
     virtual float GetStat(const char *name) const;
-    float GetVelocityMultiplier() const;
+    virtual float GetVelocityMultiplier() const;
     float GetMaxVelocity() const;
 
     const Anim *GetCurrentAnim() { return humanoid->GetCurrentAnim(); }
     const Anim *GetPreviousAnim() { return humanoid->GetPreviousAnim(); }
 
     void SetLastTouchTime_ms(unsigned long touchTime_ms) { this->lastTouchTime_ms = touchTime_ms; }
-    unsigned long GetLastTouchTime_ms() { return lastTouchTime_ms; }
+    unsigned long GetLastTouchTime_ms() const { return lastTouchTime_ms; }
     void SetLastTouchType(e_TouchType touchType) { this->lastTouchType = touchType; }
-    e_TouchType GetLastTouchType() { return lastTouchType; }
+    e_TouchType GetLastTouchType() const { return lastTouchType; }
+    void SetLastTouchFunctionType(e_FunctionType fnType) { this->lastTouchFunctionType = fnType; }
+    e_FunctionType GetLastTouchFunctionType() const { return lastTouchFunctionType; }
     float GetLastTouchBias(int decay_ms, unsigned long time_ms = 0);
 
     const NodeMap &GetNodeMap() { return humanoid->GetNodeMap(); }
@@ -132,6 +134,7 @@ class PlayerBase {
 
     unsigned long lastTouchTime_ms;
     e_TouchType lastTouchType;
+    e_FunctionType lastTouchFunctionType;
 
     static int playerCount;
 

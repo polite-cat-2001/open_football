@@ -328,6 +328,10 @@ Vector3 TeamAIController::GetAdaptedFormationPosition(Player *player, bool useDy
   float defense_sideFocusStrength     = mixup( liveTeamTactics.GetReal("position_defense_sidefocus_strength"),  "position_defense_sidefocus_strength", role);
   float offense_microFocusStrength    = mixup( liveTeamTactics.GetReal("position_offense_microfocus_strength"), "position_offense_microfocus_strength", role);
   float defense_microFocusStrength    = mixup( liveTeamTactics.GetReal("position_defense_microfocus_strength"), "position_defense_microfocus_strength", role);
+  if (team->GetHumanGamerCount() == 0) {
+    const float d = clamp(match->GetMatchDifficulty(), 0.0f, 1.0f);
+    defense_microFocusStrength *= (0.52f + 0.48f * d);
+  }
 
   offense_sideFocusStrength += (-0.5 + AI_GetMindSet(role)) * 0.2f;
   defense_sideFocusStrength += ( 0.5 - AI_GetMindSet(role)) * 0.2f;
@@ -599,6 +603,11 @@ void TeamAIController::CalculateManMarking() {
   // new method
 
   int numMarkedOpponents = 3;//std::min(match->GetTeam(0)->GetActivePlayerCount(), match->GetTeam(1)->GetActivePlayerCount());
+  if (team->GetHumanGamerCount() == 0) {
+    const float d = clamp(match->GetMatchDifficulty(), 0.0f, 1.0f);
+    if (d < 0.35f) numMarkedOpponents = 1;
+    else if (d < 0.85f) numMarkedOpponents = 2;
+  }
 
   const std::vector<TacticalOpponentInfo> &oppInfo = GetTacticalOpponentInfo();
 
@@ -1139,7 +1148,9 @@ void TeamAIController::ApplyTeamPressure() {
 }
 
 void TeamAIController::ApplyKeeperRush() {
-  endApplyKeeperRush_ms = match->GetActualTime_ms() + 300;
+  // Refreshed every 10 ms tick from HumanController::Process() while held; short 60 ms tail keeps
+  // rush continuous without overshooting ~2 m after the player releases Y / W.
+  endApplyKeeperRush_ms = match->GetActualTime_ms() + 60;
 }
 
 void TeamAIController::CalculateSituation() {

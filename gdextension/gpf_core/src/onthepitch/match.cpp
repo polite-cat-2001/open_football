@@ -3,6 +3,7 @@
 // i do not offer support, so don't ask. to be used for inspiration :)
 
 #include "match.hpp"
+#include "player/keeper_v2/keeper_v2_controller.hpp"
 
 #include "../main.hpp"
 
@@ -216,6 +217,8 @@ Match::Match(MatchData *matchData, const std::vector<IHIDevice*> &controllers) :
   keeperHandsStart_ms[1] = 0;
   keeperDropStart_ms[0] = 0;
   keeperDropStart_ms[1] = 0;
+  keeperCleanFootStart_ms[0] = 0;
+  keeperCleanFootStart_ms[1] = 0;
 
 
   // teams
@@ -749,6 +752,18 @@ void Match::DebugResetSoloDribble(int playerId, const Vector3 &playerPos, const 
   ball->SetRotation(0.0f, 0.0f, 0.0f, 1.0f);
 }
 
+bool Match::IsSoloArenaDefenderDuel() const {
+  if (!soloArenaMode || soloArenaOpponentId < 0) return false;
+  for (int t = 0; t < 2; ++t) {
+    if (!teams[t]) continue;
+    Player *gk = teams[t]->GetGoalie();
+    if (gk && gk->GetID() == soloArenaOpponentId) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void Match::DebugResetArenaDuel(int humanPlayerId, const Vector3 &humanPos, int aiPlayerId, const Vector3 &aiPos, const Vector3 &ballOffsetFromAi) {
   Player *human = nullptr;
   Player *ai = nullptr;
@@ -1176,6 +1191,8 @@ void Match::ResetSituation(const Vector3 &focusPos) {
   keeperHandsStart_ms[1] = 0;
   keeperDropStart_ms[0] = 0;
   keeperDropStart_ms[1] = 0;
+  keeperCleanFootStart_ms[0] = 0;
+  keeperCleanFootStart_ms[1] = 0;
   penaltyDefense[0] = PenaltyDefense();
   penaltyDefense[1] = PenaltyDefense();
   SetGoalScored(false);
@@ -1887,6 +1904,7 @@ void Match::ProcessState(EnvState *state) {
   for (int t = 0; t < 2; t++) state->process(keeperStates[t]);
   for (int t = 0; t < 2; t++) state->process(keeperHandsStart_ms[t]);
   for (int t = 0; t < 2; t++) state->process(keeperDropStart_ms[t]);
+  for (int t = 0; t < 2; t++) state->process(keeperCleanFootStart_ms[t]);
 
   // Penalty defense (spec В§9, #33): host-sim gameplay state.
   for (int t = 0; t < 2; t++) {
@@ -2024,7 +2042,7 @@ void Match::Process() {
     MentalImage *mentalImage = new MentalImage(this);
     mentalImage->TakeSnapshot();
     mentalImages.insert(mentalImages.begin(), mentalImage);
-    if (mentalImages.size() > 45) {
+    if (mentalImages.size() > 60) {
       MentalImage *mentalImageToDelete = mentalImages.back();
       mentalImages.pop_back();
       delete mentalImageToDelete;
@@ -2065,11 +2083,30 @@ void Match::Process() {
       signed int bestTeamID = GetBestPossessionTeamID();
       if (bestTeamID != -1) {
         Player *candidate = teams[GetBestPossessionTeamID()]->GetDesignatedTeamPossessionPlayer();
-        if (candidate != GetDesignatedPossessionPlayer()) {
-          unsigned int designatedTime = GetDesignatedPossessionPlayer()->GetTimeNeededToGetToBall_ms();
-          unsigned int candidateTime = candidate->GetTimeNeededToGetToBall_ms();
-          float timeRating = (float)(candidateTime + 10) / (float)(designatedTime + 10);
-          if (timeRating < 0.85f) designatedPossessionPlayer = candidate;
+        Player *currentDesignated = GetDesignatedPossessionPlayer();
+        if (candidate != currentDesignated) {
+          bool allowSwitch = true;
+          if (currentDesignated && currentDesignated->IsMidSprintDribble()) {
+            // Sprint dribble pushes the ball ~1.2-1.6m ahead (sprintDribblePowerScale=1.32),
+            // spiking the dribbler's timeNeededToGetToBall_ms mid-stride. Keep ownership on
+            // the dribbler until an opponent genuinely contests the ball or takes possession.
+            if (candidate->GetTeamID() == currentDesignated->GetTeamID()) {
+              allowSwitch = candidate->HasPossession();
+            } else {
+              const Vector3 ballPos2D = ball->Predict(0).Get2D();
+              const float candDist = (ballPos2D - candidate->GetPosition()).GetLength();
+              const float desigDist = (ballPos2D - currentDesignated->GetPosition()).GetLength();
+              allowSwitch = candidate->HasPossession() ||
+                            (candidate->GetTimeNeededToGetToBall_ms() < 200 &&
+                             candDist < desigDist + 0.10f && candDist < 1.35f);
+            }
+          }
+          if (allowSwitch) {
+            unsigned int designatedTime = currentDesignated->GetTimeNeededToGetToBall_ms();
+            unsigned int candidateTime = candidate->GetTimeNeededToGetToBall_ms();
+            float timeRating = (float)(candidateTime + 10) / (float)(designatedTime + 10);
+            if (timeRating < 0.85f) designatedPossessionPlayer = candidate;
+          }
         }
       } else {
         // just stick with current team
@@ -2844,6 +2881,26 @@ void Match::CalculateBestPossessionTeamID() {
     int retainTeamID = GetBallRetainer()->GetTeamID();
     bestPossessionTeamID = retainTeamID;
   } else {
+    if (designatedPossessionPlayer && designatedPossessionPlayer->IsActive() &&
+        designatedPossessionPlayer->IsMidSprintDribble()) {
+      const int dribblerTeamID = designatedPossessionPlayer->GetTeamID();
+      const int oppTeamID = abs(dribblerTeamID - 1);
+      Player *oppBest = teams[oppTeamID]->GetBestPossessionPlayer();
+      const Vector3 ballPos2D = ball->Predict(0).Get2D();
+      bool oppContesting = teams[oppTeamID]->HasPossession();
+      if (!oppContesting && oppBest) {
+        const float oppDist = (ballPos2D - oppBest->GetPosition()).GetLength();
+        const float desigDist = (ballPos2D - designatedPossessionPlayer->GetPosition()).GetLength();
+        oppContesting = oppBest->HasPossession() ||
+                        (oppBest->GetTimeNeededToGetToBall_ms() < 200 &&
+                         oppDist < desigDist + 0.10f && oppDist < 1.35f);
+      }
+      if (!oppContesting) {
+        bestPossessionTeamID = dribblerTeamID;
+        return;
+      }
+    }
+
     int bestTime_ms[2] = { 100000, 100000 };
     for (int teamID = 0; teamID < 2; teamID++) {
       bestTime_ms[teamID] = teams[teamID]->GetTimeNeededToGetToBall_ms();
@@ -3261,31 +3318,89 @@ void Match::TryPenaltyDiveSave() {
 
 void Match::UpdateKeeperState() {
   for (int t = 0; t < 2; t++) {
+    Player *goalie = teams[t]->GetGoalie();
     if (IsCppKeeperV2Active() && teamKeepers[t] && teamKeepers[t]->IsControllingActiveGk()) {
       // C++ KeeperV2Controller owns HOLDING_BALL / DISTRIBUTE / timeouts for this keeper.
-      keeperStates[t] = (GetBallRetainer() && GetBallRetainer() == teams[t]->GetGoalie())
-                            ? e_KeeperState_Hands
-                            : e_KeeperState_None;
+      const bool holdsBall = (goalie && GetBallRetainer() == goalie);
+      keeperStates[t] = holdsBall ? e_KeeperState_Hands : e_KeeperState_None;
+      keeperCleanFootStart_ms[t] = 0;
+      if (holdsBall && !IsShootoutActive() && teams[t]->GetHumanGamerCount() > 0 &&
+          !teams[t]->IsHumanControlled(goalie->GetID())) {
+        teams[t]->SelectPlayer(goalie);
+        designatedPossessionPlayer = goalie;
+      }
       continue;
     }
-    Player *goalie = teams[t]->GetGoalie();
     if (!goalie || !IsInPlay() || IsInSetPiece()) {
       // The keeper layer is open-play only; set pieces have their own roles (#30, #29).
       keeperStates[t] = e_KeeperState_None;
+      keeperCleanFootStart_ms[t] = 0;
       continue;
     }
 
+    const bool applyRushOut =
+        teams[t]->GetController() &&
+        (teams[t]->GetController()->GetEndApplyKeeperRush_ms() > actualTime_ms);
+    const bool oppHasBall = teams[abs(t - 1)]->HasPossession();
+
+    // Track sustained clean foot possession by the goalkeeper (no opponent contesting nearby).
+    // If the keeper cleanly intercepts during a rush-out and holds the ball calmly for >= 220 ms,
+    // transfer control to him as an outfield player just like after a backpass.
+    float closestOppToBall = 999.0f;
+    {
+      const Vector3 bPos = ball->Predict(0).Get2D();
+      std::vector<Player*> opps;
+      teams[abs(t - 1)]->GetActivePlayers(opps);
+      for (Player *op : opps) {
+        if (!op) continue;
+        const float d = (op->GetPosition().Get2D() - bPos).GetLength();
+        if (d < closestOppToBall) closestOppToBall = d;
+      }
+    }
+    const bool cleanFootPossessionNow =
+        (GetBallRetainer() == 0) &&
+        (GetLastTouchPlayer() == goalie) &&
+        goalie->HasUniquePossession() &&
+        !oppHasBall &&
+        (closestOppToBall > 3.2f);
+    if (cleanFootPossessionNow) {
+      if (keeperCleanFootStart_ms[t] == 0) {
+        keeperCleanFootStart_ms[t] = actualTime_ms;
+      }
+    } else {
+      keeperCleanFootStart_ms[t] = 0;
+    }
+    const bool cleanFootHeldLongEnough =
+        cleanFootPossessionNow &&
+        (actualTime_ms - keeperCleanFootStart_ms[t] >= 220u);
+
     switch (keeperStates[t]) {
       case e_KeeperState_None:
-        // Caught it (Hands), or has the ball at his feet (Outfield). The backpass that put the ball
-        // at his feet is what hands the keeper to the human in the first place: the pass touch calls
-        // Team::SelectPlayer(receiver) (humanoid.cpp), which has no keeper exclusion.
+        // Caught it (Hands), or cleanly won / received the ball at his feet (Outfield).
+        // During an active KeeperRush we never steal human control on a 1v1 duel flicker;
+        // only transfer to Outfield once the keeper holds clean possession with space (>= 220 ms)
+        // or after rush is released.
         if (GetBallRetainer() == goalie) {
           keeperStates[t] = e_KeeperState_Hands;
           keeperHandsStart_ms[t] = actualTime_ms;
-        } else if (goalie->HasPossession()) {
+          if (!IsShootoutActive() && teams[t]->GetHumanGamerCount() > 0 &&
+              !teams[t]->IsHumanControlled(goalie->GetID())) {
+            teams[t]->SelectPlayer(goalie);
+            designatedPossessionPlayer = goalie;
+          }
+        } else if ((!applyRushOut && goalie->HasUniquePossession() &&
+                    (GetLastTouchPlayer() == goalie || GetLastTouchTeamID() == t)) ||
+                   cleanFootHeldLongEnough) {
+          if (teams[t]->GetController()) {
+            teams[t]->GetController()->CancelKeeperRush();
+          }
           keeperStates[t] = e_KeeperState_Outfield;
           keeperDropStart_ms[t] = actualTime_ms;
+          if (!IsShootoutActive() && teams[t]->GetHumanGamerCount() > 0 &&
+              !teams[t]->IsHumanControlled(goalie->GetID())) {
+            teams[t]->SelectPlayer(goalie);
+            designatedPossessionPlayer = goalie;
+          }
         }
         break;
 
@@ -3308,16 +3423,54 @@ void Match::UpdateKeeperState() {
         if (GetBallRetainer() == goalie) { // collected it
           keeperStates[t] = e_KeeperState_Hands;
           keeperHandsStart_ms[t] = actualTime_ms;
-        } else if (!goalie->HasPossession() &&
-                   actualTime_ms - keeperDropStart_ms[t] > (unsigned long)keeperDropGrace_ms) {
-          // Passed, shot, cleared or lost the ball as a field player: run back to goal (spec В§8.5).
-          // The grace lets a just-dropped ball fall from the hands to the feet first.
+        } else if (applyRushOut || oppHasBall) {
+          // Opponent won/contested the ball or user resumed KeeperRush: immediately release
+          // human control off the keeper so he stays under AI sweeper control.
           keeperStates[t] = e_KeeperState_Returning;
           ReleaseKeeperControl(t);
+        } else if (!goalie->HasPossession() &&
+                   actualTime_ms - keeperDropStart_ms[t] > (unsigned long)keeperDropGrace_ms) {
+          // Keep Outfield control if a lobbed backpass is still bouncing right at the keeper's feet.
+          const float gkBallDist = (ball->Predict(0).Get2D() - goalie->GetPosition().Get2D()).GetLength();
+          const bool bouncingAtFeet =
+              (GetLastTouchTeamID() == t && gkBallDist < 2.2f && ball->GetMovement().GetLength() < 4.5f);
+          if (!bouncingAtFeet) {
+            // Passed, shot, cleared or lost the ball as a field player: run back to goal (spec В§8.5).
+            // The grace lets a just-dropped ball fall from the hands to the feet first.
+            keeperStates[t] = e_KeeperState_Returning;
+            ReleaseKeeperControl(t);
+          }
+        } else if (goalie->HasUniquePossession() && !IsShootoutActive() && teams[t]->GetHumanGamerCount() > 0 &&
+                   !teams[t]->IsHumanControlled(goalie->GetID())) {
+          teams[t]->SelectPlayer(goalie);
+          designatedPossessionPlayer = goalie;
         }
         break;
 
       case e_KeeperState_Returning:
+        if (GetBallRetainer() == goalie) {
+          keeperStates[t] = e_KeeperState_Hands;
+          keeperHandsStart_ms[t] = actualTime_ms;
+          if (!IsShootoutActive() && teams[t]->GetHumanGamerCount() > 0 &&
+              !teams[t]->IsHumanControlled(goalie->GetID())) {
+            teams[t]->SelectPlayer(goalie);
+            designatedPossessionPlayer = goalie;
+          }
+          break;
+        }
+        if (cleanFootHeldLongEnough) {
+          if (teams[t]->GetController()) {
+            teams[t]->GetController()->CancelKeeperRush();
+          }
+          keeperStates[t] = e_KeeperState_Outfield;
+          keeperDropStart_ms[t] = actualTime_ms;
+          if (!IsShootoutActive() && teams[t]->GetHumanGamerCount() > 0 &&
+              !teams[t]->IsHumanControlled(goalie->GetID())) {
+            teams[t]->SelectPlayer(goalie);
+            designatedPossessionPlayer = goalie;
+          }
+          break;
+        }
         // Keep the returning keeper under AI: a manual Switch must not re-grab him (spec В§8.5).
         ReleaseKeeperControl(t);
         {
@@ -3892,6 +4045,12 @@ void Match::CheckBallCollisions() {
         if (players[i]->GetCurrentFunctionType() == e_FunctionType_Deflect) {
           boundingBoxSizeOffset += 0.2f * GetGoalkeeperSkill();
         }
+        // On lower difficulties, don't inflate CPU defender shot-block hitboxes artificially.
+        const bool isCpuDefender = !freeKickWallBlock && (players[i]->GetTeam()->GetHumanGamerCount() == 0);
+        const float cpuDiff = clamp(matchDifficulty, 0.0f, 1.0f);
+        if (isCpuDefender && cpuDiff < 0.75f && ball->GetMovement().GetLength() > 13.5f) {
+          boundingBoxSizeOffset -= (0.75f - cpuDiff) * 0.08f;
+        }
 
         if (((players[i]->GetPosition() + Vector3(0, 0, 0.8f)) - ball->Predict(0)).GetLength() < 2.5f) { // premature optimization is the root of all evil :D
           players[i]->GetHumanoidNode()->GetObjects(e_ObjectType_Geometry, objectList);
@@ -3904,7 +4063,8 @@ void Match::CheckBallCollisions() {
             if (objAABB.Intersects(ball->Predict(0), ballRadius)) {
               if (Verbose()) printf("HIT: %s\n", (*objIter)->GetName().c_str());
 
-              if (!freeKickWallBlock && players[i] == players[i]->GetTeam()->GetDesignatedTeamPossessionPlayer() && GetLastTouchBias(200) < 0.01f) { // todo: use reaction time stat
+              const bool allowControlledBlock = !(isCpuDefender && cpuDiff < 0.70f && ball->GetMovement().GetLength() > 13.5f);
+              if (!freeKickWallBlock && allowControlledBlock && players[i] == players[i]->GetTeam()->GetDesignatedTeamPossessionPlayer() && GetLastTouchBias(200) < 0.01f) { // todo: use reaction time stat
 
                 players[i]->TriggerControlledBallCollision();
 

@@ -26,14 +26,19 @@ const KV2_ARCH_NONE := 0
 const KV2_ARCH_STAND_WATCH := 1
 const KV2_ARCH_SET_CATCH_LOW := 2
 const KV2_ARCH_SET_CATCH_MID := 3
+const KV2_ARCH_SET_CATCH_HEAD := 4
 const KV2_ARCH_SET_CATCH_TOP := 5
 const KV2_ARCH_REFLEX_FOOT_BLOCK := 6
+const KV2_ARCH_COLLAPSE_SAVE := 7
 const KV2_ARCH_POWER_DIVE_LOW := 8
-const KV2_ARCH_POWER_DIVE_HIGH := 9
-const KV2_ARCH_PARRY_CLOSE := 10
+const KV2_ARCH_POWER_DIVE_MID := 9
+const KV2_ARCH_POWER_DIVE_HIGH := 10
 const KV2_ARCH_TIP_OVER := 11
-const KV2_ARCH_RUSH_SMOTHER := 13
+const KV2_ARCH_CROSS_CLAIM := 12
+const KV2_ARCH_PARRY_CLOSE := 13
+const KV2_ARCH_RUSH_SMOTHER := 14
 const KV2_GRAVITY := 9.81
+const KV2_HOLD_PALM_DIST_WORLD := 0.244 # 0.22m ball + 2*0.012m snug latex palm contact (zero air gap)
 
 var _ik: _Ik = _Ik.new()
 # Per-keeper lightweight state for latched catch target & smooth post-release wrist decay (keyed by actor id).
@@ -227,8 +232,28 @@ func apply(
 	if foot_save_ik and pen_cross_frame >= 0:
 		var stand_leg := _ik.solve_live_foot_save(pose, float(frame), pen_cross_frame, pen_cross_pos_skel)
 		if bool(stand_leg.get("active", false)):
-			_write_leg_bones(skeleton, bone_indices, stand_leg["pose"])
-	_Hands.reset_wrists(skeleton)
+			pose = stand_leg["pose"]
+	# Keep temporal bone + wrist smoothing running seamlessly across KeeperV2 -> Humanoid handoffs
+	# (box-line sweeper rush, backpass delegation, goal celebration) so there is zero 1-frame snap!
+	var prev_kv2: Dictionary = _state.get(actor_id, {})
+	if bool(prev_kv2.get("kv2", false)) and prev_kv2.has("smooth_bones"):
+		var now_u := Time.get_ticks_usec()
+		var root_c: Vector3 = (pose["player"] as Dictionary).get("pos", Vector3.ZERO)
+		var prev_r: Vector3 = prev_kv2.get("last_root", root_c)
+		if (root_c - prev_r).length() > 2.2 * inv_scale:
+			prev_kv2.erase("smooth_bones")
+			_Hands.reset_wrists(skeleton)
+		else:
+			var dt_c := clampf(float(now_u - int(prev_kv2.get("last_us", now_u))) * 1e-6, 0.004, 0.05)
+			prev_kv2["last_us"] = now_u
+			prev_kv2["last_root"] = root_c
+			_apply_smooth_bones(prev_kv2, skeleton, bone_indices, pose, dt_c, 15.0)
+			_set_smooth_wrist(skeleton, "left", Quaternion.IDENTITY, prev_kv2, dt_c)
+			_set_smooth_wrist(skeleton, "right", Quaternion.IDENTITY, prev_kv2, dt_c)
+	else:
+		if foot_save_ik and pen_cross_frame >= 0:
+			_write_leg_bones(skeleton, bone_indices, pose)
+		_Hands.reset_wrists(skeleton)
 
 
 func _apply_keeper_v2(
@@ -248,19 +273,112 @@ func _apply_keeper_v2(
 	var force_two := bool(player.get("gk_force_two_hands", false))
 	var wrong_pen_guess := bool(player.get("gk_wrong_penalty_guess", false))
 	var ball_held := bool(player.get("gk_has_ball", false))
+	var frame := int(player.get("frame", 0))
+	var touch_frame := int(player.get("gk_touch_frame", -1))
+	var drop_frame := int(player.get("gk_drop_frame", 0))
+	var retain_in := String(player.get("gk_retain_in", ""))
+	var retain_out := String(player.get("gk_retain_out", ""))
+	var func_type := int(player.get("function", 0))
+	var anim_name := String(player.get("anim", ""))
 	var ball_pos_skel: Vector3 = live_ball_world * inv_scale
 	var ball_vel_world: Vector3 = player.get("gk_ball_vel", Vector3.ZERO)
 	var ball_vel_skel: Vector3 = ball_vel_world * inv_scale
 	var intercept_skel: Vector3 = (player.get("gk_intercept_pos", live_ball_world) as Vector3) * inv_scale
 	var commit_skel: Vector3 = (player.get("gk_commit_target", live_ball_world) as Vector3) * inv_scale
 
+	var st: Dictionary = _state.get(actor_id, {})
+	var now_us := Time.get_ticks_usec()
+	var root_now: Vector3 = (pose["player"] as Dictionary).get("pos", Vector3.ZERO)
+	var reset_smooth := not bool(st.get("kv2", false))
+	if not reset_smooth:
+		var prev_root: Vector3 = st.get("last_root", root_now)
+		if (root_now - prev_root).length() > 2.2 * inv_scale:
+			reset_smooth = true
+	if reset_smooth:
+		st = {
+			"kv2": true,
+			"gk_state": gk_state,
+			"head_w": 0.85,
+			"last_us": now_us,
+			"last_root": root_now,
+			"smooth_bones": {},
+			"smooth_wrists": {"left": Quaternion.IDENTITY, "right": Quaternion.IDENTITY},
+			"release_wrist_q": Quaternion.IDENTITY,
+			"release_side": "right",
+		}
+		_state[actor_id] = st
+	var dt := clampf(float(now_us - int(st.get("last_us", now_us))) * 1e-6, 0.004, 0.05)
+	st["last_us"] = now_us
+	st["last_root"] = root_now
+	st["gk_state"] = gk_state
+
 	var fk := _Ik.compute_fk(pose)
 
-	# Layer 1: Head Gaze Tracking (eyes follow live/replay ball, damped during skid/recovery)
-	_apply_head_look_kv2(pose, fk, skeleton, bone_indices, ball_pos_skel, gk_state)
+	# Fast zero-lag path: C++ KeeperV2Ik already baked exact head/torso/2-bone arm/leg/grip/floor IK
+	# directly into the 14 bones BEFORE KeeperV2Contact and temporally synced them at 100 Hz with
+	# the ball. Only apply articulated glove wrists (GpfHands) — ZERO extra IK re-solve, ZERO lag!
+	if bool(player.get("gk_cpp_ik_baked", false)):
+		var cache_b: Dictionary = st.get("smooth_bones", {})
+		for bname in ["middle", "neck", "left_shoulder", "left_elbow", "right_shoulder", "right_elbow",
+				"left_thigh", "left_knee", "right_thigh", "right_knee"]:
+			if pose.has(bname):
+				cache_b[bname] = ((pose[bname] as Dictionary)["rot"] as Quaternion).normalized()
+		st["smooth_bones"] = cache_b
+
+		if gk_state == KV2_STATE_DISTRIBUTE:
+			var is_step_out_b := anim_name.contains("autogen") or anim_name.contains("idle_ball")
+			if is_step_out_b:
+				_apply_hold_or_dist_wrists(skeleton, fk, st, "right_elbow", "right_elbow",
+					false, false, frame, 999, false, ball_pos_skel, ball_held, inv_scale, 0.0)
+				# C++ HandleHoldingAndDistribution already pins ball->SetPosition() to exact post-IK
+				# palms at the same 100 Hz TemporalSmoother timestamp as the skeleton — never override
+				# snap["ball_pos"] with live-tick ball_held (which is 20 ms ahead of Put()!).
+				return
+			var is_drop_kick_b := (drop_frame > 0) or anim_name.contains("drop_kick")
+			var eff_drop_b := drop_frame if drop_frame > 0 else (58 if is_drop_kick_b else 0)
+			var eff_touch_b := touch_frame if touch_frame >= 0 else (103 if is_drop_kick_b else (90 if anim_name.contains("overhand") else 74))
+			var release_frame_b := eff_drop_b if is_drop_kick_b else eff_touch_b
+			var eff_retain_b := retain_in if not retain_in.is_empty() else ("left_elbow" if is_drop_kick_b else "right_elbow")
+			var pre_release_b := ball_held and frame < release_frame_b
+			_apply_hold_or_dist_wrists(skeleton, fk, st, eff_retain_b, retain_out,
+				true, is_drop_kick_b, frame, release_frame_b, func_type == FUNC_HIGH_PASS, ball_pos_skel, pre_release_b, inv_scale, 0.0)
+			return
+
+		if ball_held:
+			_apply_hold_or_dist_wrists(skeleton, fk, st, "right_elbow", "right_elbow",
+				false, false, frame, 999, false, ball_pos_skel, true, inv_scale, 0.0)
+			return
+
+		var cpp_arm_w := float(player.get("gk_ik_arm_weight", 0.0))
+		var cpp_l_w := float(player.get("gk_ik_left_weight", 0.0))
+		var cpp_r_w := float(player.get("gk_ik_right_weight", 0.0))
+		var cpp_arms: Array[String] = []
+		var cpp_weights := {"left": 0.0, "right": 0.0}
+		if cpp_arm_w > 0.02:
+			if cpp_l_w > 0.02:
+				cpp_arms.append("left")
+				cpp_weights["left"] = clampf(cpp_l_w / maxf(0.02, cpp_arm_w), 0.0, 1.0)
+			if cpp_r_w > 0.02:
+				cpp_arms.append("right")
+				cpp_weights["right"] = clampf(cpp_r_w / maxf(0.02, cpp_arm_w), 0.0, 1.0)
+		var cpp_tgt_skel: Vector3 = (player.get("gk_ik_target_pos", live_ball_world) as Vector3) * inv_scale
+		_apply_deflect_wrists(skeleton, fk, is_catch, false, cpp_arm_w,
+			cpp_arms, cpp_weights, cpp_tgt_skel, ball_pos_skel, ball_vel_world, {}, 0.0)
+		return
+
+	# Thin-client fallback (remote SnapshotKeeperIk where C++ did not bake 14-bone IK):
+	# Layer 1: Head Gaze Tracking (smooth weight ramp across states — zero 1-frame head snap on RECOVER->SET_STANCE)
+	var head_target_w := 0.85
+	if gk_state == KV2_STATE_LANDING_SKID:
+		head_target_w = 0.35
+	elif gk_state == KV2_STATE_RECOVER:
+		head_target_w = 0.25
+	var head_w := lerpf(float(st.get("head_w", head_target_w)), head_target_w, 1.0 - exp(-dt * 8.0))
+	st["head_w"] = head_w
+	_apply_head_look_kv2(pose, fk, skeleton, bone_indices, ball_pos_skel, head_w)
 	fk = _Ik.compute_fk(pose)
 
-	# Layer 2: Live mid-flight micro-correction (<= 0.65m, strictly disabled on wrong penalty guess)
+	# Layer 2: Live mid-flight micro-correction (<= 0.85m, strictly disabled on wrong penalty guess)
 	var is_saving := gk_state in [KV2_STATE_PUSH_OFF, KV2_STATE_AIRBORNE, KV2_STATE_LANDING_SKID]
 	var plan_target: Vector3 = commit_skel if wrong_pen_guess else intercept_skel
 	var target_ball: Vector3 = ball_pos_skel if arch == KV2_ARCH_RUSH_SMOTHER else plan_target
@@ -269,38 +387,71 @@ func _apply_keeper_v2(
 	if is_saving and not ball_held and not wrong_pen_guess and arch != KV2_ARCH_RUSH_SMOTHER and v_horiz_len > 1.5 * inv_scale:
 		var d_horiz := Vector2(plan_target.x - ball_pos_skel.x, plan_target.y - ball_pos_skel.y)
 		var dt_live := d_horiz.dot(v_horiz) / maxf(1e-4, v_horiz.length_squared())
-		if dt_live >= -0.04 and dt_live <= 0.32:
-			var dt_c := clampf(dt_live, 0.0, 0.30)
+		if dt_live >= -0.05 and dt_live <= 0.34:
+			var dt_c := clampf(dt_live, 0.0, 0.32)
 			var live_pt := ball_pos_skel + ball_vel_skel * dt_c
 			if ball_pos_skel.z > (_Ik.BALL_RADIUS + 0.02) * inv_scale or ball_vel_skel.z > 0.05 * inv_scale:
 				live_pt.z -= 0.5 * KV2_GRAVITY * inv_scale * dt_c * dt_c
 			live_pt.z = maxf(_Ik.BALL_RADIUS * inv_scale, live_pt.z)
-			if (live_pt - plan_target).length() <= 0.65 * inv_scale:
+			if (live_pt - plan_target).length() <= 0.85 * inv_scale:
 				target_ball = live_pt
-				if absf(dt_live) <= 0.22:
+				if absf(dt_live) <= 0.26:
 					t_to_impact = dt_live
 
-	# Layer 3: 3-Zone Arm IK + Top-Hand Rule + force_two_hands (or live grip & floor when holding)
+	# Layer 3: Distribution (roll / overhand / drop-kick), Two-Hand Hold, or 3-Zone Save Arm IK
 	var arm_weight := 0.0
 	var active_arms: Array[String] = []
 	var arm_weights := {"left": 0.0, "right": 0.0}
+	var ideal_hold_dist := KV2_HOLD_PALM_DIST_WORLD * inv_scale
+
+	if gk_state == KV2_STATE_DISTRIBUTE:
+		var is_step_out := anim_name.contains("autogen") or anim_name.contains("idle_ball")
+		if is_step_out:
+			var res_step := _ik.apply_live_grip_and_floor(pose, ball_held, ideal_hold_dist if ball_held else -1.0)
+			pose = res_step["pose"]
+			fk = res_step["fk"]
+			_apply_smooth_bones(st, skeleton, bone_indices, pose, dt, 15.0)
+			var held_s := _apply_hold_or_dist_wrists(skeleton, fk, st, "right_elbow", "right_elbow",
+				false, false, frame, 999, false, ball_pos_skel, ball_held, inv_scale, dt)
+			if ball_held:
+				var held_w := held_s * model_scale
+				held_w.z = maxf(_Ik.BALL_RADIUS, held_w.z)
+				_held_ball_active = true
+				_held_ball_pos = held_w
+			return
+		var is_drop_kick := (drop_frame > 0) or anim_name.contains("drop_kick")
+		var eff_drop := drop_frame if drop_frame > 0 else (58 if is_drop_kick else 0)
+		var eff_touch := touch_frame if touch_frame >= 0 else (103 if is_drop_kick else (90 if anim_name.contains("overhand") else 74))
+		var release_frame := eff_drop if is_drop_kick else eff_touch
+		var eff_retain_in := retain_in if not retain_in.is_empty() else ("left_elbow" if is_drop_kick else "right_elbow")
+		var pre_release := ball_held and frame < release_frame
+		var res_dist := _ik.apply_live_grip_and_floor(pose, pre_release, ideal_hold_dist if pre_release else -1.0)
+		pose = res_dist["pose"]
+		fk = res_dist["fk"]
+		_apply_smooth_bones(st, skeleton, bone_indices, pose, dt, 22.0)
+		var held_d := _apply_hold_or_dist_wrists(skeleton, fk, st, eff_retain_in, retain_out,
+			true, is_drop_kick, frame, release_frame, func_type == FUNC_HIGH_PASS, ball_pos_skel, pre_release, inv_scale, dt)
+		if pre_release:
+			var held_dw := held_d * model_scale
+			held_dw.z = maxf(_Ik.BALL_RADIUS, held_dw.z)
+			_held_ball_active = true
+			_held_ball_pos = held_dw
+		return
 
 	if ball_held:
-		var res_hold := _ik.apply_live_grip_and_floor(pose, true)
+		var res_hold := _ik.apply_live_grip_and_floor(pose, true, ideal_hold_dist)
 		pose = res_hold["pose"]
 		fk = res_hold["fk"]
-		_write_arm_bones(skeleton, bone_indices, pose)
-		arm_weight = 1.0
-		active_arms = ["left", "right"]
-		arm_weights = {"left": 1.0, "right": 1.0}
-		if gk_state != KV2_STATE_DISTRIBUTE:
-			var pl_h: Vector3 = (fk["left_palm"] as Transform3D).origin
-			var pr_h: Vector3 = (fk["right_palm"] as Transform3D).origin
-			var held_world := ((pl_h + pr_h) * 0.5) * model_scale
-			held_world.z = maxf(_Ik.BALL_RADIUS, held_world.z)
-			_held_ball_active = true
-			_held_ball_pos = held_world
-	elif is_saving and arch != KV2_ARCH_REFLEX_FOOT_BLOCK and arch != KV2_ARCH_STAND_WATCH:
+		_apply_smooth_bones(st, skeleton, bone_indices, pose, dt, 15.0)
+		var held_h := _apply_hold_or_dist_wrists(skeleton, fk, st, "right_elbow", "right_elbow",
+			false, false, frame, 999, false, ball_pos_skel, true, inv_scale, dt)
+		var held_world := held_h * model_scale
+		held_world.z = maxf(_Ik.BALL_RADIUS, held_world.z)
+		_held_ball_active = true
+		_held_ball_pos = held_world
+		return
+
+	if is_saving and arch != KV2_ARCH_REFLEX_FOOT_BLOCK and arch != KV2_ARCH_STAND_WATCH:
 		var synth_frame := 50.0 - t_to_impact * 100.0
 		var sh_l: Vector3 = (fk["left_shoulder"] as Transform3D).origin
 		var sh_r: Vector3 = (fk["right_shoulder"] as Transform3D).origin
@@ -310,31 +461,42 @@ func _apply_keeper_v2(
 		var pl_d := minf((pl_l - target_ball).length(), (pl_r - target_ball).length())
 		var is_wide_ik := arch in [
 			KV2_ARCH_POWER_DIVE_HIGH,
+			KV2_ARCH_POWER_DIVE_MID,
 			KV2_ARCH_POWER_DIVE_LOW,
+			KV2_ARCH_COLLAPSE_SAVE,
 			KV2_ARCH_PARRY_CLOSE,
 			KV2_ARCH_SET_CATCH_LOW,
 			KV2_ARCH_SET_CATCH_MID,
+			KV2_ARCH_SET_CATCH_HEAD,
 			KV2_ARCH_SET_CATCH_TOP,
 			KV2_ARCH_TIP_OVER,
+			KV2_ARCH_CROSS_CLAIM,
 			KV2_ARCH_RUSH_SMOTHER,
 		]
-		var sh_max := 1.48 if (arch == KV2_ARCH_TIP_OVER or arch == KV2_ARCH_POWER_DIVE_HIGH) else (1.32 if is_wide_ik else 0.98)
-		var pl_max := 1.32 if (arch == KV2_ARCH_TIP_OVER or arch == KV2_ARCH_POWER_DIVE_HIGH) else (1.18 if is_wide_ik else 0.90)
-		var g_sh := clampf((sh_max - sh_d) / 0.36, 0.0, 1.0)
-		var g_pl := clampf((pl_max - pl_d) / 0.36, 0.0, 1.0)
+		var sh_max := 1.56 if (arch == KV2_ARCH_TIP_OVER or arch == KV2_ARCH_POWER_DIVE_HIGH) else (1.44 if is_wide_ik else 1.08)
+		var pl_max := 1.42 if (arch == KV2_ARCH_TIP_OVER or arch == KV2_ARCH_POWER_DIVE_HIGH) else (1.30 if is_wide_ik else 0.98)
+		var g_sh := clampf((sh_max - sh_d) / 0.40, 0.0, 1.0)
+		var g_pl := clampf((pl_max - pl_d) / 0.40, 0.0, 1.0)
 		var reach_gate := maxf(g_sh * 0.95, g_pl)
 		if reach_gate > 0.02:
 			_ik.enabled = true
 			_ik.arm_mode = _Ik.ArmMode.BOTH if force_two else _Ik.ArmMode.AUTO
+			var prev_lead := _ik.lead_frames
+			var prev_trail := _ik.trail_frames
+			# Match C++ KeeperV2Contact::ApplyAnatomicalIkReach temporal window (-0.18s .. +0.24s)
+			# so visual gloves reach smoothly out to the ball in exact lockstep with contact physics!
+			_ik.lead_frames = 24.0
+			_ik.trail_frames = 16.0
 			var ik_tgt := target_ball
 			if force_two and v_horiz_len > 0.5 * inv_scale:
 				var shot_back := Vector3(-v_horiz.x / v_horiz_len, -v_horiz.y / v_horiz_len, 0.0)
 				ik_tgt = target_ball + shot_back * (0.16 * inv_scale)
 			var solved := _ik.solve_live_deflect(pose, synth_frame, 50, is_catch, ik_tgt, reach_gate, false)
+			_ik.lead_frames = prev_lead
+			_ik.trail_frames = prev_trail
 			_ik.arm_mode = _Ik.ArmMode.AUTO
 			pose = solved["pose"]
 			fk = solved["fk"]
-			_write_arm_bones(skeleton, bone_indices, pose)
 			arm_weight = float(solved["ik_weight"])
 			active_arms = solved["arms_list"]
 			arm_weights = solved["arm_weights"]
@@ -342,7 +504,6 @@ func _apply_keeper_v2(
 			var fl := _ik.apply_live_grip_and_floor(pose, false)
 			pose = fl["pose"]
 			fk = fl["fk"]
-			_write_arm_bones(skeleton, bone_indices, pose)
 
 	# Layer 4: Mid-Air Trailing-Leg & Standing Reflex Foot Save IK
 	if is_saving and not ball_held:
@@ -370,13 +531,45 @@ func _apply_keeper_v2(
 			if bool(leg_res.get("active", false)):
 				pose = leg_res["pose"]
 				fk = _Ik.compute_fk(pose)
-				_write_leg_bones(skeleton, bone_indices, pose)
+
+	# Direct zero-lag bones during active saves (matching lab KeeperV2Ik), smooth filter only on calm stance/recovery.
+	if is_saving:
+		_write_arm_bones(skeleton, bone_indices, pose)
+		_write_leg_bones(skeleton, bone_indices, pose)
+	else:
+		_apply_smooth_bones(st, skeleton, bone_indices, pose, dt, 15.0)
 
 	# Layer 5: Articulated Glove Wrists (GpfHands)
 	var visual_ball_skel := _held_ball_pos * inv_scale if _held_ball_active else ball_pos_skel
 	_apply_deflect_wrists(skeleton, fk, is_catch or ball_held, ball_held, arm_weight,
-		active_arms, arm_weights, target_ball, visual_ball_skel, ball_vel_world)
-	_state[actor_id] = {"kv2": true, "gk_state": gk_state}
+		active_arms, arm_weights, target_ball, visual_ball_skel, ball_vel_world, {} if is_saving else st, 0.0 if is_saving else dt)
+
+
+func _apply_smooth_bones(
+	st: Dictionary,
+	skeleton: Skeleton3D,
+	bone_indices: Dictionary,
+	pose: Dictionary,
+	dt: float,
+	lambda: float
+) -> void:
+	var cache: Dictionary = st.get("smooth_bones", {})
+	var alpha := 1.0 - exp(-dt * lambda)
+	for bname in ["middle", "neck", "left_shoulder", "left_elbow", "right_shoulder", "right_elbow",
+			"left_thigh", "left_knee", "right_thigh", "right_knee"]:
+		var idx: int = bone_indices.get(bname, -1)
+		if idx < 0 or not pose.has(bname):
+			continue
+		var tgt: Quaternion = ((pose[bname] as Dictionary)["rot"] as Quaternion).normalized()
+		var out_q := tgt
+		if cache.has(bname):
+			var prev_q: Quaternion = cache[bname]
+			if prev_q.dot(tgt) < 0.0:
+				tgt = -tgt
+			out_q = prev_q.slerp(tgt, alpha).normalized()
+		cache[bname] = out_q
+		skeleton.set_bone_pose_rotation(idx, out_q)
+	st["smooth_bones"] = cache
 
 
 func _apply_head_look_kv2(
@@ -385,13 +578,8 @@ func _apply_head_look_kv2(
 	skeleton: Skeleton3D,
 	bone_indices: Dictionary,
 	ball_pos_skel: Vector3,
-	gk_state: int
+	w: float
 ) -> void:
-	var w := 0.85
-	if gk_state == KV2_STATE_LANDING_SKID:
-		w = 0.35
-	elif gk_state == KV2_STATE_RECOVER:
-		w = 0.25
 	var mid_tf: Transform3D = fk["middle"]
 	var neck_tf: Transform3D = fk["neck"]
 	var to_ball := ball_pos_skel - neck_tf.origin
@@ -431,6 +619,21 @@ func _write_leg_bones(skeleton: Skeleton3D, bone_indices: Dictionary, pose: Dict
 		skeleton.set_bone_pose_rotation(idx, entry["rot"])
 
 
+func _set_smooth_wrist(skeleton: Skeleton3D, side: String, target_q: Quaternion, st: Dictionary, dt: float) -> void:
+	if st.is_empty() or dt <= 0.0:
+		_Hands.set_wrist_rotation(skeleton, side, target_q)
+		return
+	var wmap: Dictionary = st.get("smooth_wrists", {})
+	var tgt := target_q.normalized()
+	var prev_q: Quaternion = wmap.get(side, tgt)
+	if prev_q.dot(tgt) < 0.0:
+		tgt = -tgt
+	var out_q := prev_q.slerp(tgt, 1.0 - exp(-dt * 18.0)).normalized()
+	wmap[side] = out_q
+	st["smooth_wrists"] = wmap
+	_Hands.set_wrist_rotation(skeleton, side, out_q)
+
+
 func _apply_deflect_wrists(
 	skeleton: Skeleton3D,
 	fk: Dictionary,
@@ -441,7 +644,9 @@ func _apply_deflect_wrists(
 	arm_weights: Dictionary,
 	touch_pos_skel: Vector3,
 	ball_pos_skel: Vector3,
-	ball_vel: Vector3
+	ball_vel: Vector3,
+	st: Dictionary = {},
+	dt: float = 0.0
 ) -> void:
 	var left_el: Transform3D = fk["left_elbow"]
 	var right_el: Transform3D = fk["right_elbow"]
@@ -452,10 +657,13 @@ func _apply_deflect_wrists(
 		var bpos := ball_pos_skel if has_ball else touch_pos_skel
 		var w := 1.0 if has_ball else ik_w
 		if w > 0.02:
-			_Hands.aim_wrist_normal(skeleton, "left", left_el, bpos - pl, w, 0.0, 42.0)
-			_Hands.aim_wrist_normal(skeleton, "right", right_el, bpos - pr, w, 0.0, 42.0)
+			var ql := _Hands.aim_wrist_normal(skeleton, "left", left_el, bpos - pl, w, 0.0, 42.0)
+			var qr := _Hands.aim_wrist_normal(skeleton, "right", right_el, bpos - pr, w, 0.0, 42.0)
+			_set_smooth_wrist(skeleton, "left", ql, st, dt)
+			_set_smooth_wrist(skeleton, "right", qr, st, dt)
 		else:
-			_Hands.reset_wrists(skeleton)
+			_set_smooth_wrist(skeleton, "left", Quaternion.IDENTITY, st, dt)
+			_set_smooth_wrist(skeleton, "right", Quaternion.IDENTITY, st, dt)
 		return
 
 	var shot_face := (-ball_vel).normalized() if ball_vel.length_squared() > 1.0 else Vector3.ZERO
@@ -467,9 +675,10 @@ func _apply_deflect_wrists(
 			var palm_p: Vector3 = pl if side == "left" else pr
 			var to_ball := (touch_pos_skel - palm_p).normalized()
 			var face_dir := (to_ball * 0.65 + shot_face * 0.35).normalized() if shot_face.length_squared() > 0.5 else to_ball
-			_Hands.aim_wrist_normal(skeleton, side, el_tf, face_dir, sw, 0.0, 42.0)
+			var qw := _Hands.aim_wrist_normal(skeleton, side, el_tf, face_dir, sw, 0.0, 42.0)
+			_set_smooth_wrist(skeleton, side, qw, st, dt)
 		else:
-			_Hands.set_wrist_rotation(skeleton, side, Quaternion.IDENTITY)
+			_set_smooth_wrist(skeleton, side, Quaternion.IDENTITY, st, dt)
 
 
 func _apply_hold_or_dist_wrists(
@@ -484,7 +693,9 @@ func _apply_hold_or_dist_wrists(
 	release_frame: int,
 	is_high_throw: bool,
 	ball_pos_skel: Vector3,
-	has_ball: bool
+	has_ball: bool,
+	inv_scale: float = 1.0,
+	dt: float = 0.0
 ) -> Vector3:
 	var left_el: Transform3D = fk["left_elbow"]
 	var right_el: Transform3D = fk["right_elbow"]
@@ -525,34 +736,37 @@ func _apply_hold_or_dist_wrists(
 	var u_wr := clampf((0.76 - pdist) / 0.52, 0.0, 1.0)
 	var wr_two_w := u_wr * u_wr * (3.0 - 2.0 * u_wr)
 
+	var rest_palm_n := (ret_el.basis * Vector3(-1.0 if ret_side == "left" else 1.0, 0.0, 0.0)).normalized()
 	var one_dir := two_dir_ret
 	var max_tw_one := 24.0
 	if is_drop_kick:
-		one_dir = (two_dir_ret * 0.85 + Vector3(0.0, 0.0, 0.52)).normalized()
+		one_dir = (rest_palm_n * 0.72 + Vector3(0.0, 0.0, 0.42)).normalized()
 		max_tw_one = 22.0
 	elif is_dist:
 		var to_b := ball_pos_skel - ret_p
-		one_dir = to_b.normalized() if to_b.length_squared() > 1e-4 else Vector3(0.0, 0.0, 1.0)
-		max_tw_one = 82.0 if is_high_throw else 62.0
+		one_dir = to_b.normalized() if to_b.length_squared() > 0.0025 else rest_palm_n
+		max_tw_one = 68.0 if is_high_throw else 48.0
 
 	var ret_dir := one_dir.lerp(two_dir_ret, wr_two_w)
 	if ret_dir.length_squared() > 1e-4:
 		ret_dir = ret_dir.normalized()
 	var eff_tw := lerpf(max_tw_one, 26.0, wr_two_w)
 	var ret_q := _Hands.aim_wrist_normal(skeleton, ret_side, ret_el, ret_dir, 1.0, 0.0, eff_tw)
+	_set_smooth_wrist(skeleton, ret_side, ret_q, st, dt)
 	st["release_side"] = ret_side
 	st["release_wrist_q"] = ret_q
 
 	if wr_two_w > 0.02:
-		_Hands.aim_wrist_normal(skeleton, oth_side, oth_el, two_dir_oth, wr_two_w, 0.0, 28.0)
+		var oth_q := _Hands.aim_wrist_normal(skeleton, oth_side, oth_el, two_dir_oth, wr_two_w, 0.0, 28.0)
+		_set_smooth_wrist(skeleton, oth_side, oth_q, st, dt)
 	else:
-		_Hands.set_wrist_rotation(skeleton, oth_side, Quaternion.IDENTITY)
+		_set_smooth_wrist(skeleton, oth_side, Quaternion.IDENTITY, st, dt)
 
 	if not has_ball:
 		return ball_pos_skel
 	# Smooth visual ball anchor: midpoint between both gloves when holding two-handed, blending
 	# seamlessly onto the throwing palm latex surface as the hands separate for a roll/throw/drop-kick.
-	var one_ball_pos := ret_p + ret_dir * (_Ik.BALL_RADIUS + 0.014)
+	var one_ball_pos := ret_p + ret_dir * (_Ik.BALL_RADIUS * inv_scale + 0.014)
 	var u_ball := clampf((0.54 - pdist) / 0.24, 0.0, 1.0)
 	var two_ball_w := u_ball * u_ball * (3.0 - 2.0 * u_ball)
 	return one_ball_pos.lerp(mid, two_ball_w)

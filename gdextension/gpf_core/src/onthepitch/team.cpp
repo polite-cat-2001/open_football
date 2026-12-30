@@ -364,6 +364,8 @@ void Team::SetLastTouchPlayer(Player *player, e_TouchType touchType) {
   lastTouchType = touchType;
   player->SetLastTouchTime_ms(match->GetActualTime_ms());
   player->SetLastTouchType(lastTouchType);
+  player->SetLastTouchFunctionType(
+      (touchType == e_TouchType_Accidental) ? e_FunctionType_None : player->GetCurrentFunctionType());
   match->SetLastTouchTeamID(GetID(), touchType);
 }
 
@@ -544,7 +546,12 @@ void Team::Process() {
             if (targetPlayer)
               if (IsHumanControlled(targetPlayer->GetID())) targetPlayer = 0;
           }
-          if (targetPlayer == GetGoalie()) targetPlayer = 0; // can not be goalie in current version, at least not during play, unless being directly passed to by teammate
+          if (targetPlayer == GetGoalie()) {
+            const bool allowGoalieSwitch =
+                match->IsKeeperControllable(GetID()) && !match->IsShootoutActive() &&
+                (match->GetBallRetainer() == targetPlayer || targetPlayer->HasUniquePossession());
+            if (!allowGoalieSwitch) targetPlayer = 0;
+          }
 
           if (targetPlayer) {
             targetPlayerID = targetPlayer->GetID();
@@ -570,25 +577,32 @@ void Team::Process() {
     Player *bestPlayer = GetBestPossessionPlayer();
     int oppTime_ms = match->GetTeam(abs(GetID() - 1))->GetTimeNeededToGetToBall_ms();
     if (designatedTeamPossessionPlayer != bestPlayer) {
-      // switch only if other player is somewhat better, to overcome possession-chaos
-      int bestPlayerTime_ms = bestPlayer->GetTimeNeededToGetToBall_ms();
-      float timeRating = (float)(bestPlayerTime_ms + 500) / (float)(designatedPlayerTime_ms + 500);
+      // During a sprint dribble stride (BallControl push ahead), don't hand team ownership
+      // to a teammate ahead who doesn't actually have the ball — otherwise the dribbler drops
+      // into off-the-ball force-field repulsion and veers away from his own ball.
+      const bool holdForSprintDribble =
+          designatedTeamPossessionPlayer->IsMidSprintDribble() && !bestPlayer->HasPossession();
+      if (!holdForSprintDribble) {
+        // switch only if other player is somewhat better, to overcome possession-chaos
+        int bestPlayerTime_ms = bestPlayer->GetTimeNeededToGetToBall_ms();
+        float timeRating = (float)(bestPlayerTime_ms + 500) / (float)(designatedPlayerTime_ms + 500);
 
-      if (bestPlayer->HasPossession()) timeRating *= 0.5f;
-      if (designatedTeamPossessionPlayer->HasPossession()) timeRating /= 0.5f;
+        if (bestPlayer->HasPossession()) timeRating *= 0.5f;
+        if (designatedTeamPossessionPlayer->HasPossession()) timeRating /= 0.5f;
 
-      if (IsHumanControlled(bestPlayer->GetID())) timeRating *= 0.8f;
-      if (IsHumanControlled(designatedTeamPossessionPlayer->GetID())) timeRating /= 0.8f;
+        if (IsHumanControlled(bestPlayer->GetID())) timeRating *= 0.8f;
+        if (IsHumanControlled(designatedTeamPossessionPlayer->GetID())) timeRating /= 0.8f;
 
-      // current player can get to the ball before the closest opponent: less need to switch
-      //if (GetID() == 0) printf("opptime: %i, designated time: %i\n", oppTime_ms, designatedPlayerTime_ms);
-      if (IsHumanControlled(bestPlayer->GetID()) == false && designatedPlayerTime_ms < oppTime_ms - 100) {
-        timeRating += 0.2f;
-        timeRating *= 1.2f;
-      }
+        // current player can get to the ball before the closest opponent: less need to switch
+        //if (GetID() == 0) printf("opptime: %i, designated time: %i\n", oppTime_ms, designatedPlayerTime_ms);
+        if (IsHumanControlled(bestPlayer->GetID()) == false && designatedPlayerTime_ms < oppTime_ms - 100) {
+          timeRating += 0.2f;
+          timeRating *= 1.2f;
+        }
 
-      if (timeRating < 0.8f) {
-        designatedTeamPossessionPlayer = bestPlayer;
+        if (timeRating < 0.8f) {
+          designatedTeamPossessionPlayer = bestPlayer;
+        }
       }
     }
 
@@ -702,12 +716,22 @@ void Team::UpdateSwitch() {
     // Penalty shootout: the defending keeper must stay under AI for the whole series (the dive clip
     // and the human's stick side channel live in the AI controller), so he is never auto-selected.
     bool keeperControllable = match->IsKeeperControllable(GetID()) && !match->IsShootoutActive();
-    bool keeperIsDesignated = designatedTeamPossessionPlayer == GetGoalie();
-    if (!IsHumanControlled(designatedTeamPossessionPlayer->GetID()) &&
-        (designatedTeamPossessionPlayer->HasUniquePossession() || match->IsInSetPiece() ||
-         (keeperControllable && keeperIsDesignated))) {
-      if (designatedTeamPossessionPlayer != GetGoalie() || keeperControllable) {
-        SelectPlayer(designatedTeamPossessionPlayer);
+    const bool applyRushOut =
+        teamController && (teamController->GetEndApplyKeeperRush_ms() > match->GetActualTime_ms());
+    Player *goalie = GetGoalie();
+    if (keeperControllable && !applyRushOut && goalie && goalie->IsActive() &&
+        (match->GetBallRetainer() == goalie || goalie->HasUniquePossession())) {
+      if (!IsHumanControlled(goalie->GetID())) {
+        SelectPlayer(goalie);
+      }
+    } else {
+      bool keeperIsDesignated = designatedTeamPossessionPlayer == goalie;
+      if (!IsHumanControlled(designatedTeamPossessionPlayer->GetID()) &&
+          (designatedTeamPossessionPlayer->HasUniquePossession() || match->IsInSetPiece() ||
+           (keeperControllable && !applyRushOut && keeperIsDesignated))) {
+        if (designatedTeamPossessionPlayer != goalie || (keeperControllable && !applyRushOut)) {
+          SelectPlayer(designatedTeamPossessionPlayer);
+        }
       }
     }
   }

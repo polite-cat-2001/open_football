@@ -223,14 +223,14 @@ func get_controlled() -> int:
 
 
 func set_controlled(id: int) -> void:
-	set_controlled_ids([id] if id > 0 else [])
+	set_controlled_ids([id] if id >= 0 else [])
 
 
 func set_controlled_ids(ids: Array) -> void:
 	controlled_ids.clear()
 	for raw_id in ids:
 		var id := int(raw_id)
-		if id > 0:
+		if id >= 0:
 			controlled_ids[id] = true
 	controlled_id = int(ids[0]) if not ids.is_empty() else -1
 

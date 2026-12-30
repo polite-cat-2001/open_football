@@ -211,7 +211,8 @@ void KeeperV2Clips::BuildDefaultRegistry() {
   auto add = [&](const char *id, const char *pattern, const char *cat,
                  bool mirror, int diveSign, bool loop, bool halfCycle,
                  int pushoff, int takeoff, int touch, int landing, int getup,
-                 bool isCatch, bool needsGetup, float pitchBiasDeg, float natSpeed) {
+                 bool isCatch, bool needsGetup, float pitchBiasDeg, float natSpeed,
+                 int endFrame = 0) {
     KeeperClipEntry e;
     e.id = id;
     e.matchPattern = pattern;
@@ -225,6 +226,7 @@ void KeeperV2Clips::BuildDefaultRegistry() {
     e.touch = touch;
     e.landing = landing;
     e.getup = getup;
+    e.endFrame = endFrame;
     e.isCatch = isCatch;
     e.needsGetup = needsGetup;
     e.bodyPitchBiasDeg = pitchBiasDeg;
@@ -235,6 +237,7 @@ void KeeperV2Clips::BuildDefaultRegistry() {
 
   // Locomotion & Idle (8 newly bundled Mixamo clips in gpf_data/media/animations/keeper_v2/)
   add("idle",            "keeper_v2/mixamo_gk_idle.anim",          "idle",      false,  0, true,  false,  0,  0,  -1, 462, 462, false, false, 0.0f, 0.00f);
+  add("idle_relaxed",    "movement/idle/000_idlelevel1.anim",      "idle",      false,  0, true,  false,  0,  0,  -1, 100, 100, false, false, 0.0f, 0.00f);
   add("idle_ball",       "keeper_v2/mixamo_gk_idle_ball.anim",     "idle_ball", false,  0, true,  false,  0,  0,   1, 333, 333, true,  false, 0.0f, 0.00f);
   add("sidestep_r",      "keeper_v2/mixamo_gk_sidestep.anim",      "sidestep",  false, -1, true,  false,  0,  0,  -1,  50,  50, false, false, 0.0f, 2.90f);
   add("sidestep_l",      "keeper_v2/mixamo_gk_sidestep.anim",      "sidestep",  true,   1, true,  false,  0,  0,  -1,  50,  50, false, false, 0.0f, 2.90f);
@@ -253,16 +256,19 @@ void KeeperV2Clips::BuildDefaultRegistry() {
   add("jog_back_diag_r", "keeper_v2/mixamo_gk_jog_back_diag.anim", "jog",       false, -1, true,  false,  0,  0,  -1,  72,  72, false, false, 0.0f, 2.00f);
   add("jog_back_diag_l", "keeper_v2/mixamo_gk_jog_back_diag.anim", "jog",       true,   1, true,  false,  0,  0,  -1,  72,  72, false, false, 0.0f, 2.00f);
 
-  // Standing / Jumping Catches (untrimmed Mixamo clips in keeper_v2/, matching keeper_v2_lab phase markers)
-  add("catch_scoop",     "keeper_v2/mixamo_catch_scoop.anim",     "catch_low",  false, 0, false, false, 10, 18,  68, 120, 140, true,  false, 0.0f, 0.00f);
-  add("catch_middle",    "keeper_v2/mixamo_catch_middle.anim",    "catch_mid",  false, 0, false, false,  0,  4,  28,  85, 105, true,  false, 0.0f, 0.00f);
-  add("catch_head",      "keeper_v2/mixamo_catch_head.anim",      "catch_head", false, 0, false, false,  0,  8,  36,  80,  95, true,  false, 0.0f, 0.00f);
-  add("catch_top_jump",  "keeper_v2/mixamo_catch_top_jump.anim",  "catch_high", false, 0, false, false, 14, 36,  72, 110, 135, true,  false, 0.0f, 0.00f);
-  add("catch_out_jump",  "keeper_v2/mixamo_catch_out_jump.anim",  "cross",      false, 0, false, false, 24, 68, 112, 152, 175, true,  false, 0.0f, 0.00f);
+  // Standing / Jumping Catches (untrimmed Mixamo clips in keeper_v2/, audited against real FK keyframes:
+  // endFrame cuts dead upright idle-breathing tails so the keeper enters HOLDING_BALL promptly once upright,
+  // and catch_out_jump pushoff=56..72 starts from the real crouch dip instead of a 44-frame walk lead-in)
+  add("catch_scoop",     "keeper_v2/mixamo_catch_scoop.anim",     "catch_low",  false, 0, false, false, 10, 18,  68, 120, 140, true,  false, 0.0f, 0.00f, 158);
+  add("catch_middle",    "keeper_v2/mixamo_catch_middle.anim",    "catch_mid",  false, 0, false, false,  0,  4,  28,  85, 105, true,  false, 0.0f, 0.00f, 172);
+  add("catch_head",      "keeper_v2/mixamo_catch_head.anim",      "catch_head", false, 0, false, false,  0,  8,  36,  80,  95, true,  false, 0.0f, 0.00f, 118);
+  add("catch_top_jump",  "keeper_v2/mixamo_catch_top_jump.anim",  "catch_high", false, 0, false, false, 16, 32,  72, 110, 135, true,  false, 0.0f, 0.00f, 158);
+  add("catch_out_jump",  "keeper_v2/mixamo_catch_out_jump.anim",  "cross",      false, 0, false, false, 56, 72, 112, 152, 175, true,  false, 0.0f, 0.00f, 196);
 
-  // Lob tip-over (untrimmed mixamo_gk_miss.anim in keeper_v2/)
-  add("tip_over",        "keeper_v2/mixamo_gk_miss.anim",            "tip_over",   false,  1, false, false, 12, 28,  56,  92, 120, false, false, 0.0f, 0.00f);
-  add("tip_over_r",      "keeper_v2/mixamo_gk_miss.anim",            "tip_over",   true,  -1, false, false, 12, 28,  56,  92, 120, false, false, 0.0f, 0.00f);
+  // Lob tip-over (untrimmed mixamo_gk_miss.anim in keeper_v2/: getup=95, endFrame=97 exits right
+  // after clean upright landing cushion at f=92..97 and cuts the entire waist-slump despair tail f=98+)
+  add("tip_over",        "keeper_v2/mixamo_gk_miss.anim",            "tip_over",   false,  1, false, false, 12, 28,  56,  92,  95, false, false, 0.0f, 0.00f,  97);
+  add("tip_over_r",      "keeper_v2/mixamo_gk_miss.anim",            "tip_over",   true,  -1, false, false, 12, 28,  56,  92,  95, false, false, 0.0f, 0.00f,  97);
 
   // Standing Close Parries / Punches (native GPF deflect/idle)
   add("parry_close_l",   "deflect/idle/000_high_deflect_close.anim",     "parry_close", false,  1, false, false, 0,  4, 12, 30, 38, false, false, 0.0f, 0.00f);
@@ -270,13 +276,15 @@ void KeeperV2Clips::BuildDefaultRegistry() {
   add("parry_side_r",    "deflect/idle/000_high_deflect_sideclose.anim", "parry_close", false, -1, false, false, 4, 12, 29, 48, 58, false, false, 0.0f, 0.00f);
   add("parry_side_l",    "deflect/idle/000_high_deflect_sideclose.anim", "parry_close", true,   1, false, false, 4, 12, 29, 48, 58, false, false, 0.0f, 0.00f);
 
-  // Compact Collapse Saves (untrimmed Mixamo clips in keeper_v2/: starts upright, smooth collapse & get-up)
-  add("collapse_l",      "keeper_v2/mixamo_body_block_compact_l.anim", "collapse", false,  1, false, false,  8, 22, 68,  78, 148, false, false, 0.0f, 0.00f);
-  add("collapse_r",      "keeper_v2/mixamo_body_block_compact_r.anim", "collapse", false, -1, false, false,  8, 22, 70,  80, 146, false, false, 0.0f, 0.00f);
+  // Compact Collapse Saves (untrimmed Mixamo clips in keeper_v2/: starts upright, smooth collapse & get-up;
+  // landing=86/88 gives >=18 smooth post-touch airborne frames so fast collapses never freeze mid-air)
+  add("collapse_l",      "keeper_v2/mixamo_body_block_compact_l.anim", "collapse", false,  1, false, false,  8, 22, 68,  86, 148, false, false, 0.0f, 0.00f);
+  add("collapse_r",      "keeper_v2/mixamo_body_block_compact_r.anim", "collapse", false, -1, false, false,  8, 22, 70,  88, 146, false, false, 0.0f, 0.00f);
 
-  // Low Far Power Dives (untrimmed keeper_v2/mixamo_body_block_far.anim: full crouch push-off & natural get-up)
-  add("dive_low_l",      "keeper_v2/mixamo_body_block_far.anim",       "dive_low", false,  1, false, false, 16, 32, 70,  84, 165, false, false, 0.0f, 0.00f);
-  add("dive_low_r",      "keeper_v2/mixamo_body_block_far.anim",       "dive_low", true,  -1, false, false, 16, 32, 70,  84, 165, false, false, 0.0f, 0.00f);
+  // Low Far Power Dives (untrimmed keeper_v2/mixamo_body_block_far.anim: pushoff=8 starts from softer
+  // crouch pelZ=0.71 instead of 0.64, landing=94 avoids mid-air freeze on stretched low dives)
+  add("dive_low_l",      "keeper_v2/mixamo_body_block_far.anim",       "dive_low", false,  1, false, false,  8, 30, 70,  94, 165, false, false, 0.0f, 0.00f);
+  add("dive_low_r",      "keeper_v2/mixamo_body_block_far.anim",       "dive_low", true,  -1, false, false,  8, 30, 70,  94, 165, false, false, 0.0f, 0.00f);
 
   // Mid & High Power Dives (untrimmed keeper_v2/mixamo_diving_save_9.anim: explosive push-off & full get-up)
   add("dive_mid_r",          "keeper_v2/mixamo_diving_save_9.anim",    "dive_mid",  false, -1, false, false,  4, 18, 58, 102, 175, false, false,  0.0f, 0.00f);
@@ -418,8 +426,10 @@ KeeperPose KeeperV2Clips::SamplePoseLocal(const std::string &clipId, float frame
     }
     const float u = subF / hlen;
     const blunted::Vector3 linH = r0h * (1.0f - u) + r1h * u;
+    // Strip forward (Y) stride acceleration wave on autogen half-cycle run/sprint loops so
+    // constant-velocity rush-outs move silky-smooth without ±1 m/s per-stride lurching.
     poseH.bones[kBonePlayer].pos = blunted::Vector3(rawH.coords[0] - linH.coords[0],
-                                                    rawH.coords[1] - linH.coords[1],
+                                                    0.0f,
                                                     rawH.coords[2]);
     return poseH;
   }

@@ -47,8 +47,9 @@ void GoalieDefaultStrategy::RequestInput(const MentalImage *mentalImage, Vector3
   Vector3 goalPos = Vector3(pitchHalfW * team->GetSide(), 0, 0);
 
   float maxVelocity = sprintVelocity;
+  bool applyRushOut = team->GetController()->GetEndApplyKeeperRush_ms() > match->GetActualTime_ms();
 
-  if (ballPos.coords[0] * team->GetSide() > 0) { // optimization
+  if (ballPos.coords[0] * team->GetSide() > 0 || applyRushOut) { // optimization (bypassed on explicit KeeperRush)
 
     CalculateIfBallIsBoundForGoal(mentalImage);
 
@@ -151,14 +152,27 @@ void GoalieDefaultStrategy::RequestInput(const MentalImage *mentalImage, Vector3
 
       } // end keeper come out code
 
-      bool applyRushOut = team->GetController()->GetEndApplyKeeperRush_ms() > match->GetActualTime_ms();
       if (applyRushOut) awayFromGoalBias = 1.0f;
 
       float distance = std::max(ballToGoal.GetLength() - 0.5f, 0.0f); // keep distance from target, we don't want to overshoot
-      awayFromGoalOffset_m = clamp(distance * awayFromGoalBias, awayFromGoalOffset_m, pitchHalfW); // when ball is farther away, goalie stays farther away from goal (to make runs when necessary)
+      awayFromGoalOffset_m = clamp(distance * awayFromGoalBias, awayFromGoalOffset_m, applyRushOut ? (pitchHalfW * 2.0f) : pitchHalfW); // when ball is farther away, goalie stays farther away from goal (to make runs when necessary)
 
       // offset from goal line
       targetPos = ballToGoal.GetVertex(1) + (ballToGoal.GetVertex(0) - ballToGoal.GetVertex(1)).GetNormalized(0) * awayFromGoalOffset_m;
+      if (applyRushOut) {
+        // Explicit manual KeeperRush: run straight toward the current/near-future ball position anywhere on the pitch.
+        Vector3 rushBall = mentalImage->GetBallPrediction(180).Get2D();
+        targetPos = rushBall;
+        maxVelocity = sprintVelocity;
+      } else if (match->GetLastTouchTeamID() == team->GetID() &&
+                 match->GetLastTouchPlayer() != CastPlayer() &&
+                 match->GetLastTouchTeamID(e_TouchType_Intentional_Kicked) == team->GetID() &&
+                 team->GetBestPossessionPlayer() == CastPlayer()) {
+        // Teammate intentionally passed back (ground or lob) and GK is our closest player:
+        // step directly onto the ball to collect it cleanly with feet so human control takes over.
+        targetPos = mentalImage->GetBallPrediction(150).Get2D();
+        maxVelocity = dribbleVelocity;
+      }
       //SetGreenDebugPilon(targetPos);
 
 /* disabled: just rush to ball even if we probably can't make it there. this stuff doesn't work good enough (yet?)
@@ -171,10 +185,13 @@ void GoalieDefaultStrategy::RequestInput(const MentalImage *mentalImage, Vector3
       SetRedDebugPilon(targetPos + Vector3(0, 0, 0.1f));
 */
 
-      // when going back to goal: go slower to allow for proper body direction
+      // when going back to goal inside the box: go slower to allow for proper body direction
+      // (outside the box after a sweeper rush-out, sprint straight back toward goal!)
       float u = 0.0f;
       float distanceToBallToGoalLine = ballToGoal.GetDistanceToPoint(player->GetPosition(), u);
-      if ((targetPos - goalPos).GetLength() < (player->GetPosition() - goalPos).GetLength() &&
+      const float distFromGoal = (player->GetPosition() - goalPos).GetLength();
+      if (distFromGoal < 16.0f &&
+          (targetPos - goalPos).GetLength() < distFromGoal &&
           distanceToBallToGoalLine < 1.0f && u > 0.0f) maxVelocity = walkVelocity;
 
       targetPos.coords[0] = clamp(targetPos.coords[0], -pitchHalfW + 0.2f, pitchHalfW - 0.2f); // not very useful to stand behind backline
@@ -279,7 +296,11 @@ void GoalieDefaultStrategy::RequestInput(const MentalImage *mentalImage, Vector3
   }
 
   direction = targetPos - player->GetPosition();
-  velocity = clamp(direction.GetLength() * distanceToVelocityMultiplier, idleVelocity, maxVelocity);
+  if (applyRushOut && direction.GetLength() > 0.35f) {
+    velocity = sprintVelocity;
+  } else {
+    velocity = clamp(direction.GetLength() * distanceToVelocityMultiplier, idleVelocity, maxVelocity);
+  }
   direction.Normalize(player->GetDirectionVec());
 }
 

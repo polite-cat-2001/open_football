@@ -539,7 +539,7 @@ func _build_presentation() -> void:
 func _pick_controlled(ids: Array) -> int:
 	# The C++ side already selected a player for the human's gamer.
 	var human := int(runtime.get_human_player_id())
-	if human > 0:
+	if human >= 0:
 		return human
 	# Thin LAN client: no local HumanGamer exists. The host snapshot marks the
 	# selected player with this peer's owner id, so follow that first.

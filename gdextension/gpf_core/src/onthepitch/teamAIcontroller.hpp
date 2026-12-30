@@ -65,6 +65,7 @@ class TeamAIController {
     void ApplyAttackingRun(Player *manualPlayer = 0);
     void ApplyTeamPressure();
     void ApplyKeeperRush();
+    void CancelKeeperRush() { endApplyKeeperRush_ms = 0; }
     void CalculateSituation();
 
     void UpdateTactics();

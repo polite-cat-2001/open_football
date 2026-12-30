@@ -17,7 +17,7 @@
 #include "AIsupport/mentalimage.hpp"
 #include "keeper/keeperlogic.hpp"
 #include "net/box_net_sim.hpp"
-#include "player/keeper_v2/keeper_v2_controller.hpp"
+#include "player/keeper_v2/keeper_v2_telemetry.hpp"
 
 #include "../session/gpf_session_state.hpp"
 
@@ -261,7 +261,7 @@ class Match {
     void ProcessKeeperV2Controllers(int penaltyBeforeSetPiece, int penaltyTakerTeam);
     void ReleaseKeeperControl(int teamID);
     bool GetDefenderStick(int teamID, Vector3 &stick);
-    bool IsSoloArenaDefenderDuel() const { return soloArenaMode && soloArenaOpponentId >= 0; }
+    bool IsSoloArenaDefenderDuel() const;
     int GetSoloArenaOpponentId() const { return soloArenaOpponentId; }
     void SetSoloArenaOpponentId(int playerId) { soloArenaOpponentId = playerId; }
     bool IsSoloArenaHoldTaker() const { return soloArenaMode && soloArenaHoldTaker; }
@@ -782,6 +782,9 @@ class Match {
     // Time the keeper last put the ball down to his feet (Outfield); a short grace keeps him in
     // Outfield while the ball is still falling (HasPossession flickers false).
     unsigned long keeperDropStart_ms[2];
+    // Time the keeper began holding clean unique possession at his feet (used to transfer
+    // outfield control smoothly after a clean rush-out interception without stealing 1v1 duels).
+    unsigned long keeperCleanFootStart_ms[2];
 
     // Penalty defense (spec §9, #33), one entry per defending team.
     PenaltyDefense penaltyDefense[2];

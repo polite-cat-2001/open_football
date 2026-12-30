@@ -719,15 +719,23 @@ func _solve_single_leg(pose: Dictionary, fk: Dictionary, side: String, target_ba
 		pose[kn_name]["rot"] = anim_kn_q.slerp(hinge_q, weight).normalized()
 
 
-func apply_live_grip_and_floor(raw_pose: Dictionary, apply_grip: bool = true) -> Dictionary:
+func apply_live_grip_and_floor(raw_pose: Dictionary, apply_grip: bool = true, target_grip_dist: float = -1.0) -> Dictionary:
 	var pose := _clone_pose(raw_pose)
 	if enabled and apply_grip:
 		var fk := compute_fk(pose)
 		var pd := ((fk["left_palm"] as Transform3D).origin - (fk["right_palm"] as Transform3D).origin).length()
-		var u := clampf((0.36 - pd) / 0.11, 0.0, 1.0)
-		var ramp := u * u * (3.0 - 2.0 * u)
-		if ramp > 0.01:
-			_apply_live_grip_spread(pose, ramp)
+		if target_grip_dist > 0.0:
+			# Exact two-hand ball wrap: both spreads palms that clip into the ball AND gently draws
+			# overly-wide palms inward to snug latex contact (fades smoothly to 0 as hands separate for a throw).
+			var u_two := clampf((target_grip_dist + 0.16 - pd) / 0.10, 0.0, 1.0)
+			var w_two := u_two * u_two * (3.0 - 2.0 * u_two)
+			if w_two > 0.01:
+				_apply_live_grip_exact(pose, target_grip_dist, w_two)
+		else:
+			var u := clampf((0.36 - pd) / 0.11, 0.0, 1.0)
+			var ramp := u * u * (3.0 - 2.0 * u)
+			if ramp > 0.01:
+				_apply_live_grip_spread(pose, ramp)
 	if enforce_ground_floor:
 		_enforce_arm_ground_floor(pose)
 	return {"pose": pose, "fk": compute_fk(pose)}
@@ -805,6 +813,25 @@ func _resolve_live_arm_plan(fk: Dictionary, target_ball_pos: Vector3, is_holdbal
 		weights[secondary] = sec_w
 		arms.append(secondary)
 	return {"weights": weights, "primary": primary, "arms": arms, "zone": zone}
+
+
+func _apply_live_grip_exact(pose: Dictionary, target_dist: float, weight: float) -> void:
+	if weight <= 1e-4:
+		return
+	var fk := compute_fk(pose)
+	var p_l: Vector3 = (fk["left_palm"] as Transform3D).origin
+	var p_r: Vector3 = (fk["right_palm"] as Transform3D).origin
+	var cur_dist := (p_l - p_r).length()
+	if absf(cur_dist - target_dist) < 0.004:
+		return
+	var sh_l: Vector3 = (fk["left_shoulder"] as Transform3D).origin
+	var sh_r: Vector3 = (fk["right_shoulder"] as Transform3D).origin
+	var sh_horiz := Vector3(sh_l.x - sh_r.x, sh_l.y - sh_r.y, 0.0)
+	var sep_dir := sh_horiz.normalized() if sh_horiz.length_squared() > 1e-4 else Vector3(1.0, 0.0, 0.0)
+	var mid := (p_l + p_r) * 0.5
+	var half_span := target_dist * 0.5
+	_solve_single_arm(pose, fk, "left", mid + sep_dir * half_span, weight)
+	_solve_single_arm(pose, compute_fk(pose), "right", mid - sep_dir * half_span, weight)
 
 
 func _apply_live_grip_spread(pose: Dictionary, ramp_weight: float) -> void:

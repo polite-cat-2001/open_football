@@ -44,10 +44,15 @@ public:
 
   void Setup(const KeeperV2Clips *clipLib);
   void ResetAt(const blunted::Vector3 &startPos, float startYaw = 0.0f);
+  void ResetAtBlendingFrom(const blunted::Vector3 &startPos, float startYaw,
+                           const KeeperPose &fromLocalPose, float blendDur = 0.28f);
+  void ReturnToStanceSmooth(float blendDur = 0.26f);
 
   bool CanCommitNow() const;
   void CommitPlan(const SavePlan &newPlan);
+  void CancelPendingPlan();
   void EnterHoldingBall();
+  void SetHoldMoveInput(const blunted::Vector3 &moveLocal, bool sprinting);
 
   bool IsActionActive() const;
   bool IsDistributeWindup() const;
@@ -132,6 +137,8 @@ private:
   float distributePrevRootY_ = 0.0f;
   bool distributeStepOut_ = false;
   std::string distributeClipId_ = "throw_roll";
+  blunted::Vector3 holdMoveInputLocal_{0.0f, 0.0f, 0.0f};
+  bool holdSprint_ = false;
 };
 
 } // namespace keeper_v2

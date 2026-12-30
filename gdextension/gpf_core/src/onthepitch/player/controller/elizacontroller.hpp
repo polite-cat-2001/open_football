@@ -66,6 +66,7 @@ class ElizaController : public PlayerController {
 
     Vector3 lastDesiredDirection;
     float lastDesiredVelocity;
+    unsigned long onBallSince_ms;
     unsigned long penaltyPlanStartTime_ms;
     bool penaltyPlanReady;
     float penaltyCharge;

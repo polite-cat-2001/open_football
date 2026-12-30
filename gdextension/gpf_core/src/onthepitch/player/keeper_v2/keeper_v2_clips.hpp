@@ -54,6 +54,7 @@ struct KeeperClipEntry {
   int touch = -1;
   int landing = 0;
   int getup = 0;
+  int endFrame = 0; // 0 = play through frameCount - 1; >0 = stop clip cleanly here before blending to idle/idle_ball
   bool isCatch = false;
   bool needsGetup = false;
   float bodyPitchBiasDeg = 0.0f;

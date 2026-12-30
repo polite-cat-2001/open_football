@@ -67,6 +67,7 @@ struct StanceTarget {
   float yaw = 0.0f;
   bool rushing = false;
   float maxSpeed = 0.0f;
+  bool relaxed = false;
 };
 
 struct PlanConfig {

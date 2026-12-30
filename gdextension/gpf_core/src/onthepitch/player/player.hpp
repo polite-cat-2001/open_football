@@ -61,6 +61,7 @@ void TriggerEmotion(int emotionType, int madeGoal) { CastHumanoid()->ForceEmotio
     bool HasPossession() const;
     bool HasBestPossession() const;
     bool HasUniquePossession() const;
+    bool IsMidSprintDribble() const;
     inline int GetPossessionDuration_ms() const { return possessionDuration_ms; }
     inline int GetTimeNeededToGetToBall_ms() const { return timeNeededToGetToBall_ms; }
     inline int GetTimeNeededToGetToBall_optimistic_ms() const { return timeNeededToGetToBall_optimistic_ms; }
@@ -97,6 +98,7 @@ void TriggerEmotion(int emotionType, int madeGoal) { CastHumanoid()->ForceEmotio
 
     float GetStaminaStat() const;
     virtual float GetStat(const char *name) const;
+    virtual float GetVelocityMultiplier() const;
     // Preferred kicking foot (players without DB data count as right-footed).
     bool IsLeftFooted() { return GetPlayerData()->IsLeftFooted(); }
 

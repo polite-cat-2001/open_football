@@ -269,6 +269,12 @@ class HumanoidBase {
                             float bodyPitchRad, const std::array<Quaternion, 14> &boneRots,
                             int touchFrame, const Vector3 &touchPos);
     void ClearDirectPoseOverride() { directPoseOverride = false; directBodyPitch = 0.0f; currentMentalImage = 0; }
+    void EnableTransitionSmoothing(float factor = 1.0f) {
+      animApplyBuffer.smooth = true;
+      animApplyBuffer.smoothFactor = factor;
+      buf_animApplyBuffer.smooth = true;
+      buf_animApplyBuffer.smoothFactor = factor;
+    }
     bool HasDirectPoseOverride() const { return directPoseOverride; }
     float GetDirectBodyPitch() const { return directBodyPitch; }
 

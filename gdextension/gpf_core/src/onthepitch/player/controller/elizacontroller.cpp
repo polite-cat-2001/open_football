@@ -40,6 +40,7 @@
 ElizaController::ElizaController(Match *match) : PlayerController(match) {
   lastDesiredDirection = Vector3(0);
   lastDesiredVelocity = 0;
+  onBallSince_ms = 0;
   penaltyPlanStartTime_ms = 0;
   penaltyPlanReady = false;
   penaltyCharge = 0.0f;
@@ -74,6 +75,16 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
   _CalculateSituation();
 
   _Preprocess(); // calculate some variables
+
+  if (match->IsInPlay() && !match->IsInSetPiece() &&
+      match->GetDesignatedPossessionPlayer() == player &&
+      (hasPossession || CastPlayer()->GetLastTouchBias(1500) > 0.01f)) {
+    if (onBallSince_ms == 0) {
+      onBallSince_ms = match->GetActualTime_ms();
+    }
+  } else {
+    onBallSince_ms = 0;
+  }
 
 
   // Penalty shootout: only the taker and the defending keeper act. Everyone else waits frozen where
@@ -533,9 +544,86 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
     const MentalImage *keeperMentalImage = _mentalImage;
     static_cast<GoalieDefaultStrategy*>(goalieStrategy)->CalculateIfBallIsBoundForGoal(keeperMentalImage);
     bool boundForGoal = static_cast<GoalieDefaultStrategy*>(goalieStrategy)->IsBallBoundForGoal();
-    if (boundForGoal) manualMovement = true;
+    const bool gkApplyRush =
+        team->GetController()->GetEndApplyKeeperRush_ms() > match->GetActualTime_ms();
+    if (boundForGoal || gkApplyRush) manualMovement = true;
     if (CastPlayer() != match->GetDesignatedPossessionPlayer()) manualMovement = true;
     goalieStrategy->RequestInput(keeperMentalImage, manualMovementDirection, manualMovementVelocityFloat);
+
+    if (gkApplyRush) {
+      // Feed live rush direction/speed into rawInput so Interfere/BallControl/Clearance commands
+      // work at full sprint instead of seeing (0,0,0)/idle!
+      rawInputDirection = manualMovementDirection;
+      rawInputVelocityFloat = manualMovementVelocityFloat;
+
+      // Active sweeper-keeper decision outside own penalty box during manual KeeperRush:
+      // No slide tackles (looks silly and leaves goal wide open). Instead:
+      // - If the keeper barely arrives in time or an attacker is right on top of the ball ->
+      //   decisive first-time clearance forward or into touch (out).
+      // - If the keeper wins/reaches the ball cleanly with space -> keep it at his feet via
+      //   BallControl/Trap so possession transfers cleanly to the keeper (like a backpass).
+      const Vector3 gkPos = player->GetPosition();
+      const int side = team->GetSide();
+      const float depthFromGoal = pitchHalfW - gkPos.coords[0] * side;
+      const bool outsideBox = (depthFromGoal > 16.0f) || (fabs(gkPos.coords[1]) > 19.8f);
+      const Vector3 ballNow = match->GetBall()->Predict(0);
+      const float distBallNow = (ballNow.Get2D() - gkPos.Get2D()).GetLength();
+
+      if (outsideBox && match->GetBallRetainer() == 0) {
+        Team *oppTeam = match->GetTeam(abs(team->GetID() - 1));
+        const bool oppControlling = oppTeam && oppTeam->HasPossession();
+        Player *closestOpp = oppTeam ? AI_GetClosestPlayer(oppTeam, ballNow.Get2D(), false, 0) : nullptr;
+        float oppDistToBall = 999.0f;
+        float oppClosingSpeed = 0.0f;
+        unsigned int oppTime_ms = 9999u;
+        bool oppBlocksForward = false;
+        if (closestOpp) {
+          const Vector3 oppPos = closestOpp->GetPosition().Get2D();
+          const Vector3 toBall = ballNow.Get2D() - oppPos;
+          oppDistToBall = toBall.GetLength();
+          if (oppDistToBall > 0.05f) {
+            oppClosingSpeed = closestOpp->GetMovement().Get2D().GetDotProduct(toBall / oppDistToBall);
+          }
+          oppTime_ms = closestOpp->GetTimeNeededToGetToBall_ms();
+          const float oppForwardDelta = (oppPos.coords[0] - gkPos.coords[0]) * (-side);
+          const float oppLatDelta = fabs(oppPos.coords[1] - gkPos.coords[1]);
+          oppBlocksForward = (oppForwardDelta > 0.3f && oppForwardDelta < 7.0f && oppLatDelta < 3.5f);
+        }
+        const unsigned int gkTime_ms = CastPlayer()->GetTimeNeededToGetToBall_ms();
+        const Vector3 ballVel = match->GetBall()->GetMovement();
+        const bool ballFastTowardOwnGoal = (ballVel.coords[0] * side > 3.5f && oppDistToBall < 7.5f);
+        const bool barelyMakesIt = (oppTime_ms < gkTime_ms + 420u);
+        const bool oppRightOnBall = (oppDistToBall < 3.8f) || (oppDistToBall < 5.5f && oppClosingSpeed > 2.0f);
+        const bool dangerousSituation = oppControlling || oppRightOnBall || barelyMakesIt || ballFastTowardOwnGoal;
+
+        if (dangerousSituation && distBallNow < 1.65f && ballNow.coords[2] < 1.4f &&
+            (!oppControlling || CastPlayer()->HasPossession())) {
+          const float ySign = (gkPos.coords[1] >= 0.0f) ? 1.0f : -1.0f;
+          const bool preferTouchline = (fabs(gkPos.coords[1]) > 14.0f) || oppBlocksForward;
+          Vector3 clearDir = preferTouchline
+              ? Vector3(-side * 0.62f, ySign * 0.78f, 0.0f)
+              : Vector3(-side * 0.92f, ySign * 0.39f, 0.0f);
+          clearDir.Normalize(Vector3(-side, 0.0f, 0.0f));
+          PlayerCommand clearCmd;
+          clearCmd.desiredFunctionType = e_FunctionType_HighPass;
+          clearCmd.useDesiredMovement = false;
+          clearCmd.useDesiredLookAt = true;
+          clearCmd.desiredLookAt = gkPos.Get2D() + clearDir * 20.0f;
+          clearCmd.touchInfo.inputDirection = clearDir;
+          clearCmd.touchInfo.desiredDirection = clearDir;
+          clearCmd.touchInfo.inputPower = preferTouchline ? 0.72f : 0.80f;
+          clearCmd.touchInfo.desiredPower = clearCmd.touchInfo.inputPower;
+          clearCmd.touchInfo.autoDirectionBias = 0.0f;
+          clearCmd.touchInfo.autoPowerBias = 0.0f;
+          commandQueue.push_back(clearCmd);
+        } else if (!dangerousSituation && CastPlayer()->HasUniquePossession() &&
+                   match->GetLastTouchPlayer() == CastPlayer()) {
+          // Cleanly intercepted with room: settle/carry gently upfield while possession hands over.
+          rawInputDirection = Vector3(-side, 0.0f, 0.0f);
+          rawInputVelocityFloat = dribbleVelocity;
+        }
+      }
+    }
 
     // Only a keeper already carrying the ball at his feet (Outfield) plays the ball with his feet.
     // Otherwise he must go for the catch: a slow ball rolling in from an opponent used to read as
@@ -544,7 +632,7 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
       bool onlyPickupAnims = false;
       if (!boundForGoal && possessionAmount > 1.3f) onlyPickupAnims = true;
       _KeeperDeflectCommand(commandQueue, onlyPickupAnims);
-    } else if (CastPlayer()->GetTimeNeededToGetToBall_ms() < 1000 && match->GetDesignatedPossessionPlayer() == player) {
+    } else if (!gkApplyRush && CastPlayer()->GetTimeNeededToGetToBall_ms() < 1000 && match->GetDesignatedPossessionPlayer() == player) {
       GetOnTheBallCommands(commandQueue, rawInputDirection, rawInputVelocityFloat);
     }
   }
@@ -578,8 +666,9 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
     // trap?
     _TrapCommand(commandQueue);
 
-    // interfere?
-    bool byAnyMeans = false;
+    // interfere? (sweeper-keeper rushing out under manual KeeperRush lunges aggressively by any means!)
+    bool byAnyMeans = (CastPlayer()->GetFormationEntry().role == e_PlayerRole_GK) &&
+                      (team->GetController()->GetEndApplyKeeperRush_ms() > match->GetActualTime_ms());
     _InterfereCommand(commandQueue, byAnyMeans);
 
     // sliding?
@@ -593,11 +682,22 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
 
     if (CastPlayer() != match->GetDesignatedPossessionPlayer()) {
 
+      const bool isCpuTeam = (team->GetHumanGamerCount() == 0);
+      const float diff = clamp(GetMatch()->GetMatchDifficulty(), 0.0f, 1.0f);
       float mindSet = AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role);
       float huntDistanceThreshold = 10.0f + (1.0f - mindSet) * 10.0f; // 10 + .. * 10
       huntDistanceThreshold *= 0.5f * CastPlayer()->GetFatigueFactorInv() +
                                0.5f * (1.0f - NormalizedClamp(CastPlayer()->GetAverageVelocity(10), idleVelocity, sprintVelocity));
-      huntDistanceThreshold *= 0.3f + GetMatch()->GetMatchDifficulty() * 0.7f;
+      if (isCpuTeam) {
+        // Apply difficulty scaling strictly to CPU teams (human AI teammates stay sharp).
+        // Novice (~0.31x), Amateur (~0.51x: gives time to look up), Pro (~0.75x: presses immediately), Legend (1.0x).
+        huntDistanceThreshold *= 0.16f + 0.84f * std::pow(diff, 1.25f);
+      }
+
+      PlayerImage oppImg = _mentalImage->GetPlayerImage(opp->GetID());
+      Vector3 oppHuntPos = isCpuTeam
+          ? (oppImg.position + oppImg.movement * 0.12f)
+          : (opp->GetPosition() + opp->GetMovement() * 0.12f);
 
       if (forceMagnet) {
 
@@ -607,20 +707,27 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
         inputVelocityFloat = idleVelocity;
         inputDirection.Normalize(CastPlayer()->GetDirectionVec());
 
-      } else if (!teamHasBestPossession && CastPlayer()->GetManMarkingID() == -1 && ((opp->GetPosition() + opp->GetMovement() * 0.12f) - (CastPlayer()->GetPosition() + CastPlayer()->GetMovement() * 0.04f)).GetLength() < huntDistanceThreshold) { // defend player
+      } else if (!teamHasBestPossession && CastPlayer()->GetManMarkingID() == -1 && (oppHuntPos - (CastPlayer()->GetPosition() + CastPlayer()->GetMovement() * 0.04f)).GetLength() < huntDistanceThreshold) { // defend player
 
-          if (player == team->GetDesignatedTeamPossessionPlayer() && possessionAmount > 0.8f) {
-            forceMagnet = true; // don't give up battles too easily
-            extraHaste = true;
+          if (player == team->GetDesignatedTeamPossessionPlayer() && possessionAmount > (isCpuTeam ? (0.80f + (1.0f - diff) * 0.20f) : 0.8f)) {
+            bool allowSprintMagnet = true;
+            if (opp && opp->IsMidSprintDribble()) {
+              const Vector3 ballPos2D = match->GetBall()->Predict(0).Get2D();
+              const float myBallDist = (ballPos2D - player->GetPosition()).GetLength();
+              const float oppBallDist = (ballPos2D - opp->GetPosition()).GetLength();
+              allowSprintMagnet = (myBallDist < oppBallDist + 0.30f);
+            }
+            if (allowSprintMagnet) {
+              forceMagnet = true; // don't give up battles too easily
+              extraHaste = true;
+            }
           }
 
           // or, defend an opponent, if we don't have anything better to do anyway
 
-          Player *opp = match->GetTeam(abs(team->GetID() - 1))->GetDesignatedTeamPossessionPlayer();
-
-          int huntingPlayersNum = 2; // remember, this includes players with man marking id that are not controlled by this hunting code
+          int huntingPlayersNum = (isCpuTeam && diff < 0.65f) ? 1 : 2; // remember, this includes players with man marking id that are not controlled by this hunting code
           std::vector<Player*> closestPlayers;
-          AI_GetClosestPlayers(team, opp->GetPosition() + opp->GetMovement() * 0.1f, false, closestPlayers, huntingPlayersNum);
+          AI_GetClosestPlayers(team, oppHuntPos, false, closestPlayers, huntingPlayersNum);
           bool close = false;
           for (unsigned int i = 0; i < closestPlayers.size(); i++) {
             if (closestPlayers.at(i) == player) {
@@ -631,21 +738,14 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
 
           if (close) {
 
-            /*
-            // 'easy off' method
-            Vector3 defendPosition_easy = CastPlayer()->GetPosition();
-            AddDefensiveComponent(defendPosition_easy, 1.0f, opp->GetID());
-            inputDirection = (defendPosition - CastPlayer()->GetPosition()).GetNormalized(inputDirection);
-            inputVelocityFloat = clamp((defendPosition - CastPlayer()->GetPosition()).GetLength() * distanceToVelocityMultiplier, 0.0f, sprintVelocity);
-            //forceMagnet = true; // more aggressive!
-            */
-
             // more 'hunting' method
-            Vector3 defendPosition = GetDefendPosition(opp);
+            Vector3 defendPosition = GetDefendPosition(opp, isCpuTeam ? ((1.0f - diff) * 1.1f) : 0.0f);
             if (NeedDefendingMovement(team->GetSide(), player->GetPosition(), defendPosition)) {
               inputDirection = (defendPosition - CastPlayer()->GetPosition()).GetNormalized(inputDirection);
               inputVelocityFloat = clamp((defendPosition - CastPlayer()->GetPosition()).GetLength() * distanceToVelocityMultiplier, 0.0f, sprintVelocity);
-              forceMagnet = true; // more aggressive!
+              if (!isCpuTeam || diff >= 0.60f) {
+                forceMagnet = true; // aggressive magnet press only on Pro/Legend (Amateur/Novice contain first)
+              }
             }
 
           } // close
@@ -1060,6 +1160,7 @@ Vector3 ElizaController::GetSupportPosition_ForceField(const MentalImage *mental
 void ElizaController::Reset() {
   lastDesiredDirection = Vector3(0);
   lastDesiredVelocity = 0;
+  onBallSince_ms = 0;
   penaltyPlanStartTime_ms = 0;
   penaltyPlanReady = false;
   freeKickPlanStartTime_ms = 0;
@@ -1096,8 +1197,19 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand> &commandQu
   float spaceWeight = 0.3f;
   float forwardWeight = 2.0f + AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role) * 6.0f;
 
+  const float cpuDiff = clamp(match->GetMatchDifficulty(), 0.0f, 1.0f);
+  const float holdFactor = clamp((0.95f - cpuDiff) / 0.95f, 0.0f, 1.0f);
+  const int passJitter_ms = int((player->GetID() * 37 + (match->GetActualTime_ms() / 2000) * 13) % 17) * 10;
+  const int minPassHold_ms = (holdFactor > 0.0f)
+      ? int(std::round(std::pow(holdFactor, 1.15f) * 1050.0f)) + int(std::round(passJitter_ms * holdFactor))
+      : 0;
+  const unsigned long held_ms = (onBallSince_ms > 0 && match->GetActualTime_ms() >= onBallSince_ms)
+      ? (match->GetActualTime_ms() - onBallSince_ms)
+      : 0;
+  const bool allowNormalPass = (minPassHold_ms == 0) || (onBallSince_ms > 0 && (int)held_ms >= minPassHold_ms);
+
   float totalWeight1 = forwardSpaceWeight + spaceWeight + forwardWeight;
-  float tacticalImprovementThreshold = 0.06f * (1.0f - AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role)); // only go on with pass selection if recipient has this much tactical advantage over current player
+  float tacticalImprovementThreshold = 0.06f * (1.0f - AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role)) + (1.0f - cpuDiff) * 0.07f; // only go on with pass selection if recipient has this much tactical advantage over current player
 
   // second selection
   float tacticalDiffWeight =
@@ -1211,7 +1323,7 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand> &commandQu
     }
   }
 
-  if (bestMateRating.player != 0) {
+  if (bestMateRating.player != 0 && allowNormalPass) {
     _AddPass(commandQueue, bestMateRating.player, bestMateRating.passType);
   }
 
@@ -1246,7 +1358,7 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand> &commandQu
       command.desiredVelocityFloat = rawInputVelocityFloat; // this is so we can use sprint/dribble buttons as shot modifiers
       float techShot = clamp(player->GetStat("technical_shot"), 0.01f, 1.0f);
       // Realistic AI corner aim scatter (no artificial human-stick post magnet).
-      float aimJitter = (2.4f + 1.8f * (1.0f - techShot)) * (0.70f + 0.30f * goalDist);
+      float aimJitter = (2.55f + 1.8f * (1.0f - techShot)) * (0.70f + 0.30f * goalDist);
       command.touchInfo.desiredDirection = (Vector3((pitchHalfW + 1.0f) * -team->GetSide(), y + random(-aimJitter, aimJitter), 0) - (CastPlayer()->GetPosition() + CastPlayer()->GetMovement() * 0.2f)).GetNormalized(Vector3(-team->GetSide(), 0, 0));
       command.touchInfo.desiredDirection = (command.touchInfo.desiredDirection * 0.7f + -CastPlayer()->GetDirectionVec() * (CastPlayer()->GetFloatVelocity() / sprintVelocity) * 0.3f).GetNormalized();
       command.touchInfo.autoDirectionBias = 0.0f;

@@ -21,6 +21,7 @@ PlayerBase::PlayerBase(Match *match, PlayerData *playerData) : match(match), pla
   remoteOwnerId = -1;
   lastTouchTime_ms = 0;
   lastTouchType = e_TouchType_None;
+  lastTouchFunctionType = e_FunctionType_None;
   fatigueFactorInv = 1.0;
   confidenceFactor = 1.0;
 
@@ -151,6 +152,7 @@ void PlayerBase::ResetSituation(const Vector3 &focusPos) {
   positionHistoryPerSecond.clear();
   lastTouchTime_ms = 0;
   lastTouchType = e_TouchType_None;
+  lastTouchFunctionType = e_FunctionType_None;
   if (IsActive()) humanoid->ResetSituation(focusPos);
   if (GetController()) GetController()->Reset();
 }
@@ -160,4 +162,6 @@ void PlayerBase::ProcessStateBase(EnvState *state) {
   state->process(lastTouchTime_ms);
   int lastTouchTypeInt = (int)lastTouchType;
   state->process(lastTouchTypeInt);
+  int lastTouchFunctionTypeInt = (int)lastTouchFunctionType;
+  state->process(lastTouchFunctionTypeInt);
 }

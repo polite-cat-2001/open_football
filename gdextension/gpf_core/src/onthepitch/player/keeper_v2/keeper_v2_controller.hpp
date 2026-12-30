@@ -8,29 +8,15 @@
 #include "keeper_v2_brain.hpp"
 #include "keeper_v2_clips.hpp"
 #include "keeper_v2_contact.hpp"
+#include "keeper_v2_ik.hpp"
 #include "keeper_v2_motor.hpp"
+#include "keeper_v2_telemetry.hpp"
 
 class Match;
 class Player;
 class Team;
 
 namespace keeper_v2 {
-
-struct KeeperIkTelemetry {
-  bool active = false;
-  int playerId = -1;
-  uint8_t gkState = 0;        // MotorState (0..10)
-  uint8_t archetype = 0;      // Archetype (0..14)
-  bool wantCatch = false;
-  bool forceTwoHands = false;
-  bool isPenalty = false;
-  bool wrongPenaltyGuess = false;
-  bool ballHeld = false;
-  float tToImpact = 99.0f;
-  float bodyPitchRad = 0.0f;
-  blunted::Vector3 interceptPosWorld{0.0f, 0.0f, 0.0f};
-  blunted::Vector3 commitTargetWorld{0.0f, 0.0f, 0.0f};
-};
 
 class KeeperV2Controller {
 public:
@@ -74,7 +60,7 @@ private:
 
   void ExtractBallSpin(float &outSpinZ, float &outTopspin) const;
   void HandleHoldingAndDistribution(Player *gk, int side, float dt,
-                                    const blunted::Vector3 &worldPalmMid);
+                                    const KeeperSkeletonFK &fk);
   void SyncPoseToHumanoid(Player *gk, int side, const KeeperPose &worldPoseLocal);
   void UpdateIkTelemetry(Player *gk, int side);
   int MapScreenZoneToKeeperZone(int screenZone) const;
@@ -97,6 +83,7 @@ private:
   float holdTimer_ = 0.0f;
   float recheckTimer_ = 0.0f;
   int contactCount_ = 0;
+  bool deferredPlanPending_ = false;
 
   // Latched free-kick wall metadata (survives into ball flight right after kick)
   bool fkWallLatched_ = false;
@@ -107,6 +94,13 @@ private:
 
   // Latched penalty human stick input during run-up
   int latchedPenaltyZone_ = -1;
+
+  // Persistent C++ KeeperV2Ik state (head gaze + post-catch cushion & post-deflect continuity latches)
+  KeeperIkState ikState_;
+
+  // Drop-kick mid-air release trajectory (between drop_frame and kick touch frame)
+  bool dropKickDropped_ = false;
+  blunted::Vector3 dropKickStartLocal_{0.0f, 0.0f, 0.8f};
 
   KeeperIkTelemetry ikTelemetry_;
 };

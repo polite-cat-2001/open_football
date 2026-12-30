@@ -93,6 +93,8 @@ void KeeperV2Motor::ResetAt(const blunted::Vector3 &startPos, float startYaw) {
   distributeStepOut_ = false;
   distributeClipId_ = "throw_roll";
   distributeKind = DistributeKind::kRoll;
+  holdMoveInputLocal_ = blunted::Vector3(0.0f, 0.0f, 0.0f);
+  holdSprint_ = false;
   if (clips_) {
     prevPose_ = clips_->SamplePoseLocal("idle", 0.0f);
   } else {
@@ -101,6 +103,30 @@ void KeeperV2Motor::ResetAt(const blunted::Vector3 &startPos, float startYaw) {
   lastPoseLocal_ = prevPose_;
   hasLastPoseLocal_ = true;
   lastPoseWorld_ = BuildWorldPose(prevPose_);
+}
+
+void KeeperV2Motor::ResetAtBlendingFrom(const blunted::Vector3 &startPos, float startYaw,
+                                        const KeeperPose &fromLocalPose, float blendDur) {
+  ResetAt(startPos, startYaw);
+  prevPose_ = fromLocalPose;
+  lastPoseLocal_ = fromLocalPose;
+  hasLastPoseLocal_ = true;
+  blendDur_ = std::max(0.05f, blendDur);
+  blendT_ = 0.0f;
+  locoClipLockT_ = std::min(0.24f, blendDur_);
+  lastPoseWorld_ = BuildWorldPose(fromLocalPose);
+}
+
+void KeeperV2Motor::ReturnToStanceSmooth(float blendDur) {
+  plan = SavePlan();
+  holdBallAfterRecover_ = false;
+  distributeStepOut_ = false;
+  urgentRecover = false;
+  state = MotorState::SET_STANCE;
+  stateTime = 0.0f;
+  vel = blunted::Vector3(0.0f, 0.0f, 0.0f);
+  locoClipLockT_ = std::min(0.22f, blendDur);
+  TransitionClip("idle", 0.0f, blendDur);
 }
 
 bool KeeperV2Motor::CanCommitNow() const {
@@ -125,7 +151,7 @@ void KeeperV2Motor::CommitPlan(const SavePlan &newPlan) {
   if (!plan.valid || plan.archetype == Archetype::NONE || plan.archetype == Archetype::STAND_WATCH) {
     state = MotorState::SET_STANCE;
     stateTime = 0.0f;
-    TransitionClip("idle", 0.0f, 0.14f);
+    TransitionClip("idle", 0.0f, 0.24f);
     return;
   }
 
@@ -140,6 +166,15 @@ void KeeperV2Motor::CommitPlan(const SavePlan &newPlan) {
   }
 }
 
+void KeeperV2Motor::CancelPendingPlan() {
+  if (state != MotorState::REACT_WAIT && state != MotorState::APPROACH) return;
+  plan = SavePlan();
+  state = MotorState::SET_STANCE;
+  stateTime = 0.0f;
+  timeSincePlan = 0.0f;
+  urgentRecover = false;
+}
+
 void KeeperV2Motor::EnterHoldingBall() {
   if (state == MotorState::HOLDING_BALL) return;
   if (state == MotorState::PUSH_OFF ||
@@ -149,12 +184,54 @@ void KeeperV2Motor::EnterHoldingBall() {
     holdBallAfterRecover_ = true;
     return;
   }
+  // If a hard point-blank shot hits the keeper's hands/body while still in REACT_WAIT/APPROACH
+  // (before PUSH_OFF began), play the matching catch-absorb follow-through instead of snapping
+  // abruptly from idle into idle_ball!
+  if ((state == MotorState::REACT_WAIT || state == MotorState::APPROACH) && clips_) {
+    std::string absorbClip = "catch_middle";
+    Archetype absorbArch = Archetype::SET_CATCH_MID;
+    float absorbStartF = 24.0f;
+    if (plan.valid && plan.archetype == Archetype::SET_CATCH_LOW && clips_->FindEntry("catch_scoop")) {
+      absorbClip = "catch_scoop";
+      absorbArch = Archetype::SET_CATCH_LOW;
+      absorbStartF = 62.0f;
+    } else if (plan.valid && plan.archetype == Archetype::SET_CATCH_HEAD && clips_->FindEntry("catch_head")) {
+      absorbClip = "catch_head";
+      absorbArch = Archetype::SET_CATCH_HEAD;
+      absorbStartF = 32.0f;
+    }
+    if (clips_->FindEntry(absorbClip)) {
+      SavePlan absorbPlan;
+      absorbPlan.valid = true;
+      absorbPlan.archetype = absorbArch;
+      absorbPlan.clipId = absorbClip;
+      absorbPlan.wantCatch = true;
+      absorbPlan.forceTwoHands = true;
+      absorbPlan.isBallistic = false;
+      absorbPlan.tArrival = 0.0f;
+      plan = absorbPlan;
+      state = MotorState::LANDING_SKID;
+      stateTime = 0.0f;
+      vel = blunted::Vector3(0.0f, 0.0f, 0.0f);
+      holdBallAfterRecover_ = true;
+      playbackRate = 1.0f;
+      TransitionClip(absorbClip, absorbStartF, 0.14f);
+      return;
+    }
+  }
   state = MotorState::HOLDING_BALL;
   stateTime = 0.0f;
   vel = blunted::Vector3(0.0f, 0.0f, 0.0f);
   plan = SavePlan();
   holdBallAfterRecover_ = false;
-  TransitionClip("idle_ball", 0.0f, 0.18f);
+  holdMoveInputLocal_ = blunted::Vector3(0.0f, 0.0f, 0.0f);
+  holdSprint_ = false;
+  TransitionClip("idle_ball", 0.0f, 0.24f);
+}
+
+void KeeperV2Motor::SetHoldMoveInput(const blunted::Vector3 &moveLocal, bool sprinting) {
+  holdMoveInputLocal_ = blunted::Vector3(moveLocal.coords[0], moveLocal.coords[1], 0.0f);
+  holdSprint_ = sprinting;
 }
 
 bool KeeperV2Motor::IsActionActive() const {
@@ -193,7 +270,7 @@ void KeeperV2Motor::StartDistribute(const blunted::Vector3 &targetPos, Distribut
   const float safeY = kGoalLineY - kDistributeSafeLineMargin;
   if (pos.coords[1] > safeY) {
     distributeStepOut_ = true;
-    TransitionClip("run_fwd", 0.0f, 0.14f);
+    TransitionClip("run_fwd", 0.0f, 0.22f);
   } else {
     BeginDistributeThrow();
   }
@@ -303,7 +380,10 @@ KeeperPose KeeperV2Motor::Step(float dt,
       StepLocomotion(dt, appTarget, true, appCap);
       if (stateTime >= plan.approachDur) {
         ReplanForApexTakeoff(ballPos, ballVel, ballSpinZ);
-        BeginActionFromPlan();
+        if (state == MotorState::APPROACH && plan.valid &&
+            plan.archetype != Archetype::NONE && plan.archetype != Archetype::STAND_WATCH) {
+          BeginActionFromPlan();
+        }
       }
       break;
     }
@@ -324,11 +404,41 @@ KeeperPose KeeperV2Motor::Step(float dt,
       StepRecover(dt, ballPos);
       break;
 
-    case MotorState::HOLDING_BALL:
-      vel = blunted::Vector3(0.0f, 0.0f, 0.0f);
-      activeFrame += dt * 100.0f;
-      yaw = LerpAngle(yaw, ClampF(yaw, -0.45f, 0.45f), ClampF(dt * 4.5f, 0.0f, 1.0f));
+    case MotorState::HOLDING_BALL: {
+      const float moveLen = Len2D(holdMoveInputLocal_.coords[0], holdMoveInputLocal_.coords[1]);
+      if (moveLen > 0.15f) {
+        const float dirX = holdMoveInputLocal_.coords[0] / moveLen;
+        const float dirY = holdMoveInputLocal_.coords[1] / moveLen;
+        const float throttle = ClampF(moveLen, 0.25f, 1.0f);
+        const float maxSpd = (holdSprint_ ? 4.25f : 2.75f) * throttle;
+        const blunted::Vector3 targetV(dirX * maxSpd, dirY * maxSpd, 0.0f);
+        vel = LerpVec3(vel, targetV, ClampF(dt * 12.0f, 0.0f, 1.0f));
+        pos += vel * dt;
+        // Strict football rule: keeper may carry the ball in hands anywhere inside own penalty box,
+        // but never step outside the 16.5m box or carry the ball behind his own goal line.
+        pos.coords[0] = ClampF(pos.coords[0], -19.5f, 19.5f);
+        pos.coords[1] = ClampF(pos.coords[1], kGoalLineY - 15.9f, kGoalLineY - 0.15f);
+        const float moveYaw = std::atan2(dirX, -dirY);
+        yaw = LerpAngle(yaw, moveYaw, ClampF(dt * 10.0f, 0.0f, 1.0f));
+        const float curSpd = Len2D(vel.coords[0], vel.coords[1]);
+        if (activeClipId != "run_fwd") {
+          TransitionClip("run_fwd", 0.0f, 0.22f);
+        }
+        const float rate = ClampF(curSpd / 2.85f, 0.60f, 1.45f);
+        activeFrame += dt * 100.0f * rate;
+      } else {
+        vel = LerpVec3(vel, blunted::Vector3(0.0f, 0.0f, 0.0f), ClampF(dt * 14.0f, 0.0f, 1.0f));
+        pos += vel * dt;
+        pos.coords[0] = ClampF(pos.coords[0], -19.5f, 19.5f);
+        pos.coords[1] = ClampF(pos.coords[1], kGoalLineY - 15.9f, kGoalLineY - 0.15f);
+        if (activeClipId != "idle_ball") {
+          TransitionClip("idle_ball", 0.0f, 0.22f);
+        }
+        activeFrame += dt * 100.0f;
+        yaw = LerpAngle(yaw, ClampF(yaw, -1.25f, 1.25f), ClampF(dt * 4.5f, 0.0f, 1.0f));
+      }
       break;
+    }
 
     case MotorState::DISTRIBUTE:
       StepDistribute(dt);
@@ -343,8 +453,9 @@ KeeperPose KeeperV2Motor::Step(float dt,
 
   KeeperPose curLocal = clips_ ? clips_->SamplePoseLocal(activeClipId, activeFrame) : KeeperV2Clips::NeutralPose();
 
-  // Pre-distribute step-out: run_fwd legs + idle_ball upper body cradling ball
-  if (state == MotorState::DISTRIBUTE && distributeStepOut_ && clips_) {
+  // Pre-distribute step-out & human holding-ball run: run_fwd legs + idle_ball upper body cradling ball
+  if (((state == MotorState::DISTRIBUTE && distributeStepOut_) ||
+       (state == MotorState::HOLDING_BALL && activeClipId == "run_fwd")) && clips_) {
     const KeeperPose holdRef = clips_->SamplePoseLocal("idle_ball", stateTime * 100.0f);
     static const int kUpperBones[] = {
       kBoneMiddle, kBoneNeck, kBoneLeftShoulder, kBoneRightShoulder, kBoneLeftElbow, kBoneRightElbow
@@ -435,6 +546,10 @@ void KeeperV2Motor::ReplanForApexTakeoff(const blunted::Vector3 &ballPos,
     return;
   }
 
+  if (!plan.isPenalty && (ballVel.GetLength() < 1.5f || ballVel.coords[1] <= 1.2f)) {
+    CancelPendingPlan();
+    return;
+  }
   if (ballVel.GetLength() < 1.0f) return;
   PlanConfig cfgNow = plan.cfg;
   cfgNow.reactionScale = 0.0f;
@@ -449,6 +564,8 @@ void KeeperV2Motor::ReplanForApexTakeoff(const blunted::Vector3 &ballPos,
     plan = fresh;
     timeSincePlan = 0.0f;
     diveStartPos = pos;
+  } else if (!plan.isPenalty) {
+    CancelPendingPlan();
   }
 }
 
@@ -464,7 +581,9 @@ void KeeperV2Motor::BeginActionFromPlan() {
     stateTime = 0.0f;
     const float sc = (arch == Archetype::PARRY_CLOSE) ? 0.85f : 0.65f;
     vel = blunted::Vector3(plan.launchVel.coords[0] * sc, plan.launchVel.coords[1] * sc, 0.0f);
-    TransitionClip("idle", 0.0f, 0.08f);
+    if (activeClipId != "idle") {
+      TransitionClip("idle", 0.0f, 0.18f);
+    }
     return;
   }
 
@@ -478,7 +597,9 @@ void KeeperV2Motor::BeginActionFromPlan() {
                             arch == Archetype::POWER_DIVE_LOW ||
                             arch == Archetype::POWER_DIVE_MID ||
                             arch == Archetype::POWER_DIVE_HIGH);
-  const float snapBlend = (isPowerDive || plan.isPenalty) ? 0.070f : 0.095f;
+  const float snapBlend = (!plan.isBallistic)
+      ? 0.11f
+      : ((isPowerDive || plan.isPenalty) ? 0.11f : 0.14f);
   TransitionClip(cid, pushF, snapBlend);
 }
 
@@ -487,9 +608,6 @@ void KeeperV2Motor::StepLocomotion(float dt, const StanceTarget &stanceTarget, b
   const float targetYaw = stanceTarget.yaw;
   const bool rushing = stanceTarget.rushing;
   isRushing1v1 = rushing && !preserveState;
-  yaw = LerpAngle(yaw, targetYaw, ClampF(dt * (rushing ? 12.0f : 9.0f), 0.0f, 1.0f));
-  locoClipLockT_ = std::max(0.0f, locoClipLockT_ - dt);
-
   const float diffX = targetPos.coords[0] - pos.coords[0];
   const float diffY = targetPos.coords[1] - pos.coords[1];
   const float dist = Len2D(diffX, diffY);
@@ -507,6 +625,12 @@ void KeeperV2Motor::StepLocomotion(float dt, const StanceTarget &stanceTarget, b
   const float startThresh = rushing ? 0.14f : (isPureLateral ? 0.26f : 0.52f);
   const float moveThresh = isMoving ? 0.08f : startThresh;
 
+  // Only spin root yaw quickly while feet are actually stepping/shuffling; when planted in stationary
+  // idle, rotate very gently so cleats never visibly skate in a circle on the turf (torso + head IK track the ball).
+  const float yawRate = rushing ? 12.0f : ((dist > moveThresh) ? 9.0f : 2.2f);
+  yaw = LerpAngle(yaw, targetYaw, ClampF(dt * yawRate, 0.0f, 1.0f));
+  locoClipLockT_ = std::max(0.0f, locoClipLockT_ - dt);
+
   if (dist > moveThresh) {
     if (absLat > 0.08f) {
       lastLatSign_ = (localLat >= 0.0f) ? 1 : -1;
@@ -515,31 +639,26 @@ void KeeperV2Motor::StepLocomotion(float dt, const StanceTarget &stanceTarget, b
 
     const float estSpd = Len2D(vel.coords[0], vel.coords[1]);
     const float rushMax = (rushing && stanceTarget.maxSpeed > 0.1f) ? stanceTarget.maxSpeed : kJogMaxSpeed;
-    const std::string desiredClip = PickLocomotionClip(localLat, localFwd, true,
+    const bool useCrispSidestep = isPureLateral && (dist > 0.40f || estSpd > 1.75f);
+    const std::string desiredClip = PickLocomotionClip(localLat, localFwd, !useCrispSidestep,
                                                        std::max(estSpd, rushing ? rushMax : dist * 4.5f));
     const float desiredNat = clips_ ? std::max(0.5f, clips_->GetEntry(desiredClip).naturalSpeed) : 2.05f;
 
-    const float maxSpd = std::min(speedCap, isPureLateral ? 4.10f : rushMax);
+    // Match pure lateral speed to sidestep's 2.90 m/s stride (max 3.15 m/s instead of 4.10 m/s)
+    // so feet stay planted on the grass with crisp athletic sidesteps instead of snowboarding.
+    const float maxSpd = std::min(speedCap, isPureLateral ? 3.15f : rushMax);
     float desiredSpeed = 0.0f;
     if (rushing) {
       desiredSpeed = maxSpd;
     } else if (isPureLateral) {
-      desiredSpeed = ClampF(dist * 4.4f + 1.35f, std::min(maxSpd, 1.85f), maxSpd);
+      desiredSpeed = ClampF(dist * 3.6f + 1.25f, std::min(maxSpd, 1.85f), maxSpd);
     } else {
       const float minCruise = std::min(maxSpd, desiredNat * 0.96f);
       desiredSpeed = ClampF(dist * 5.6f + 1.15f, minCruise, maxSpd);
     }
-    desiredSpeed = std::min(desiredSpeed, dist / std::max(dt, 0.01f));
-    const blunted::Vector3 desiredV(moveDirX * desiredSpeed, moveDirY * desiredSpeed, 0.0f);
-    vel = LerpVec3(vel, desiredV, ClampF(dt * (rushing ? 18.0f : 16.0f), 0.0f, 1.0f));
-    pos += vel * dt;
 
-    const float curSpeed = Len2D(vel.coords[0], vel.coords[1]);
-    const MotorState desiredState = isPureLateral ? MotorState::SHUFFLE : MotorState::JOG;
-    if (!preserveState) {
-      state = desiredState;
-    }
-
+    // Switch locomotion clip BEFORE advancing position so we never slide sideways in static "idle"
+    // after standing up from a dive (removes the old 250 ms settlingFromRecover snowboard lock!).
     if (activeClipId != desiredClip && clips_) {
       const KeeperClipEntry &curEntry = clips_->GetEntry(activeClipId);
       const bool fromLoco = (curEntry.category == "sidestep" || curEntry.category == "jog");
@@ -550,15 +669,36 @@ void KeeperV2Motor::StepLocomotion(float dt, const StanceTarget &stanceTarget, b
           const float curLen = static_cast<float>(std::max(1, curEntry.frameCount - 1));
           const float nextLen = static_cast<float>(std::max(1, clips_->GetEntry(desiredClip).frameCount - 1));
           startF = FPosMod(activeFrame / curLen, 1.0f) * nextLen;
+        } else if (desiredClip == "sidestep_l" || desiredClip == "sidestep_r") {
+          startF = 6.0f;
         }
-        TransitionClip(desiredClip, startF, fromLoco ? 0.16f : 0.12f);
-        locoClipLockT_ = 0.14f;
+        TransitionClip(desiredClip, startF, fromLoco ? 0.18f : 0.14f);
+        locoClipLockT_ = 0.20f;
       }
     }
 
+    // Ramp speed up in sync with the initial blend into stepping so feet are already moving
+    if (blendT_ < 1.0f) {
+      const KeeperClipEntry &curE = clips_ ? clips_->GetEntry(activeClipId) : KeeperClipEntry();
+      const bool isLocoNow = (curE.category == "sidestep" || curE.category == "jog");
+      desiredSpeed *= isLocoNow ? (0.40f + 0.60f * blendT_) : 0.25f;
+    }
+
+    desiredSpeed = std::min(desiredSpeed, dist / std::max(dt, 0.01f));
+    const blunted::Vector3 desiredV(moveDirX * desiredSpeed, moveDirY * desiredSpeed, 0.0f);
+    vel = LerpVec3(vel, desiredV, ClampF(dt * (rushing ? 18.0f : 15.0f), 0.0f, 1.0f));
+    pos += vel * dt;
+
+    const float curSpeed = Len2D(vel.coords[0], vel.coords[1]);
+    const MotorState desiredState = isPureLateral ? MotorState::SHUFFLE : MotorState::JOG;
+    if (!preserveState) {
+      state = desiredState;
+    }
+
     const float natSpd = clips_ ? std::max(0.8f, clips_->GetEntry(activeClipId).naturalSpeed) : 2.2f;
-    const float minRate = (activeClipId == "jog_strafe_l" || activeClipId == "jog_strafe_r") ? 0.92f : 0.50f;
-    const float speedRatio = ClampF(curSpeed / natSpd, minRate, 1.95f);
+    const float minRate = (activeClipId == "jog_strafe_l" || activeClipId == "jog_strafe_r" ||
+                           activeClipId == "sidestep_l" || activeClipId == "sidestep_r") ? 0.90f : 0.50f;
+    const float speedRatio = ClampF(curSpeed / natSpd, minRate, 1.75f);
     activeFrame += dt * 100.0f * speedRatio;
   } else {
     locoModeIsJog_ = false;
@@ -567,11 +707,15 @@ void KeeperV2Motor::StepLocomotion(float dt, const StanceTarget &stanceTarget, b
       vel = blunted::Vector3(0.0f, 0.0f, 0.0f);
     }
     pos += vel * dt;
-    if (!preserveState && state != MotorState::SET_STANCE) {
+    const std::string idleClip = (stanceTarget.relaxed && clips_ && clips_->FindEntry("idle_relaxed"))
+                                     ? "idle_relaxed"
+                                     : "idle";
+    const float idleBlend = stanceTarget.relaxed ? 0.30f : 0.22f;
+    if (!preserveState && (state != MotorState::SET_STANCE || activeClipId != idleClip)) {
       state = MotorState::SET_STANCE;
-      TransitionClip("idle", 0.0f, 0.14f);
-    } else if (preserveState && activeClipId != "idle") {
-      TransitionClip("idle", 0.0f, 0.14f);
+      TransitionClip(idleClip, 0.0f, idleBlend);
+    } else if (preserveState && activeClipId != idleClip) {
+      TransitionClip(idleClip, 0.0f, idleBlend);
     }
     activeFrame += dt * 100.0f;
   }
@@ -613,10 +757,9 @@ void KeeperV2Motor::StepPushoff(float dt) {
     const float remFrames = std::max(4.0f, touchF - activeFrame);
     const bool fastWarp = (plan.archetype == Archetype::POWER_DIVE_LOW ||
                            plan.archetype == Archetype::COLLAPSE_SAVE ||
-                           plan.archetype == Archetype::RUSH_SMOTHER ||
-                           !plan.isBallistic);
-    const float maxRate = fastWarp ? 2.35f : 2.15f;
-    const float minRate = plan.isBallistic ? 0.90f : 0.45f;
+                           plan.archetype == Archetype::RUSH_SMOTHER);
+    const float maxRate = (!plan.isBallistic) ? 1.55f : (fastWarp ? 2.35f : 2.15f);
+    const float minRate = plan.isBallistic ? 0.90f : 0.65f;
     playbackRate = timeWarpEnabled ? ClampF((remFrames / 100.0f) / remTime, minRate, maxRate) : 1.0f;
 
     if (plan.isBallistic) {
@@ -687,7 +830,8 @@ void KeeperV2Motor::StepAirborne(float dt) {
 void KeeperV2Motor::StepLandingSkid(float dt) {
   const KeeperClipEntry &rec = clips_->GetEntry(activeClipId);
   const float getupF = static_cast<float>(rec.getup);
-  const float endF = static_cast<float>(std::max(1, rec.frameCount - 1));
+  const int rawEnd = std::max(1, rec.frameCount - 1);
+  const float endF = static_cast<float>((rec.endFrame > 0 && rec.endFrame < rawEnd) ? rec.endFrame : rawEnd);
 
   const float hspeed = Len2D(vel.coords[0], vel.coords[1]);
   if (hspeed > 0.02f) {
@@ -719,7 +863,7 @@ void KeeperV2Motor::StepLandingSkid(float dt) {
         state = MotorState::HOLDING_BALL;
         stateTime = 0.0f;
         vel = blunted::Vector3(0.0f, 0.0f, 0.0f);
-        TransitionClip("idle_ball", 0.0f, 0.18f);
+        TransitionClip("idle_ball", 0.0f, 0.26f);
       } else {
         state = MotorState::SET_STANCE;
         stateTime = 0.0f;
@@ -733,14 +877,15 @@ void KeeperV2Motor::StepLandingSkid(float dt) {
     stateTime = 0.0f;
     vel = blunted::Vector3(0.0f, 0.0f, 0.0f);
     if (rec.needsGetup) {
-      TransitionClip("getup_front", 0.0f, 0.14f);
+      TransitionClip("getup_front", 0.0f, 0.22f);
     }
   }
 }
 
 void KeeperV2Motor::StepRecover(float dt, const blunted::Vector3 &ballPos) {
   const KeeperClipEntry &rec = clips_->GetEntry(activeClipId);
-  const float endF = static_cast<float>(std::max(1, rec.frameCount - 1));
+  const int rawEnd = std::max(1, rec.frameCount - 1);
+  const float endF = static_cast<float>((rec.endFrame > 0 && rec.endFrame < rawEnd) ? rec.endFrame : rawEnd);
   vel = LerpVec3(vel, blunted::Vector3(0.0f, 0.0f, 0.0f), ClampF(dt * 12.0f, 0.0f, 1.0f));
   pos += vel * dt;
   const float recSpeed = urgentRecover ? 1.38f : 1.0f;
@@ -753,8 +898,8 @@ void KeeperV2Motor::StepRecover(float dt, const blunted::Vector3 &ballPos) {
   } else {
     const float lx = ballPos.coords[0] - pos.coords[0];
     const float ly = ballPos.coords[1] - pos.coords[1];
-    if (lx * lx + ly * ly > 0.04f && activeFrame > endF * 0.65f) {
-      yaw = LerpAngle(yaw, ClampF(std::atan2(lx, -ly), -1.15f, 1.15f), ClampF(dt * 4.5f, 0.0f, 1.0f));
+    if (lx * lx + ly * ly > 0.04f && activeFrame > endF * 0.45f) {
+      yaw = LerpAngle(yaw, ClampF(std::atan2(lx, -ly), -1.15f, 1.15f), ClampF(dt * 4.2f, 0.0f, 1.0f));
     }
   }
 
@@ -765,11 +910,12 @@ void KeeperV2Motor::StepRecover(float dt, const blunted::Vector3 &ballPos) {
       state = MotorState::HOLDING_BALL;
       stateTime = 0.0f;
       vel = blunted::Vector3(0.0f, 0.0f, 0.0f);
-      TransitionClip("idle_ball", 0.0f, 0.18f);
+      TransitionClip("idle_ball", 0.0f, 0.32f);
     } else {
       state = MotorState::SET_STANCE;
       stateTime = 0.0f;
-      TransitionClip("idle", 0.0f, 0.18f);
+      locoClipLockT_ = 0.0f;
+      TransitionClip("idle", 0.0f, 0.22f);
     }
   }
 }
@@ -810,7 +956,8 @@ void KeeperV2Motor::StepDistribute(float dt) {
     yaw = LerpAngle(yaw, targetYaw, ClampF(dt * 8.0f, 0.0f, 1.0f));
   }
 
-  activeFrame = std::min(endF, activeFrame + dt * 100.0f * 1.10f);
+  // Match original 100 Hz clip pacing (1.0x) so release timing aligns exactly with extension,football.
+  activeFrame = std::min(endF, activeFrame + dt * 100.0f);
   const blunted::Vector3 curR = clips_->SampleAuthoredRoot(activeClipId, activeFrame);
   const float dlx = curR.coords[0] - distributePrevRootX_;
   const float dly = curR.coords[1] - distributePrevRootY_;
@@ -831,7 +978,8 @@ void KeeperV2Motor::StepDistribute(float dt) {
     vel = blunted::Vector3(0.0f, 0.0f, 0.0f);
     state = MotorState::SET_STANCE;
     stateTime = 0.0f;
-    TransitionClip("idle", 0.0f, 0.18f);
+    locoClipLockT_ = 0.22f;
+    TransitionClip("idle", 0.0f, 0.28f);
   }
 }
 

@@ -146,6 +146,7 @@ add_library(gpf_core STATIC
     ${GPF_CORE_SRC}/onthepitch/player/keeper_v2/keeper_v2_clips.cpp
     ${GPF_CORE_SRC}/onthepitch/player/keeper_v2/keeper_v2_brain.cpp
     ${GPF_CORE_SRC}/onthepitch/player/keeper_v2/keeper_v2_motor.cpp
+    ${GPF_CORE_SRC}/onthepitch/player/keeper_v2/keeper_v2_ik.cpp
     ${GPF_CORE_SRC}/onthepitch/player/keeper_v2/keeper_v2_contact.cpp
     ${GPF_CORE_SRC}/onthepitch/player/keeper_v2/keeper_v2_controller.cpp
     ${GPF_CORE_SRC}/onthepitch/player/playerofficial.cpp
