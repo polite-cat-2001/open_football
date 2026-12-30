@@ -35,7 +35,17 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_layout)
 	theme_changed.connect(_layout)
 	resized.connect(_layout)
+	if DisplayServer.get_name() != "headless":
+		for path in [HOST_SCENE, JOIN_SCENE, MAIN_MENU_SCENE]:
+			ResourceLoader.load_threaded_request(path, "PackedScene")
 	call_deferred("_focus_initial")
+
+
+func _exit_tree() -> void:
+	for path in [HOST_SCENE, JOIN_SCENE, MAIN_MENU_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
 
 
 func _layout() -> void:

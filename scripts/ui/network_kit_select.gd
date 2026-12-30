@@ -8,6 +8,7 @@ const NETWORK_MENU_SCENE := "res://scenes/network_menu.tscn"
 const SIDES_SCENE := "res://scenes/network_sides.tscn"
 const LOBBY_SCENE := "res://scenes/network_lobby.tscn"
 const OPTIONS_SCENE := "res://scenes/network_match_hub.tscn"
+const CAREER_HUB_SCENE := "res://scenes/career_hub.tscn"
 const NET_SHELL := preload("res://scripts/net/net_shell.gd")
 const UI_ASSETS := preload("res://scripts/data/ui_assets.gd")
 
@@ -42,7 +43,23 @@ func _ready() -> void:
 	_setup_back_vote()
 	_load_data()
 	_poll_lobby()
+	if DisplayServer.get_name() != "headless":
+		for path in [OPTIONS_SCENE, SIDES_SCENE, LOBBY_SCENE, NETWORK_MENU_SCENE]:
+			ResourceLoader.load_threaded_request(path, "PackedScene")
 	set_process(true)
+
+
+func _exit_tree() -> void:
+	for path in [OPTIONS_SCENE, SIDES_SCENE, LOBBY_SCENE, NETWORK_MENU_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
+
+
+func _is_career_mode() -> bool:
+	var info := NET_SHELL.lobby(get_tree())
+	var lobby: Dictionary = info.get("lobby", {})
+	return bool(lobby.get("career_mode", false)) or not CareerSession.pending_match.is_empty()
 
 
 func _setup_back_vote() -> void:
@@ -50,7 +67,8 @@ func _setup_back_vote() -> void:
 	back_vote.name = "BackVote"
 	_back_vote_parent().add_child(back_vote)
 	back_vote.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	back_vote.setup(NetworkBackVote.VOTE_BACK_TO_TEAMS)
+	back_vote.setup(NetworkBackVote.VOTE_BACK_TO_SIDES if _is_career_mode() \
+		else NetworkBackVote.VOTE_BACK_TO_TEAMS)
 	back_vote.action_agreed.connect(_on_back_agreed)
 	back_vote.state_changed.connect(_on_back_status)
 	if NetShell.is_active(get_tree()):
@@ -68,7 +86,7 @@ func _load_data() -> void:
 	if not catalog.load_data_root(data_root):
 		_status = catalog.error
 		_status_error = true
-	if not ShellState.has_selection():
+	if _is_career_mode() or not ShellState.has_selection():
 		_populate_teams_from_lobby()
 	if not ShellState.has_selection():
 		_status = "Choose both teams first."
@@ -102,6 +120,32 @@ func _load_data() -> void:
 
 
 func _populate_teams_from_lobby() -> void:
+	if _is_career_mode():
+		var home_team: Dictionary = {}
+		var away_team: Dictionary = {}
+		if not CareerSession.pending_match.is_empty():
+			home_team = CareerSession.pending_match.get("home_team", {})
+			away_team = CareerSession.pending_match.get("away_team", {})
+		else:
+			var runtime := NET_SHELL.active_runtime(get_tree())
+			if runtime == null:
+				return
+			var decoded := CareerPayloadCodec.decode_teams(String(runtime.net_get_career_payload()))
+			if decoded.is_empty():
+				return
+			home_team = decoded.get("home", {})
+			away_team = decoded.get("away", {})
+		if not home_team.is_empty() and not away_team.is_empty():
+			var home_id := int(home_team.get("id", home_team.get("database_id", 0)))
+			var away_id := int(away_team.get("id", away_team.get("database_id", 0)))
+			if not ShellState.has_selection() \
+					or int(ShellState.home_team.get("id", 0)) != home_id \
+					or int(ShellState.away_team.get("id", 0)) != away_id:
+				ShellState.set_teams(home_team, away_team)
+			else:
+				ShellState.home_team = home_team.duplicate(true)
+				ShellState.away_team = away_team.duplicate(true)
+		return
 	var info := NET_SHELL.lobby(get_tree())
 	var lobby: Dictionary = info.get("lobby", {})
 	var ids: Array = lobby.get("team_ids", [])
@@ -151,11 +195,11 @@ func _poll_lobby() -> void:
 	var phase := int(lobby.get("phase", -1))
 	if phase == 0:
 		_leaving = true
-		UiTransition.change_scene(SIDES_SCENE)
+		UiTransition.change_scene_when_ready(SIDES_SCENE)
 		return
 	if phase == 1:
 		_leaving = true
-		UiTransition.change_scene(LOBBY_SCENE)
+		UiTransition.change_scene_when_ready(LOBBY_SCENE)
 		return
 	if phase != 2:
 		_leave_session()
@@ -335,7 +379,7 @@ func _continue() -> void:
 	if back_vote != null:
 		back_vote.withdraw()
 	_leaving = true
-	UiTransition.change_scene(OPTIONS_SCENE)
+	UiTransition.change_scene_when_ready(OPTIONS_SCENE)
 
 
 func _back() -> void:
@@ -353,6 +397,9 @@ func _back() -> void:
 func _on_back_agreed(action: int) -> void:
 	if action == NetworkBackVote.VOTE_LEAVE_SESSION:
 		_leave_session()
+	elif action == NetworkBackVote.VOTE_BACK_TO_SIDES or _is_career_mode():
+		_back_status = "GOING BACK TO SIDE SELECT..."
+		_refresh()
 	else:
 		_back_status = "GOING BACK TO TEAM SELECT..."
 		_refresh()
@@ -371,7 +418,11 @@ func _leave_session() -> void:
 		back_vote.withdraw()
 	if NET_SHELL.is_active(get_tree()):
 		NET_SHELL.leave(get_tree())
-	UiTransition.change_scene(NETWORK_MENU_SCENE)
+	if not CareerSession.pending_match.is_empty():
+		CareerSession.clear_pending_match()
+		UiTransition.change_scene_loading_when_ready(CAREER_HUB_SCENE)
+		return
+	UiTransition.change_scene_when_ready(NETWORK_MENU_SCENE)
 
 
 func _process(_delta: float) -> void:

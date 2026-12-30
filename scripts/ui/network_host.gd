@@ -5,6 +5,7 @@ extends UiScreen
 
 const NETWORK_MENU_SCENE := "res://scenes/network_menu.tscn"
 const SIDES_SCENE := "res://scenes/network_sides.tscn"
+const CAREER_HUB_SCENE := "res://scenes/career_hub.tscn"
 
 @onready var panel_wrap: Control = $Design/PanelWrap
 @onready var breadcrumb: UiBreadcrumb = $Design/PanelWrap/Breadcrumb
@@ -41,7 +42,17 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_layout)
 	theme_changed.connect(_layout)
 	resized.connect(_layout)
+	if DisplayServer.get_name() != "headless":
+		for path in [SIDES_SCENE, NETWORK_MENU_SCENE]:
+			ResourceLoader.load_threaded_request(path, "PackedScene")
 	call_deferred("_focus_initial")
+
+
+func _exit_tree() -> void:
+	for path in [SIDES_SCENE, NETWORK_MENU_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
 
 
 func _load_values() -> void:
@@ -208,8 +219,55 @@ func _open_lobby() -> void:
 		port_row.grab_focus()
 		_focus_index = 0
 		return
+	if _is_career_host():
+		if not _publish_career_lobby(runtime):
+			runtime.net_leave()
+			_busy = false
+			port_row.grab_focus()
+			_focus_index = 0
+			return
 	NetworkSettings.save_host(port, name)
+	NetShell.set_host_port(port)
 	UiTransition.change_scene(SIDES_SCENE)
+
+
+func _is_career_host() -> bool:
+	return not CareerSession.pending_match.is_empty() \
+		and str(CareerSession.pending_match.get("mode", "")) == "online_host" \
+		and CareerSession.career != null
+
+
+func _publish_career_lobby(runtime: Node) -> bool:
+	var ctx := CareerSession.pending_match
+	var opts := CareerSession.career.match_settings()
+	var catalog := CareerSession.catalog
+	if catalog == null:
+		catalog = TeamCatalog.shared()
+		catalog.load_data_root()
+	var builder := MatchPackage.new()
+	var pkg := builder.build_from_career(catalog, CareerSession.career, ctx, {}, opts, {})
+	if pkg.is_empty():
+		_set_status(builder.error if not builder.error.is_empty() else "Could not build career match package.", true)
+		return false
+	var payload_json := CareerPayloadCodec.encode(pkg)
+	if payload_json.is_empty():
+		_set_status(CareerPayloadCodec.last_error if not CareerPayloadCodec.last_error.is_empty() else "Could not encode career payload.", true)
+		return false
+	var home_team: Dictionary = ctx.get("home_team", {})
+	var away_team: Dictionary = ctx.get("away_team", {})
+	var home_id := int(home_team.get("id", home_team.get("database_id", 0)))
+	var away_id := int(away_team.get("id", away_team.get("database_id", 0)))
+	var difficulty := float(opts.get("difficulty", 0.8))
+	var duration := float(opts.get("duration", MatchPackage.DEFAULT_DURATION))
+	if not bool(runtime.net_set_career_payload(payload_json, home_id, away_id, difficulty, duration)):
+		_set_status(String(runtime.get_last_error()), true)
+		return false
+	# Default the career host to their own club's side (Home = 0, Away = 1).
+	var own_net_side := 1 if str(ctx.get("own_side", "home")) == "away" else 0
+	runtime.net_action("set_side", own_net_side, 0, 0)
+	ShellState.set_teams(home_team, away_team)
+	ShellState.set_match_options(opts)
+	return true
 
 
 func _back() -> void:
@@ -217,6 +275,10 @@ func _back() -> void:
 		return
 	if NetShell.is_active(get_tree()):
 		NetShell.leave(get_tree())
+	if _is_career_host() or not CareerSession.pending_match.is_empty():
+		CareerSession.clear_pending_match()
+		UiTransition.change_scene_loading(CAREER_HUB_SCENE)
+		return
 	UiTransition.change_scene(NETWORK_MENU_SCENE)
 
 

@@ -367,6 +367,7 @@ void Team::SetLastTouchPlayer(Player *player, e_TouchType touchType) {
   player->SetLastTouchFunctionType(
       (touchType == e_TouchType_Accidental) ? e_FunctionType_None : player->GetCurrentFunctionType());
   match->SetLastTouchTeamID(GetID(), touchType);
+  match->OnPlayerTouch(player, touchType);
 }
 
 void Team::ResetSituation(const Vector3 &focusPos) {

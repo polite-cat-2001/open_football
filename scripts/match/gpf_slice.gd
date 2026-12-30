@@ -10,6 +10,7 @@ const RUNTIME_SCENE := preload("res://scenes/gpf_runtime.tscn")
 const RUNTIME_GROUP := "gpf_runtime"
 const MAIN_MENU_SCENE := "res://scenes/main_menu.tscn"
 const TEAM_SELECT_SCENE := "res://scenes/team_select.tscn"
+const CAREER_HUB_SCENE := "res://scenes/career_hub.tscn"
 const NETWORK_SIDES_SCENE := preload("res://scenes/network_sides.tscn")
 const SUBSTITUTION_NOTICES := preload("res://scripts/match/substitution_notices.gd")
 # Actors spawned per presentation frame (see _build_presentation).
@@ -43,10 +44,11 @@ var _net_notice_ready_ms := 0
 var side_select_overlay: Control
 var _side_select_layer: CanvasLayer
 var _net_status_layer: CanvasLayer
-var _net_status_label: Label
+var _net_status_modal: UiModal
 var _net_last_player_ids: Array = []
 var _host_lost := false
 var _side_select_closing := false
+var _side_select_from_settings := false
 
 const SET_PIECE_KEYS := {
 	KEY_P: 6,
@@ -235,11 +237,11 @@ func _ready() -> void:
 	_perf("replay + shootout")
 	# The pause screen, the in-match plan and the shootout order screen are
 	# built on their first open; only node-level signal wiring stays here.
-	match_over.advance_requested.connect(_return_to_main_menu)
+	match_over.advance_requested.connect(_on_match_over_advance)
 	match_over.restart_requested.connect(_start_fresh_match)
 	match_over.choice_made.connect(_on_end_choice)
 	pause_menu.resume_requested.connect(_on_pause_resume)
-	pause_menu.forfeit_requested.connect(_return_to_main_menu)
+	pause_menu.forfeit_requested.connect(_on_pause_forfeit)
 	pause_menu.replay_requested.connect(_on_pause_replay)
 	pause_menu.game_plan_requested.connect(_open_game_plan)
 	pause_menu.side_select_requested.connect(_open_side_select)
@@ -410,6 +412,24 @@ func _ensure_pause_menu() -> void:
 	pause_menu.setup()
 	pause_menu.set_match(runtime, ShellState.match_package)
 	pause_menu.set_team(_pause_team(-1))
+	var is_client := runtime != null and is_instance_valid(runtime) \
+		and runtime.has_method("is_net_client") and bool(runtime.is_net_client())
+	pause_menu.set_career_mode(_is_career_mode(), is_client)
+
+
+func _is_career_mode() -> bool:
+	return bool(ShellState.match_package.get("career", false))
+
+
+func _is_career_host_or_local() -> bool:
+	if not _is_career_mode():
+		return false
+	if CareerSession.pending_match.is_empty() or CareerSession.career == null:
+		return false
+	if runtime != null and is_instance_valid(runtime) \
+			and runtime.has_method("is_net_client") and bool(runtime.is_net_client()):
+		return false
+	return true
 
 
 func _net_local_team() -> int:
@@ -724,7 +744,14 @@ func _input(event: InputEvent) -> void:
 		if event is InputEventKey:
 			var lost_key := event as InputEventKey
 			if lost_key.pressed and not lost_key.echo \
-					and lost_key.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE]:
+					and lost_key.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE]:
+				_return_to_main_menu()
+				if get_viewport() != null:
+					get_viewport().set_input_as_handled()
+		elif event is InputEventJoypadButton:
+			var lost_joy := event as InputEventJoypadButton
+			if lost_joy.pressed and int(lost_joy.button_index) in [
+					JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_START]:
 				_return_to_main_menu()
 				if get_viewport() != null:
 					get_viewport().set_input_as_handled()
@@ -896,6 +923,8 @@ func _sync_shootout_order_pending(snap: Dictionary) -> void:
 # phase break and the choice screen takes over from the period break. Static so
 # the routing is testable without a live match.
 static func choice_needed(snap: Dictionary) -> bool:
+	if bool(snap.get("strict_rules", false)):
+		return false
 	var breaking := bool(snap.get("phase_break_pending", false)) \
 		or bool(snap.get("phase_break", false))
 	# The host's latch names the period being started; a thin client never runs
@@ -1230,12 +1259,17 @@ func _update_network_pause(snap: Dictionary) -> void:
 	# side goes to AI, and every peer returns to the side page. The series order
 	# lives in C++ and survives, so a rejoin can take the same team back and
 	# continue it.
+	if game_over and side_select_overlay != null:
+		side_select_overlay.queue_free()
+		side_select_overlay = null
 	if side_select and not game_over:
 		_net_order_pending = false
 		if shootout_order != null and shootout_order.is_open():
 			shootout_order.close_now()
 		if pause_menu.is_open():
 			pause_menu.dismiss()
+		if side_select_overlay == null:
+			_side_select_from_settings = false
 		_ensure_side_select_overlay(roster_status, missing_peer)
 		return
 
@@ -1323,6 +1357,7 @@ func _open_side_select() -> void:
 		pause_menu.open()
 		pause_menu.set_hint("side selection unavailable")
 		return
+	_side_select_from_settings = true
 	_ensure_side_select_overlay()
 
 
@@ -1375,13 +1410,21 @@ func _close_side_select_overlay(reopen_pause: bool) -> void:
 	_side_select_closing = false
 	if not reopen_pause or _host_lost:
 		return
-	# A commit resumed the match (nothing to show); a cancel stayed paused, so
-	# the settings screen that opened side select comes back. At the 90:00 draw
-	# the choice screen already owns the pause, so do not stack Settings on it.
+	var from_settings := _side_select_from_settings
+	_side_select_from_settings = false
+	# A commit resumed the match (nothing to show); a cancel stayed paused.
+	# Return to the settings page if opened from Settings, or straight to the
+	# pause root if opened by a peer disconnect/join so the host can quit or
+	# resume against AI.
 	var snap: Dictionary = runtime.get_snapshot()
 	if bool(snap.get("paused", false)) \
 			and not (match_over != null and match_over.is_choice()):
-		pause_menu.open_settings_page()
+		_ensure_pause_menu()
+		if from_settings:
+			pause_menu.open_settings_page()
+		else:
+			pause_menu.set_team(_pause_team(-1))
+			pause_menu.open()
 
 
 func _fade_screen(target: Control, show: bool) -> void:
@@ -1441,6 +1484,13 @@ func _net_connection_lost(snap: Dictionary) -> bool:
 func _show_host_disconnected() -> void:
 	_close_side_select_overlay(false)
 	pause_menu.dismiss()
+	if game_plan != null and game_plan.is_open():
+		game_plan.close_plan()
+		hud.set_visible(true)
+	if shootout_order != null and shootout_order.is_open():
+		shootout_order.close_now()
+	if hud != null and hud.is_taker_menu_open():
+		hud.close_taker_menu(false)
 	# The match is already over and the host left the lobby: there is nothing left
 	# to show here, so leave with him instead of a dead-end "host disconnected"
 	# note over the result screen (whose buttons the note also blocks).
@@ -1452,21 +1502,22 @@ func _show_host_disconnected() -> void:
 		_net_status_layer.name = "NetStatus"
 		_net_status_layer.layer = 9
 		add_child(_net_status_layer)
-		var backdrop := ColorRect.new()
-		backdrop.color = Color(0.02, 0.03, 0.06, 0.78)
-		backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-		backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_net_status_layer.add_child(backdrop)
-		var center := CenterContainer.new()
-		center.set_anchors_preset(Control.PRESET_FULL_RECT)
-		_net_status_layer.add_child(center)
-		_net_status_label = Label.new()
-		_net_status_label.text = "HOST DISCONNECTED\n\nEnter / Esc: main menu"
-		_net_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_net_status_label.add_theme_font_size_override("font_size", 28)
-		_net_status_label.add_theme_color_override("font_color", Color(1.0, 0.55, 0.30))
-		center.add_child(_net_status_label)
+		_net_status_modal = UiModal.new()
+		_net_status_modal.name = "HostDisconnectedModal"
+		_net_status_modal.theme = UiTheme.load_or_build()
+		_net_status_layer.add_child(_net_status_modal)
+		_net_status_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_net_status_modal.action_chosen.connect(func(_id: String) -> void:
+			_return_to_main_menu()
+		)
+		_net_status_modal.closed.connect(_return_to_main_menu)
 	_net_status_layer.visible = true
+	var nav := get_node_or_null("/root/UiNav")
+	var gp := nav != null and bool(nav.using_gamepad())
+	_net_status_modal.open(
+		"HOST DISCONNECTED\n\nThe host has left the match.",
+		[{"id": "menu", "label": "MAIN MENU", "key": "A" if gp else "↵"}]
+	)
 
 
 func _handle_gamepad_button(event: InputEventJoypadButton) -> void:
@@ -1710,6 +1761,9 @@ func _run_demo() -> void:
 
 
 func _start_fresh_match() -> void:
+	# Career matches cannot be restarted once kicked off (F4 or button).
+	if _is_career_mode():
+		return
 	# Restarting a LAN match locally would desync the peers; a rematch must go
 	# back through the network lobby (ticket 18, follow-up).
 	if bool(runtime.is_net_active()):
@@ -1774,6 +1828,65 @@ func _start_fresh_match() -> void:
 		" tick=", runtime.get_tick())
 
 
+func _on_match_over_advance() -> void:
+	if _is_career_host_or_local():
+		_finish_career_match(false)
+		return
+	_return_to_main_menu()
+
+
+func _on_pause_forfeit() -> void:
+	if _is_career_host_or_local():
+		_finish_career_match(true)
+		return
+	_return_to_main_menu()
+
+
+func _finish_career_match(is_forfeit: bool) -> void:
+	if _leaving:
+		return
+	_leaving = true
+	if replay.is_active():
+		replay.finish()
+	if match_over.is_open():
+		match_over.dismiss()
+		if match_over.is_open():
+			await match_over.closed
+	elif pause_menu != null and pause_menu.is_open():
+		pause_menu.dismiss()
+	var busy := get_node_or_null("/root/UiBusy")
+	if busy != null and DisplayServer.get_name() != "headless":
+		busy.call("begin_named", &"scene_load", -1, Color(-1.0, 0.0, 0.0, 0.0), true, false)
+		var deadline := Time.get_ticks_usec() + 300_000
+		while not bool(busy.call("is_opaque")) and Time.get_ticks_usec() < deadline:
+			await get_tree().process_frame
+	else:
+		await get_tree().process_frame
+	var report: Dictionary = {}
+	if runtime != null and is_instance_valid(runtime) and runtime.has_method("get_match_report"):
+		report = runtime.get_match_report()
+	if runtime != null and is_instance_valid(runtime) and bool(runtime.is_net_active()):
+		runtime.net_leave()
+	var ctx := CareerSession.pending_match.duplicate(true)
+	var pkg := ShellState.match_package.duplicate(true)
+	if is_forfeit:
+		CareerMatchSettlement.commit_forfeit(
+			CareerSession.career, CareerSession.catalog, CareerSession.store,
+			ctx, pkg, report)
+	else:
+		CareerMatchSettlement.commit_played(
+			CareerSession.career, CareerSession.catalog, CareerSession.store,
+			ctx, pkg, report)
+	CareerSession.clear_pending_match()
+	var transition := get_node_or_null("/root/UiTransition")
+	if transition != null:
+		transition.change_scene_loading_when_ready(CAREER_HUB_SCENE)
+	else:
+		if busy != null:
+			busy.call("end_named", &"scene_load")
+		get_tree().change_scene_to_file(CAREER_HUB_SCENE)
+
+
 func _return_to_main_menu() -> void:
 	if _leaving:
 		return
@@ -1786,20 +1899,29 @@ func _return_to_main_menu() -> void:
 		match_over.dismiss()
 		if match_over.is_open():
 			await match_over.closed
-	# UiTransition ignores a scene change that arrives while its own hide is still
-	# running (its busy flag clears after the close callback), so yield a frame.
-	await get_tree().process_frame
+	elif pause_menu != null and pause_menu.is_open():
+		pause_menu.dismiss()
 	# Leaving a LAN match tears the session down before the menu appears.
 	if runtime != null and is_instance_valid(runtime) and bool(runtime.is_net_active()):
 		runtime.net_leave()
 	var transition := get_node_or_null("/root/UiTransition")
 	if transition != null:
-		transition.change_scene(MAIN_MENU_SCENE)
+		transition.change_scene_when_ready(MAIN_MENU_SCENE)
 	else:
 		get_tree().change_scene_to_file(MAIN_MENU_SCENE)
 
 
 func _return_to_team_select() -> void:
+	if not CareerSession.pending_match.is_empty():
+		CareerSession.clear_pending_match()
+		if runtime != null and is_instance_valid(runtime) and bool(runtime.is_net_active()):
+			runtime.net_leave()
+		var transition := get_node_or_null("/root/UiTransition")
+		if transition != null:
+			transition.change_scene_loading(CAREER_HUB_SCENE)
+		else:
+			get_tree().change_scene_to_file(CAREER_HUB_SCENE)
+		return
 	get_tree().change_scene_to_file(TEAM_SELECT_SCENE)
 
 

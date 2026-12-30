@@ -382,6 +382,7 @@ func _build_events_body() -> void:
 			"p": str(g.get("p", "")),
 			"a": str(g.get("a", "")),
 			"pen": bool(g.get("pen", false)),
+			"og": bool(g.get("og", false)),
 		}
 		if str(g.get("t", "h")) == "h":
 			home_items.append(item)
@@ -504,10 +505,12 @@ func _make_event_row(item: Dictionary, is_home: bool) -> Control:
 	var main_lbl := _label(14, UiTheme.inter(600), UiTokens.INK)
 
 	if str(item.get("kind", "")) == "goal":
+		var is_og := bool(item.get("og", false))
+		var is_pen := bool(item.get("pen", false))
 		bp_style.bg_color = UiTokens.FOCUS_FILL
-		badge_lbl.text = "PEN" if bool(item.get("pen", false)) else "GOAL"
+		badge_lbl.text = "OG" if is_og else ("PEN" if is_pen else "GOAL")
 		badge_lbl.add_theme_color_override(&"font_color", UiTokens.FOCUS_MARK)
-		main_lbl.text = pname + (" (pen)" if bool(item.get("pen", false)) else "")
+		main_lbl.text = pname + (" (OG)" if is_og else (" (pen)" if is_pen else ""))
 	else:
 		var ck := str(item.get("card", "y"))
 		if ck == "y":

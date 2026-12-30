@@ -55,7 +55,11 @@
 // v28: open-play action charge ratio/slot per team in snapshots.
 // v29: free-kick low-shot flag and curl accumulator in snapshots.
 // v30: Keeper v2 bodyPitch on SnapshotPlayer + SnapshotKeeperIk[2] in Snapshot.
-const int net_protocolVersion = 30;
+// v31: career 3D match LAN support: e_NetMessage_CareerPayload (flat JSON
+//      payload for the current match), NetLobbyState.careerMode (skipping
+//      Team Select and preserving locked career teams across Sides/Options
+//      transitions), and skipping dataVersion/dataHash checks in career mode.
+const int net_protocolVersion = 31;
 const uint16_t net_defaultPort = 27015;
 const int net_maxPlayers = 4;
 const int net_maxHumansPerTeam = 2;
@@ -100,7 +104,9 @@ enum e_NetMessageType {
   e_NetMessage_PlanRole,
   e_NetMessage_PlanCommit,
   // Client -> host: its confirmed penalty-shootout order for its own team.
-  e_NetMessage_ShootoutOrder
+  e_NetMessage_ShootoutOrder,
+  // Host -> client: flat UTF-8 JSON career match payload (<= 512 KiB).
+  e_NetMessage_CareerPayload = 22
 };
 
 enum e_NetConnectionState {

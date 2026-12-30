@@ -55,6 +55,7 @@ func set_match(runtime_node: Node, package: Dictionary) -> void:
 	# The result screen disables its local restart for any network match; the
 	# draw choice stays host-only, so the client flag differs.
 	result.set_online(_is_network())
+	result.set_career(bool(package.get("career", false)))
 	choice.set_online(_is_client())
 
 
@@ -155,11 +156,17 @@ func _data(caption: String) -> Dictionary:
 	var snap: Dictionary = {}
 	if _runtime != null and is_instance_valid(_runtime):
 		snap = _runtime.get_snapshot()
+	var meta_text := str(home.get("league", ""))
+	var fixture_meta = _package.get("fixture_meta")
+	if fixture_meta is Dictionary:
+		var comp_name := str((fixture_meta as Dictionary).get("competition_name", "")).strip_edges()
+		if not comp_name.is_empty():
+			meta_text = comp_name
 	return {
 		"home": home,
 		"away": away,
 		"score0": int(snap.get("score0", 0)),
 		"score1": int(snap.get("score1", 0)),
 		"caption": caption,
-		"meta": str(home.get("league", "")),
+		"meta": meta_text,
 	}

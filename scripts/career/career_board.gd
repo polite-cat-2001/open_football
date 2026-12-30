@@ -153,7 +153,8 @@ static func ensure_initialized(career: Career, catalog: TeamCatalog = null) -> D
 
 
 static func on_match_played(career: Career, catalog: TeamCatalog,
-		fixture: Dictionary, score: Dictionary, setup: Dictionary = {}) -> Dictionary:
+		fixture: Dictionary, score: Dictionary, setup: Dictionary = {},
+		extra_trust_delta: int = 0) -> Dictionary:
 	if career == null or bool(career.data.get("unemployed", false)) or career.club_id.is_empty():
 		return {"sacked": false, "trust": 0, "authority": authority(career, catalog)}
 	var board := ensure_initialized(career, catalog)
@@ -205,7 +206,7 @@ static func on_match_played(career: Career, catalog: TeamCatalog,
 		if comp_kind == "cup":
 			delta -= 2
 
-	board["trust"] = clampi(int(board.get("trust", START_TRUST)) + delta, 0, 100)
+	board["trust"] = clampi(int(board.get("trust", START_TRUST)) + delta + extra_trust_delta, 0, 100)
 
 	# Mid-season AUTH bonus (+1 on 8+ unbeaten or +15 prestige upset, capped at +3/season).
 	var bonus_used := int(board.get("auth_bonus_this_season", 0))

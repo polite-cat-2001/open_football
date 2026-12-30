@@ -6,6 +6,8 @@ extends UiScreen
 
 const START_SCENE := "res://scenes/career_start.tscn"
 const MAIN_MENU_SCENE := "res://scenes/main_menu.tscn"
+const CONTROLLER_SELECT_SCENE := "res://scenes/controller_select.tscn"
+const NETWORK_HOST_SCENE := "res://scenes/network_host.tscn"
 const SETTINGS_SCENE := preload("res://scenes/ui/settings_screen.tscn")
 const ADVANCE_TICK := 1.0
 const FocusGrid := preload("res://scripts/ui/ui_focus_grid.gd")
@@ -46,6 +48,11 @@ var _settings_open := false
 var _dirty := false
 var _exit_modal: UiModal
 var _exit_modal_open := false
+var _play_modal: UiModal
+var _play_modal_open := false
+var _match_scenes_preloaded := false
+var _prepared_play_ctx: Dictionary = {}
+var _initial_focus_tile := ""
 var _squad_screen: Control
 var _squad_screen_kind := ""
 var _inbox_view: CareerInboxView
@@ -96,6 +103,8 @@ var _match_phase := ""
 var _match_setup: Dictionary = {}
 var _match_result: Dictionary = {}
 var _matchday: Dictionary = {}
+var _matchday_bracket_cache: Dictionary = {}
+var _matchday_bracket_comp := ""
 var _last_played_fixture: Dictionary = {}
 var _match_minute := 0
 var _match_token := 0
@@ -217,6 +226,12 @@ func _ready() -> void:
 	_exit_modal.action_chosen.connect(_on_exit_modal_action)
 	_exit_modal.closed.connect(_on_exit_modal_closed)
 	add_child(_exit_modal)
+	_play_modal = UiModal.new()
+	_play_modal.name = "PlayModal"
+	_play_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_play_modal.action_chosen.connect(_on_play_modal_action)
+	_play_modal.closed.connect(_on_play_modal_closed)
+	add_child(_play_modal)
 	settings_host.z_index = 100
 	_settings_screen = SETTINGS_SCENE.instantiate() as SettingsScreen
 	_settings_screen.name = "SettingsScreen"
@@ -262,8 +277,43 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_layout)
 	theme_changed.connect(_layout)
 	resized.connect(_layout)
-	call_deferred("_focus_initial")
-	call_deferred("_reclaim_focus")
+	if CareerSession.options_dirty:
+		_dirty = true
+		CareerSession.options_dirty = false
+	_initial_focus_tile = CareerSession.return_focus_tile
+	CareerSession.return_focus_tile = ""
+	if not CareerSession.post_match_result.is_empty():
+		var pm: Dictionary = CareerSession.post_match_result.duplicate(true)
+		CareerSession.post_match_result = {}
+		CareerSession.clear_pending_match()
+		_last_played_fixture = pm.get("fixture", {}) \
+			if pm.get("fixture") is Dictionary else {}
+		_pending_inbox_stop_id = str(pm.get("inbox_stop_id", ""))
+		if bool(pm.get("dirty", false)):
+			_dirty = true
+		var tick_evs = pm.get("tick_events", [])
+		if tick_evs is Array and not (tick_evs as Array).is_empty():
+			_show_tick_event(tick_evs)
+		var md = pm.get("matchday", {})
+		_matchday = md if (md is Dictionary and not (md as Dictionary).is_empty()) \
+			else _matchday_data()
+		_match_phase = "matchday_results"
+		_match_return_tile = next_tile
+		var busy := get_node_or_null("/root/UiBusy")
+		if busy != null and bool(busy.call("has_named", &"scene_load")):
+			# Returning behind UiBusy: open RESULTS OF THE DAY right away so the
+			# dashboard never flashes before the overlay appears.
+			_render_match_overlay()
+			_match_overlay.open()
+			if not UiTransition.instant:
+				_match_confirm_guard_until = Time.get_ticks_msec() + 300
+			body.visible = false
+			_sync_header_visibility()
+		else:
+			call_deferred("_open_match_overlay")
+	else:
+		call_deferred("_focus_initial")
+		call_deferred("_reclaim_focus")
 	_drop_scene_loader()
 
 
@@ -275,6 +325,10 @@ func _exit_tree() -> void:
 			tr.call("cancel_owner", tab_bar)
 		if hints != null:
 			tr.call("cancel_owner", hints)
+	for path in [CONTROLLER_SELECT_SCENE, NETWORK_HOST_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
 
 
 func _end_scene_loader_now() -> void:
@@ -306,6 +360,8 @@ func _reclaim_focus() -> void:
 		await get_tree().process_frame
 		if not is_inside_tree():
 			return
+		if _match_overlay.is_open() or _play_modal_open or _exit_modal_open:
+			return
 		if get_viewport().gui_get_focus_owner() != null:
 			return
 		_focus_initial()
@@ -316,6 +372,10 @@ func _apply_snapshot() -> void:
 	next_tile.setup(model)
 	var was_match_day := _match_day
 	_match_day = bool(model.get("match_day", false))
+	if _match_day and not _match_scenes_preloaded and DisplayServer.get_name() != "headless":
+		_match_scenes_preloaded = true
+		ResourceLoader.load_threaded_request(CONTROLLER_SELECT_SCENE, "PackedScene")
+		ResourceLoader.load_threaded_request(NETWORK_HOST_SCENE, "PackedScene")
 	next_tile.visible = not _match_day
 	play_tile.visible = _match_day
 	simulation_tile.visible = _match_day
@@ -453,6 +513,13 @@ func _layout() -> void:
 
 
 func _focus_initial() -> void:
+	if _initial_focus_tile == "play" and _tab_id() == "centre" and _match_day \
+			and play_tile != null and play_tile.visible:
+		play_tile.grab_focus()
+		_snap_grid_tiles()
+		_zone = Zone.GRID
+		_update_hints()
+		return
 	_focus_tabs()
 
 
@@ -1330,6 +1397,9 @@ func _direction_action(direction: Vector2i) -> String:
 
 
 func _on_nav_moved(direction: Vector2i) -> void:
+	if _play_modal_open and _play_modal != null and _play_modal.is_open():
+		_play_modal.move_focus(direction)
+		return
 	if _exit_modal_open and _exit_modal != null and _exit_modal.is_open():
 		_exit_modal.move_focus(direction)
 		return
@@ -1347,7 +1417,7 @@ func _on_nav_moved(direction: Vector2i) -> void:
 		_plan_action(_direction_action(direction))
 		return
 	if _match_overlay.is_open():
-		if (_match_phase in ["matchday_results", "matchday_table"]
+		if (_match_phase in ["matchday_results", "matchday_table", "matchday_bracket"]
 				or (_match_phase == "season_review" and _review_step == 0)) \
 				and (direction == Vector2i.UP or direction == Vector2i.DOWN):
 			_match_overlay.scroll_step(-1 if direction == Vector2i.UP else 1)
@@ -1452,6 +1522,9 @@ func _focus_grid_neighbour(direction: Vector2i) -> Control:
 
 
 func _on_nav_confirmed() -> void:
+	if _play_modal_open and _play_modal != null and _play_modal.is_open():
+		_play_modal.activate_focused()
+		return
 	if _exit_modal_open and _exit_modal != null and _exit_modal.is_open():
 		_exit_modal.activate_focused()
 		return
@@ -1504,6 +1577,9 @@ func _on_nav_confirmed() -> void:
 
 
 func _on_nav_cancelled() -> void:
+	if _play_modal_open and _play_modal != null and _play_modal.is_open():
+		_play_modal.close()
+		return
 	if _exit_modal_open and _exit_modal != null and _exit_modal.is_open():
 		_exit_modal.close()
 		return
@@ -1556,7 +1632,7 @@ func _on_nav_cancelled() -> void:
 
 
 func _on_nav_tab_previous(suppress_landing := true) -> void:
-	if _exit_modal_open or _settings_open or _intro.is_open():
+	if _play_modal_open or _exit_modal_open or _settings_open or _intro.is_open():
 		return
 	if overlay.is_open():
 		if not _busy:
@@ -1579,7 +1655,7 @@ func _on_nav_tab_previous(suppress_landing := true) -> void:
 
 
 func _on_nav_tab_next(suppress_landing := true) -> void:
-	if _exit_modal_open or _settings_open or _intro.is_open():
+	if _play_modal_open or _exit_modal_open or _settings_open or _intro.is_open():
 		return
 	if overlay.is_open():
 		if not _busy:
@@ -1969,7 +2045,7 @@ func _input(event: InputEvent) -> void:
 		if captured:
 			get_viewport().set_input_as_handled()
 		return
-	if _exit_modal_open:
+	if _play_modal_open or _exit_modal_open:
 		return
 	if _plan_open:
 		if _is_details_event(event):
@@ -2451,26 +2527,106 @@ func _show_review_step(step: int) -> void:
 	_busy = false
 
 
+func play_modal() -> UiModal:
+	return _play_modal
+
+
 func _on_play_pressed() -> void:
-	if _busy or _advancing or _match_overlay.is_open():
+	if _busy or _advancing or _match_overlay.is_open() or _play_modal_open or _play_modal == null:
 		return
-	_busy = true
-	_match_setup = _build_match_setup()
-	if _match_setup.is_empty():
-		_busy = false
+	var fixture := CareerSeason.next_fixture(_career)
+	if fixture.is_empty():
+		hints.set_status("The season is complete.", true)
 		return
-	var ok := await _play_current_match_async()
-	if not is_inside_tree():
-		_busy = false
+	if _career.date < str(fixture.get("date", "")):
+		hints.set_status("Advance to the match day first.", true)
 		return
-	if not ok:
-		_busy = false
+	var home_club := CareerSession.catalog.career_club(int(fixture.get("home", 0)))
+	var away_club := CareerSession.catalog.career_club(int(fixture.get("away", 0)))
+	var home_name := str(home_club.get("name", fixture.get("home", "")))
+	var away_name := str(away_club.get("name", fixture.get("away", "")))
+	var comp_id := str(fixture.get("competition", _career.league_id))
+	var comp_name := _competition_name(comp_id)
+	var gp := UiNav.using_gamepad()
+	var confirm_key := "A" if gp else "Enter"
+	if DisplayServer.get_name() != "headless" and not _match_scenes_preloaded:
+		_match_scenes_preloaded = true
+		ResourceLoader.load_threaded_request(CONTROLLER_SELECT_SCENE, "PackedScene")
+		ResourceLoader.load_threaded_request(NETWORK_HOST_SCENE, "PackedScene")
+	_prepared_play_ctx = {}
+	_play_modal_open = true
+	UiNav.push_modal(_play_modal)
+	_play_modal.open(
+		"PLAY MATCH\n\n%s vs %s · %s" % [home_name, away_name, comp_name],
+		[
+			{"id": "local", "label": "LOCAL MATCH", "key": confirm_key},
+			{"id": "online", "label": "PLAY ONLINE", "key": confirm_key},
+		]
+	)
+	if DisplayServer.get_name() != "headless":
+		call_deferred("_prepare_play_context")
+
+
+func _prepare_play_context() -> void:
+	if not _play_modal_open or not _prepared_play_ctx.is_empty():
 		return
-	_matchday = _matchday_data()
-	_match_phase = "matchday_results"
-	_match_return_tile = play_tile
-	_busy = false
-	_open_match_overlay()
+	# Wait until the modal open animation finishes so SQLite hydration does not
+	# hitch the modal fade-in, while completing before the user clicks an option.
+	await get_tree().create_timer(UiTokens.SCREEN_IN + 0.04).timeout
+	if not is_inside_tree() or not _play_modal_open or not _prepared_play_ctx.is_empty():
+		return
+	_prepared_play_ctx = CareerMatchContext.build(CareerSession.catalog, _career, "local")
+
+
+func _on_play_modal_action(action_id: String) -> void:
+	if action_id != "local" and action_id != "online":
+		if _play_modal != null and _play_modal.is_open():
+			_play_modal.close()
+		return
+	var mode := "local" if action_id == "local" else "online_host"
+	var ctx: Dictionary = {}
+	if not _prepared_play_ctx.is_empty():
+		ctx = _prepared_play_ctx
+		_prepared_play_ctx = {}
+		ctx["mode"] = mode
+	else:
+		ctx = CareerMatchContext.build(CareerSession.catalog, _career, mode)
+	if ctx.is_empty():
+		if _play_modal != null and _play_modal.is_open():
+			_play_modal.close()
+		hints.set_status(CareerMatchContext.last_error, true)
+		return
+	if UiTransition.instant:
+		if _play_modal != null and _play_modal.is_open():
+			_play_modal.close()
+	else:
+		# Fold the open modal + window scrim into the scene crossfade (behind the
+		# raised incoming scene) and stop any in-flight modal open tween so they
+		# fade out smoothly with PanelWrap.
+		_play_modal_open = false
+		if _play_modal != null:
+			_play_modal._kill_tween()
+			UiNav.pop_modal(_play_modal)
+			_play_modal.add_to_group(&"ui_transition_target")
+		var scrim := get_node_or_null(UiModalShell.WINDOW_SCRIM_NAME)
+		if scrim != null:
+			scrim.add_to_group(&"ui_transition_target")
+	CareerSession.pending_match = ctx
+	CareerSession.return_focus_tile = "play"
+	_leave(CONTROLLER_SELECT_SCENE if mode == "local" else NETWORK_HOST_SCENE)
+
+
+func _on_play_modal_closed() -> void:
+	_play_modal_open = false
+	_prepared_play_ctx = {}
+	if _play_modal != null:
+		UiNav.pop_modal(_play_modal)
+	if is_inside_tree() and _tab_id() == "centre" and _match_day \
+			and play_tile != null and play_tile.visible:
+		play_tile.grab_focus()
+		_snap_grid_tiles()
+		_zone = Zone.GRID
+		_update_hints()
 
 
 func _on_simulation_pressed() -> void:
@@ -2524,6 +2680,8 @@ func _close_match_overlay() -> void:
 	_match_token += 1
 	_match_phase = ""
 	_match_confirm_guard_until = 0
+	_matchday_bracket_cache = {}
+	_matchday_bracket_comp = ""
 	_last_played_fixture = {}
 	_review = {}
 	_review_step = 0
@@ -2531,6 +2689,8 @@ func _close_match_overlay() -> void:
 	_match_overlay.close()
 	_snapshot = CareerFactory.snapshot(CareerSession.catalog, _career)
 	_apply_snapshot()
+	if CareerJobs.is_unemployed(_career):
+		_apply_tab()
 	body.visible = true
 	if not UiTransition.instant:
 		body.modulate.a = 0.0
@@ -2584,9 +2744,11 @@ func _render_match_overlay() -> void:
 	if _match_phase in ["setup", "live", "done"]:
 		_match_overlay.render_simulation(
 			_match_setup, _match_result, _match_phase, _match_minute)
-	elif _match_phase in ["matchday_results", "matchday_table"]:
-		_match_overlay.render_matchday(_matchday,
-			"results" if _match_phase == "matchday_results" else "table")
+	elif _match_phase in ["matchday_results", "matchday_table", "matchday_bracket"]:
+		var step := "results" if _match_phase == "matchday_results" else (
+			"bracket" if _match_phase == "matchday_bracket" else "table")
+		var bracket_model := _matchday_bracket_model() if _has_matchday_bracket() else {}
+		_match_overlay.render_matchday(_matchday, step, bracket_model)
 	hints.setup(_match_hints())
 	hints.set_status(_match_note())
 
@@ -2607,11 +2769,13 @@ func _match_action() -> void:
 		"done":
 			_show_matchday("results")
 		"matchday_results":
-			if (_matchday.get("standings", []) as Array).is_empty():
-				_close_match_overlay()
-			else:
+			if not (_matchday.get("standings", []) as Array).is_empty():
 				_show_matchday("table")
-		"matchday_table":
+			elif _has_matchday_bracket():
+				_show_matchday("bracket")
+			else:
+				_close_match_overlay()
+		"matchday_table", "matchday_bracket":
 			_close_match_overlay()
 
 
@@ -2626,7 +2790,7 @@ func _match_back() -> void:
 				_close_match_overlay()
 		"setup", "matchday_results":
 			_close_match_overlay()
-		"matchday_table":
+		"matchday_table", "matchday_bracket":
 			_show_matchday("results")
 
 
@@ -2665,10 +2829,62 @@ func _show_matchday(step: String) -> void:
 		_matchday = _matchday_data()
 	_busy = true
 	await _fade_out(_match_overlay.card())
-	_match_phase = "matchday_results" if step == "results" else "matchday_table"
+	if step == "results":
+		_match_phase = "matchday_results"
+	elif step == "bracket":
+		_match_phase = "matchday_bracket"
+	else:
+		_match_phase = "matchday_table"
 	_render_match_overlay()
 	await _fade_in(_match_overlay.card())
 	_busy = false
+
+
+func _has_matchday_bracket() -> bool:
+	if not (_matchday.get("standings", []) as Array).is_empty():
+		return false
+	if not bool(_matchday.get("has_bracket", false)):
+		return false
+	return not _matchday_bracket_model().is_empty()
+
+
+func _matchday_bracket_model() -> Dictionary:
+	var comp_id := str(_matchday.get("competition_id", ""))
+	if comp_id.is_empty() or _career == null or CareerSession.catalog == null:
+		return {}
+	if CareerJobs.is_unemployed(_career):
+		return {}
+	if comp_id == _matchday_bracket_comp and not _matchday_bracket_cache.is_empty():
+		return _matchday_bracket_cache
+	_matchday_bracket_comp = comp_id
+	_matchday_bracket_cache = {}
+	var full := CareerTournamentModel.screen(_snapshot, _career, CareerSession.catalog)
+	var comps: Array = full.get("competitions", [])
+	var sections: Dictionary = full.get("sections", {})
+	var matched_comp: Dictionary = {}
+	for raw_c in comps:
+		if not (raw_c is Dictionary):
+			continue
+		var c: Dictionary = raw_c
+		if str(c.get("id", "")) == comp_id or str(c.get("base_id", "")) == comp_id:
+			matched_comp = c.duplicate(true)
+			break
+	if matched_comp.is_empty():
+		return {}
+	var matched_id := str(matched_comp.get("id", ""))
+	var sec = sections.get(matched_id, {})
+	if not (sec is Dictionary) or (sec as Dictionary).is_empty():
+		return {}
+	var view_kind := str((sec as Dictionary).get("view", ""))
+	if view_kind not in ["bracket", "stages", "match"]:
+		return {}
+	matched_comp["current"] = true
+	_matchday_bracket_cache = {
+		"competitions": [matched_comp],
+		"sections": {matched_id: sec},
+		"club_id": str(full.get("club_id", _career.club_id)),
+	}
+	return _matchday_bracket_cache
 
 
 func _run_match_clock(token: int) -> void:
@@ -2915,6 +3131,8 @@ func _match_note() -> String:
 			return "Results of the day"
 		"matchday_table":
 			return "Table after the round"
+		"matchday_bracket":
+			return "Bracket after the round"
 		"season_review":
 			return _season_review_note()
 	return ""
@@ -2957,10 +3175,15 @@ func _match_hints() -> Array:
 					{"keys": ["A"] if gamepad else ["ENTER"], "label": "table"},
 					{"keys": ["B"] if gamepad else ["ESC"], "label": "hub"},
 				]
+			if _has_matchday_bracket():
+				return [
+					{"keys": ["A"] if gamepad else ["ENTER"], "label": "bracket"},
+					{"keys": ["B"] if gamepad else ["ESC"], "label": "hub"},
+				]
 			return [
 				{"keys": ["A"] if gamepad else ["ENTER"], "label": "hub"},
 			]
-		"matchday_table":
+		"matchday_table", "matchday_bracket":
 			return [
 				{"keys": ["L-STICK"] if gamepad else ["↑", "↓"], "label": "scroll"},
 				{"keys": ["A"] if gamepad else ["ENTER"], "label": "hub"},

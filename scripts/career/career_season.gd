@@ -1751,7 +1751,8 @@ static func _unique_ids(club_ids: Array) -> Array:
 
 
 static func play_next_match(career: Career, league_clubs: Array,
-		strengths: Dictionary, catalog: TeamCatalog = null) -> Dictionary:
+		strengths: Dictionary, catalog: TeamCatalog = null,
+		preset_own_result: Dictionary = {}) -> Dictionary:
 	last_error = ""
 	var club_ids: Array = []
 	for club in league_clubs:
@@ -1772,12 +1773,16 @@ static func play_next_match(career: Career, league_clubs: Array,
 		career.data["results"] = {}
 	var results: Dictionary = career.data["results"]
 	var round_no := int(fixture.get("round", 0))
+	var own_fixture_id := str(fixture.get("id", ""))
 	var newly_played_ai: Array = []
 	for match in career.schedule:
 		var fixture_id := str(match.get("id", ""))
 		if int(match.get("round", 0)) != round_no or results.has(fixture_id):
 			continue
-		results[fixture_id] = simulate(career.seed, match, strengths)
+		if fixture_id == own_fixture_id and not preset_own_result.is_empty():
+			results[fixture_id] = preset_own_result.duplicate(true)
+		else:
+			results[fixture_id] = simulate(career.seed, match, strengths)
 		if not (career.club_id in [str(match.get("home", "")), str(match.get("away", ""))]):
 			newly_played_ai.append(match)
 
@@ -1815,10 +1820,11 @@ static func play_next_match(career: Career, league_clubs: Array,
 
 static func play_next_match_async(tree: SceneTree, career: Career, league_clubs: Array,
 		strengths: Dictionary, catalog: TeamCatalog = null,
-		budget_ms := 5.0, force_slice := false) -> Dictionary:
+		budget_ms := 5.0, force_slice := false,
+		preset_own_result: Dictionary = {}) -> Dictionary:
 	if tree == null or budget_ms <= 0.0 \
 			or (not force_slice and DisplayServer.get_name() == "headless"):
-		return play_next_match(career, league_clubs, strengths, catalog)
+		return play_next_match(career, league_clubs, strengths, catalog, preset_own_result)
 	last_error = ""
 	var club_ids: Array = []
 	for club in league_clubs:
@@ -1839,6 +1845,7 @@ static func play_next_match_async(tree: SceneTree, career: Career, league_clubs:
 		career.data["results"] = {}
 	var results: Dictionary = career.data["results"]
 	var round_no := int(fixture.get("round", 0))
+	var own_fixture_id := str(fixture.get("id", ""))
 	var budget_usec := int(budget_ms * 1000.0)
 	var slice_start := Time.get_ticks_usec()
 	var newly_played_ai: Array = []
@@ -1849,7 +1856,10 @@ static func play_next_match_async(tree: SceneTree, career: Career, league_clubs:
 		if Time.get_ticks_usec() - slice_start >= budget_usec:
 			await tree.process_frame
 			slice_start = Time.get_ticks_usec()
-		results[fixture_id] = simulate(career.seed, match, strengths)
+		if fixture_id == own_fixture_id and not preset_own_result.is_empty():
+			results[fixture_id] = preset_own_result.duplicate(true)
+		else:
+			results[fixture_id] = simulate(career.seed, match, strengths)
 		if not (career.club_id in [str(match.get("home", "")), str(match.get("away", ""))]):
 			newly_played_ai.append(match)
 
@@ -1974,6 +1984,7 @@ static func _competition_matchday_state(career: Career, clubs: Dictionary,
 	var target_round := int(fixture_context.get("round", 0))
 	var target_stage_round := int(fixture_context.get("stage_round", 0))
 	var target_group := int(fixture_context.get("group", -1))
+	var target_leg := int(fixture_context.get("leg", -1)) if fixture_context.has("leg") else -1
 
 	var fixtures: Array = []
 	var all_stage_fixtures: Array = []
@@ -1987,8 +1998,13 @@ static func _competition_matchday_state(career: Career, clubs: Dictionary,
 		if target_group >= 0 and int(f.get("group", -1)) != target_group:
 			continue
 		all_stage_fixtures.append(f)
-		var same_round := (target_round > 0 and int(f.get("round", 0)) == target_round) \
-			or (target_stage_round > 0 and int(f.get("stage_round", 0)) == target_stage_round)
+		if target_leg >= 0 and int(f.get("leg", -1)) != target_leg:
+			continue
+		var same_round := false
+		if target_round > 0:
+			same_round = int(f.get("round", 0)) == target_round
+		elif target_stage_round > 0:
+			same_round = int(f.get("stage_round", 0)) == target_stage_round
 		if same_round:
 			fixtures.append(f)
 	if fixtures.is_empty():
@@ -2008,11 +2024,28 @@ static func _competition_matchday_state(career: Career, clubs: Dictionary,
 		var score = career.results.get(str(f.get("id", "")))
 		if not (score is Dictionary):
 			continue
+		var score_dict: Dictionary = score
 		var hid := str(f.get("home", ""))
 		var aid := str(f.get("away", ""))
 		var home: Dictionary = ensure_club.call(hid)
 		var away: Dictionary = ensure_club.call(aid)
-		results.append({
+		var f_rules := CareerMatchContext.resolve_rules(career, f)
+		var is_second_leg := bool(f_rules.get("is_second_leg", false))
+		var sh := int(score_dict.get("home", 0))
+		var sa := int(score_dict.get("away", 0))
+		var score_out := {"home": sh, "away": sa}
+		if score_dict.get("et") is Dictionary:
+			score_out["et"] = (score_dict["et"] as Dictionary).duplicate(true)
+		if score_dict.get("pens") is Dictionary:
+			score_out["pens"] = (score_dict["pens"] as Dictionary).duplicate(true)
+		var decided_by := str(score_dict.get("decided_by", ""))
+		if not decided_by.is_empty():
+			score_out["decided_by"] = decided_by
+		if bool(score_dict.get("forfeit", false)):
+			score_out["forfeit"] = true
+			score_out["forfeit_loser"] = str(score_dict.get("forfeit_loser", ""))
+
+		var entry := {
 			"fixture_id": str(f.get("id", "")),
 			"home": {
 				"id": hid,
@@ -2024,12 +2057,25 @@ static func _competition_matchday_state(career: Career, clubs: Dictionary,
 				"name": str(away.get("name", aid)),
 				"logo": _club_logo(away),
 			},
-			"score": {"home": int(score.get("home", 0)), "away": int(score.get("away", 0))},
+			"score": score_out,
 			"own": career.club_id in [hid, aid],
-		})
+		}
+		if is_second_leg:
+			var l1_h := int(f_rules.get("leg1_home", 0))
+			var l1_a := int(f_rules.get("leg1_away", 0))
+			var agg_h := l1_h + sh
+			var agg_a := l1_a + sa
+			entry["is_second_leg"] = true
+			entry["leg1"] = {"home": l1_h, "away": l1_a}
+			entry["agg"] = {"home": agg_h, "away": agg_a}
+			entry["winner_id"] = _resolve_tie_winner_id(hid, aid, score_dict, f_rules, agg_h, agg_a)
+		elif not bool(f_rules.get("allow_draw", true)):
+			entry["is_knockout"] = true
+			entry["winner_id"] = _resolve_tie_winner_id(hid, aid, score_dict, f_rules, sh, sa)
+		results.append(entry)
 
 	# Only build standings for league/group stages (e.g. UCL/UEL/UECL league phase or groups).
-	var is_league_or_group := (stage_id == comp_id and comp_id in ["UCL", "UEL", "UECL"]) \
+	var is_league_or_group := (stage_id == comp_id and comp_id in ["CL", "EL", "UCOL", "UCL", "UEL", "UECL"]) \
 		or target_group >= 0 \
 		or stage_id.ends_with("league_phase") or stage_id.ends_with("league_stage") \
 		or stage_id.ends_with("group_stage")
@@ -2057,15 +2103,13 @@ static func _competition_matchday_state(career: Career, clubs: Dictionary,
 		standings = after_rows
 
 	var display_round := target_stage_round if target_stage_round > 0 else target_round
+	var ctx_rules := CareerMatchContext.resolve_rules(career, fixture_context)
 	var round_label := ""
 	if is_league_or_group and display_round > 0:
 		round_label = "MATCHDAY %d" % display_round
-	elif not str(fixture_context.get("knockout_round", "")).is_empty():
-		round_label = str(fixture_context.get("knockout_round", "")).replace("_", " ").to_upper()
-	elif not str(fixture_context.get("qualifying_round", "")).is_empty():
-		round_label = str(fixture_context.get("qualifying_round", "")).replace("_", " ").to_upper()
-	elif not stage_id.is_empty() and stage_id != comp_id:
-		round_label = stage_id.replace("_", " ").replace(":", " ").to_upper()
+	else:
+		round_label = CareerMatchContext.resolve_round_label(career, fixture_context, ctx_rules)
+	var has_bracket := not is_league_or_group and standings.is_empty()
 
 	return {
 		"round": display_round,
@@ -2075,7 +2119,35 @@ static func _competition_matchday_state(career: Career, clubs: Dictionary,
 		"competition_id": comp_id,
 		"results": results,
 		"standings": standings,
+		"has_bracket": has_bracket,
+		"is_second_leg": bool(ctx_rules.get("is_second_leg", false)),
 	}
+
+
+static func _resolve_tie_winner_id(hid: String, aid: String, score: Dictionary,
+		rules: Dictionary, total_h: int, total_a: int) -> String:
+	if bool(score.get("forfeit", false)):
+		var loser := str(score.get("forfeit_loser", ""))
+		if loser == hid:
+			return aid
+		if loser == aid:
+			return hid
+	if total_h != total_a:
+		return hid if total_h > total_a else aid
+	var pens = score.get("pens")
+	if pens is Dictionary:
+		var ph := int((pens as Dictionary).get("home", 0))
+		var pa := int((pens as Dictionary).get("away", 0))
+		if ph != pa:
+			return hid if ph > pa else aid
+	if bool(rules.get("is_second_leg", false)) and bool(rules.get("away_goals", false)):
+		var home_away_goals := int(rules.get("leg1_home", 0))
+		var away_away_goals := int(score.get("away", 0))
+		if not bool(rules.get("away_goals_extra_time", true)) and score.get("et") is Dictionary:
+			away_away_goals -= int((score["et"] as Dictionary).get("away", 0))
+		if home_away_goals != away_away_goals:
+			return hid if home_away_goals > away_away_goals else aid
+	return ""
 
 
 static func _stage_standings(stage_fixtures: Array, results: Dictionary,

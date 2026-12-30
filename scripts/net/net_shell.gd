@@ -7,6 +7,82 @@ extends RefCounted
 const RUNTIME_SCENE := preload("res://scenes/gpf_runtime.tscn")
 const RUNTIME_GROUP := "gpf_runtime"
 
+static var host_port := 0
+static var join_address := ""
+static var join_port := 0
+
+
+static func set_host_port(port: int) -> void:
+	host_port = port
+
+
+static func set_join_endpoint(address: String, port: int) -> void:
+	join_address = address.strip_edges()
+	join_port = port
+
+
+static func lan_ipv4() -> String:
+	var best_192 := ""
+	var best_10 := ""
+	var best_172 := ""
+	var best_other := ""
+	for raw in IP.get_local_addresses():
+		var addr := str(raw).strip_edges()
+		if addr.is_empty() or addr.contains(":") or not addr.contains("."):
+			continue
+		if addr.begins_with("127.") or addr.begins_with("169.254.") or addr == "0.0.0.0":
+			continue
+		if addr.begins_with("192.168."):
+			if best_192.is_empty():
+				best_192 = addr
+		elif addr.begins_with("10."):
+			if best_10.is_empty():
+				best_10 = addr
+		elif addr.begins_with("172."):
+			var parts := addr.split(".")
+			if parts.size() >= 2 and parts[1].is_valid_int():
+				var second := int(parts[1])
+				if second >= 16 and second <= 31 and best_172.is_empty():
+					best_172 = addr
+					continue
+			if best_other.is_empty():
+				best_other = addr
+		elif best_other.is_empty():
+			best_other = addr
+	if not best_192.is_empty():
+		return best_192
+	if not best_10.is_empty():
+		return best_10
+	if not best_172.is_empty():
+		return best_172
+	if not best_other.is_empty():
+		return best_other
+	return "127.0.0.1"
+
+
+static func lobby_endpoint(tree: SceneTree) -> String:
+	var info := lobby(tree)
+	if info.is_empty() or not bool(info.get("active", false)):
+		return ""
+	if bool(info.get("is_host", false)):
+		var port := host_port
+		if port <= 0:
+			port = int(NetworkSettings.load_host().get("port", NetworkSettings.DEFAULT_HOST_PORT))
+		return "%s:%d" % [lan_ipv4(), port]
+	if bool(info.get("is_client", false)):
+		var addr := join_address
+		var port := join_port
+		if addr.is_empty() or port <= 0:
+			var saved := NetworkSettings.load_join()
+			if addr.is_empty():
+				addr = str(saved.get("address", NetworkSettings.DEFAULT_JOIN_ADDRESS))
+			if port <= 0:
+				port = int(saved.get("port", NetworkSettings.DEFAULT_JOIN_PORT))
+		if addr.is_empty() or port <= 0:
+			return ""
+		return "%s:%d" % [addr, port]
+	return ""
+
 
 static func runtime(tree: SceneTree) -> Node:
 	if tree == null:

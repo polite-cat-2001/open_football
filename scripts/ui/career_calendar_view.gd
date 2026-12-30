@@ -690,7 +690,8 @@ func _populate_match_info(f: Dictionary) -> void:
 			for g in (evs as Dictionary).get("goals", []):
 				if g is Dictionary:
 					var pn := _player_name(str(g.get("p", "")))
-					lines.append("%d'  ⚽ %s%s" % [int(g.get("m", 0)), pn, " (pen)" if bool(g.get("pen", false)) else ""])
+					var suffix := " (OG)" if bool(g.get("og", false)) else (" (pen)" if bool(g.get("pen", false)) else "")
+					lines.append("%d'  ⚽ %s%s" % [int(g.get("m", 0)), pn, suffix])
 			for c in (evs as Dictionary).get("cards", []):
 				if c is Dictionary and str(c.get("k", "y")) != "y":
 					lines.append("%d'  🟥 %s" % [int(c.get("m", 0)), _player_name(str(c.get("p", "")))])

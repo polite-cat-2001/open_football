@@ -12,6 +12,8 @@ signal closed
 const NETWORK_MENU_SCENE := "res://scenes/network_menu.tscn"
 const MAIN_MENU_SCENE := "res://scenes/main_menu.tscn"
 const LOBBY_SCENE := "res://scenes/network_lobby.tscn"
+const KIT_SCENE := "res://scenes/network_kit_select.tscn"
+const CAREER_HUB_SCENE := "res://scenes/career_hub.tscn"
 const MATCH_SCENE := "res://scenes/gpf_slice.tscn"
 const NET_SHELL := preload("res://scripts/net/net_shell.gd")
 const NETWORK_MATCH := preload("res://scripts/net/network_match.gd")
@@ -42,6 +44,8 @@ var _missing_peer := false
 var _closing := false
 var _status_text := ""
 var _status_until_ms := 0
+var _teams_signature := ""
+var _career_own_side := ""
 
 
 func _ready() -> void:
@@ -61,12 +65,24 @@ func _ready() -> void:
 	view.row_confirm_requested.connect(_on_row_confirm)
 	view.row_cancel_requested.connect(_on_row_cancel)
 	view.back_requested.connect(_on_back)
-	# A client landing here waits for MatchSetup: put the curtain up at once so the
-	# pre-match side select cannot flash before the match takes over (a peer that
-	# joins a running match gets its setup within a frame or two).
-	if not resume_mode and bool(NET_SHELL.lobby(get_tree()).get("is_client", false)):
+	var init_info := NET_SHELL.lobby(get_tree())
+	var init_lobby: Dictionary = init_info.get("lobby", {})
+	# A client joining an already-running match (side_select == true) waits for
+	# MatchSetup: put the curtain up at once so the pre-match side select cannot
+	# flash before the match takes over. For a normal pre-match lobby, skip the
+	# curtain so the scene crossfade is not interrupted by a 1-frame dark flash.
+	if not resume_mode and bool(init_info.get("is_client", false)) \
+			and bool(init_lobby.get("side_select", false)):
 		_show_connecting()
+	var endpoint := NET_SHELL.lobby_endpoint(get_tree())
+	if not endpoint.is_empty():
+		view.set_lobby_endpoint(endpoint)
 	_poll_lobby()
+	if not resume_mode and DisplayServer.get_name() != "headless":
+		var next_lobby_scene := KIT_SCENE if bool(init_lobby.get("career_mode", false)) \
+			or not CareerSession.pending_match.is_empty() else LOBBY_SCENE
+		for path in [next_lobby_scene, NETWORK_MENU_SCENE]:
+			ResourceLoader.load_threaded_request(path, "PackedScene")
 	set_process(true)
 
 
@@ -86,6 +102,10 @@ func _hide_connecting() -> void:
 
 func _exit_tree() -> void:
 	_hide_connecting()
+	for path in [KIT_SCENE, LOBBY_SCENE, NETWORK_MENU_SCENE]:
+		if ResourceLoader.load_threaded_get_status(path) \
+				== ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
 
 
 # The peer never reached the match, so leaving needs no vote from the host: drop
@@ -142,6 +162,8 @@ func _poll_lobby() -> void:
 		return
 
 	var lobby: Dictionary = info.get("lobby", {})
+	var career_mode := bool(lobby.get("career_mode", false))
+	_sync_career_teams(lobby)
 	_refresh_players(info, lobby)
 	_assign_guest_side(info)
 	# A running match keeps the curtain up until the match scene closes it; a normal
@@ -149,9 +171,16 @@ func _poll_lobby() -> void:
 	if not bool(lobby.get("side_select", false)):
 		_hide_connecting()
 
-	if int(lobby.get("phase", -1)) == 1:
+	var phase := int(lobby.get("phase", -1))
+	if career_mode and phase == 2:
+		_leaving = true
 		_hide_connecting()
-		UiTransition.change_scene(LOBBY_SCENE)
+		UiTransition.change_scene_when_ready(KIT_SCENE)
+		return
+	if not career_mode and phase == 1:
+		_leaving = true
+		_hide_connecting()
+		UiTransition.change_scene_when_ready(LOBBY_SCENE)
 		return
 
 	if bool(info.get("is_client", false)):
@@ -175,6 +204,7 @@ func _poll_resume() -> void:
 		return
 
 	var lobby: Dictionary = info.get("lobby", {})
+	_sync_career_teams(lobby)
 	_refresh_players(info, lobby)
 	var side_select := bool(lobby.get("side_select", false))
 	if side_select:
@@ -270,14 +300,13 @@ func _refresh_status() -> void:
 
 func _cancel_resume() -> void:
 	# NetworkSideSelectBackend::Cancel: the host applies the sides and stays
-	# paused; a client asks the host and waits for the mirrored flag to clear
-	# (the page stays up until then, like the original).
+	# paused (returning to the pause menu so it can quit or resume against AI);
+	# a client asks the host and waits for the mirrored flag to clear.
 	if _closing or _cancel_requested:
 		return
-	if _missing_peer:
-		# The freed side is AI-only until the peer returns; leaving here closed
-		# the page onto a paused match that did not respond. Wait for the rejoin
-		# or READY up to confirm the current roster and continue.
+	var info := NET_SHELL.lobby(get_tree())
+	var is_host := bool(info.get("is_host", false))
+	if _missing_peer and not is_host:
 		_set_status("rival disconnected  -  wait or READY to continue", RESUME_STATUS_SECONDS)
 		return
 	_cancel_requested = true
@@ -297,15 +326,36 @@ func _close_resume() -> void:
 func _enter_match(setup: Dictionary, lobby: Dictionary) -> void:
 	if _entering_match:
 		return
-	var options := {
-		"difficulty": float(lobby.get("match_difficulty", 0.8)),
-		"duration": float(lobby.get("match_duration", 1.0)),
-	}
 	var runtime := NET_SHELL.active_runtime(get_tree())
-	var package := NETWORK_MATCH.apply_setup(get_tree(), runtime, setup, options)
-	if package.is_empty():
-		view.set_status(NETWORK_MATCH.error, true)
-		return
+	if bool(lobby.get("career_mode", false)):
+		if runtime == null:
+			view.set_status("Network session is gone.", true)
+			return
+		var payload := String(runtime.net_get_career_payload())
+		var decoded_teams := CareerPayloadCodec.decode_teams(payload)
+		if decoded_teams.is_empty():
+			view.set_status(CareerPayloadCodec.last_error if not CareerPayloadCodec.last_error.is_empty() else "Career payload is missing.", true)
+			return
+		_sync_shell_teams(decoded_teams.get("home", {}), decoded_teams.get("away", {}))
+		var local_kits := {"home": ShellState.kit_home, "away": ShellState.kit_away}
+		var career_pkg := CareerPayloadCodec.decode_package(payload, local_kits)
+		if career_pkg.is_empty():
+			view.set_status(CareerPayloadCodec.last_error if not CareerPayloadCodec.last_error.is_empty() else "Career payload is invalid.", true)
+			return
+		runtime.clear_prematch_plan_data()
+		ShellState.set_match_package(career_pkg)
+		if not bool(runtime.set_match_package(career_pkg)):
+			view.set_status(String(runtime.get_last_error()), true)
+			return
+	else:
+		var options := {
+			"difficulty": float(lobby.get("match_difficulty", 0.8)),
+			"duration": float(lobby.get("match_duration", 1.0)),
+		}
+		var package := NETWORK_MATCH.apply_setup(get_tree(), runtime, setup, options)
+		if package.is_empty():
+			view.set_status(NETWORK_MATCH.error, true)
+			return
 	# `UiTransition` silently drops a scene change requested while its own
 	# animation is still running — a peer that joins a running match gets
 	# MatchSetup in the middle of the screen fade. Without the retry the screen
@@ -339,16 +389,23 @@ func _local_participant() -> Dictionary:
 	return {}
 
 
-# A joining client takes the guest (away) side with its own input by default;
-# either player can still move sides on this screen afterwards.
+# A joining client takes the opponent side by default (away in normal LAN, or
+# whichever side is NOT the career host's club in career mode); either player
+# can still move sides on this screen afterwards.
 func _assign_guest_side(info: Dictionary) -> void:
 	if _guest_assigned or not bool(info.get("is_client", false)):
 		return
 	var local := _local_participant()
 	if local.is_empty() or int(local.get("side", 0)) != 0:
 		return
+	var lobby: Dictionary = info.get("lobby", {})
+	var target_net_side := 1
+	if bool(lobby.get("career_mode", false)):
+		if _career_own_side.is_empty():
+			return
+		target_net_side = 0 if _career_own_side == "away" else 1
 	_guest_assigned = true
-	NET_SHELL.action(get_tree(), "set_side", 1, 0, 0)
+	NET_SHELL.action(get_tree(), "set_side", target_net_side, 0, 0)
 
 
 func _on_row_move(_row_id: String, delta: int, input: Dictionary) -> void:
@@ -431,7 +488,78 @@ func _leave() -> void:
 	_hide_connecting()
 	if NET_SHELL.is_active(get_tree()):
 		NET_SHELL.leave(get_tree())
-	UiTransition.change_scene(NETWORK_MENU_SCENE)
+	if not CareerSession.pending_match.is_empty():
+		CareerSession.clear_pending_match()
+		UiTransition.change_scene_loading_when_ready(CAREER_HUB_SCENE)
+		return
+	UiTransition.change_scene_when_ready(NETWORK_MENU_SCENE)
+
+
+func _sync_career_teams(lobby: Dictionary) -> void:
+	if not bool(lobby.get("career_mode", false)):
+		return
+	var home_team: Dictionary = {}
+	var away_team: Dictionary = {}
+	var own_side := "home"
+	if not CareerSession.pending_match.is_empty():
+		home_team = CareerSession.pending_match.get("home_team", {})
+		away_team = CareerSession.pending_match.get("away_team", {})
+		own_side = str(CareerSession.pending_match.get("own_side", "home"))
+	else:
+		var runtime := NET_SHELL.active_runtime(get_tree())
+		if runtime == null:
+			return
+		var payload := String(runtime.net_get_career_payload())
+		if payload.is_empty():
+			return
+		var decoded := CareerPayloadCodec.decode_teams(payload)
+		if decoded.is_empty():
+			return
+		home_team = decoded.get("home", {})
+		away_team = decoded.get("away", {})
+		own_side = str(decoded.get("own_side", "home"))
+		_sync_shell_teams(home_team, away_team)
+	if home_team.is_empty() or away_team.is_empty():
+		return
+	_career_own_side = own_side
+	var signature := "%d|%d|%s|%s|%s" % [
+		int(home_team.get("id", home_team.get("database_id", 0))),
+		int(away_team.get("id", away_team.get("database_id", 0))),
+		str(home_team.get("name", "")),
+		str(away_team.get("name", "")),
+		own_side,
+	]
+	if signature == _teams_signature:
+		return
+	_teams_signature = signature
+	view.set_teams({
+		"home": {
+			"name": str(home_team.get("name", "")),
+			"short_name": str(home_team.get("short_name", home_team.get("shortname", ""))),
+			"crest": UiAssets.usable_texture(UiAssets.team_logo(home_team)),
+			"own": own_side == "home",
+		},
+		"away": {
+			"name": str(away_team.get("name", "")),
+			"short_name": str(away_team.get("short_name", away_team.get("shortname", ""))),
+			"crest": UiAssets.usable_texture(UiAssets.team_logo(away_team)),
+			"own": own_side == "away",
+		},
+	})
+
+
+func _sync_shell_teams(home: Dictionary, away: Dictionary) -> void:
+	if home.is_empty() or away.is_empty():
+		return
+	var home_id := int(home.get("id", home.get("database_id", 0)))
+	var away_id := int(away.get("id", away.get("database_id", 0)))
+	if not ShellState.has_selection() \
+			or int(ShellState.home_team.get("id", 0)) != home_id \
+			or int(ShellState.away_team.get("id", 0)) != away_id:
+		ShellState.set_teams(home, away)
+	else:
+		ShellState.home_team = home.duplicate(true)
+		ShellState.away_team = away.duplicate(true)
 
 
 func _spatial_index(side: int) -> int:

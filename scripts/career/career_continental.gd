@@ -211,25 +211,8 @@ static func _pair_key(first: String, second: String) -> String:
 	return first + "|" + second if first < second else second + "|" + first
 
 
-static func _winner_of(row: Dictionary, results: Dictionary) -> String:
-	var first := str(row.get("first", ""))
-	var second := str(row.get("second", ""))
-	if int(row.get("first_goals", 0)) > int(row.get("second_goals", 0)):
-		return first
-	if int(row.get("second_goals", 0)) > int(row.get("first_goals", 0)):
-		return second
-	var last_result: Dictionary = row.get("last_result", {})
-	var decided := str(last_result.get("decided_by", ""))
-	if decided == "away_goals":
-		return first if int(row.get("first_away", 0)) > int(row.get("second_away", 0)) \
-			else second
-	var pens = last_result.get("pens")
-	if pens is Dictionary:
-		var home_pens := int(pens.get("home", 0))
-		var away_pens := int(pens.get("away", 0))
-		return str(row.get("last_home", "")) if home_pens > away_pens \
-			else str(row.get("last_away", ""))
-	return first
+static func _winner_of(row: Dictionary, _results: Dictionary) -> String:
+	return CareerBrackets.tie_winner(row)
 
 
 static func _drop_downs_into(comp: String, round: String, state: Dictionary,

@@ -1,5 +1,7 @@
 #include "netmessages.hpp"
 
+#include <algorithm>
+
 void WriteClientHello(NetBuffer &buffer, const NetClientHello &hello) {
   buffer.PutU32((uint32_t)hello.protocolVersion);
   buffer.PutString(hello.buildHash);
@@ -67,6 +69,7 @@ void WriteLobbyState(NetBuffer &buffer, const NetLobbyState &state) {
   buffer.PutFloat(state.matchDifficulty);
   buffer.PutFloat(state.matchDuration);
   buffer.PutU32((uint32_t)state.hubVote);
+  buffer.PutBool(state.careerMode);
 }
 
 NetLobbyState ReadLobbyState(NetBuffer &buffer) {
@@ -100,6 +103,7 @@ NetLobbyState ReadLobbyState(NetBuffer &buffer) {
   state.matchDifficulty = buffer.GetFloat();
   state.matchDuration = buffer.GetFloat();
   state.hubVote = (int)buffer.GetU32();
+  state.careerMode = buffer.GetBool();
   return state;
 }
 
@@ -293,6 +297,26 @@ NetKeepalive ReadKeepalive(NetBuffer &buffer) {
   keepalive.seq = buffer.GetU32();
   keepalive.echo = buffer.GetU32();
   return keepalive;
+}
+
+void WriteCareerPayload(NetBuffer &buffer, const std::string &payloadJson) {
+  const uint32_t byteLength = (uint32_t)std::min<size_t>(payloadJson.size(), (size_t)net_maxCareerPayloadBytes);
+  buffer.PutU32(byteLength);
+  std::vector<uint8_t> &out = buffer.Data();
+  out.insert(out.end(), payloadJson.begin(), payloadJson.begin() + byteLength);
+}
+
+std::string ReadCareerPayload(NetBuffer &buffer) {
+  const uint32_t byteLength = buffer.GetU32();
+  if (buffer.Failed() || byteLength > net_maxCareerPayloadBytes || byteLength > buffer.Remaining()) {
+    return std::string();
+  }
+  std::string out;
+  out.resize(byteLength);
+  for (uint32_t i = 0; i < byteLength; ++i) {
+    out[i] = (char)buffer.GetU8();
+  }
+  return out;
 }
 
 

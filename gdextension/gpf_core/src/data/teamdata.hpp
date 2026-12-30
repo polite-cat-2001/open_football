@@ -74,7 +74,7 @@ class TeamData {
     FormationEntry GetFormationEntry(int num);
     void SetFormationEntry(int num, FormationEntry entry);
 
-    void SwitchPlayers(int databaseID1, int databaseID2);
+    bool SwitchPlayers(int databaseID1, int databaseID2);
 
     // vector index# is entry in formation[index#]
     const std::vector<PlayerData*> &GetPlayerData() { return playerData; }
