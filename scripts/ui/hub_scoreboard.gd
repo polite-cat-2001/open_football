@@ -20,11 +20,12 @@ func _ready() -> void:
 func setup(state: Dictionary) -> void:
 	var meta: Dictionary = state.get("meta", {})
 	var competition := str(meta.get("competition", "FRIENDLY")).to_upper()
-	var difficulty := float(meta.get("difficulty", 0.8))
+	var difficulty := float(meta.get("difficulty", MatchPackage.DEFAULT_DIFFICULTY))
 	var duration := float(meta.get("duration", 1.0))
 	_meta.text = competition
-	_meta_strong.text = "DIFFICULTY %.2f  ·  ~%d MIN" % [
-		difficulty, int(round(MatchPackage.minutes_from_duration(duration)))
+	_meta_strong.text = "DIFFICULTY %s  ·  ~%d MIN" % [
+		MatchPackage.difficulty_label(difficulty),
+		int(round(MatchPackage.minutes_from_duration(duration))),
 	]
 	var sides: Array = state.get("sides", [])
 	for index in CLUB_COUNT:

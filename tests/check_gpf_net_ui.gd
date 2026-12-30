@@ -278,12 +278,11 @@ func _run() -> void:
 			hub_view.settings_screen.handle_nav(Vector2i.DOWN)
 			hub_view.settings_screen.handle_nav(Vector2i.RIGHT)
 			hub_view.settings_screen.handle_confirm()
-			var difficulty: HubValueSlider = hub_view.settings_screen.focused_row()["slider"]
-			difficulty.set_value(0.9)
+			hub_view.settings_screen.handle_nav(Vector2i.RIGHT)
 			await _frames(8)
 			var lobby_now: Dictionary = NET_SHELL.lobby(self).get("lobby", {})
-			_check(absf(float(lobby_now.get("match_difficulty", 0.0)) - 0.9) < 0.001,
-				"the host difficulty reaches the lobby")
+			_check(absf(float(lobby_now.get("match_difficulty", 0.0)) - 1.0) < 0.001,
+				"the host difficulty preset (LEGEND 1.0) reaches the lobby")
 			hub_view.settings_screen.close()
 		options.call("_start_host")
 		await _frames(12)

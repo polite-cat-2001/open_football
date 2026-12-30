@@ -26,9 +26,16 @@ const MINUTES_PER_DURATION := 18.0
 const LENGTH_PRESETS := [5.0, 7.0, 10.0, 12.0, 15.0]
 const DEFAULT_MINUTES := 10.0
 const DEFAULT_DURATION := (DEFAULT_MINUTES - MINUTES_BASE) / MINUTES_PER_DURATION
+const DIFFICULTY_PRESETS := [
+	{"id": "novice", "label": "NOVICE", "value": 0.25},
+	{"id": "amateur", "label": "AMATEUR", "value": 0.50},
+	{"id": "pro", "label": "PRO", "value": 0.75},
+	{"id": "legend", "label": "LEGEND", "value": 1.00},
+]
+const DEFAULT_DIFFICULTY := 0.75
 const DEFAULT_OPTIONS := {
 	"duration": DEFAULT_DURATION,
-	"difficulty": 0.8,
+	"difficulty": DEFAULT_DIFFICULTY,
 }
 
 var error := ""
@@ -40,6 +47,28 @@ static func minutes_from_duration(duration: float) -> float:
 
 static func duration_from_minutes(minutes: float) -> float:
 	return (minutes - MINUTES_BASE) / MINUTES_PER_DURATION
+
+
+static func difficulty_values() -> Array:
+	var values: Array = []
+	for preset in DIFFICULTY_PRESETS:
+		values.append(float(preset["value"]))
+	return values
+
+
+static func difficulty_preset(value: float) -> Dictionary:
+	var best: Dictionary = DIFFICULTY_PRESETS[0]
+	var best_delta := INF
+	for preset in DIFFICULTY_PRESETS:
+		var delta := absf(float(preset["value"]) - value)
+		if delta < best_delta:
+			best_delta = delta
+			best = preset
+	return best
+
+
+static func difficulty_label(value: float) -> String:
+	return str(difficulty_preset(value)["label"])
 
 
 func build(catalog: TeamCatalog, home_team: Dictionary, away_team: Dictionary,

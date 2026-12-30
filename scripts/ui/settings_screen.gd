@@ -527,9 +527,10 @@ func _build_page() -> void:
 			_build_graphics_rows()
 		"options":
 			var editable := bool(_context.get("options_editable", true))
-			_add_slider_row("difficulty (human vs cpu)",
-				float(_context.get("difficulty", 0.8)), 0.6, 1.0, 0.05, "ratio",
-				"option:difficulty", editable)
+			_add_choice_row("difficulty (human vs cpu)",
+				MatchPackage.difficulty_values(),
+				float(_context.get("difficulty", MatchPackage.DEFAULT_DIFFICULTY)),
+				"difficulty", "option:difficulty", editable)
 			var lengths: Array = []
 			for minutes in MatchPackage.LENGTH_PRESETS:
 				lengths.append(MatchPackage.duration_from_minutes(float(minutes)))
@@ -702,6 +703,8 @@ func _format_choice(value: float, format: String) -> String:
 	match format:
 		"minutes":
 			return "%d MIN" % int(round(MatchPackage.minutes_from_duration(value)))
+		"difficulty":
+			return MatchPackage.difficulty_label(value)
 	return "%0.2f" % value
 
 
@@ -784,6 +787,8 @@ func _update_row_value(row: Dictionary, value: float) -> void:
 			text = "%0.2f" % (value * SettingsStore.CURL_AIM_MAX)
 		"minutes":
 			text = "%d MIN" % int(round(MatchPackage.minutes_from_duration(value)))
+		"difficulty":
+			text = MatchPackage.difficulty_label(value)
 		"percent":
 			text = "%d%%" % int(round(value * 100.0))
 		_:
@@ -792,9 +797,17 @@ func _update_row_value(row: Dictionary, value: float) -> void:
 
 
 func _on_row_pressed(row: Dictionary) -> void:
-	if row["kind"] in ["slider", "choice"]:
+	if row["kind"] == "slider":
 		_focus = _rows.find(row)
 		_refresh_rows()
+		return
+	if row["kind"] == "choice":
+		var idx := _rows.find(row)
+		var already_focused := (idx == _focus)
+		_focus = idx
+		_refresh_rows()
+		if already_focused and bool(row.get("editable", true)):
+			_step_choice(row, 1)
 		return
 	_activate_row(row)
 

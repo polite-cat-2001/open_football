@@ -499,10 +499,10 @@ func refresh_settings_tile() -> void:
 	var opts := _career.match_settings()
 	var mins := int(roundf(MatchPackage.minutes_from_duration(
 		float(opts.get("duration", MatchPackage.DEFAULT_DURATION)))))
-	var diff := float(opts.get("difficulty", 0.8))
+	var diff := float(opts.get("difficulty", MatchPackage.DEFAULT_DIFFICULTY))
 	var auto_on := _career.autosave
 	_settings_tile.set_copy("SETTINGS",
-		"%d MIN · DIFFICULTY %.2f" % [mins, diff],
+		"%d MIN · DIFFICULTY %s" % [mins, MatchPackage.difficulty_label(diff)],
 		"Match & global options", "CAREER")
 	_settings_tile.set_badge(
 		"AUTOSAVE: ON" if auto_on else "AUTOSAVE: OFF",

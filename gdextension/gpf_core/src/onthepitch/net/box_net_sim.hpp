@@ -172,6 +172,8 @@ public:
   float CenterHeadlineSag() const;
   bool IsBallInsideGoal() const { return ballInsideGoal_; }
   void ResetBallSideTracking() { ballInsideGoal_ = false; ballSideInit_ = false; }
+  // Updates ballInsideGoal_ / lastBallPos_ without stepping cloth or ball (e.g. on woodwork-hit ticks).
+  void ObserveBallPosition(const Vector3 &ballPos);
 
 private:
   void SolveStepInternal(Vec3 &bPos,

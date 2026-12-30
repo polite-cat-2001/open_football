@@ -4358,7 +4358,15 @@ bool Match::StepGoalBoxNet(int goal,
            p.coords[2] <= goalHeight + 2.5f;
   };
   const Vector3 ballEndPos = ballRawPos + ballRawVel * dt;
-  const bool ballInBox = ballActive && (inActivityBox(ballRawPos) || inActivityBox(ballEndPos));
+  const bool nearBox = inActivityBox(ballRawPos) || inActivityBox(ballEndPos);
+  const bool ballInBox = ballActive && nearBox;
+
+  // Even on woodwork-hit ticks (ballActive == false), keep BoxNetSim's inside/outside
+  // side tracking synchronized with the post-bounce ball position so a post/crossbar
+  // ricochet into the goal never misses the goal-mouth crossing.
+  if (!ballActive && nearBox) {
+    goalBoxNets[goal].ObserveBallPosition(GoalRawToLocal(goal, ballRawPos));
+  }
 
   std::vector<boxnet::Capsule> capsules;
   CollectGoalNetCapsules(goal, capsules);

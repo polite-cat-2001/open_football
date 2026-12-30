@@ -177,6 +177,15 @@ func _test_1_save_zones_both_goals() -> void:
 	_check(saved1 or dove1, "+X goal (team 1): keeper reacted symmetrically on +X goal (saved=%s)" % str(saved1))
 
 	# 1c. Lob / chip shot on -X goal -> TIP_OVER or SET_CATCH_TOP
+	# 1b may have scored a goal (setting goal_scored=true / in_play=false), so ensure live open play first!
+	var out0 := -1
+	for e in rt.get_player_ids():
+		if int(e.get("team", -1)) == 0 and String(e.get("role", "")) != "goalkeeper":
+			out0 = int(e.get("id", -1))
+			break
+	if not bool(rt.get_snapshot().get("in_play", false)) or bool(rt.get_snapshot().get("goal_scored", false)):
+		rt.start_open_play(out0)
+		rt.step_fixed(15)
 	rt.debug_set_ball(Vector3(-39.0, 0.0, 0.20), Vector3(-13.2, 0.2, 8.6))
 	rt.debug_set_last_touch_team(1)
 	var lob_arch_ok := false
@@ -190,6 +199,8 @@ func _test_1_save_zones_both_goals() -> void:
 	_check(lob_arch_ok, "-X goal: high lob triggers TIP_OVER or SET_CATCH_TOP archetype")
 
 	# 1d. Close-range low shot on -X goal -> foot block / collapse / low dive
+	rt.start_open_play(out0)
+	rt.step_fixed(15)
 	rt.debug_set_ball(Vector3(-46.5, 0.45, 0.15), Vector3(-21.0, 0.1, 0.3))
 	rt.debug_set_last_touch_team(1)
 	var low_reacted := false

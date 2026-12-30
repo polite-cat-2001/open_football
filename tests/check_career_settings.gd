@@ -68,15 +68,19 @@ func _run() -> void:
 	# 1. Default per-save settings on creation
 	_check(career.data.has("settings"), "new career initializes settings block")
 	var ms := career.match_settings()
-	_check(absf(float(ms["difficulty"]) - 0.8) < 0.001, "default difficulty is 0.8")
+	_check(absf(float(ms["difficulty"]) - MatchPackage.DEFAULT_DIFFICULTY) < 0.001,
+		"default difficulty is PRO (0.75)")
 	_check(absf(float(ms["duration"]) - MatchPackage.DEFAULT_DURATION) < 0.001,
 		"default duration matches MatchPackage.DEFAULT_DURATION")
 	_check(career.autosave == true, "default autosave is true")
 
 	# Clamping
 	career.set_match_setting("difficulty", 0.2)
-	_check(absf(float(career.match_settings()["difficulty"]) - 0.6) < 0.001,
-		"difficulty clamps at lower bound 0.6")
+	_check(absf(float(career.match_settings()["difficulty"]) - 0.2) < 0.001,
+		"difficulty accepts values below 0.6")
+	career.set_match_setting("difficulty", -0.2)
+	_check(absf(float(career.match_settings()["difficulty"]) - 0.0) < 0.001,
+		"difficulty clamps at lower bound 0.0")
 	career.set_match_setting("difficulty", 1.5)
 	_check(absf(float(career.match_settings()["difficulty"]) - 1.0) < 0.001,
 		"difficulty clamps at upper bound 1.0")
@@ -88,7 +92,7 @@ func _run() -> void:
 	var legacy := Career.from_save(legacy_raw)
 	_check(legacy != null, "legacy v2 save without settings loads")
 	var legacy_ms := legacy.match_settings()
-	_check(absf(float(legacy_ms["difficulty"]) - 0.8) < 0.001,
+	_check(absf(float(legacy_ms["difficulty"]) - MatchPackage.DEFAULT_DIFFICULTY) < 0.001,
 		"legacy match_settings falls back to SettingsStore default")
 	_check(legacy.autosave == true, "legacy autosave falls back to true")
 	_check(not legacy.data.has("settings"),

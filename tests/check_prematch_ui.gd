@@ -121,17 +121,16 @@ func _run() -> void:
 	view.settings_screen.handle_nav(Vector2i.DOWN)
 	view.settings_screen.handle_nav(Vector2i.RIGHT)
 	view.settings_screen.handle_confirm()
-	var difficulty_slider: HubValueSlider = view.settings_screen.focused_row()["slider"]
+	view.settings_screen.handle_nav(Vector2i.LEFT)
 	view.settings_screen.handle_nav(Vector2i.DOWN)
 	var chosen_duration := MatchPackage.duration_from_minutes(15.0)
 	view.settings_screen.handle_nav(Vector2i.RIGHT)
 	view.settings_screen.handle_nav(Vector2i.RIGHT)
-	difficulty_slider.set_value(0.6)
 	await _frames(3)
 	_check(absf(float(ShellState.match_options.get("duration", -1)) - chosen_duration) < 0.001,
 		"the chosen match length lands in the shell state")
-	_check(absf(float(ShellState.match_options.get("difficulty", -1)) - 0.6) < 0.001,
-		"the chosen difficulty lands in the shell state")
+	_check(absf(float(ShellState.match_options.get("difficulty", -1)) - 0.50) < 0.001,
+		"the chosen difficulty preset (AMATEUR 0.50) lands in the shell state")
 	view.close_overlay()
 	await _frames(2)
 
@@ -186,7 +185,7 @@ func _run() -> void:
 		"the package carries the chosen teams")
 	_check(absf(float(package["options"]["duration"]) - chosen_duration) < 0.001,
 		"the package carries the chosen match length")
-	_check(absf(float(package["options"]["difficulty"]) - 0.6) < 0.001,
+	_check(absf(float(package["options"]["difficulty"]) - 0.50) < 0.001,
 		"the package carries the chosen difficulty")
 	_check(int(package["home"]["players"][EDITED_SLOT]["database_id"]) == promoted,
 		"the edited starter reaches the package")

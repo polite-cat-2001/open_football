@@ -82,9 +82,11 @@ const CURL_AIM_MAX := 0.25
 const CAMERA_DEFAULTS := {"zoom": 0.5, "height": 0.3, "fov": 0.4, "angle": 0.0}
 const AUDIO_DEFAULT := 0.5
 const MUSIC_DEFAULT := 0.4
+const DIFFICULTY_MIN := 0.0
+const DIFFICULTY_MAX := 1.0
 # Main-menu MATCH OPTIONS defaults: the hub starts each match from these and
 # its own edits live only in ShellState for that match.
-const MATCH_DEFAULTS := {"difficulty": 0.8, "duration": MatchPackage.DEFAULT_DURATION}
+const MATCH_DEFAULTS := {"difficulty": MatchPackage.DEFAULT_DIFFICULTY, "duration": MatchPackage.DEFAULT_DURATION}
 
 static var config_path := CONFIG_PATH
 static var _config: ConfigFile = null
@@ -126,7 +128,7 @@ static func ensure_loaded() -> void:
 	_match = MATCH_DEFAULTS.duplicate(true)
 	for key in MATCH_DEFAULTS:
 		_match[key] = float(_config.get_value("match", key, MATCH_DEFAULTS[key]))
-	_match["difficulty"] = clampf(float(_match["difficulty"]), 0.6, 1.0)
+	_match["difficulty"] = clampf(float(_match["difficulty"]), DIFFICULTY_MIN, DIFFICULTY_MAX)
 	_match["duration"] = maxf(float(_match["duration"]), 0.0)
 
 	var size := DisplayServer.window_get_size()
@@ -286,7 +288,7 @@ static func set_match_option(key: String, value: float) -> void:
 		return
 	_match[key] = maxf(value, 0.0)
 	if key == "difficulty":
-		_match[key] = clampf(_match[key], 0.6, 1.0)
+		_match[key] = clampf(_match[key], DIFFICULTY_MIN, DIFFICULTY_MAX)
 
 
 static func graphics() -> Dictionary:

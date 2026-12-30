@@ -459,39 +459,89 @@ void BoxNetSim::Reset() {
   ballSideInit_ = false;
 }
 
+void BoxNetSim::ObserveBallPosition(const Vector3 &ballPos) {
+  if (!built_) return;
+  UpdateBallSideState(Vec3(ballPos));
+}
+
 void BoxNetSim::UpdateBallSideState(const Vec3 &bPos) {
   const float hw = width_ * 0.5f;
-  const float r = params_.ballRadius;
+  const float colRadius = params_.ballRadius + 0.012f;
 
-  if (bPos.z < -r - 0.05f) {
+  // Teleport guard: if the ball jumped > 1.5 m since last observation, treat as a fresh state
+  // so we never draw a phantom swept segment across the goal mouth.
+  if (ballSideInit_ && LengthSq(bPos - lastBallPos_) > 2.25f) {
+    ballInsideGoal_ = false;
+    ballSideInit_ = false;
+  }
+
+  // The ONLY valid exit from inside the goal is back out the open front mouth (z < 0).
+  if (bPos.z < -colRadius - 0.08f) {
     ballInsideGoal_ = false;
     ballSideInit_ = true;
     lastBallPos_ = bPos;
     return;
   }
 
-  if (std::fabs(bPos.x) > hw + 1.1f ||
-      bPos.y > height_ + 1.1f ||
-      bPos.z > depth_ + 1.5f) {
-    ballInsideGoal_ = false;
+  // Only reset on far outer bounds if we were NOT already inside the goal;
+  // an inside ball must never invert sideSign to outward (+1) mid-impact!
+  if (!ballInsideGoal_ &&
+      (std::fabs(bPos.x) > hw + 1.1f ||
+       bPos.y > height_ + 1.1f ||
+       bPos.z > depth_ + 1.5f)) {
     ballSideInit_ = true;
     lastBallPos_ = bPos;
     return;
   }
 
   if (!ballInsideGoal_) {
-    const bool inMouthXY = (std::fabs(bPos.x) < hw - 0.03f) &&
-                           (bPos.y < height_ - 0.03f) &&
-                           (bPos.y >= -0.05f);
-    const bool nearMouthZ = (bPos.z >= -0.02f && bPos.z <= 0.85f);
-    if (inMouthXY && nearMouthZ) {
-      if (!ballSideInit_ || lastBallPos_.z <= 0.25f) {
-        ballInsideGoal_ = true;
+    if (ballSideInit_) {
+      // Continuous tracking: a ball can ONLY legally enter the goal from IN FRONT of the
+      // goal line (lastBallPos_.z <= 0.02f) through the open front mouth — NEVER sideways
+      // through an indented side net or downward through a sagging roof net!
+      if (lastBallPos_.z <= 0.02f) {
+        // 1a. Approaching strictly inside the open mouth corridor (starts at -colRadius so
+        //     shots grazing the front edge of the roof/side net from inside the mouth already
+        //     use inward normal before z crosses 0).
+        const bool curInMouth = (std::fabs(bPos.x) < hw - 0.01f) &&
+                                (bPos.y < height_ - 0.01f) &&
+                                (bPos.y >= -0.15f);
+        const bool prevInMouth = (std::fabs(lastBallPos_.x) < hw - 0.01f) &&
+                                 (lastBallPos_.y < height_ - 0.01f) &&
+                                 (lastBallPos_.y >= -0.15f);
+        if (curInMouth && prevInMouth && bPos.z >= -colRadius && bPos.z <= 0.02f) {
+          ballInsideGoal_ = true;
+        }
+
+        // 1b. Swept segment crossing across the open goal mouth plane z = 0 (handles fast
+        //     shots and woodwork post/crossbar deflections that cross z = 0 in a single tick).
+        if (!ballInsideGoal_ && bPos.z > 0.0f) {
+          const float dz = bPos.z - lastBallPos_.z;
+          const float t = (dz > 1e-5f) ? Clamp((0.0f - lastBallPos_.z) / dz, 0.0f, 1.0f) : 1.0f;
+          const float xCross = Lerp(lastBallPos_.x, bPos.x, t);
+          const float yCross = Lerp(lastBallPos_.y, bPos.y, t);
+          const bool crossedMouth = (std::fabs(xCross) < hw &&
+                                     yCross < height_ &&
+                                     yCross >= -0.15f);
+          // Also catch a post/crossbar ricochet whose bounced endpoint lands strictly inside
+          // the mouth (well clear of the 0.18 m post/bar radius) right behind z = 0.
+          const bool postRicochetIn = (bPos.z <= 0.60f &&
+                                       std::fabs(bPos.x) < hw - 0.16f &&
+                                       bPos.y < height_ - 0.16f &&
+                                       bPos.y >= -0.15f);
+          if (crossedMouth || postRicochetIn) {
+            ballInsideGoal_ = true;
+          }
+        }
       }
-    } else if (!ballSideInit_) {
-      if (std::fabs(bPos.x) < hw - r &&
-          bPos.y < height_ - r &&
-          bPos.z > 0.0f && bPos.z < depth_ - r) {
+    } else {
+      // Uninitialized / post-teleport ball placed directly inside the goal box
+      // (e.g. after keeper deflection inside the goal).
+      if (std::fabs(bPos.x) < hw - 0.01f &&
+          bPos.y >= -0.15f &&
+          bPos.y < height_ - 0.01f &&
+          bPos.z > -colRadius &&
+          bPos.z < depth_ - 0.01f) {
         ballInsideGoal_ = true;
       }
     }
@@ -894,21 +944,49 @@ bool BoxNetSim::SolveBallTriangleContact(const Triangle &tri,
     if (distSq >= colRadius * colRadius) return false;
     const float dist = std::sqrt(distSq);
     n = (dist > 1e-5f) ? (diff * (1.0f / dist)) : sideN;
-    if (Dot(n, sideN) < 0.25f) {
-      return false;
+    if (Dot(n, sideN) < 0.20f) {
+      if (distSq >= (colRadius * 0.85f) * (colRadius * 0.85f)) {
+        return false;
+      }
+      if (!ballInsideGoal_ && q.z <= 0.05f) {
+        return false;
+      }
+      n = sideN;
     }
     penetration = colRadius - dist;
   } else {
-    const bool overInterior = (u > 0.01f && v > 0.01f && w > 0.01f);
     const float backDepth = -signedProj;
-    if (!overInterior || backDepth > 0.095f || distSq >= (colRadius + 0.095f) * (colRadius + 0.095f)) {
+    // Decompose distance into perpendicular (backDepth) vs tangential offset off the triangle.
+    // Requiring tangDist <= 0.04 m closes every shared edge/vertex seam while preventing
+    // distant triangles (e.g. z = 0.36) from grabbing a ball 0.5 m away tangentially!
+    const float tangDistSq = std::max(0.0f, distSq - backDepth * backDepth);
+    if (tangDistSq > 0.04f * 0.04f) {
       return false;
     }
-    n = sideN;
-    penetration = colRadius + backDepth;
+    const Vec3 qPrev = prev_[tri.a] * u + prev_[tri.b] * v + prev_[tri.c] * w;
+    const float prevProj = Dot(bPrev - qPrev, sideN);
+    if (ballInsideGoal_) {
+      const float maxBack = (prevProj >= -0.02f) ? 0.45f : 0.25f;
+      if (backDepth > maxBack) {
+        return false;
+      }
+      n = sideN;
+      penetration = colRadius + backDepth;
+    } else {
+      if (q.z <= 0.05f) {
+        return false;
+      }
+      const float maxBack = (prevProj >= -0.02f) ? 0.40f : 0.22f;
+      if (backDepth > maxBack) {
+        return false;
+      }
+      n = sideN;
+      penetration = colRadius + backDepth;
+    }
   }
 
-  penetration = std::min(penetration, colRadius + 0.085f);
+  const float maxPen = ballInsideGoal_ ? (colRadius + 0.30f) : (colRadius + 0.25f);
+  penetration = std::min(penetration, maxPen);
   if (penetration <= 1e-6f) return false;
 
   const float wa = invMass_[tri.a];
@@ -1009,7 +1087,13 @@ void BoxNetSim::SolveStepInternal(Vec3 &bPos,
       (bPos.z > -1.4f && bPos.z < depth_ + 2.2f);
 
   const int baseSubsteps = std::max(1, params_.substeps);
-  const int substeps = baseSubsteps;
+  int substeps = baseSubsteps;
+  if (ballNearGoal) {
+    const float stepDist = Length(bVel) * dt;
+    if (stepDist > 0.20f) {
+      substeps = std::min(16, std::max(baseSubsteps, static_cast<int>(std::ceil(stepDist / 0.025f))));
+    }
+  }
   const float h = dt / static_cast<float>(substeps);
   const float invH = 1.0f / h;
   const float invH2 = invH * invH;
@@ -1018,9 +1102,22 @@ void BoxNetSim::SolveStepInternal(Vec3 &bPos,
   const float wb = 1.0f / std::max(0.05f, params_.ballMass);
   const float colRadius = params_.ballRadius + 0.012f;
 
-  // Gather candidate triangles once per tick using the swept ball AABB (zero per-substep rescan).
+  // Gather candidate triangles once per tick using a generous swept ball AABB,
+  // and track its bounds so a sharp corner bounce mid-tick triggers an automatic re-gather.
+  const float candPad = colRadius + 0.55f;
+  Vec3 candMin(0.0f, 0.0f, 0.0f);
+  Vec3 candMax(0.0f, 0.0f, 0.0f);
+  auto gatherForSpan = [&](const Vec3 &s0, const Vec3 &s1) {
+    GatherCandidateTrianglesSwept(s0, s1, candPad);
+    candMin = Vec3(std::min(s0.x, s1.x) - candPad,
+                   std::min(s0.y, s1.y) - candPad,
+                   std::min(s0.z, s1.z) - candPad);
+    candMax = Vec3(std::max(s0.x, s1.x) + candPad,
+                   std::max(s0.y, s1.y) + candPad,
+                   std::max(s0.z, s1.z) + candPad);
+  };
   if (ballNearGoal) {
-    GatherCandidateTrianglesSwept(bPos, bPos + bVel * dt, colRadius + 0.35f);
+    gatherForSpan(bPos, bPos + bVel * dt);
   } else {
     candidateTris_.clear();
   }
@@ -1063,7 +1160,23 @@ void BoxNetSim::SolveStepInternal(Vec3 &bPos,
     const Vec3 bPrev = bPos;
     if (ballActive) {
       bPos += bVel * h;
+      // Keep ball above turf inside the goal so downward headers/volleys can never
+      // duck underneath the pinned ground bar (y == 0) of the back or side net.
+      if (ballInsideGoal_ && bPos.y < params_.ballRadius) {
+        bPos.y = params_.ballRadius;
+        if (bVel.y < 0.0f) {
+          bVel.y = -bVel.y * 0.55f;
+        }
+      }
       UpdateBallSideState(bPos);
+      // Re-gather candidate triangles if a mid-tick bounce carried the ball near the AABB edge.
+      if (ballNearGoal &&
+          (bPos.x < candMin.x + colRadius || bPos.x > candMax.x - colRadius ||
+           bPos.y < candMin.y + colRadius || bPos.y > candMax.y - colRadius ||
+           bPos.z < candMin.z + colRadius || bPos.z > candMax.z - colRadius)) {
+        const float remDt = static_cast<float>(substeps - sub) * h;
+        gatherForSpan(bPos, bPos + bVel * remDt);
+      }
     }
 
     bool subBallTouched = false;
@@ -1104,6 +1217,12 @@ void BoxNetSim::SolveStepInternal(Vec3 &bPos,
       }
     }
 
+    // Resolve player/keeper capsules BEFORE final ball-triangle projection so a diving
+    // keeper cannot push net triangles past the ball and strand it outside the net.
+    if (!capsules.empty()) {
+      SolveCapsuleCollisions(capsules);
+    }
+
     // Final contact projection so ball never visually clips through the net.
     if (hasCands) {
       for (int ti : candidateTris_) {
@@ -1114,8 +1233,65 @@ void BoxNetSim::SolveStepInternal(Vec3 &bPos,
       }
     }
 
-    if (!capsules.empty()) {
-      SolveCapsuleCollisions(capsules);
+    // Hard containment safety envelope for balls inside the goal: the XPBD net naturally
+    // pouches up to ~0.55-0.68 m on thunderbolts; this guarantees zero tunneling even under
+    // extreme speeds, capsule pinches, or corner folds.
+    bool hitSafetyEnvelope = false;
+    if (ballActive && ballInsideGoal_ && bPos.z > 0.05f) {
+      const float maxStretch = 0.68f;
+      if (bPos.z > depth_ + maxStretch) {
+        bPos.z = depth_ + maxStretch;
+        if (bVel.z > 0.0f) bVel.z = -bVel.z * 0.25f;
+        hitSafetyEnvelope = true;
+      }
+      if (bPos.x > hw + maxStretch) {
+        bPos.x = hw + maxStretch;
+        if (bVel.x > 0.0f) bVel.x = -bVel.x * 0.25f;
+        hitSafetyEnvelope = true;
+      } else if (bPos.x < -(hw + maxStretch)) {
+        bPos.x = -(hw + maxStretch);
+        if (bVel.x < 0.0f) bVel.x = -bVel.x * 0.25f;
+        hitSafetyEnvelope = true;
+      }
+      if (bPos.y > height_ + maxStretch) {
+        bPos.y = height_ + maxStretch;
+        if (bVel.y > 0.0f) bVel.y = -bVel.y * 0.25f;
+        hitSafetyEnvelope = true;
+      }
+      if (hitSafetyEnvelope) {
+        subBallTouched = true;
+      }
+    } else if (ballActive && !ballInsideGoal_ && bPos.z > 0.15f) {
+      // Symmetric outside barrier: an outside ball can deform the side/roof/back netting
+      // inward by up to 0.55 m, but can never rip through from outside into the goal interior.
+      // Compare bPrev against the actual outer walls so a ball sliding along a side net near
+      // the rear corner is always repelled out of the side wall rather than released into the back.
+      const float maxIndent = 0.55f;
+      const float coreX = hw - maxIndent;
+      const float coreY = height_ - maxIndent;
+      const float coreZ = depth_ - maxIndent;
+      if (std::fabs(bPos.x) < coreX && bPos.y < coreY && bPos.z < coreZ) {
+        const float dPosX = hw - bPrev.x;
+        const float dNegX = hw + bPrev.x;
+        const float dTopY = height_ - bPrev.y;
+        const float dBackZ = depth_ - bPrev.z;
+        const float minD = std::min(std::min(dPosX, dNegX), std::min(dTopY, dBackZ));
+        if (minD == dPosX) {
+          bPos.x = coreX;
+          if (bVel.x < 0.0f) bVel.x = -bVel.x * 0.25f;
+        } else if (minD == dNegX) {
+          bPos.x = -coreX;
+          if (bVel.x > 0.0f) bVel.x = -bVel.x * 0.25f;
+        } else if (minD == dTopY) {
+          bPos.y = coreY;
+          if (bVel.y < 0.0f) bVel.y = -bVel.y * 0.25f;
+        } else {
+          bPos.z = coreZ;
+          if (bVel.z < 0.0f) bVel.z = -bVel.z * 0.25f;
+        }
+        hitSafetyEnvelope = true;
+        subBallTouched = true;
+      }
     }
 
     // 4. Derive cloth velocities from XPBD displacement.
@@ -1134,7 +1310,19 @@ void BoxNetSim::SolveStepInternal(Vec3 &bPos,
       outTouched = true;
       const float preSpeed = Length(bVel);
       if (preSpeed > outMaxImpact) outMaxImpact = preSpeed;
-      bVel = (bPos - bPrev) * invH;
+      if (!hitSafetyEnvelope) {
+        bVel = (bPos - bPrev) * invH;
+        // Passive rope netting cannot add kinetic energy to the ball; cap against any
+        // stiff positional projection spike (e.g. grazing a pinned frame node).
+        const float maxAllowedSpeed = std::max(preSpeed, 1.5f);
+        const float postSpeed = Length(bVel);
+        if (postSpeed > maxAllowedSpeed && postSpeed > 1e-5f) {
+          bVel = bVel * (maxAllowedSpeed / postSpeed);
+        }
+      } else {
+        // Gentle net drag on safety-envelope catch.
+        bVel = bVel * 0.85f;
+      }
 
       if (bPos.y < params_.ballRadius) {
         bPos.y = params_.ballRadius;
