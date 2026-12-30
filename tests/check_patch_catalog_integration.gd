@@ -87,6 +87,7 @@ func _run() -> void:
 	_check(es1_teams.size() >= 2, "ES1 has >= 2 teams")
 	var sample_team: Dictionary = es1_teams[0]
 	var sample_tid := int(sample_team["id"])
+	var sample_has_sort_order := int(sample_team.get("sort_order", 0)) > 0
 	var sample_squad := probe.career_squad(sample_tid, false)
 	_check(sample_squad.size() >= 2, "sample team %d has >= 2 career players" % sample_tid)
 	var p1_id := int(str(sample_squad[0]["id"]))
@@ -161,19 +162,48 @@ func _run() -> void:
 	_check(found_es1_name == "Liga Estrella", "career_leagues shows overlaid ES1 name")
 
 	var ov_teams := cat.teams_for_league("ES1")
-	_check(not ov_teams.is_empty(), "teams_for_league('ES1') returns teams")
-	var last_team: Dictionary = ov_teams[ov_teams.size() - 1]
-	_check(int(last_team.get("id", 0)) == sample_tid and str(last_team.get("name", "")) == "ZZZ Blaugrana",
-		"teams_for_league sorts overlaid team 'ZZZ Blaugrana' to end of ES1")
-	var last_colors: Array = last_team.get("colors", [])
-	_check(str(last_team.get("color1", "")) == "#A50044" and str(last_team.get("color2", "")) == "#004D98",
+	_check(ov_teams.size() >= 2, "teams_for_league('ES1') returns >= 2 teams")
+	var ov_sample_team: Dictionary = {}
+	var other_team: Dictionary = {}
+	var ov_sample_idx := -1
+	for i in range(ov_teams.size()):
+		var t: Dictionary = ov_teams[i]
+		if int(t.get("id", 0)) == sample_tid:
+			ov_sample_team = t
+			ov_sample_idx = i
+		elif other_team.is_empty():
+			other_team = t
+	_check(not ov_sample_team.is_empty() and str(ov_sample_team.get("name", "")) == "ZZZ Blaugrana",
+		"teams_for_league applies overlaid team name 'ZZZ Blaugrana'")
+	if sample_has_sort_order:
+		_check(ov_sample_idx == 0,
+			"teams_for_league preserves numeric sort_order for overlaid team 'ZZZ Blaugrana' (idx=%d)" % ov_sample_idx)
+	else:
+		_check(ov_sample_idx == ov_teams.size() - 1,
+			"teams_for_league sorts overlaid team 'ZZZ Blaugrana' to end when sort_order is absent (idx=%d)" % ov_sample_idx)
+	var sample_colors: Array = ov_sample_team.get("colors", [])
+	_check(str(ov_sample_team.get("color1", "")) == "#A50044" and str(ov_sample_team.get("color2", "")) == "#004D98",
 		"team overlay sets color1/color2")
-	_check(last_colors.size() >= 2 and str(last_colors[0]) == "#A50044" and str(last_colors[1]) == "#004D98",
+	_check(sample_colors.size() >= 2 and str(sample_colors[0]) == "#A50044" and str(sample_colors[1]) == "#004D98",
 		"team overlay syncs color1/color2 into colors array")
 
 	var all_es1 := cat.all_teams_for_league("ES1")
-	_check(int((all_es1[all_es1.size() - 1] as Dictionary).get("id", 0)) == sample_tid,
-		"all_teams_for_league (SQL path) applies overlay and sorts 'ZZZ Blaugrana' last")
+	var all_sample_idx := -1
+	var all_sample_name := ""
+	for i in range(all_es1.size()):
+		var t: Dictionary = all_es1[i]
+		if int(t.get("id", 0)) == sample_tid:
+			all_sample_idx = i
+			all_sample_name = str(t.get("name", ""))
+			break
+	_check(all_sample_idx >= 0 and all_sample_name == "ZZZ Blaugrana",
+		"all_teams_for_league (SQL path) applies overlay 'ZZZ Blaugrana'")
+	if sample_has_sort_order:
+		_check(all_sample_idx == 0,
+			"all_teams_for_league preserves numeric sort_order (idx=%d)" % all_sample_idx)
+	else:
+		_check(all_sample_idx == all_es1.size() - 1,
+			"all_teams_for_league sorts 'ZZZ Blaugrana' last when sort_order is absent (idx=%d)" % all_sample_idx)
 
 	var squad := cat.load_squad(sample_tid)
 	var sq_team: Dictionary = squad.get("team", {})
@@ -275,7 +305,7 @@ func _run() -> void:
 	_check(mp._asset_url("foo.png") == "databases/default/foo.png",
 		"MatchPackage._asset_url prefixes bare asset path")
 
-	var pkg := mp.build(cat, last_team, ov_teams[0])
+	var pkg := mp.build(cat, ov_sample_team, other_team)
 	var home_pkg: Dictionary = pkg.get("home", {})
 	_check(str(home_pkg.get("name", "")) == "ZZZ Blaugrana", "MatchPackage carries overlaid team name")
 	_check((home_pkg.get("color1", Vector3.ZERO) as Vector3).is_equal_approx(

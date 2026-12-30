@@ -47,6 +47,7 @@ var _exact_stars := {}
 var _forbidden_subs: Array[String] = []
 var _word_regexes: Array[Dictionary] = []
 var _editorial_keys := {}
+var _tm_domain_rx: RegEx = null
 
 
 func _init() -> void:
@@ -93,14 +94,20 @@ func _load_blacklist() -> Dictionary:
 		_word_regexes.append({"word": str(w), "rx": rx})
 	for k in d.get("forbidden_editorial_keys", []):
 		_editorial_keys[str(k).to_lower()] = true
+	_tm_domain_rx = RegEx.new()
+	_tm_domain_rx.compile("(?i)transfermarkt\\.[a-z]{2,}")
 	return d
 
 
-func _match_forbidden(text: String) -> String:
+func _match_forbidden(text: String, allow_transfermarkt_word: bool = false) -> String:
 	if text.is_empty():
 		return ""
 	var low := text.to_lower()
 	for sub in _forbidden_subs:
+		if allow_transfermarkt_word and sub == "transfermarkt":
+			if (_tm_domain_rx != null and _tm_domain_rx.search(text) != null) or low.contains("tmssl"):
+				return "substring:transfermarkt-domain"
+			continue
 		if low.contains(sub):
 			return "substring:" + sub
 	for entry in _word_regexes:
@@ -117,7 +124,16 @@ func _resolve_clean_data_root() -> String:
 	return TeamCatalog.new().resolve_data_root()
 
 
-func _resolve_source_db_optional() -> String:
+func _is_clean_base_db(db_path: String) -> bool:
+	var manifest_path := db_path.get_base_dir().path_join("open_football_manifest.json")
+	if not FileAccess.file_exists(manifest_path):
+		return false
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(manifest_path))
+	return typeof(parsed) == TYPE_DICTIONARY and str((parsed as Dictionary).get("base_kind", "")) == "clean"
+
+
+func _resolve_source_db_optional(clean_db_path: String) -> String:
+	var clean_norm := clean_db_path.replace("\\", "/").simplify_path().to_lower()
 	var env := OS.get_environment("OF_REAL_SOURCE_DIR").strip_edges()
 	var candidates: Array[String] = []
 	if not env.is_empty():
@@ -127,8 +143,12 @@ func _resolve_source_db_optional() -> String:
 	var sibling := repo_dir.get_base_dir().path_join("open_football/data/databases/default/open_football.sqlite")
 	candidates.append(sibling)
 	for c in candidates:
-		if FileAccess.file_exists(c):
-			return c
+		if not FileAccess.file_exists(c):
+			continue
+		var c_norm := c.replace("\\", "/").simplify_path().to_lower()
+		if c_norm == clean_norm or _is_clean_base_db(c):
+			continue
+		return c
 	return ""
 
 
@@ -255,7 +275,7 @@ func _audit_manifest_and_db(data_root: String) -> void:
 	_check(star_hits.is_empty(), "0 exact star player names remain (hits=%s)" % str(star_hits.slice(0, 10)))
 
 	# 100% comparison against read-only source DB when present
-	var src_db_path := _resolve_source_db_optional()
+	var src_db_path := _resolve_source_db_optional(db_path)
 	if not src_db_path.is_empty():
 		var src_db = ClassDB.instantiate("SqliteQuery")
 		if src_db != null and bool(src_db.open(src_db_path)):
@@ -394,13 +414,16 @@ func _audit_runtime_jsons() -> void:
 			if fn.is_empty():
 				break
 			if fn.ends_with(".json"):
+				# German/Dutch legitimately use the dictionary word "Transfermarkt" (= transfer market);
+				# still forbid URLs/domains (transfermarkt., tmssl, http://, https://) and all other terms.
+				var allow_tm_word := (fn == "de.json" or fn == "nl.json")
 				var parsed = JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/locales/" + fn))
 				if typeof(parsed) == TYPE_DICTIONARY:
 					for k in (parsed as Dictionary):
 						if str(k).begins_with("_"):
 							continue
 						var val := str((parsed as Dictionary)[k])
-						var h := _match_forbidden(val)
+						var h := _match_forbidden(val, allow_tm_word)
 						if not h.is_empty():
 							str_hits.append("locales/%s:%s='%s' (%s)" % [fn, str(k), val, h])
 		loc_dir.list_dir_end()
