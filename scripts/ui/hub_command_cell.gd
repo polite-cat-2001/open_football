@@ -37,7 +37,7 @@ func _ready() -> void:
 func setup(command_id: String, label_text: String, glyph_name: String,
 		enabled := true) -> void:
 	command = command_id
-	_label.text = label_text.to_upper()
+	_label.text = UiText.upper(label_text)
 	_glyph.texture = UiIcon.texture(glyph_name)
 	disabled = not enabled
 	focus_mode = Control.FOCUS_ALL if enabled else Control.FOCUS_NONE
@@ -47,7 +47,8 @@ func setup(command_id: String, label_text: String, glyph_name: String,
 
 
 func set_label(label_text: String) -> void:
-	_label.text = label_text.to_upper()
+	_label.text = UiText.upper(label_text)
+	_fit_label_font()
 
 
 func set_enabled(enabled: bool) -> void:
@@ -82,6 +83,8 @@ func _build() -> void:
 	_label.theme_type_variation = &"HubCommandLabel"
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_label.clip_text = true
+	_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_label)
 
@@ -138,10 +141,28 @@ func _layout_content() -> void:
 	var glyph_h := UiTokens.HUB_COMMAND_GLYPH
 	var total := label_h + UiTokens.HUB_COMMAND_INNER_GAP + glyph_h
 	var top := (size.y - total) * 0.5
-	_label.position = Vector2(0.0, top)
-	_label.size = Vector2(size.x, label_h)
+	var pad_x := 12.0
+	_label.position = Vector2(pad_x, top)
+	_label.size = Vector2(maxf(0.0, size.x - pad_x * 2.0), label_h)
+	_fit_label_font()
 	_glyph.position = Vector2((size.x - glyph_h) * 0.5, top + label_h + UiTokens.HUB_COMMAND_INNER_GAP)
 	_glyph.size = Vector2(glyph_h, glyph_h)
+
+
+func _fit_label_font() -> void:
+	if _label == null or _label.size.x <= 0.0:
+		return
+	_label.remove_theme_font_size_override(&"font_size")
+	var base_size := _label.get_theme_font_size(&"font_size")
+	if base_size <= 0:
+		return
+	var font := _label.get_theme_font(&"font")
+	if font == null:
+		return
+	var text_w := font.get_string_size(_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, base_size).x
+	if text_w > _label.size.x and text_w > 0.0:
+		var ratio := clampf(_label.size.x / text_w, 0.75, 1.0)
+		_label.add_theme_font_size_override(&"font_size", maxi(10, int(floor(float(base_size) * ratio))))
 
 
 func _on_focus_changed() -> void:

@@ -16,20 +16,22 @@ func set_career(enabled: bool) -> void:
 
 func _tile_specs() -> Array:
 	return [
-		{"name": "AdvanceTile", "id": "advance", "title": "ADVANCE",
+		{"name": "AdvanceTile", "id": "advance", "title_key": "result.advance",
 			"glyph": "exit"},
-		{"name": "RestartTile", "id": "restart", "title": "RESTART MATCH",
+		{"name": "RestartTile", "id": "restart", "title_key": "result.restart_match",
 			"glyph": "resume"},
 		{"name": "HighlightsTile", "id": "highlights",
-			"title": "MATCH HIGHLIGHTS", "glyph": "replay", "chip": "SOON",
-			"disabled": true},
-		{"name": "PerformanceTile", "id": "performance", "title": "PERFORMANCE",
-			"glyph": "skills", "chip": "SOON", "disabled": true},
+			"title_key": "result.match_highlights", "glyph": "replay",
+			"chip_key": "common.soon", "disabled": true},
+		{"name": "PerformanceTile", "id": "performance",
+			"title_key": "result.performance", "glyph": "skills",
+			"chip_key": "common.soon", "disabled": true},
 	]
 
 
 func _info_spec() -> Dictionary:
-	return {"title": "PLAYER PERFORMANCE", "glyph": "ratings", "chip": "SOON"}
+	return {"title_key": "result.player_performance", "glyph": "ratings",
+		"chip_key": "common.soon"}
 
 
 func _on_tile_pressed(id: String) -> void:
@@ -50,11 +52,13 @@ func _apply_restart_state() -> void:
 		return
 	var restart := _tiles[1]
 	if _career:
-		restart.set_page("RESTART MATCH", "resume", "CAREER")
+		restart.set_page(UiText.t("result.restart_match"), "resume",
+			UiText.t("menu.career"))
 		restart.set_tile_disabled(true)
 	elif _online:
-		restart.set_page("RESTART MATCH", "resume", "ONLINE LOBBY")
+		restart.set_page(UiText.t("result.restart_match"), "resume",
+			UiText.t("result.online_lobby"))
 		restart.set_tile_disabled(true)
 	else:
-		restart.set_page("RESTART MATCH", "resume", "")
+		restart.set_page(UiText.t("result.restart_match"), "resume", "")
 		restart.set_tile_disabled(false)

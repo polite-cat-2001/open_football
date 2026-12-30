@@ -11,16 +11,16 @@ const HINTS_SCENE := preload("res://scenes/ui/ui_hints_bar.tscn")
 const PAGE_SIZE := 40
 const ASYNC_KEY_THRESHOLD := 5000
 
-const CATEGORY_LABELS := {
-	"emblems": "Emblems",
-	"kits_spec": "Kits Specs",
-	"kits_texture": "Kit Textures",
-	"faces": "Faces",
-	"teams": "Team Names",
-	"players": "Player Names",
-	"tournaments": "Tournaments",
-	"tournament_logos": "Tournament Logos",
-	"music": "Music",
+const CATEGORY_LABEL_KEYS := {
+	"emblems": "patches.cat.emblems",
+	"kits_spec": "patches.cat.kits_spec",
+	"kits_texture": "patches.cat.kits_texture",
+	"faces": "patches.cat.faces",
+	"teams": "patches.cat.teams",
+	"players": "patches.cat.players",
+	"tournaments": "patches.cat.tournaments",
+	"tournament_logos": "patches.cat.tournament_logos",
+	"music": "patches.cat.music",
 }
 
 var _working_order: Dictionary = {}
@@ -56,15 +56,51 @@ func _ready() -> void:
 	var nav := get_node_or_null("/root/UiNav")
 	if nav != null and not nav.device_changed.is_connected(_on_device_changed):
 		nav.device_changed.connect(_on_device_changed)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and not ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	resized.connect(_layout)
 	visible = false
 	set_process(false)
 
 
 func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	if _compute_job != null:
 		_compute_job.take()
 		_compute_job = null
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if not _built:
+		return
+	_breadcrumb.set_items([
+		UiText.t("settings.page.default"),
+		UiText.t("patches.crumb.datapacks"),
+		UiText.t("patches.crumb.conflicts"),
+	])
+	_confirm_btn.text = UiText.upper(UiText.t("hints.confirm"))
+	_cancel_btn.text = UiText.upper(UiText.t("common.cancel"))
+	if visible:
+		if not _computing:
+			_rebuild_list()
+		_refresh_hints()
+	else:
+		_title.text = UiText.t("patches.conflicts.title")
+
+
+static func _category_label(cat: String) -> String:
+	if CATEGORY_LABEL_KEYS.has(cat):
+		return UiText.t(str(CATEGORY_LABEL_KEYS[cat]))
+	return cat
 
 
 func open(draft_order: Dictionary, patches_by_id: Dictionary, newly_enabled_id: String = "") -> void:
@@ -281,7 +317,7 @@ func category_display_winner(category: String) -> String:
 		if first_winner.is_empty():
 			first_winner = w
 		elif w != first_winner:
-			return "Mixed"
+			return UiText.t("patches.conflicts.mixed")
 	return _patch_label(first_winner)
 
 
@@ -352,7 +388,11 @@ func _build() -> void:
 
 	_breadcrumb = UiBreadcrumb.new()
 	_breadcrumb.name = "Breadcrumb"
-	_breadcrumb.set_items(["SETTINGS", "DATAPACKS", "CONFLICTS"])
+	_breadcrumb.set_items([
+		UiText.t("settings.page.default"),
+		UiText.t("patches.crumb.datapacks"),
+		UiText.t("patches.crumb.conflicts"),
+	])
 	add_child(_breadcrumb)
 
 	_panel = Panel.new()
@@ -370,7 +410,7 @@ func _build() -> void:
 	_title.add_theme_font_override(&"font", UiTheme.barlow(800))
 	_title.add_theme_font_size_override(&"font_size", 28)
 	_title.add_theme_color_override(&"font_color", UiTokens.INK)
-	_title.text = "RESOLVE OVERLAY CONFLICTS"
+	_title.text = UiText.t("patches.conflicts.title")
 	_panel.add_child(_title)
 
 	_quick_row = HBoxContainer.new()
@@ -394,11 +434,11 @@ func _build() -> void:
 	_footer_row.add_theme_constant_override(&"separation", 12)
 	_panel.add_child(_footer_row)
 
-	_confirm_btn = _make_button("CONFIRM", true)
+	_confirm_btn = _make_button(UiText.upper(UiText.t("hints.confirm")), true)
 	_confirm_btn.pressed.connect(_on_confirm_pressed)
 	_footer_row.add_child(_confirm_btn)
 
-	_cancel_btn = _make_button("CANCEL", false)
+	_cancel_btn = _make_button(UiText.upper(UiText.t("common.cancel")), false)
 	_cancel_btn.pressed.connect(_on_cancel_pressed)
 	_footer_row.add_child(_cancel_btn)
 
@@ -456,16 +496,19 @@ func _rebuild_list() -> void:
 	_nav_items.clear()
 
 	var total_conflicts := int(_conflict_data.get("total", 0))
-	_title.text = "RESOLVE OVERLAY CONFLICTS (%d)" % total_conflicts
+	_title.text = UiText.t("patches.conflicts.title_count", {"count": total_conflicts})
 
 	# Level 1: Quick bulk buttons
 	for pid in _conflicting_overlay_ids():
-		var btn := _make_button("USE ALL FROM %s" % _patch_label(pid).to_upper(), false)
+		var btn := _make_button(
+			UiText.t("patches.conflicts.use_all_from", {"name": UiText.upper(_patch_label(pid))}),
+			false
+		)
 		btn.pressed.connect(use_all_from.bind(pid))
 		_quick_row.add_child(btn)
 		_nav_items.append({"kind": "quick", "nav_id": "quick:" + pid, "control": btn})
 
-	var reset_btn := _make_button("RESET TO LOAD ORDER", false)
+	var reset_btn := _make_button(UiText.t("patches.conflicts.reset_order"), false)
 	reset_btn.pressed.connect(reset_to_load_order)
 	_quick_row.add_child(reset_btn)
 	_nav_items.append({"kind": "quick", "nav_id": "quick:reset", "control": reset_btn})
@@ -484,7 +527,7 @@ func _rebuild_list() -> void:
 		var expanded := (_expanded_category == cat)
 		var winner_label := category_display_winner(cat)
 		var row_btn := _make_row_button(
-			"%s %s (%d)" % ["▼" if expanded else "▶", str(CATEGORY_LABELS.get(cat, cat)), cat_items.size()],
+			"%s %s (%d)" % ["▼" if expanded else "▶", _category_label(cat), cat_items.size()],
 			"◀ %s ▶" % winner_label,
 			expanded
 		)
@@ -503,7 +546,7 @@ func _rebuild_list() -> void:
 
 	if not any_cat:
 		var empty_lbl := Label.new()
-		empty_lbl.text = "No overlapping items between enabled overlays."
+		empty_lbl.text = UiText.t("patches.conflicts.empty")
 		empty_lbl.add_theme_font_override(&"font", UiTheme.inter(500))
 		empty_lbl.add_theme_font_size_override(&"font_size", 18)
 		empty_lbl.add_theme_color_override(&"font_color", UiTokens.INK_2)
@@ -528,7 +571,7 @@ func _build_expanded_items(cat: String, cat_items: Dictionary) -> void:
 	_list_box.add_child(bar)
 
 	_filter_input = LineEdit.new()
-	_filter_input.placeholder_text = "Filter by ID or key..."
+	_filter_input.placeholder_text = UiText.t("patches.conflicts.filter_placeholder")
 	_filter_input.text = _item_filter
 	_filter_input.custom_minimum_size = Vector2(360.0, 36.0)
 	_filter_input.text_submitted.connect(func(new_text: String) -> void:
@@ -553,21 +596,24 @@ func _build_expanded_items(cat: String, cat_items: Dictionary) -> void:
 	var end_idx := mini(filtered.size(), start_idx + PAGE_SIZE)
 	var page_slice := filtered.slice(start_idx, end_idx)
 
-	var prev_btn := _make_button("◀ PREV", false)
+	var prev_btn := _make_button("◀ " + UiText.t("patches.conflicts.prev"), false)
 	prev_btn.disabled = _item_page <= 0
 	prev_btn.pressed.connect(set_item_page.bind(_item_page - 1))
 	bar.add_child(prev_btn)
 	_nav_items.append({"kind": "pager", "nav_id": "pager:prev", "control": prev_btn})
 
 	var page_lbl := Label.new()
-	page_lbl.text = "Page %d / %d (%d items)" % [_item_page + 1, total_pages, filtered.size()]
+	page_lbl.text = UiText.plural("patches.conflicts.page_items", filtered.size(), {
+		"page": _item_page + 1,
+		"total_pages": total_pages,
+	})
 	page_lbl.add_theme_font_override(&"font", UiTheme.inter(600))
 	page_lbl.add_theme_font_size_override(&"font_size", 15)
 	page_lbl.add_theme_color_override(&"font_color", UiTokens.INK_2)
 	page_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	bar.add_child(page_lbl)
 
-	var next_btn := _make_button("NEXT ▶", false)
+	var next_btn := _make_button(UiText.t("hints.next") + " ▶", false)
 	next_btn.disabled = _item_page >= total_pages - 1
 	next_btn.pressed.connect(set_item_page.bind(_item_page + 1))
 	bar.add_child(next_btn)
@@ -616,14 +662,14 @@ func _resolve_page_labels(cat: String, page_slice: Array) -> Dictionary:
 			var k := str((it as Dictionary).get("key", ""))
 			var b: Dictionary = briefs.get(k, {})
 			var nm := str(b.get("name", ""))
-			out[k] = "%s (#%s)" % [nm, k] if not nm.is_empty() else ("Player #%s" % k)
+			out[k] = "%s (#%s)" % [nm, k] if not nm.is_empty() else UiText.t("patches.conflicts.player_fallback", {"id": k})
 	elif cat == "teams" or cat == "emblems":
 		for it in page_slice:
 			var k := str((it as Dictionary).get("key", ""))
 			var nm := ""
 			if k.is_valid_int() and cat_shared.is_loaded():
 				nm = str(cat_shared.team_by_id(int(k)).get("name", ""))
-			out[k] = "%s (#%s)" % [nm, k] if not nm.is_empty() else ("Club #%s" % k)
+			out[k] = "%s (#%s)" % [nm, k] if not nm.is_empty() else UiText.t("patches.conflicts.club_fallback", {"id": k})
 	elif cat == "kits_spec" or cat == "kits_texture":
 		for it in page_slice:
 			var k := str((it as Dictionary).get("key", ""))
@@ -633,7 +679,10 @@ func _resolve_page_labels(cat: String, page_slice: Array) -> Dictionary:
 			var nm := ""
 			if tid.is_valid_int() and cat_shared.is_loaded():
 				nm = str(cat_shared.team_by_id(int(tid)).get("name", ""))
-			out[k] = "%s — %s" % [nm if not nm.is_empty() else ("Club #" + tid), kid.to_upper()]
+			out[k] = "%s — %s" % [
+				nm if not nm.is_empty() else UiText.t("patches.conflicts.club_fallback", {"id": tid}),
+				kid.to_upper(),
+			]
 	elif cat == "tournaments" or cat == "tournament_logos":
 		for it in page_slice:
 			var k := str((it as Dictionary).get("key", ""))
@@ -791,7 +840,7 @@ func _make_button(label_text: String, primary: bool) -> Button:
 
 func _make_row_button(left_text: String, right_text: String, accent: bool) -> Button:
 	var btn := Button.new()
-	btn.text = "%s    —    %s" % [left_text, right_text]
+	btn.text = left_text + "    —    " + right_text
 	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	btn.custom_minimum_size = Vector2(0.0, 44.0)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -827,14 +876,14 @@ func _refresh_hints() -> void:
 	var pad := nav != null and bool(nav.using_gamepad())
 	if pad:
 		_hints.setup([
-			{"keys": ["D-PAD"], "label": "navigate / switch winner"},
-			{"keys": ["A"], "label": "expand / select"},
-			{"keys": ["B"], "label": "cancel"},
+			{"keys": ["D-PAD"], "label": UiText.t("patches.hint.nav_switch_winner")},
+			{"keys": ["A"], "label": UiText.t("patches.hint.expand_select")},
+			{"keys": ["B"], "label": UiText.t("hints.cancel")},
 		])
 	else:
 		_hints.setup([
-			{"keys": ["↑", "↓"], "label": "move"},
-			{"keys": ["←", "→"], "label": "switch winner"},
-			{"keys": ["ENTER"], "label": "expand / select"},
-			{"keys": ["ESC"], "label": "cancel"},
+			{"keys": ["↑", "↓"], "label": UiText.t("hints.move")},
+			{"keys": ["←", "→"], "label": UiText.t("patches.hint.switch_winner")},
+			{"keys": ["ENTER"], "label": UiText.t("patches.hint.expand_select")},
+			{"keys": ["ESC"], "label": UiText.t("hints.cancel")},
 		])

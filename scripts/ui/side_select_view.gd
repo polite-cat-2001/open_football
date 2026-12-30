@@ -29,6 +29,8 @@ var _input_mode := "devices"
 var _show_names := false
 var _row_layout := "stack"
 var _back_label := "back"
+var _title_key := "sides.title"
+var _custom_title := ""
 var _body_height := 0.0
 var _teams: Dictionary = {}
 var _team_boxes: Dictionary = {}
@@ -37,11 +39,13 @@ var _lobby_endpoint := ""
 var _endpoint_bar: Button
 var _endpoint_bg: StyleBoxFlat
 var _endpoint_bg_hover: StyleBoxFlat
+var _endpoint_tag: Label
 var _endpoint_label: Label
 var _endpoint_chip: PanelContainer
 var _endpoint_chip_style: StyleBoxFlat
 var _endpoint_chip_label: Label
 var _endpoint_copied_until_ms := 0
+var _copied_status_text := ""
 var _endpoint_hovered := false
 
 
@@ -60,11 +64,21 @@ func _ready() -> void:
 		_ui_nav.device_changed.connect(_on_device_changed)
 	status_label = hints.status_label
 	legend = hints.legend
-	hints.setup(_keyboard_hints())
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
+	_apply_locale()
 	theme_changed.connect(_layout)
 	resized.connect(_layout)
 	get_viewport().size_changed.connect(_layout)
 	_layout()
+
+
+func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 
 
 func setup(new_rows: Array, options: Dictionary = {}) -> void:
@@ -72,16 +86,21 @@ func setup(new_rows: Array, options: Dictionary = {}) -> void:
 	_show_names = bool(options.get("show_names", _show_names))
 	_row_layout = str(options.get("row_layout", _row_layout))
 	_back_label = str(options.get("back_label", _back_label))
-	set_title(str(options.get("title", "SIDE SELECT")))
+	if options.has("title_key"):
+		_title_key = str(options["title_key"])
+		_custom_title = ""
+	elif options.has("title") and str(options["title"]) != "SIDE SELECT":
+		_title_key = ""
+		_custom_title = str(options["title"])
+	else:
+		_title_key = "sides.title"
+		_custom_title = ""
+	_apply_locale()
 	overlay_mode = bool(options.get("overlay", overlay_mode))
 	_apply_overlay_mode()
 	set_status(
 		str(options.get("status", "")),
 		bool(options.get("status_error", false))
-	)
-	hints.setup(
-		_gamepad_hints() if _ui_nav != null and _ui_nav.using_gamepad()
-		else _keyboard_hints()
 	)
 	set_teams(options.get("teams", {}) if options.get("teams") is Dictionary else {})
 	if options.has("endpoint"):
@@ -118,7 +137,10 @@ func copy_lobby_endpoint() -> String:
 	DisplayServer.clipboard_set(_lobby_endpoint)
 	_endpoint_copied_until_ms = Time.get_ticks_msec() + 2000
 	_update_endpoint_visual()
-	set_status("COPIED %s" % _lobby_endpoint, false)
+	_copied_status_text = UiText.t("sides.copied_endpoint", {
+		"endpoint": UiText.ltr_isolate(_lobby_endpoint),
+	})
+	set_status(_copied_status_text, false)
 	set_process(true)
 	return _lobby_endpoint
 
@@ -130,8 +152,10 @@ func _process(_delta: float) -> void:
 	if Time.get_ticks_msec() >= _endpoint_copied_until_ms:
 		_endpoint_copied_until_ms = 0
 		_update_endpoint_visual()
-		if status_label != null and status_label.text.begins_with("COPIED "):
+		if status_label != null and not _copied_status_text.is_empty() \
+				and status_label.text == _copied_status_text:
 			set_status("", false)
+		_copied_status_text = ""
 		set_process(false)
 
 
@@ -202,14 +226,14 @@ func _create_endpoint_bar() -> void:
 	row.add_theme_constant_override(&"separation", 10)
 	plate.add_child(row)
 
-	var tag := Label.new()
-	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tag.text = "IP"
-	tag.add_theme_font_override(&"font", UiTheme.barlow(700))
-	tag.add_theme_font_size_override(&"font_size", 14)
-	tag.add_theme_color_override(&"font_color", UiTokens.FOCUS_INK_2)
-	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(tag)
+	_endpoint_tag = Label.new()
+	_endpoint_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_endpoint_tag.text = UiText.t("sides.ip_tag")
+	_endpoint_tag.add_theme_font_override(&"font", UiTheme.barlow(700))
+	_endpoint_tag.add_theme_font_size_override(&"font_size", 14)
+	_endpoint_tag.add_theme_color_override(&"font_color", UiTokens.FOCUS_INK_2)
+	_endpoint_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_endpoint_tag)
 
 	_endpoint_label = Label.new()
 	_endpoint_label.name = "Address"
@@ -250,12 +274,12 @@ func _update_endpoint_visual() -> void:
 		plate.add_theme_stylebox_override(&"panel", _endpoint_bg_hover if (_endpoint_hovered or copied) else _endpoint_bg)
 	if copied:
 		_endpoint_chip_style.bg_color = UiTokens.FOCUS_MARK
-		_endpoint_chip_label.text = "COPIED!"
+		_endpoint_chip_label.text = UiText.t("sides.copied")
 		_endpoint_chip_label.add_theme_color_override(&"font_color", UiTokens.FOCUS_FILL)
 	else:
 		var use_pad := _ui_nav != null and bool(_ui_nav.using_gamepad())
 		_endpoint_chip_style.bg_color = UiTokens.FOCUS_MARK if _endpoint_hovered else Color(1.0, 1.0, 1.0, 0.14)
-		_endpoint_chip_label.text = "COPY [X]" if use_pad else "COPY [C]"
+		_endpoint_chip_label.text = UiText.t("sides.copy_key", {"key": "X" if use_pad else "C"})
 		_endpoint_chip_label.add_theme_color_override(&"font_color",
 			UiTokens.FOCUS_FILL if _endpoint_hovered else UiTokens.FOCUS_INK)
 	_layout_endpoint_bar()
@@ -405,6 +429,8 @@ func apply_rows(new_rows: Array) -> void:
 		name_lbl.add_theme_color_override(&"font_color", UiTokens.INK if is_local else UiTokens.INK_2)
 		var you_chip := node["you_chip"] as PanelContainer
 		you_chip.visible = is_local and not raw_name.is_empty()
+		var you_lbl := node["you_label"] as Label
+		you_lbl.text = UiText.t("common.you")
 		var you_style := node["you_chip_style"] as StyleBoxFlat
 		you_style.bg_color = tone
 		_layout_row_name(node)
@@ -514,7 +540,7 @@ func row_name_text(row_id: String) -> String:
 	if label_text.is_empty():
 		return ""
 	if (node["you_chip"] as Control).visible:
-		return "YOU  " + label_text
+		return UiText.t("sides.you_name", {"name": UiText.ltr_isolate(label_text)})
 	return label_text
 
 
@@ -712,7 +738,7 @@ func _create_team_box(is_home: bool) -> Dictionary:
 	chip_panel.add_theme_stylebox_override(&"panel", chip_style)
 	var chip_lbl := Label.new()
 	chip_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chip_lbl.text = "YOUR CLUB"
+	chip_lbl.text = UiText.t("sides.your_club")
 	chip_lbl.add_theme_font_override(&"font", UiTheme.barlow(700))
 	chip_lbl.add_theme_font_size_override(&"font_size", 12)
 	chip_lbl.add_theme_color_override(&"font_color", UiTokens.FOCUS_FILL)
@@ -733,6 +759,7 @@ func _create_team_box(is_home: bool) -> Dictionary:
 		"crest": crest,
 		"name": name_lbl,
 		"chip": chip_panel,
+		"chip_label": chip_lbl,
 	}
 
 
@@ -829,7 +856,7 @@ func _create_row() -> Dictionary:
 	you_chip.add_theme_stylebox_override(&"panel", you_chip_style)
 	var you_lbl := Label.new()
 	you_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	you_lbl.text = "YOU"
+	you_lbl.text = UiText.t("common.you")
 	you_lbl.add_theme_font_override(&"font", UiTheme.barlow(700))
 	you_lbl.add_theme_font_size_override(&"font_size", 12)
 	you_lbl.add_theme_color_override(&"font_color", Color.WHITE)
@@ -857,6 +884,7 @@ func _create_row() -> Dictionary:
 		"ready": ready,
 		"name_box": name_box,
 		"you_chip": you_chip,
+		"you_label": you_lbl,
 		"you_chip_style": you_chip_style,
 		"name_label": name_label,
 		"last_side": 0,
@@ -968,25 +996,78 @@ func _on_device_changed(gamepad: bool) -> void:
 	_update_endpoint_visual()
 
 
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if title_label != null:
+		title_label.text = UiText.t(_title_key) if not _title_key.is_empty() else _custom_title
+	if home_label != null:
+		home_label.text = UiText.t("common.home")
+	if away_label != null:
+		away_label.text = UiText.t("common.away")
+	for i in _rows.size():
+		var row: Dictionary = _rows[i]
+		var id := str(row.get("id", "row:%d" % i))
+		var node: Dictionary = _row_nodes.get(id, {})
+		if node.is_empty():
+			continue
+		if node.has("you_label"):
+			(node["you_label"] as Label).text = UiText.t("common.you")
+		_layout_row_name(node)
+	for side_key in _team_boxes:
+		var nodes: Dictionary = _team_boxes[side_key]
+		if nodes.has("chip_label"):
+			(nodes["chip_label"] as Label).text = UiText.t("sides.your_club")
+	_layout_team_boxes()
+	if _endpoint_tag != null:
+		_endpoint_tag.text = UiText.t("sides.ip_tag")
+	if _endpoint_bar != null:
+		_update_endpoint_visual()
+	if _endpoint_copied_until_ms > 0 and Time.get_ticks_msec() < _endpoint_copied_until_ms \
+			and status_label != null and not _copied_status_text.is_empty() \
+			and status_label.text == _copied_status_text:
+		_copied_status_text = UiText.t("sides.copied_endpoint", {
+			"endpoint": UiText.ltr_isolate(_lobby_endpoint),
+		})
+		set_status(_copied_status_text, false)
+	if hints != null:
+		hints.setup(
+			_gamepad_hints() if _ui_nav != null and _ui_nav.using_gamepad()
+			else _keyboard_hints()
+		)
+
+
+func _localized_back_label() -> String:
+	match _back_label:
+		"leave":
+			return UiText.t("hints.leave")
+		"back":
+			return UiText.t("hints.back")
+		_:
+			return _back_label
+
+
 func _keyboard_hints() -> Array:
 	var result := [
-		{"keys": ["←", "→"], "label": "move"},
-		{"keys": ["ENTER"], "label": "ready"},
-		{"keys": ["ESC"], "label": _back_label},
+		{"keys": ["←", "→"], "label": UiText.t("hints.move")},
+		{"keys": ["ENTER"], "label": UiText.t("hints.ready")},
+		{"keys": ["ESC"], "label": _localized_back_label()},
 	]
 	if not _lobby_endpoint.is_empty():
-		result.append({"keys": ["C"], "label": "copy ip"})
+		result.append({"keys": ["C"], "label": UiText.t("hints.copy_ip")})
 	return result
 
 
 func _gamepad_hints() -> Array:
 	var result := [
-		{"keys": ["D-PAD"], "label": "move"},
-		{"keys": ["A"], "label": "ready"},
-		{"keys": ["B"], "label": _back_label},
+		{"keys": ["D-PAD"], "label": UiText.t("hints.move")},
+		{"keys": ["A"], "label": UiText.t("hints.ready")},
+		{"keys": ["B"], "label": _localized_back_label()},
 	]
 	if not _lobby_endpoint.is_empty():
-		result.append({"keys": ["X"], "label": "copy ip"})
+		result.append({"keys": ["X"], "label": UiText.t("hints.copy_ip")})
 	return result
 
 

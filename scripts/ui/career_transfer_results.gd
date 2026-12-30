@@ -58,6 +58,7 @@ var _note: Label
 var _right: Control
 var _pane: CareerPlayerPane
 var _empty: PanelContainer
+var _empty_label: Label
 var _actions: CareerPlayerActions
 var _sort: Control
 
@@ -69,7 +70,30 @@ func _ready() -> void:
 	_connect_nav()
 	_build()
 	resized.connect(_layout)
+	var locale := get_node_or_null("/root/UiLocale")
+	if locale != null and locale.has_signal("locale_changed"):
+		locale.connect("locale_changed", _on_locale_changed)
 	call_deferred("_layout")
+
+
+func _on_locale_changed(_lang: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if _title != null:
+		_title.text = UiText.t("career.transfer.results.title")
+	if _empty_label != null:
+		_empty_label.text = UiText.t("career.transfer.results.empty_pick")
+	_update_meta()
+	if _loading:
+		_set_note(UiText.t("career.transfer.results.searching"))
+	elif _error.is_empty() and _items.is_empty():
+		_set_note(UiText.t("career.transfer.results.none_found"))
+	if not _selected_id.is_empty():
+		_show_player()
+	if _sort != null and _sort.has_method("_apply_locale"):
+		_sort.call("_apply_locale")
 
 
 # `payload`: {filters: Dictionary, scouts: Array}. `scouts` are the free scouts
@@ -129,20 +153,20 @@ func hints() -> Array:
 	var back := ["B"] if gamepad else ["ESC"]
 	if _sort != null and bool(_sort.call("is_open")):
 		return [
-			{"keys": ["D-PAD"] if gamepad else ["←", "→"], "label": "change"},
-			{"keys": select, "label": "confirm"},
-			{"keys": back, "label": "close"},
+			{"keys": ["D-PAD"] if gamepad else ["←", "→"], "label": UiText.t("hints.change")},
+			{"keys": select, "label": UiText.t("hints.confirm")},
+			{"keys": back, "label": UiText.t("hints.close")},
 		]
 	if _actions != null and _actions.is_open():
 		return [
-			{"keys": select, "label": "select"},
-			{"keys": back, "label": "back"},
+			{"keys": select, "label": UiText.t("hints.select")},
+			{"keys": back, "label": UiText.t("hints.back")},
 		]
 	return [
-		{"keys": ["D-PAD"] if gamepad else ["↑", "↓", "←", "→"], "label": "players"},
-		{"keys": select, "label": "actions"},
-		{"keys": ["Y"] if gamepad else ["S"], "label": "sort"},
-		{"keys": back, "label": "back"},
+		{"keys": ["D-PAD"] if gamepad else ["↑", "↓", "←", "→"], "label": UiText.t("career.transfer.hint.players")},
+		{"keys": select, "label": UiText.t("career.transfer.hint.actions")},
+		{"keys": ["Y"] if gamepad else ["S"], "label": UiText.t("career.transfer.hint.sort")},
+		{"keys": back, "label": UiText.t("hints.back")},
 	]
 
 
@@ -178,7 +202,7 @@ func _build() -> void:
 
 	_title = Label.new()
 	_title.name = "Title"
-	_title.text = "SEARCH RESULTS"
+	_title.text = UiText.t("career.transfer.results.title")
 	_title.clip_text = true
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title.add_theme_font_override(&"font", UiTheme.barlow(700))
@@ -243,12 +267,12 @@ func _build() -> void:
 	empty_box.content_margin_bottom = PAD
 	_empty.add_theme_stylebox_override(&"panel", empty_box)
 	_right.add_child(_empty)
-	var empty_label := Label.new()
-	empty_label.text = "Pick a player from the list."
-	empty_label.add_theme_font_override(&"font", UiTheme.inter(500))
-	empty_label.add_theme_font_size_override(&"font_size", 16)
-	empty_label.add_theme_color_override(&"font_color", UiTokens.INK_2)
-	_empty.add_child(empty_label)
+	_empty_label = Label.new()
+	_empty_label.text = UiText.t("career.transfer.results.empty_pick")
+	_empty_label.add_theme_font_override(&"font", UiTheme.inter(500))
+	_empty_label.add_theme_font_size_override(&"font_size", 16)
+	_empty_label.add_theme_color_override(&"font_color", UiTokens.INK_2)
+	_empty.add_child(_empty_label)
 
 	_actions = CareerPlayerActions.new()
 	_actions.name = "PlayerActions"
@@ -309,12 +333,12 @@ func _reset() -> void:
 	_loading = false
 	_pane.visible = false
 	_empty.visible = false
-	_set_note("SEARCHINGвЂ¦")
+	_set_note(UiText.t("career.transfer.results.searching"))
 
 
 func _start_search() -> void:
 	_loading = true
-	_set_note("SEARCHING…")
+	_set_note(UiText.t("career.transfer.results.searching"))
 	call_deferred("_run_search")
 
 
@@ -377,7 +401,7 @@ func _after_load() -> void:
 		_set_note(_error)
 		return
 	if _items.is_empty():
-		_set_note("Nobody found вЂ” loosen the filters.")
+		_set_note(UiText.t("career.transfer.results.none_found"))
 		_pane.visible = false
 		_empty.visible = false
 		_update_meta()
@@ -397,8 +421,15 @@ func _update_meta() -> void:
 		return
 	var parts: Array[String] = [_grouped(_total)]
 	if career != null and not career.date.is_empty():
-		parts.append(CareerHubModel.month_label(career.date))
+		parts.append(_month_label(career.date))
 	_meta.text = " · ".join(parts)
+
+
+static func _month_label(iso: String) -> String:
+	if iso.length() < 7:
+		return iso
+	return "%s %s" % [UiText.upper(UiText.format_month(int(iso.substr(5, 2)), true)),
+		iso.substr(0, 4)]
 
 
 func _set_note(text: String) -> void:

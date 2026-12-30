@@ -149,9 +149,9 @@ static func resolve_round_label(career: Career, fixture: Dictionary,
 	var round_no := int(fixture.get("round", 0))
 	var leg_suffix := ""
 	if bool(rules.get("is_second_leg", false)):
-		leg_suffix = " · LEG 2"
+		leg_suffix = " · " + UiText.t("career.match.leg_num", {"leg": 2})
 	elif fixture.has("leg") and _has_second_leg_sibling(career, fixture):
-		leg_suffix = " · LEG 1"
+		leg_suffix = " · " + UiText.t("career.match.leg_num", {"leg": 1})
 	if not tie.is_empty():
 		var name_part := tie.split(":")[0].to_lower()
 		var pretty := _pretty_round_name(name_part)
@@ -159,13 +159,13 @@ static func resolve_round_label(career: Career, fixture: Dictionary,
 			return pretty + leg_suffix
 	var stage := str(fixture.get("stage", ""))
 	if stage.begins_with("euroq:"):
-		return "QUALIFYING ROUND %d%s" % [maxi(1, stage_round), leg_suffix]
+		return UiText.t("career.match.qualifying_round", {"round": maxi(1, stage_round)}) + leg_suffix
 	if stage.begins_with("euro:") and stage_round >= 1 and stage_round <= CareerKnockout.ROUNDS.size():
 		var rname := str((CareerKnockout.ROUNDS[stage_round - 1] as Dictionary).get("name", ""))
 		return _pretty_round_name(rname) + leg_suffix
 	if round_no > 0:
-		return "ROUND %d%s" % [round_no, leg_suffix]
-	return "MATCHDAY" + leg_suffix
+		return UiText.t("career.match.round_num", {"round": round_no}) + leg_suffix
+	return UiText.t("career.match.matchday_label") + leg_suffix
 
 
 static func resolve_rules(career: Career, fixture: Dictionary) -> Dictionary:
@@ -726,16 +726,16 @@ static func _find_leg1_scores(career: Career, fixture: Dictionary) -> Dictionary
 static func _pretty_round_name(raw: String) -> String:
 	match raw:
 		"final":
-			return "FINAL"
+			return UiText.t("career.match.round.final")
 		"semi", "semi_final", "sf":
-			return "SEMI-FINAL"
+			return UiText.t("career.match.round.semi_final")
 		"qf", "quarter_final":
-			return "QUARTER-FINAL"
+			return UiText.t("career.match.round.quarter_final")
 		"r16", "round_of_16":
-			return "ROUND OF 16"
+			return UiText.t("career.match.round.round_of_16")
 		"playoff", "knockout_playoffs":
-			return "PLAY-OFF"
+			return UiText.t("career.match.round.playoff")
 		_:
 			if raw.begins_with("r") and raw.substr(1).is_valid_int():
-				return "ROUND OF %s" % raw.substr(1)
+				return UiText.t("career.match.round.round_of_n", {"count": raw.substr(1)})
 			return raw.replace("_", " ").to_upper()

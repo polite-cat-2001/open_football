@@ -50,6 +50,7 @@ var _experience: Label
 var _judgement: Label
 var _price: Label
 var _empty: Label
+var _locale_labels: Array = []
 
 
 func _ready() -> void:
@@ -57,6 +58,15 @@ func _ready() -> void:
 	_build()
 	resized.connect(_layout)
 	call_deferred("_layout")
+
+
+func _apply_locale() -> void:
+	for entry in _locale_labels:
+		var lbl := entry["label"] as Label
+		if lbl != null:
+			lbl.text = UiText.t(str(entry["key"]))
+	if _empty != null:
+		_empty.text = UiText.t("career.scout.panel.empty")
 
 
 func setup(scout: Dictionary, status := {}, criteria_line := "") -> void:
@@ -69,8 +79,8 @@ func setup(scout: Dictionary, status := {}, criteria_line := "") -> void:
 	if empty:
 		return
 	var state := status if not status.is_empty() else CareerScoutCard.status_for(scout)
-	_name.text = str(scout.get("name", "")).to_upper()
-	_country.text = str(scout.get("nationality", ""))
+	_name.text = UiText.upper(str(scout.get("name", "")))
+	_country.text = UiText.country(str(scout.get("nationality", "")))
 	_flag.texture = CareerScoutCard.flag_texture(scout)
 	_flag.visible = _flag.texture != null
 	CareerScoutCard.paint_stars(_stars, int(scout.get("judgement", 0)),
@@ -86,8 +96,9 @@ func setup(scout: Dictionary, status := {}, criteria_line := "") -> void:
 	_task.visible = task is Dictionary
 	if task is Dictionary:
 		var data: Dictionary = task
-		_task_country.text = str(data.get("country_name", "")).to_upper()
-		_task_region.text = str(data.get("region_name", ""))
+		_task_country.text = UiText.upper(UiText.country(str(data.get("country_name", ""))))
+		_task_region.text = CareerScoutMapPanel.region_label(
+			str(data.get("region_id", "")), str(data.get("region_name", "")))
 		_task_days.text = str(int(data.get("days_worked", 0)))
 		_task_found.text = str(int(data.get("found_count", 0)))
 		_task_criteria.text = criteria_line
@@ -97,16 +108,17 @@ func setup(scout: Dictionary, status := {}, criteria_line := "") -> void:
 	_report.visible = report is Dictionary
 	if report is Dictionary:
 		var data: Dictionary = report
-		_report_player.text = str(data.get("player_name", "")).to_upper()
+		_report_player.text = UiText.upper(str(data.get("player_name", "")))
 		_report_bar.ratio = float(data.get("progress", 0.0))
 		var days := int(data.get("days_left", 0))
-		_report_note.text = "%d %s left · %d / %d" % [days,
-			"day" if days == 1 else "days",
-			int(data.get("days_worked", 0)), int(data.get("days_total", 0))]
+		_report_note.text = UiText.plural("career.scout.panel.report_progress", days, {
+			"worked": int(data.get("days_worked", 0)),
+			"total": int(data.get("days_total", 0)),
+		})
 
 	_experience.text = "%d / 5" % int(scout.get("experience", 0))
 	_judgement.text = "%d / 5" % int(scout.get("judgement", 0))
-	_price.text = CareerPlayerPane.money(int(scout.get("price", 0)))
+	_price.text = UiText.format_money(int(scout.get("price", 0)))
 
 
 func _build() -> void:
@@ -171,20 +183,20 @@ func _build() -> void:
 	plate.add_child(_status_detail)
 
 	# Task -------------------------------------------------------------------
-	_task = _section("CURRENT TASK")
+	_task = _section("career.scout.panel.current_task")
 	_task_country = _big(_task)
 	_task_region = _muted(_task)
 	var stats := HBoxContainer.new()
 	stats.add_theme_constant_override(&"separation", 16)
 	_task.add_child(stats)
-	stats.add_child(_stat_pair("DAYS WORKED", 0))
+	stats.add_child(_stat_pair("career.scout.panel.days_worked", 0))
 	_task_days = stats.get_child(0).get_child(1) as Label
-	stats.add_child(_stat_pair("PLAYERS FOUND", 1))
+	stats.add_child(_stat_pair("career.scout.panel.players_found", 1))
 	_task_found = stats.get_child(1).get_child(1) as Label
 	_task_criteria = _muted(_task)
 
 	# Report -----------------------------------------------------------------
-	_report = _section("PLAYER REPORT")
+	_report = _section("career.scout.panel.player_report")
 	_report_player = _big(_report)
 	_report_bar = Bar.new()
 	_report_bar.custom_minimum_size = Vector2(0.0, 6.0)
@@ -193,13 +205,13 @@ func _build() -> void:
 	_report_note = _muted(_report)
 
 	# Profile ----------------------------------------------------------------
-	_profile = _section("SCOUT PROFILE")
-	_experience = _profile_row(_profile, "EXPERIENCE")
-	_judgement = _profile_row(_profile, "JUDGEMENT")
-	_price = _profile_row(_profile, "PRICE")
+	_profile = _section("career.scout.panel.profile")
+	_experience = _profile_row(_profile, "career.scout.panel.experience")
+	_judgement = _profile_row(_profile, "career.scout.card.judgement")
+	_price = _profile_row(_profile, "career.scout.panel.price")
 
 	_empty = _label(UiTheme.inter(500), 16)
-	_empty.text = "No scout selected. Hire one to start building your network."
+	_empty.text = UiText.t("career.scout.panel.empty")
 	_empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_empty.visible = false
 	_content.add_child(_empty)
@@ -246,7 +258,7 @@ func _label(font: Font, font_size: int) -> Label:
 	return label
 
 
-func _section(title: String) -> VBoxContainer:
+func _section(title_key: String) -> VBoxContainer:
 	var line := ColorRect.new()
 	line.color = Color(UiTokens.INK, 0.12)
 	line.custom_minimum_size.y = 1.0
@@ -256,9 +268,10 @@ func _section(title: String) -> VBoxContainer:
 	box.add_theme_constant_override(&"separation", 6)
 	_content.add_child(box)
 	var label := _label(UiTheme.inter(600), 16)
-	label.text = title
+	label.text = UiText.t(title_key)
 	label.add_theme_color_override(&"font_color", UiTokens.INK_2)
 	box.add_child(label)
+	_locale_labels.append({"label": label, "key": title_key})
 	return box
 
 
@@ -277,29 +290,31 @@ func _muted(parent: VBoxContainer) -> Label:
 	return label
 
 
-func _stat_pair(title: String, index: int) -> HBoxContainer:
+func _stat_pair(title_key: String, index: int) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 4)
 	row.name = "Stat%d" % index
 	var label := _label(UiTheme.inter(500), 16)
-	label.text = title
+	label.text = UiText.t(title_key)
 	label.add_theme_color_override(&"font_color", UiTokens.INK_2)
 	row.add_child(label)
+	_locale_labels.append({"label": label, "key": title_key})
 	var value := _label(UiTheme.barlow(700), 18)
 	row.add_child(value)
 	return row
 
 
-func _profile_row(parent: VBoxContainer, title: String) -> Label:
+func _profile_row(parent: VBoxContainer, title_key: String) -> Label:
 	var row := HBoxContainer.new()
 	row.custom_minimum_size.y = ROW_H
 	row.add_theme_constant_override(&"separation", 12)
 	parent.add_child(row)
 	var label := _label(UiTheme.inter(500), 16)
-	label.text = title
+	label.text = UiText.t(title_key)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.add_theme_color_override(&"font_color", UiTokens.INK_2)
 	row.add_child(label)
+	_locale_labels.append({"label": label, "key": title_key})
 	var value := _label(UiTheme.inter(600), 16)
 	value.name = "Value"
 	# A clipped Label reports a 1px minimum width, which an EXPAND_FILL title

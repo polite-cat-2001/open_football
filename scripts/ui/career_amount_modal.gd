@@ -13,10 +13,12 @@ extends UiModalShell
 signal applied(value: int)
 signal closed
 
-const PLACES := [
-	"HUNDREDS OF MILLIONS", "TENS OF MILLIONS", "MILLIONS",
-	"HUNDREDS OF THOUSANDS", "TENS OF THOUSANDS", "THOUSANDS",
-	"HUNDREDS", "TENS", "UNITS",
+const PLACE_KEYS := [
+	"career.modal.amount.place.0", "career.modal.amount.place.1",
+	"career.modal.amount.place.2", "career.modal.amount.place.3",
+	"career.modal.amount.place.4", "career.modal.amount.place.5",
+	"career.modal.amount.place.6", "career.modal.amount.place.7",
+	"career.modal.amount.place.8",
 ]
 const DIGITS := 9
 const GROUPS := 3
@@ -28,9 +30,9 @@ const DIGIT_H := 64.0
 var _open := false
 var _digits := PackedInt32Array()
 var _index := DIGITS - 1
-var _title := "AMOUNT"
+var _title := ""
 var _hint := ""
-var _confirm := "DONE"
+var _confirm := ""
 var _min := 0
 var _max := 999999999
 var _step := 0
@@ -60,13 +62,29 @@ func _ready() -> void:
 	_build()
 	resized.connect(_layout)
 	_connect_nav()
+	var locale := get_node_or_null("/root/UiLocale")
+	if locale != null and locale.has_signal("locale_changed"):
+		locale.connect("locale_changed", _on_locale_changed)
 	call_deferred("_layout")
 
 
+func _on_locale_changed(_lang: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if _title_label == null:
+		return
+	var title_text := _title if not _title.is_empty() else UiText.t("career.modal.amount.default_title")
+	_title_label.text = UiText.upper(title_text)
+	if _open:
+		_refresh()
+
+
 func open(value: int, config := {}) -> void:
-	_title = str(config.get("title", "AMOUNT"))
+	_title = str(config.get("title", UiText.t("career.modal.amount.default_title")))
 	_hint = str(config.get("hint", ""))
-	_confirm = str(config.get("confirm_label", "DONE"))
+	_confirm = str(config.get("confirm_label", UiText.t("career.modal.amount.default_confirm")))
 	_min = int(config.get("min", 0))
 	_max = int(config.get("max", 999999999))
 	_step = maxi(0, int(config.get("step", 0)))
@@ -80,7 +98,7 @@ func open(value: int, config := {}) -> void:
 		if _digits[index] != 0:
 			_index = index
 			break
-	_title_label.text = _title.to_upper()
+	_title_label.text = UiText.upper(_title)
 	_hint_label.text = _hint
 	_hint_label.visible = not _hint.is_empty()
 	_refresh()
@@ -276,8 +294,9 @@ func _refresh() -> void:
 			UiTokens.FOCUS_MARK if selected else UiTokens.INK)
 		_carets_top[index].modulate.a = 1.0 if selected else 0.0
 		_carets_bottom[index].modulate.a = 1.0 if selected else 0.0
-	_place.text = "PLACE: %s" % PLACES[_index]
-	_preview.text = CareerPlayerPane.money(value())
+	_place.text = UiText.t("career.modal.amount.place_fmt",
+		{"place": UiText.t(PLACE_KEYS[_index])})
+	_preview.text = UiText.format_money(value())
 	_refresh_foot()
 
 
@@ -293,7 +312,14 @@ func _refresh_foot() -> void:
 		["A"] if gamepad else ["ENTER"],
 		["B"] if gamepad else ["ESC"],
 	]
-	var labels := ["place", "digit", _confirm.to_lower(), "back"]
+	var confirm_hint := (_confirm if not _confirm.is_empty() \
+		else UiText.t("career.modal.amount.default_confirm")).to_lower()
+	var labels := [
+		UiText.t("career.modal.hint.place"),
+		UiText.t("career.modal.hint.digit"),
+		confirm_hint,
+		UiText.t("hints.back"),
+	]
 	for index in items.size():
 		_foot.add_child(_make_foot_item(items[index], labels[index]))
 

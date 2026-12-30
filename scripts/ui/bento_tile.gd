@@ -44,6 +44,8 @@ var _meta_label: Label
 var _tags_label: Label
 var _glyph_rect: TextureRect
 var _art_rect: TextureRect
+var _flag_frame: Panel
+var _flag_rect: TextureRect
 var _chip: PanelContainer
 var _chip_label: Label
 var _dots: TileDots
@@ -56,6 +58,8 @@ var page_index := 0
 var _normal_box: StyleBoxFlat
 var _selected_box: StyleBoxFlat
 var _disabled_box: StyleBoxFlat
+var _flag_box_normal: StyleBoxFlat
+var _flag_box_focus: StyleBoxFlat
 var _base_rect := Rect2()
 var _push := Vector2.ZERO
 var _selected := false
@@ -178,6 +182,8 @@ func _build_nodes() -> void:
 	_title_label.text = title
 	_title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_title_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_title_label.clip_text = true
+	_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	add_child(_title_label)
 
 	_sub_label = Label.new()
@@ -186,6 +192,8 @@ func _build_nodes() -> void:
 	_sub_label.visible = not subtitle.is_empty()
 	_sub_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sub_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_sub_label.clip_text = true
+	_sub_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	add_child(_sub_label)
 
 	_meta_label = Label.new()
@@ -194,6 +202,8 @@ func _build_nodes() -> void:
 	_meta_label.visible = not meta.is_empty()
 	_meta_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_meta_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_meta_label.clip_text = true
+	_meta_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	add_child(_meta_label)
 
 	_tags_label = Label.new()
@@ -221,6 +231,19 @@ func _build_nodes() -> void:
 	_art_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_art_rect.visible = false
 	add_child(_art_rect)
+
+	_flag_frame = Panel.new()
+	_flag_frame.name = "FlagFrame"
+	_flag_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flag_frame.visible = false
+	_flag_rect = TextureRect.new()
+	_flag_rect.name = "Flag"
+	_flag_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_flag_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	_flag_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_flag_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flag_frame.add_child(_flag_rect)
+	add_child(_flag_frame)
 
 	_chip = PanelContainer.new()
 	_chip.name = "Chip"
@@ -283,6 +306,20 @@ func _init_boxes() -> void:
 	_normal_box = _make_box(UiTokens.TILE, UiTokens.SHADOW, 22, Vector2(0.0, 18.0))
 	_selected_box = _make_box(UiTokens.FOCUS_FILL, UiTokens.SHADOW_SELECTED, 32, Vector2(0.0, 28.0))
 	_disabled_box = _make_box(UiTokens.TILE_DISABLED, UiTokens.SHADOW_DISABLED, 10, Vector2(0.0, 10.0))
+	_flag_box_normal = _make_flag_box(Color(0.11, 0.13, 0.22, 0.28))
+	_flag_box_focus = _make_flag_box(Color(1.0, 1.0, 1.0, 0.30))
+
+
+func _make_flag_box(border: Color) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	box.border_color = border
+	box.set_border_width_all(2)
+	box.shadow_color = Color(0.015686, 0.035294, 0.078431, 0.24)
+	box.shadow_size = 6
+	box.shadow_offset = Vector2(0.0, 2.0)
+	box.anti_aliasing = true
+	return box
 
 
 func _make_box(fill: Color, shadow: Color, blur: int, offset: Vector2) -> StyleBoxFlat:
@@ -340,8 +377,24 @@ func set_art(texture: Texture2D) -> void:
 		return
 	_art_rect.texture = texture
 	_art_rect.visible = texture != null
-	_glyph_rect.visible = texture == null
+	if texture != null and _flag_frame != null:
+		_flag_frame.visible = false
+	_glyph_rect.visible = texture == null and (_flag_frame == null or not _flag_frame.visible)
 	_layout_content()
+
+
+func set_flag(texture: Texture2D) -> void:
+	if _flag_frame == null or _flag_rect == null:
+		return
+	_flag_rect.texture = texture
+	_flag_frame.visible = texture != null
+	if texture != null:
+		_glyph_rect.visible = false
+		_art_rect.visible = false
+	else:
+		_glyph_rect.visible = not _art_rect.visible
+	_layout_content()
+	_apply_state(false)
 
 
 func _layout_content() -> void:
@@ -364,18 +417,31 @@ func _layout_content() -> void:
 	var pad_left := 24.0
 	var pad_top := 22.0
 	var pad_bottom := 22.0
-	var title_size := float(_title_label.get_theme_font_size(&"font_size"))
-	if title_size <= 0.0:
-		title_size = 44.0
+	var max_title_w := maxf(40.0, size.x - pad_left * 2.0)
+	_title_label.remove_theme_font_size_override(&"font_size")
+	var base_title_size := _title_label.get_theme_font_size(&"font_size")
+	if base_title_size <= 0:
+		base_title_size = 44
+	var title_font := _title_label.get_theme_font(&"font")
+	var fitted_size := base_title_size
+	if title_font != null and not _title_label.text.is_empty():
+		var min_size := maxi(16, int(roundf(float(base_title_size) * 0.75)))
+		var measured_w := title_font.get_string_size(
+			_title_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, base_title_size).x
+		if measured_w > max_title_w and measured_w > 0.0:
+			fitted_size = clampi(int(floorf(float(base_title_size) * (max_title_w / measured_w))),
+				min_size, base_title_size)
+	if fitted_size != base_title_size:
+		_title_label.add_theme_font_size_override(&"font_size", fitted_size)
+	var title_size := float(fitted_size)
 	var title_height := title_size * 0.92
 	# Godot clamps a Label's height to the full font line box, so centre that
 	# box inside the CSS line box instead of letting the glyphs sit lower.
-	var title_font := _title_label.get_theme_font(&"font")
-	var font_height := title_font.get_height(int(title_size))
+	var font_height := title_font.get_height(fitted_size)
 	var line_offset := (font_height - title_height) * 0.5
 
 	_title_label.position = Vector2(pad_left, pad_top - line_offset)
-	_title_label.size = Vector2(size.x - pad_left * 2.0, title_height)
+	_title_label.size = Vector2(max_title_w, title_height)
 
 	_sub_label.position = Vector2(pad_left, pad_top + title_height + UiTokens.GAP)
 	_sub_label.size = Vector2(minf(size.x - pad_left * 2.0, 340.0), 44.0)
@@ -399,6 +465,20 @@ func _layout_content() -> void:
 		glyph_y = (size.y - _glyph_size) * 0.5
 	_glyph_rect.position = Vector2(size.x - pad_left - _glyph_size, glyph_y)
 	_glyph_rect.size = Vector2(_glyph_size, _glyph_size)
+
+	if _flag_frame != null:
+		var flag_w := 114.0
+		var flag_h := 76.0
+		var border := 2.0
+		var frame_w := flag_w + border * 2.0
+		var frame_h := flag_h + border * 2.0
+		_flag_frame.position = Vector2(
+			size.x - pad_left - frame_w,
+			size.y - pad_bottom - frame_h
+		)
+		_flag_frame.size = Vector2(frame_w, frame_h)
+		_flag_rect.position = Vector2(border, border)
+		_flag_rect.size = Vector2(flag_w, flag_h)
 
 	if _chip.visible:
 		_chip.position = Vector2(pad_left, 0.0)
@@ -508,6 +588,10 @@ func _apply_state(animate: bool) -> void:
 	_tags_label.add_theme_color_override(&"font_color", sub_color)
 	_glyph_rect.modulate = glyph_color
 	_art_rect.modulate = Color.WHITE
+	if _flag_frame != null and _flag_box_normal != null and _flag_box_focus != null:
+		_flag_frame.add_theme_stylebox_override(&"panel",
+			_flag_box_focus if _selected else _flag_box_normal)
+		_flag_rect.modulate = Color.WHITE
 
 	if _dots != null:
 		_dots.active_color = UiTokens.FOCUS_MARK if _selected else UiTokens.RAIL

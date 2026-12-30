@@ -12,6 +12,11 @@ signal world_changed
 signal state_changed
 
 const TABS: Array[String] = ["FORM & STANDING", "ATTACK & DEFENCE", "DISCIPLINE & SQUAD"]
+const TAB_KEYS: Array[String] = [
+	"career.team_stats.tab.form_standing",
+	"career.team_stats.tab.attack_defence",
+	"career.team_stats.tab.discipline_squad",
+]
 const RIGHT_W := 360.0
 const PANEL_GAP := 10.0
 
@@ -21,36 +26,36 @@ const COL_LOSS := Color("b23a48")
 
 const TAB_COLUMNS := [
 	[
-		{"key": "position", "label": "#", "w": 42.0, "align": "left"},
-		{"key": "club_name", "label": "CLUB", "w": 0.0, "align": "left"},
-		{"key": "played", "label": "P", "w": 52.0, "align": "right"},
-		{"key": "won", "label": "W", "w": 52.0, "align": "right"},
-		{"key": "drawn", "label": "D", "w": 52.0, "align": "right"},
-		{"key": "lost", "label": "L", "w": 52.0, "align": "right"},
-		{"key": "points", "label": "PTS", "w": 62.0, "align": "right"},
-		{"key": "form", "label": "FORM", "w": 116.0, "align": "center"},
-		{"key": "streak", "label": "STREAK", "w": 74.0, "align": "right"},
+		{"key": "position", "label": "#", "label_key": "table.col.rank", "w": 42.0, "align": "left"},
+		{"key": "club_name", "label": "CLUB", "label_key": "table.col.club", "w": 0.0, "align": "left"},
+		{"key": "played", "label": "P", "label_key": "table.col.p", "w": 52.0, "align": "right"},
+		{"key": "won", "label": "W", "label_key": "table.col.w", "w": 52.0, "align": "right"},
+		{"key": "drawn", "label": "D", "label_key": "table.col.d", "w": 52.0, "align": "right"},
+		{"key": "lost", "label": "L", "label_key": "table.col.l", "w": 52.0, "align": "right"},
+		{"key": "points", "label": "PTS", "label_key": "table.col.pts", "w": 62.0, "align": "right"},
+		{"key": "form", "label": "FORM", "label_key": "table.col.form", "w": 116.0, "align": "center"},
+		{"key": "streak", "label": "STREAK", "label_key": "table.col.streak", "w": 74.0, "align": "right"},
 	],
 	[
-		{"key": "position", "label": "#", "w": 42.0, "align": "left"},
-		{"key": "club_name", "label": "CLUB", "w": 0.0, "align": "left"},
-		{"key": "goals_for", "label": "GF", "w": 56.0, "align": "right"},
-		{"key": "goals_against", "label": "GA", "w": 56.0, "align": "right"},
-		{"key": "goal_difference", "label": "GD", "w": 58.0, "align": "right"},
-		{"key": "gf_per_game", "label": "GF/G", "w": 66.0, "align": "right"},
-		{"key": "ga_per_game", "label": "GA/G", "w": 66.0, "align": "right"},
-		{"key": "clean_sheets", "label": "CS", "w": 52.0, "align": "right"},
-		{"key": "home_ppg", "label": "H PPG", "w": 72.0, "align": "right"},
-		{"key": "away_ppg", "label": "A PPG", "w": 72.0, "align": "right"},
+		{"key": "position", "label": "#", "label_key": "table.col.rank", "w": 42.0, "align": "left"},
+		{"key": "club_name", "label": "CLUB", "label_key": "table.col.club", "w": 0.0, "align": "left"},
+		{"key": "goals_for", "label": "GF", "label_key": "table.col.gf", "w": 56.0, "align": "right"},
+		{"key": "goals_against", "label": "GA", "label_key": "table.col.ga", "w": 56.0, "align": "right"},
+		{"key": "goal_difference", "label": "GD", "label_key": "table.col.gd", "w": 58.0, "align": "right"},
+		{"key": "gf_per_game", "label": "GF/G", "label_key": "table.col.gfg", "w": 66.0, "align": "right"},
+		{"key": "ga_per_game", "label": "GA/G", "label_key": "table.col.gag", "w": 66.0, "align": "right"},
+		{"key": "clean_sheets", "label": "CS", "label_key": "table.col.cs", "w": 52.0, "align": "right"},
+		{"key": "home_ppg", "label": "H PPG", "label_key": "table.col.hppg", "w": 72.0, "align": "right"},
+		{"key": "away_ppg", "label": "A PPG", "label_key": "table.col.appg", "w": 72.0, "align": "right"},
 	],
 	[
-		{"key": "position", "label": "#", "w": 42.0, "align": "left"},
-		{"key": "club_name", "label": "CLUB", "w": 0.0, "align": "left"},
-		{"key": "yellow", "label": "YC", "w": 64.0, "align": "right"},
-		{"key": "red", "label": "RC", "w": 64.0, "align": "right"},
-		{"key": "avg_ovr", "label": "AVG OVR", "w": 92.0, "align": "right"},
-		{"key": "avg_age", "label": "AVG AGE", "w": 92.0, "align": "right"},
-		{"key": "squad_value", "label": "VALUE", "w": 118.0, "align": "right"},
+		{"key": "position", "label": "#", "label_key": "table.col.rank", "w": 42.0, "align": "left"},
+		{"key": "club_name", "label": "CLUB", "label_key": "table.col.club", "w": 0.0, "align": "left"},
+		{"key": "yellow", "label": "YC", "label_key": "table.col.yc", "w": 64.0, "align": "right"},
+		{"key": "red", "label": "RC", "label_key": "table.col.rc", "w": 64.0, "align": "right"},
+		{"key": "avg_ovr", "label": "AVG OVR", "label_key": "career.team_stats.col.avg_ovr", "w": 92.0, "align": "right"},
+		{"key": "avg_age", "label": "AVG AGE", "label_key": "career.team_stats.col.avg_age", "w": 92.0, "align": "right"},
+		{"key": "squad_value", "label": "VALUE", "label_key": "table.col.value", "w": 118.0, "align": "right"},
 	],
 ]
 
@@ -152,6 +157,34 @@ func refresh() -> void:
 	_rebuild_data()
 
 
+func _apply_locale() -> void:
+	if _tab_bar != null:
+		_tab_bar.set_labels(_tab_labels())
+	if _open:
+		var saved_idx := _selected_idx
+		_rebuild_comp_strip()
+		_rebuild_headers()
+		for r in _row_nodes:
+			r.queue_redraw()
+		_selected_idx = clampi(saved_idx, 0, maxi(0, _row_nodes.size() - 1))
+		_update_summary_card()
+		_layout()
+	if _league_picker != null:
+		_league_picker._apply_locale()
+
+
+func _tab_labels() -> Array[String]:
+	var out: Array[String] = []
+	for k in TAB_KEYS:
+		out.append(UiText.t(k))
+	return out
+
+
+static func _col_label(col: Dictionary) -> String:
+	var lk := str(col.get("label_key", ""))
+	return UiText.t(lk) if not lk.is_empty() else str(col.get("label", ""))
+
+
 func focus_initial() -> void:
 	if not _open or not is_inside_tree():
 		return
@@ -164,9 +197,9 @@ func hints() -> Array:
 	var nav := _safe_nav()
 	var gp: bool = nav != null and bool(nav.call("using_gamepad"))
 	return [
-		{"keys": ["LB", "RB"] if gp else ["Q", "E"], "label": "stats view"},
-		{"keys": ["Y"] if gp else ["S"], "label": "sort"},
-		{"keys": ["B"] if gp else ["ESC"], "label": "back"},
+		{"keys": ["LB", "RB"] if gp else ["Q", "E"], "label": UiText.t("career.team_stats.hint.view")},
+		{"keys": ["Y"] if gp else ["S"], "label": UiText.t("career.hint.sort")},
+		{"keys": ["B"] if gp else ["ESC"], "label": UiText.t("career.hint.back")},
 	]
 
 
@@ -211,8 +244,8 @@ func open_sort_modal() -> void:
 		var key := str((col as Dictionary).get("key", ""))
 		if key == "form":
 			continue
-		fields.append({"value": key, "label": str((col as Dictionary).get("label", key.to_upper()))})
-	_sort_modal.open(_sort_key, "desc" if _sort_desc else "asc", fields, "SORT CLUBS")
+		fields.append({"value": key, "label": _col_label(col as Dictionary)})
+	_sort_modal.open(_sort_key, "desc" if _sort_desc else "asc", fields, UiText.t("career.team_stats.sort_title"))
 
 
 func apply_sort(field: String, direction: String) -> void:
@@ -251,7 +284,7 @@ func _build() -> void:
 	_tab_bar.name = "StatsTabBar"
 	_tab_bar.solid_style = true
 	_tab_bar.external_focus = true
-	_tab_bar.setup(TABS)
+	_tab_bar.setup(_tab_labels())
 	_tab_bar.tab_selected.connect(func(idx: int) -> void: set_tab(idx))
 	add_child(_tab_bar)
 
@@ -390,17 +423,19 @@ func _rebuild_comp_strip() -> void:
 	for comp in _competitions:
 		var cid := str((comp as Dictionary).get("id", ""))
 		var active := (not _is_world) and cid == _comp_id
-		_comp_strip.add_child(_chip_btn(str((comp as Dictionary).get("label", cid)).to_upper(), func() -> void:
+		_comp_strip.add_child(_chip_btn(UiText.upper(str((comp as Dictionary).get("label", cid))), func() -> void:
 			_is_world = false
 			_world_state = {}
 			_comp_id = cid
 			_rebuild_comp_strip()
 			_rebuild_data()
 			state_changed.emit(), active))
-	var other_lbl := "OTHER LEAGUE"
+	var other_lbl := UiText.t("career.team_stats.other_league")
 	if _is_world and not _comp_id.is_empty():
 		var lg := _catalog.league_by_id(_comp_id) if _catalog != null else {}
-		other_lbl = "OTHER: %s" % str(lg.get("name", _comp_id)).to_upper()
+		other_lbl = UiText.t("career.team_stats.other_selected", {
+			"league": UiText.ltr_isolate(UiText.upper(str(lg.get("name", _comp_id)))),
+		})
 	_comp_strip.add_child(_chip_btn(other_lbl, func() -> void:
 		_league_picker.open(_catalog), _is_world))
 
@@ -503,7 +538,7 @@ func _rebuild_headers() -> void:
 	var cols: Array = TAB_COLUMNS[_tab]
 	for col in cols:
 		var key := str((col as Dictionary).get("key", ""))
-		var lbl := str((col as Dictionary).get("label", ""))
+		var lbl := _col_label(col as Dictionary)
 		var arrow := ""
 		if key == _sort_key:
 			arrow = " ▼" if _sort_desc else " ▲"
@@ -556,7 +591,7 @@ func _update_summary_card() -> void:
 	for c in _card_body.get_children():
 		c.queue_free()
 	if _rows.is_empty() or _selected_idx < 0 or _selected_idx >= _rows.size():
-		_card_name.text = "NO CLUBS"
+		_card_name.text = UiText.t("career.team_stats.no_clubs")
 		_card_pos.text = ""
 		_card_crest.texture = null
 		return
@@ -565,21 +600,23 @@ func _update_summary_card() -> void:
 	var summaries: Dictionary = _model.get("summaries", {})
 	var sum: Dictionary = summaries.get(cid, {}) if summaries.get(cid) is Dictionary else {}
 	_card_name.text = str(row.get("club_name", cid))
-	_card_pos.text = "#%d  ·  %d PTS  ·  %d PLAYED" % [
-		int(row.get("position", 0)), int(row.get("points", 0)), int(row.get("played", 0)),
-	]
+	_card_pos.text = UiText.t("career.team_stats.card_pos", {
+		"pos": int(row.get("position", 0)),
+		"pts": int(row.get("points", 0)),
+		"played": int(row.get("played", 0)),
+	})
 	var lp := str(row.get("club_logo", ""))
 	_card_crest.texture = UiAssets.usable_texture(UiAssets.load_texture_mipmapped(lp.trim_prefix("/"))) \
 		if not lp.is_empty() else null
 
 	# Last 5 matches
 	var h1 := _label(13, UiTheme.barlow(700), UiTokens.FOCUS_MARK)
-	h1.text = "LAST 5 MATCHES"
+	h1.text = UiText.t("career.team_stats.last_five")
 	_card_body.add_child(h1)
 	var last5: Array = sum.get("last_five", []) if sum.get("last_five") is Array else []
 	if last5.is_empty():
 		var e1 := _label(13, UiTheme.inter(500), UiTokens.FOCUS_INK_2)
-		e1.text = "No matches played yet."
+		e1.text = UiText.t("career.team_stats.no_matches_yet")
 		_card_body.add_child(e1)
 	else:
 		for m in last5:
@@ -587,33 +624,39 @@ func _update_summary_card() -> void:
 				continue
 			var oc := str(m.get("result", "D"))
 			var col := Color("7fe3a6") if oc == "W" else (Color("f3cc6c") if oc == "D" else Color("f28b96"))
+			var oc_lbl := UiText.t("table.col.w" if oc == "W" else ("table.col.d" if oc == "D" else "table.col.l"))
 			var ml := _label(13, UiTheme.inter(600), col)
-			var ha := "H" if bool(m.get("home", true)) else "A"
-			ml.text = "[%s] %d–%d  %s %s" % [
-				oc, int(m.get("gf", 0)), int(m.get("ga", 0)),
-				"vs" if ha == "H" else "@", str(m.get("opponent_name", "")),
-			]
+			var is_h := bool(m.get("home", true))
+			ml.text = UiText.t("career.team_stats.last_match_home" if is_h else "career.team_stats.last_match_away", {
+				"wdl": oc_lbl,
+				"score": UiText.ltr_isolate("%d–%d" % [int(m.get("gf", 0)), int(m.get("ga", 0))]),
+				"opponent": UiText.ltr_isolate(str(m.get("opponent_name", ""))),
+			})
 			ml.clip_text = true
 			_card_body.add_child(ml)
 
 	# Top scorer
 	var h2 := _label(13, UiTheme.barlow(700), UiTokens.FOCUS_MARK)
-	h2.text = "TOP SCORER"
+	h2.text = UiText.t("career.team_stats.top_scorer")
 	_card_body.add_child(h2)
 	var ts: Dictionary = sum.get("top_scorer", {}) if sum.get("top_scorer") is Dictionary else {}
 	var tsl := _label(14, UiTheme.inter(600), UiTokens.FOCUS_INK)
-	tsl.text = "%s (%d goals)" % [str(ts.get("name", "")), int(ts.get("goals", 0))] \
-		if not ts.is_empty() else "—"
+	tsl.text = UiText.t("career.team_stats.scorer_line", {
+		"name": UiText.ltr_isolate(str(ts.get("name", ""))),
+		"goals": UiText.plural("career.team_stats.goals_count", int(ts.get("goals", 0))),
+	}) if not ts.is_empty() else "—"
 	_card_body.add_child(tsl)
 
 	# Biggest win
 	var h3 := _label(13, UiTheme.barlow(700), UiTokens.FOCUS_MARK)
-	h3.text = "BIGGEST WIN"
+	h3.text = UiText.t("career.team_stats.biggest_win")
 	_card_body.add_child(h3)
 	var bw: Dictionary = sum.get("biggest_win", {}) if sum.get("biggest_win") is Dictionary else {}
 	var bwl := _label(14, UiTheme.inter(600), UiTokens.FOCUS_INK)
-	bwl.text = "%d–%d vs %s" % [int(bw.get("gf", 0)), int(bw.get("ga", 0)), str(bw.get("opponent_name", ""))] \
-		if not bw.is_empty() else "—"
+	bwl.text = UiText.t("career.team_stats.biggest_win_line", {
+		"score": UiText.ltr_isolate("%d–%d" % [int(bw.get("gf", 0)), int(bw.get("ga", 0))]),
+		"opponent": UiText.ltr_isolate(str(bw.get("opponent_name", ""))),
+	}) if not bw.is_empty() else "—"
 	_card_body.add_child(bwl)
 
 
@@ -837,14 +880,7 @@ class _TeamRow extends Button:
 			"avg_ovr", "avg_age":
 				return "%.1f" % float(v)
 			"squad_value":
-				var amt := int(v)
-				if amt >= 1_000_000_000:
-					return "€%.1fB" % (float(amt) / 1_000_000_000.0)
-				if amt >= 1_000_000:
-					return "€%.1fM" % (float(amt) / 1_000_000.0)
-				if amt >= 1_000:
-					return "€%dK" % int(round(float(amt) / 1_000.0))
-				return "€%d" % amt
+				return UiText.format_money(int(v))
 			"goal_difference":
 				var gd := int(v)
 				return "+%d" % gd if gd > 0 else str(gd)
@@ -918,7 +954,7 @@ class _LeaguePickerModal extends UiModalShell:
 		add_child(_card)
 
 		_title = Label.new()
-		_title.text = "SELECT OTHER LEAGUE"
+		_title.text = UiText.t("career.team_stats.picker_title")
 		_title.add_theme_font_override(&"font", UiTheme.barlow(700))
 		_title.add_theme_font_size_override(&"font_size", 24)
 		_title.add_theme_color_override(&"font_color", UiTokens.INK)
@@ -935,6 +971,12 @@ class _LeaguePickerModal extends UiModalShell:
 		_leagues_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_leagues_scroll.add_child(_leagues_box)
 		_card.add_child(_leagues_scroll)
+
+	func _apply_locale() -> void:
+		if _title != null:
+			_title.text = UiText.t("career.team_stats.picker_title")
+		if _open:
+			_populate()
 
 	func _populate() -> void:
 		_by_country.clear()
@@ -962,7 +1004,7 @@ class _LeaguePickerModal extends UiModalShell:
 		for cn in countries:
 			var cname := str(cn)
 			var b := Button.new()
-			b.text = cname
+			b.text = UiText.t("career.other_leagues.country_other") if cname == "Other" else UiText.country(cname)
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			b.pressed.connect(func() -> void: _show_country(cname))
 			_countries_box.add_child(b)
@@ -976,7 +1018,10 @@ class _LeaguePickerModal extends UiModalShell:
 		for lg in list:
 			var lid := str((lg as Dictionary).get("id", ""))
 			var b := Button.new()
-			b.text = "%s (T%d)" % [str((lg as Dictionary).get("name", lid)), int((lg as Dictionary).get("tier", 1))]
+			b.text = UiText.t("career.team_stats.picker_league_tier", {
+				"league": UiText.ltr_isolate(str((lg as Dictionary).get("name", lid))),
+				"tier": int((lg as Dictionary).get("tier", 1)),
+			})
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			b.pressed.connect(func() -> void:
 				close()

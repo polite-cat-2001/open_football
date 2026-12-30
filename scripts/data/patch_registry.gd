@@ -170,7 +170,7 @@ static func active_database_name() -> String:
 	ensure_manifest_ready()
 	var inst := shared()
 	if inst._active_database_id == BUILTIN_DATABASE_ID:
-		return "Built-in Clean Base"
+		return UiText.t("patches.builtin_base_name")
 	var p: Dictionary = inst._patches_by_id.get(inst._active_database_id, {})
 	var n := str(p.get("name", "")).strip_edges()
 	return n if not n.is_empty() else inst._active_database_id
@@ -461,7 +461,7 @@ func _ensure_manifest_ready_impl() -> void:
 		_active_database_id = wanted_db
 	else:
 		_active_database_id = BUILTIN_DATABASE_ID
-		_fallback_warning = "Active datapack '%s' is missing or invalid; reverted to Built-in Clean Base." % wanted_db
+		_fallback_warning = UiText.t("patches.err.fallback_to_builtin", {"id": wanted_db})
 		push_warning("PatchRegistry: " + _fallback_warning)
 
 	# Compute active DB hash16 (for custom DB right now; for builtin:clean lazily or if present).

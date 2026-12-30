@@ -17,42 +17,43 @@ const GRID_COLS := 4
 const GRID_ROWS := 2
 
 const TILES := [
-	{"id": "gameplay", "title": "GAMEPLAY", "glyph": "sliders"},
-	{"id": "controls", "title": "CONTROLS", "glyph": "gamepad"},
-	{"id": "graphics", "title": "GRAPHICS", "glyph": "monitor"},
-	{"id": "audio", "title": "AUDIO", "glyph": "volume"},
-	{"id": "camera", "title": "CAMERA", "glyph": "play"},
-	{"id": "options", "title": "MATCH OPTIONS", "glyph": "tactics"},
-	{"id": "sides", "title": "SIDE SELECTION", "glyph": "sides"},
+	{"id": "gameplay", "title_key": "settings.gameplay", "glyph": "sliders"},
+	{"id": "controls", "title_key": "settings.controls", "glyph": "gamepad"},
+	{"id": "graphics", "title_key": "settings.graphics", "glyph": "monitor"},
+	{"id": "audio", "title_key": "settings.audio", "glyph": "volume"},
+	{"id": "camera", "title_key": "settings.camera", "glyph": "play"},
+	{"id": "options", "title_key": "settings.options", "glyph": "tactics"},
+	{"id": "sides", "title_key": "settings.sides", "glyph": "sides"},
+	{"id": "language", "title_key": "settings.language", "glyph": "", "is_flag": true},
 ]
 
 const GAMEPLAY_ROWS := [
-	{"key": "shortpass_direction", "label": "short pass - direction assist"},
-	{"key": "shortpass_power", "label": "short pass - power assist"},
-	{"key": "throughpass_direction", "label": "through pass - direction assist"},
-	{"key": "throughpass_power", "label": "through pass - power assist"},
-	{"key": "highpass_direction", "label": "high pass - direction assist"},
-	{"key": "highpass_power", "label": "high pass - power assist"},
-	{"key": "shot_direction", "label": "shot - direction assist"},
-	{"key": "curl_spin", "label": "shot curl - spin", "format": "spin"},
-	{"key": "curl_aim", "label": "shot curl - aim offset", "format": "aim"},
-	{"key": "agility", "label": "human agility factor"},
-	{"key": "acceleration", "label": "human acceleration factor"},
-	{"key": "quantization", "label": "8-way quantization (d-pad)"},
-	{"key": "goalkeeper_skill", "label": "goalkeeper skill"},
+	{"key": "shortpass_direction", "label_key": "settings.gp.shortpass_direction"},
+	{"key": "shortpass_power", "label_key": "settings.gp.shortpass_power"},
+	{"key": "throughpass_direction", "label_key": "settings.gp.throughpass_direction"},
+	{"key": "throughpass_power", "label_key": "settings.gp.throughpass_power"},
+	{"key": "highpass_direction", "label_key": "settings.gp.highpass_direction"},
+	{"key": "highpass_power", "label_key": "settings.gp.highpass_power"},
+	{"key": "shot_direction", "label_key": "settings.gp.shot_direction"},
+	{"key": "curl_spin", "label_key": "settings.gp.curl_spin", "format": "spin"},
+	{"key": "curl_aim", "label_key": "settings.gp.curl_aim", "format": "aim"},
+	{"key": "agility", "label_key": "settings.gp.agility"},
+	{"key": "acceleration", "label_key": "settings.gp.acceleration"},
+	{"key": "quantization", "label_key": "settings.gp.quantization"},
+	{"key": "goalkeeper_skill", "label_key": "settings.gp.goalkeeper_skill"},
 ]
 
 const CAMERA_ROWS := [
-	{"key": "zoom", "label": "zoom"},
-	{"key": "height", "label": "height"},
-	{"key": "fov", "label": "fov (perspective)"},
-	{"key": "angle", "label": "horizontal angle"},
+	{"key": "zoom", "label_key": "settings.cam.zoom"},
+	{"key": "height", "label_key": "settings.cam.height"},
+	{"key": "fov", "label_key": "settings.cam.fov"},
+	{"key": "angle", "label_key": "settings.cam.angle"},
 ]
 
 const FUNCTION_GROUPS := [
-	{"title": "modifier", "functions": [12, 13, 14, 15]},
-	{"title": "on the ball", "functions": [4, 5, 6, 7]},
-	{"title": "off the ball", "functions": [8, 9, 10, 11]},
+	{"title_key": "settings.fn_group.modifier", "functions": [12, 13, 14, 15]},
+	{"title_key": "settings.fn_group.on_ball", "functions": [4, 5, 6, 7]},
+	{"title_key": "settings.fn_group.off_ball", "functions": [8, 9, 10, 11]},
 ]
 
 const SLIDER_PAGES := ["gameplay", "camera", "audio", "options"]
@@ -96,6 +97,8 @@ var _scroll_track: ColorRect
 var _scroll_thumb: ColorRect
 var _window_scrim: ColorRect
 var _scrim := true
+var _language_open := false
+var _language_picker: LanguagePickerView = null
 
 
 func _ready() -> void:
@@ -103,6 +106,10 @@ func _ready() -> void:
 	var nav := get_node_or_null("/root/UiNav")
 	if nav != null and not nav.device_changed.is_connected(_on_device_changed):
 		nav.device_changed.connect(_on_device_changed)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and not ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	resized.connect(_layout)
 	visible = false
 	set_process(false)
@@ -146,6 +153,8 @@ func open(context: Dictionary = {}, page := "menu") -> void:
 	_context = context.duplicate(true)
 	_runtime = context.get("runtime")
 	_mode = "menu"
+	if page == "menu":
+		_tile_index = 0
 	_capture.clear()
 	_set_music_shortcut(true)
 	_swap_group = -1
@@ -156,7 +165,9 @@ func open(context: Dictionary = {}, page := "menu") -> void:
 		(node as Control).modulate.a = 1.0
 		(node as Control).scale = Vector2.ONE
 	_project_state()
+	_refresh_category_tiles()
 	_apply_slot_six()
+	_refresh_language_tile()
 	_show_menu(page == "menu")
 	if page != "menu":
 		_enter_page(page)
@@ -179,6 +190,7 @@ func close() -> void:
 
 # Hide without emitting closed (hosts that already own the transition).
 func dismiss() -> void:
+	_close_language_immediate()
 	if not visible:
 		return
 	if _capture.is_empty():
@@ -224,6 +236,10 @@ func scroll_offset() -> float:
 func handle_nav(direction: Vector2i) -> bool:
 	if not visible:
 		return false
+	if _language_open:
+		if _language_picker != null:
+			_language_picker.handle_nav(direction)
+		return true
 	if direction == Vector2i.UP:
 		_move(-1, 0)
 	elif direction == Vector2i.DOWN:
@@ -238,13 +254,24 @@ func handle_nav(direction: Vector2i) -> bool:
 
 
 func handle_confirm() -> void:
-	if visible and not is_capturing():
+	if not visible:
+		return
+	if _language_open:
+		if _language_picker != null:
+			_language_picker.handle_confirm()
+		return
+	if not is_capturing():
 		_confirm()
 
 
 func handle_cancel() -> void:
-	if visible:
-		_cancel()
+	if not visible:
+		return
+	if _language_open:
+		if _language_picker != null:
+			_language_picker.handle_cancel()
+		return
+	_cancel()
 
 
 func mode_name() -> String:
@@ -268,21 +295,32 @@ func _apply_slot_six() -> void:
 	var tile := _tiles[6]
 	if bool(_context.get("career", false)):
 		var on := bool(_context.get("autosave", true))
+		var autosave_title := UiText.t("settings.autosave")
 		tile.set_tile_disabled(false)
 		tile.glyph_name = "layers"
-		tile.set_page("AUTOSAVE", "layers")
-		tile.set_copy("AUTOSAVE", "SAVE EVERY DAY" if on else "MANUAL SAVE ONLY", "")
+		tile.set_page(autosave_title, "layers")
+		tile.set_copy(autosave_title,
+			UiText.t("settings.autosave.on_sub") if on else UiText.t("settings.autosave.off_sub"),
+			"")
 		var off_bg := Color(0.28, 0.31, 0.38, 0.92)
 		var off_ink := Color(0.90, 0.92, 0.96, 0.90)
-		tile.set_badge("ON" if on else "OFF",
+		tile.set_badge(
+			UiText.upper(UiText.t("common.on")) if on else UiText.upper(UiText.t("common.off")),
 			UiTokens.FOCUS_MARK if on else off_bg,
 			UiTokens.INK if on else off_ink)
 	else:
+		var side_title := UiText.t(str(TILES[6]["title_key"]))
 		tile.glyph_name = str(TILES[6]["glyph"])
-		tile.set_page(str(TILES[6]["title"]), str(TILES[6]["glyph"]))
-		tile.set_copy(str(TILES[6]["title"]), "", "")
+		tile.set_page(side_title, str(TILES[6]["glyph"]))
+		tile.set_copy(side_title, "", "")
 		tile.set_badge("")
 		tile.set_tile_disabled(not bool(_context.get("side_select_available", false)))
+
+
+func _refresh_category_tiles() -> void:
+	for index in mini(6, _tiles.size()):
+		var tile_title := UiText.t(str(TILES[index]["title_key"]))
+		_tiles[index].set_page(tile_title, str(TILES[index]["glyph"]))
 
 
 func _build() -> void:
@@ -304,9 +342,9 @@ func _build() -> void:
 	for index in TILES.size():
 		var tile := BentoTile.new()
 		tile.name = "Tile%d" % index
-		tile.title = str(TILES[index]["title"])
+		tile.title = UiText.t(str(TILES[index]["title_key"]))
 		tile.glyph_name = str(TILES[index]["glyph"])
-		tile.wide = true
+		tile.wide = false
 		_grid.add_child(tile)
 		tile.pressed.connect(_open_tile.bind(index))
 		tile.focus_entered.connect(_on_tile_focused.bind(index))
@@ -318,6 +356,8 @@ func _build() -> void:
 	_grid.add_cell(_tiles[4], 1, 2)
 	_grid.add_cell(_tiles[5], 2, 2)
 	_grid.add_cell(_tiles[6], 3, 2)
+	_grid.add_cell(_tiles[7], 4, 2)
+	_refresh_language_tile()
 
 	_panel = Panel.new()
 	_panel.name = "Page"
@@ -410,7 +450,81 @@ func _open_tile(index: int) -> void:
 	if id == "sides":
 		close_signal_side_select()
 		return
+	if id == "language":
+		_open_language_overlay()
+		return
 	_transition(func(): _enter_page(id))
+
+
+func _refresh_language_tile() -> void:
+	if _tiles.size() > 7:
+		_tiles[7].set_tile_disabled(false)
+		LanguagePickerView.apply_settings_tile(_tiles[7])
+
+
+func _open_language_overlay() -> void:
+	if _language_open:
+		return
+	_language_open = true
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	var current_lang := str(ui_locale.call("current")) if ui_locale != null else UiText.locale()
+	_language_picker = LanguagePickerView.open_overlay(self, current_lang)
+	_language_picker.language_confirmed.connect(_on_language_confirmed)
+	_language_picker.cancelled.connect(_on_language_cancelled)
+
+
+func _on_language_confirmed(lang_id: String) -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null:
+		ui_locale.call("set_language", lang_id, true)
+	else:
+		SettingsStore.set_language(lang_id)
+		SettingsStore.save()
+	_close_language_overlay()
+
+
+func _on_language_cancelled() -> void:
+	_close_language_overlay()
+
+
+func _close_language_overlay() -> void:
+	_language_open = false
+	if _language_picker != null and is_instance_valid(_language_picker):
+		_language_picker.close_overlay()
+	_language_picker = null
+	if _tiles.size() > 7 and visible and _mode == "menu":
+		_tile_index = 7
+		_tiles[7].grab_focus()
+
+
+func _close_language_immediate() -> void:
+	_language_open = false
+	if _language_picker != null and is_instance_valid(_language_picker):
+		_language_picker.close_immediate()
+	_language_picker = null
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	_refresh_category_tiles()
+	_apply_slot_six()
+	_refresh_language_tile()
+	if not visible:
+		return
+	if _mode != "menu":
+		var saved_focus := _focus
+		_build_page()
+		_layout()
+		_focus = clampi(saved_focus, 0, maxi(_rows.size() - 1, 0))
+		_refresh_rows()
+	_refresh_hints()
+	if not _capture.is_empty():
+		_hints.set_status(UiText.t("settings.capture_prompt", {
+			"label": _capture_label(str(_capture["kind"]), int(_capture["index"])),
+		}))
 
 
 func _enter_page(id: String) -> void:
@@ -511,74 +625,76 @@ func _build_page() -> void:
 	match _mode:
 		"gameplay":
 			for entry in GAMEPLAY_ROWS:
-				_add_slider_row(str(entry["label"]), SettingsStore.gameplay()[entry["key"]],
+				_add_slider_row(UiText.t(str(entry["label_key"])), SettingsStore.gameplay()[entry["key"]],
 					0.0, 1.0, 0.01, str(entry.get("format", "ratio")),
 					"gameplay:" + str(entry["key"]))
 		"camera":
 			for entry in CAMERA_ROWS:
-				_add_slider_row(str(entry["label"]), SettingsStore.camera()[entry["key"]],
+				_add_slider_row(UiText.t(str(entry["label_key"])), SettingsStore.camera()[entry["key"]],
 					0.0, 1.0, 0.01, "ratio", "camera:" + str(entry["key"]))
 		"audio":
-			_add_slider_row("master volume", SettingsStore.audio(), 0.0, 1.0, 0.01,
+			_add_slider_row(UiText.t("settings.audio.master"), SettingsStore.audio(), 0.0, 1.0, 0.01,
 				"percent", "audio:volume")
-			_add_slider_row("music volume", SettingsStore.music_volume(), 0.0, 1.0,
+			_add_slider_row(UiText.t("settings.audio.music"), SettingsStore.music_volume(), 0.0, 1.0,
 				0.01, "percent", "audio:music")
 			var music := get_node_or_null("/root/UiMusic")
 			if music == null or not music.has_tracks():
-				_add_note_row("no tracks found (add .mp3 in a patch or assets/music)")
+				_add_note_row(UiText.t("settings.audio.no_tracks_patch"))
 		"graphics":
 			_build_graphics_rows()
 		"options":
 			var base_editable := bool(_context.get("options_editable", true))
 			var diff_editable := bool(_context.get("difficulty_editable", base_editable))
 			var dur_editable := bool(_context.get("duration_editable", base_editable))
-			_add_choice_row("difficulty (human vs cpu)",
+			_add_choice_row(UiText.t("settings.options.difficulty"),
 				MatchPackage.difficulty_values(),
 				float(_context.get("difficulty", MatchPackage.DEFAULT_DIFFICULTY)),
 				"difficulty", "option:difficulty", diff_editable)
 			var lengths: Array = []
 			for minutes in MatchPackage.LENGTH_PRESETS:
 				lengths.append(MatchPackage.duration_from_minutes(float(minutes)))
-			_add_choice_row("match length",
+			_add_choice_row(UiText.t("settings.options.match_length"),
 				lengths,
 				float(_context.get("duration", MatchPackage.DEFAULT_DURATION)),
 				"minutes", "option:duration", dur_editable)
 			var host_assets_editable := base_editable and not bool(_context.get("in_match", false))
-			_add_string_choice_row("host match assets",
+			_add_string_choice_row(UiText.t("settings.options.host_assets"),
 				SettingsStore.NET_USE_HOST_ASSETS_VALUES,
 				SettingsStore.net_use_host_assets(),
 				"network:use_host_assets", host_assets_editable)
-			_add_note_row("substitutions per match: 3")
+			_add_note_row(UiText.t("settings.options.subs_note", {"count": 3}))
 			if not diff_editable and not dur_editable:
-				_add_note_row("applies to the next match (locked while playing)")
+				_add_note_row(UiText.t("settings.options.locked_note"))
 			elif not dur_editable:
-				_add_note_row("match length is locked while playing")
+				_add_note_row(UiText.t("settings.options.length_locked_note"))
 		"controls":
-			_add_action_row("keyboard", "configure", "open:keyboard")
-			_add_action_row("gamepad(s)", "configure", "open:gamepads")
+			_add_action_row(UiText.t("settings.controls.keyboard"),
+				UiText.t("settings.controls.configure"), "open:keyboard")
+			_add_action_row(UiText.t("settings.controls.gamepads"),
+				UiText.t("settings.controls.configure"), "open:gamepads")
 		"keyboard":
-			for index in SettingsStore.KEY_FUNCTION_LABELS.size():
-				_add_action_row(str(SettingsStore.KEY_FUNCTION_LABELS[index]),
+			for index in SettingsStore.KEY_FUNCTION_KEYS.size():
+				_add_action_row(SettingsStore.key_function_label(index),
 					SettingsStore.key_name(index), "bind_key:%d" % index)
-			_add_action_row("reset to defaults", "", "reset_keyboard")
+			_add_action_row(UiText.t("settings.controls.reset_defaults"), "", "reset_keyboard")
 		"gamepads":
 			_build_gamepad_rows()
 		"pad":
-			_add_action_row("button mapping", "", "open:mapping")
-			_add_action_row("function setup", "", "open:functions")
-			_add_action_row("reset to defaults", "", "reset_gamepad")
-			_add_action_row("back", "", "back")
+			_add_action_row(UiText.t("settings.controls.button_mapping"), "", "open:mapping")
+			_add_action_row(UiText.t("settings.controls.function_setup"), "", "open:functions")
+			_add_action_row(UiText.t("settings.controls.reset_defaults"), "", "reset_gamepad")
+			_add_action_row(UiText.t("common.back"), "", "back")
 		"mapping":
-			for index in SettingsStore.GAMEPAD_BUTTON_LABELS.size():
-				_add_action_row(str(SettingsStore.GAMEPAD_BUTTON_LABELS[index]),
+			for index in SettingsStore.GAMEPAD_BUTTON_KEYS.size():
+				_add_action_row(SettingsStore.gamepad_button_label(index),
 					SettingsStore.controller_label(SettingsStore.gamepad_buttons()[index]),
 					"bind_gamepad:%d" % index)
 		"functions":
 			for group_index in FUNCTION_GROUPS.size():
 				var group: Dictionary = FUNCTION_GROUPS[group_index]
-				_headers.append(_make_header(str(group["title"]), group_index))
+				_headers.append(_make_header(UiText.t(str(group["title_key"])), group_index))
 				for function_index in Array(group["functions"]):
-					_add_action_row(str(SettingsStore.GAMEPAD_FUNCTION_LABELS[function_index]),
+					_add_action_row(SettingsStore.gamepad_function_label(int(function_index)),
 						SettingsStore.gamepad_label(int(function_index)),
 						"bind_function:%d" % int(function_index))
 		_:
@@ -587,29 +703,32 @@ func _build_page() -> void:
 
 func _page_title() -> String:
 	match _mode:
-		"gameplay": return "GAMEPLAY"
-		"controls": return "CONTROLLER SETUP"
-		"keyboard": return "KEYBOARD SETUP"
-		"gamepads": return "GAMEPADS SETUP"
-		"pad": return "GAMEPAD SETUP"
-		"mapping": return "BUTTON MAPPING"
-		"functions": return "FUNCTION SETUP"
-		"graphics": return "GRAPHICS SETUP"
-		"audio": return "AUDIO SETUP"
-		"camera": return "CAMERA SETUP"
-		"options": return "MATCH OPTIONS"
-	return "SETTINGS"
+		"gameplay": return UiText.t("settings.page.gameplay")
+		"controls": return UiText.t("settings.page.controls")
+		"keyboard": return UiText.t("settings.page.keyboard")
+		"gamepads": return UiText.t("settings.page.gamepads")
+		"pad": return UiText.t("settings.page.pad")
+		"mapping": return UiText.t("settings.page.mapping")
+		"functions": return UiText.t("settings.page.functions")
+		"graphics": return UiText.t("settings.page.graphics")
+		"audio": return UiText.t("settings.page.audio")
+		"camera": return UiText.t("settings.page.camera")
+		"options": return UiText.t("settings.page.options")
+	return UiText.t("settings.page.default")
 
 
 func _page_crumbs() -> Array[String]:
+	var root_crumb := UiText.t("settings.crumb.root")
+	var ctrl_crumb := UiText.t("settings.crumb.controller")
+	var pad_crumb := UiText.t("settings.crumb.gamepad")
 	match _mode:
 		"keyboard", "gamepads":
-			return _crumbs(["SYSTEM SETTINGS", "CONTROLLER", _page_title()])
+			return _crumbs([root_crumb, ctrl_crumb, _page_title()])
 		"mapping", "functions":
-			return _crumbs(["SYSTEM SETTINGS", "CONTROLLER", "GAMEPAD", _page_title()])
+			return _crumbs([root_crumb, ctrl_crumb, pad_crumb, _page_title()])
 		"pad":
-			return _crumbs(["SYSTEM SETTINGS", "CONTROLLER", "GAMEPAD"])
-	return _crumbs(["SYSTEM SETTINGS", _page_title()])
+			return _crumbs([root_crumb, ctrl_crumb, pad_crumb])
+	return _crumbs([root_crumb, _page_title()])
 
 
 func _crumbs(items: Array) -> Array[String]:
@@ -627,34 +746,40 @@ func _build_graphics_rows() -> void:
 		seen.append(resolution)
 	if not seen.has(current_size):
 		seen.append(current_size)
+	var cur_label := UiText.t("settings.graphics.current")
 	for resolution in seen:
 		var current_windowed := not bool(current["fullscreen"]) and resolution == current_size
 		var current_full := bool(current["fullscreen"]) and resolution == current_size
-		_add_action_row("%d x %d windowed" % [resolution.x, resolution.y],
-			"current" if current_windowed else "",
+		_add_action_row(
+			UiText.t("settings.graphics.windowed", {"width": resolution.x, "height": resolution.y}),
+			cur_label if current_windowed else "",
 			"resolution:%d:%d:0" % [resolution.x, resolution.y])
-		_add_action_row("%d x %d fullscreen" % [resolution.x, resolution.y],
-			"current" if current_full else "",
+		_add_action_row(
+			UiText.t("settings.graphics.fullscreen", {"width": resolution.x, "height": resolution.y}),
+			cur_label if current_full else "",
 			"resolution:%d:%d:1" % [resolution.x, resolution.y])
 
 
 func _build_gamepad_rows() -> void:
 	var pads := Input.get_connected_joypads()
 	if pads.is_empty():
-		_add_note_row("no gamepads connected")
-		_add_action_row("button mapping", "", "open:mapping")
-		_add_action_row("function setup", "", "open:functions")
+		_add_note_row(UiText.t("settings.controls.no_gamepads"))
+		_add_action_row(UiText.t("settings.controls.button_mapping"), "", "open:mapping")
+		_add_action_row(UiText.t("settings.controls.function_setup"), "", "open:functions")
 		return
+	var setup_label := UiText.t("settings.controls.setup")
 	for device in pads:
-		_add_action_row(Input.get_joy_name(int(device)), "setup",
+		_add_action_row(Input.get_joy_name(int(device)), setup_label,
 			"pad:%d" % int(device))
 
 
 func _make_header(text: String, column: int) -> Label:
 	var label := Label.new()
 	label.theme_type_variation = &"HubMetaStrong"
-	label.text = text.to_upper()
+	label.text = UiText.upper(text)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panel.add_child(label)
 	label.set_meta("column", column)
@@ -714,10 +839,20 @@ func _update_choice_value(row: Dictionary) -> void:
 func _format_choice(value: float, format: String) -> String:
 	match format:
 		"minutes":
-			return "%d MIN" % int(round(MatchPackage.minutes_from_duration(value)))
+			return UiText.t("settings.minutes_fmt", {
+				"minutes": int(round(MatchPackage.minutes_from_duration(value))),
+			})
 		"difficulty":
-			return MatchPackage.difficulty_label(value)
+			return _difficulty_label(value)
 	return "%0.2f" % value
+
+
+func _difficulty_label(value: float) -> String:
+	var preset := MatchPackage.difficulty_preset(value)
+	var id := str(preset.get("id", ""))
+	if not id.is_empty():
+		return UiText.t("settings.difficulty." + id)
+	return MatchPackage.difficulty_label(value)
 
 
 func _step_choice(row: Dictionary, delta: int) -> void:
@@ -753,7 +888,11 @@ func _update_string_choice_value(row: Dictionary) -> void:
 		return
 	var index := clampi(int(row.get("index", 0)), 0, values.size() - 1)
 	row["index"] = index
-	(row["value"] as Label).text = str(values[index]).to_upper()
+	var val := str(values[index])
+	if str(row.get("target", "")) == "network:use_host_assets":
+		(row["value"] as Label).text = UiText.t("settings.options.host_assets." + val)
+	else:
+		(row["value"] as Label).text = val.to_upper()
 
 
 func _add_note_row(text: String) -> void:
@@ -795,8 +934,10 @@ func _make_row(caption: String, focusable: bool) -> Dictionary:
 
 	var label := Label.new()
 	label.theme_type_variation = &"HubOptionLabel"
-	label.text = caption.to_upper() if focusable else caption
+	label.text = UiText.upper(caption) if focusable else caption
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(label)
 
@@ -804,6 +945,8 @@ func _make_row(caption: String, focusable: bool) -> Dictionary:
 	value.theme_type_variation = &"HubOptionValue"
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	value.clip_text = true
+	value.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	value.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(value)
 
@@ -825,9 +968,11 @@ func _update_row_value(row: Dictionary, value: float) -> void:
 		"aim":
 			text = "%0.2f" % (value * SettingsStore.CURL_AIM_MAX)
 		"minutes":
-			text = "%d MIN" % int(round(MatchPackage.minutes_from_duration(value)))
+			text = UiText.t("settings.minutes_fmt", {
+				"minutes": int(round(MatchPackage.minutes_from_duration(value))),
+			})
 		"difficulty":
-			text = MatchPackage.difficulty_label(value)
+			text = _difficulty_label(value)
 		"percent":
 			text = "%d%%" % int(round(value * 100.0))
 		_:
@@ -840,7 +985,7 @@ func _on_row_pressed(row: Dictionary) -> void:
 		_focus = _rows.find(row)
 		_refresh_rows()
 		return
-	if row["kind"] == "choice":
+	if row["kind"] in ["choice", "string_choice"]:
 		var idx := _rows.find(row)
 		var already_focused := (idx == _focus)
 		_focus = idx
@@ -921,15 +1066,15 @@ func _start_capture(kind: String, index: int) -> void:
 	_set_music_shortcut(false)
 	set_process(kind == "button")
 	_refresh_hints()
-	_hints.set_status("press key/button for '%s'" % _capture_label(kind, index))
+	_hints.set_status(UiText.t("settings.capture_prompt", {"label": _capture_label(kind, index)}))
 
 
 func _capture_label(kind: String, index: int) -> String:
 	if kind == "key":
-		return str(SettingsStore.KEY_FUNCTION_LABELS[index])
+		return SettingsStore.key_function_label(index)
 	if kind == "button":
-		return str(SettingsStore.GAMEPAD_BUTTON_LABELS[index])
-	return str(SettingsStore.GAMEPAD_FUNCTION_LABELS[index])
+		return SettingsStore.gamepad_button_label(index)
+	return SettingsStore.gamepad_function_label(index)
 
 
 func _cancel_capture() -> void:
@@ -1047,8 +1192,9 @@ func _update_note_for_capture() -> void:
 	if not _capture.is_empty():
 		return
 	if _mode == "functions" and _swap_index >= 0:
-		_hints.set_status("select another %s function to swap" %
-			str(FUNCTION_GROUPS[_swap_group]["title"]))
+		_hints.set_status(UiText.t("settings.swap_prompt", {
+			"group": UiText.t(str(FUNCTION_GROUPS[_swap_group]["title_key"])),
+		}))
 	elif _mode == "pad":
 		_hints.set_status(str(_context.get("pad_name", "")))
 	else:
@@ -1202,32 +1348,32 @@ func _refresh_hints() -> void:
 		return
 	if not _capture.is_empty():
 		_hints.setup([
-			{"keys": ["ANY"], "label": "bind"},
-			{"keys": ["ESC"], "label": "cancel"},
+			{"keys": [UiText.t("hints.any_key")], "label": UiText.t("hints.bind")},
+			{"keys": ["ESC"], "label": UiText.t("hints.cancel")},
 		])
 		return
 	var gamepad := _using_gamepad()
 	if _mode == "menu":
 		_hints.setup([
-			{"keys": ["D-PAD"] if gamepad else ["<-", "->", "UP", "DOWN"], "label": "choose"},
-			{"keys": ["A"] if gamepad else ["ENTER"], "label": "select"},
-			{"keys": ["B"] if gamepad else ["ESC"], "label": "close"},
+			{"keys": ["D-PAD"] if gamepad else ["<-", "->", "UP", "DOWN"], "label": UiText.t("hints.choose")},
+			{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.select")},
+			{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.close")},
 		])
 		return
 	var is_slider_page := _mode in ["gameplay", "camera", "audio", "options"]
 	if is_slider_page:
 		_hints.setup([
-			{"keys": ["D-PAD"] if gamepad else ["UP", "DOWN"], "label": "row"},
-			{"keys": ["D-PAD"] if gamepad else ["<-", "->"], "label": "change"},
-			{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+			{"keys": ["D-PAD"] if gamepad else ["UP", "DOWN"], "label": UiText.t("hints.row")},
+			{"keys": ["D-PAD"] if gamepad else ["<-", "->"], "label": UiText.t("hints.change")},
+			{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 		])
 	else:
-		var select_label := "select / bind" \
-			if _mode in ["keyboard", "mapping"] else "select"
+		var select_label := UiText.t("hints.select_bind") \
+			if _mode in ["keyboard", "mapping"] else UiText.t("hints.select")
 		_hints.setup([
-			{"keys": ["D-PAD"] if gamepad else ["UP", "DOWN", "<-", "->"], "label": "row"},
+			{"keys": ["D-PAD"] if gamepad else ["UP", "DOWN", "<-", "->"], "label": UiText.t("hints.row")},
 			{"keys": ["A"] if gamepad else ["ENTER"], "label": select_label},
-			{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+			{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 		])
 
 
@@ -1250,6 +1396,8 @@ func _on_tile_focused(index: int) -> void:
 func handle_key(event: InputEventKey) -> bool:
 	if not visible or not event.pressed:
 		return false
+	if _language_open:
+		return _language_picker.handle_key(event) if _language_picker != null else true
 	if not _capture.is_empty():
 		if event.keycode == KEY_ESCAPE:
 			_cancel_capture()
@@ -1287,6 +1435,8 @@ func handle_key(event: InputEventKey) -> bool:
 func handle_joy(event: InputEventJoypadButton) -> bool:
 	if not visible or not event.pressed:
 		return false
+	if _language_open:
+		return _language_picker.handle_joy(event) if _language_picker != null else true
 	if not _capture.is_empty():
 		if int(event.button_index) == JOY_BUTTON_B:
 			_cancel_capture()
@@ -1419,16 +1569,35 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _move_tiles(row_delta: int, col_delta: int) -> void:
+	var cur_row := _tile_index / GRID_COLS
+	var cur_col := _tile_index % GRID_COLS
 	if row_delta != 0:
-		var next := _tile_index + GRID_COLS * row_delta
-		if next >= 0 and next < _tiles.size() and not _tiles[next].disabled:
-			_tile_index = next
-	else:
-		var next := _tile_index + col_delta
-		if next >= 0 and next < _tiles.size() \
-				and next / GRID_COLS == _tile_index / GRID_COLS \
-				and not _tiles[next].disabled:
-			_tile_index = next
+		var target_row := cur_row + row_delta
+		if target_row >= 0 and target_row < GRID_ROWS:
+			var direct := target_row * GRID_COLS + cur_col
+			if direct < _tiles.size() and not _tiles[direct].disabled:
+				_tile_index = direct
+			else:
+				var best_idx := -1
+				var best_dist := 999
+				for col in GRID_COLS:
+					var idx := target_row * GRID_COLS + col
+					if idx < _tiles.size() and not _tiles[idx].disabled:
+						var dist := absi(col - cur_col)
+						if dist < best_dist:
+							best_dist = dist
+							best_idx = idx
+				if best_idx >= 0:
+					_tile_index = best_idx
+	elif col_delta != 0:
+		var step := 1 if col_delta > 0 else -1
+		var col := cur_col + step
+		while col >= 0 and col < GRID_COLS:
+			var idx := cur_row * GRID_COLS + col
+			if idx < _tiles.size() and not _tiles[idx].disabled:
+				_tile_index = idx
+				break
+			col += step
 	_tiles[_tile_index].grab_focus()
 
 
@@ -1507,6 +1676,11 @@ func _draw() -> void:
 
 
 func _exit_tree() -> void:
+	_close_language_immediate()
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	_set_music_shortcut(true)
 	_release_window_scrim()
 	if bool(_context.get("career", false)):

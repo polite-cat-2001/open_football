@@ -78,13 +78,29 @@ var _primary_btn_rect := Rect2()
 var _secondary_btn_rect := Rect2()
 
 
+func _tab_labels() -> Array[String]:
+	return [
+		UiText.t("career.jobs.tab.offers"),
+		UiText.t("career.jobs.tab.apply"),
+		UiText.t("career.jobs.tab.applications"),
+	]
+
+
+func _apply_locale() -> void:
+	if _tab_bar != null:
+		_tab_bar.set_labels(_tab_labels())
+		_tab_bar.fit_width(false)
+	_refresh_team_panel()
+	_redraw_all()
+
+
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_NONE
 
 	_tab_bar = UiTabBar.new()
 	_tab_bar.name = "JobsTabs"
-	_tab_bar.setup(TABS)
+	_tab_bar.setup(_tab_labels())
 	_tab_bar.tab_selected.connect(_on_tab_selected)
 	add_child(_tab_bar)
 
@@ -191,19 +207,19 @@ func hints() -> Array:
 	var nav := _ui_nav()
 	var gp: bool = nav != null and bool(nav.call("using_gamepad"))
 	var out: Array = [
-		{"keys": ["LB", "RB"] if gp else ["Q", "E"], "label": "sections"},
+		{"keys": ["LB", "RB"] if gp else ["Q", "E"], "label": UiText.t("career.finances.hint.sections")},
 	]
 	if _tab == 0:
-		out.append({"keys": ["A"] if gp else ["ENTER"], "label": "accept / decline"})
+		out.append({"keys": ["A"] if gp else ["ENTER"], "label": UiText.t("career.jobs.hint.accept_decline")})
 	elif _tab == 1:
-		out.append({"keys": ["↑", "↓"], "label": "country / club / league"})
-		out.append({"keys": ["←", "→"], "label": "change"})
-		out.append({"keys": ["A"] if gp else ["ENTER"], "label": "submit application"})
+		out.append({"keys": ["↑", "↓"], "label": UiText.t("career.jobs.hint.browse_fields")})
+		out.append({"keys": ["←", "→"], "label": UiText.t("hints.change")})
+		out.append({"keys": ["A"] if gp else ["ENTER"], "label": UiText.t("career.jobs.hint.submit")})
 	else:
-		out.append({"keys": ["A"] if gp else ["ENTER"], "label": "withdraw"})
+		out.append({"keys": ["A"] if gp else ["ENTER"], "label": UiText.t("career.jobs.hint.withdraw")})
 	if _career != null and not CareerJobs.is_unemployed(_career):
-		out.append({"keys": ["Y"] if gp else ["R"], "label": "resign"})
-	out.append({"keys": ["B"] if gp else ["ESC"], "label": "office"})
+		out.append({"keys": ["Y"] if gp else ["R"], "label": UiText.t("career.jobs.hint.resign")})
+	out.append({"keys": ["B"] if gp else ["ESC"], "label": UiText.t("career.board.hint.office")})
 	return out
 
 
@@ -242,15 +258,18 @@ func selected_apply_club() -> Dictionary:
 func submit_selected_application() -> Dictionary:
 	var club := selected_apply_club()
 	if club.is_empty():
-		_set_status("Select a club first.", true)
+		_set_status(UiText.t("career.jobs.status.select_club"), true)
 		return {"ok": false, "error": "no club selected"}
 	var res := CareerJobs.submit_application(_career, _catalog, str(club.get("id", "")))
 	if bool(res.get("ok", false)):
-		_set_status("Application submitted to %s." % str(club.get("name", "")), false)
+		_set_status(UiText.t("career.jobs.status.submitted", {
+			"club": UiText.ltr_isolate(str(club.get("name", ""))),
+		}), false)
 		refresh()
 		changed.emit()
 	else:
-		_set_status(str(res.get("error", "Could not submit application.")), true)
+		var err := UiText.resolve_record(res, "error")
+		_set_status(err if not err.is_empty() else UiText.t("career.jobs.status.submit_failed"), true)
 	return res
 
 
@@ -261,11 +280,14 @@ func withdraw_selected_application() -> Dictionary:
 	var app: Dictionary = apps[clampi(_app_idx, 0, apps.size() - 1)]
 	var res := CareerJobs.withdraw_application(_career, str(app.get("id", "")))
 	if bool(res.get("ok", false)):
-		_set_status("Withdrew application to %s." % str(app.get("club_name", "")), false)
+		_set_status(UiText.t("career.jobs.status.withdrew", {
+			"club": UiText.ltr_isolate(str(app.get("club_name", ""))),
+		}), false)
 		refresh()
 		changed.emit()
 	else:
-		_set_status(str(res.get("error", "Could not withdraw.")), true)
+		var err := UiText.resolve_record(res, "error")
+		_set_status(err if not err.is_empty() else UiText.t("career.jobs.status.withdraw_failed"), true)
 	return res
 
 
@@ -303,12 +325,15 @@ func _accept_selected_offer_async() -> void:
 	if not is_inside_tree():
 		return
 	if bool(res.get("ok", false)):
-		_set_status("Joined %s." % str(offer.get("club_name", "")), false)
+		_set_status(UiText.t("career.jobs.note.joined_club", {
+			"club": UiText.ltr_isolate(str(offer.get("club_name", ""))),
+		}), false)
 		refresh()
 		club_switched.emit()
 		changed.emit()
 	else:
-		_set_status(str(res.get("error", "Could not accept offer.")), true)
+		var err := UiText.resolve_record(res, "error")
+		_set_status(err if not err.is_empty() else UiText.t("career.jobs.status.accept_failed"), true)
 
 
 func accept_selected_offer() -> Dictionary:
@@ -329,12 +354,15 @@ func accept_selected_offer() -> Dictionary:
 		return {"ok": true, "needs_retention_confirm": true, "retention": ret}
 	var res := CareerJobs.switch_club(_career, _catalog, str(offer.get("club_id", "")), offer)
 	if bool(res.get("ok", false)):
-		_set_status("Joined %s." % str(offer.get("club_name", "")), false)
+		_set_status(UiText.t("career.jobs.note.joined_club", {
+			"club": UiText.ltr_isolate(str(offer.get("club_name", ""))),
+		}), false)
 		refresh()
 		club_switched.emit()
 		changed.emit()
 	else:
-		_set_status(str(res.get("error", "Could not accept offer.")), true)
+		var err := UiText.resolve_record(res, "error")
+		_set_status(err if not err.is_empty() else UiText.t("career.jobs.status.accept_failed"), true)
 	return res
 
 
@@ -345,11 +373,14 @@ func decline_selected_offer() -> Dictionary:
 	var offer: Dictionary = offers[clampi(_offer_idx, 0, offers.size() - 1)]
 	var res := CareerJobs.decline_offer(_career, str(offer.get("id", "")))
 	if bool(res.get("ok", false)):
-		_set_status("Declined offer from %s." % str(offer.get("club_name", "")), false)
+		_set_status(UiText.t("career.jobs.status.declined", {
+			"club": UiText.ltr_isolate(str(offer.get("club_name", ""))),
+		}), false)
 		refresh()
 		changed.emit()
 	else:
-		_set_status(str(res.get("error", "Could not decline offer.")), true)
+		var err := UiText.resolve_record(res, "error")
+		_set_status(err if not err.is_empty() else UiText.t("career.jobs.status.decline_failed"), true)
 	return res
 
 
@@ -818,7 +849,7 @@ func _draw() -> void:
 		draw_rect(Rect2(_resign_rect.position.x, _resign_rect.position.y, 4.0, _resign_rect.size.y),
 			UiTokens.RAIL, true)
 		draw_string(UiTheme.barlow(700), Vector2(_resign_rect.position.x + 6.0, _resign_rect.position.y + 30.0),
-			"RESIGN FROM CLUB [R]", HORIZONTAL_ALIGNMENT_CENTER, _resign_rect.size.x - 6.0, 18, UiTokens.FOCUS_INK)
+			UiText.t("career.jobs.resign_btn"), HORIZONTAL_ALIGNMENT_CENTER, _resign_rect.size.x - 6.0, 18, UiTokens.FOCUS_INK)
 
 
 func _draw_stage(canvas: Control) -> void:
@@ -847,9 +878,9 @@ func _draw_offers(c: Control, area: Rect2) -> void:
 	var offers: Array = _snap.get("offers", [])
 	if offers.is_empty():
 		c.draw_string(UiTheme.barlow(700), Vector2(28.0, 52.0),
-			"NO ACTIVE JOB OFFERS", HORIZONTAL_ALIGNMENT_LEFT, list_w - 56.0, 26, UiTokens.INK)
+			UiText.t("career.jobs.offers.empty_title"), HORIZONTAL_ALIGNMENT_LEFT, list_w - 56.0, 26, UiTokens.INK)
 		c.draw_string(UiTheme.inter(500), Vector2(28.0, 88.0),
-			"Apply to any club worldwide in APPLY TO CLUB, or advance toward the next offer window (%s)." % str(_snap.get("next_window_date", "")),
+			UiText.t("career.jobs.offers.empty_sub", {"date": str(_snap.get("next_window_date", ""))}),
 			HORIZONTAL_ALIGNMENT_LEFT, list_w - 56.0, 16, UiTokens.INK_2)
 		return
 
@@ -867,13 +898,16 @@ func _draw_offers(c: Control, area: Rect2) -> void:
 		c.draw_string(UiTheme.barlow(700), Vector2(r.position.x + 18.0, r.position.y + 32.0),
 			str(o.get("club_name", "")), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 190.0, 22, ink)
 		c.draw_string(UiTheme.inter(500), Vector2(r.position.x + 18.0, r.position.y + 56.0),
-			"%s · Prestige %d" % [str(o.get("league_name", "")), int(o.get("prestige", 0))],
+			UiText.t("career.jobs.offers.row_sub", {
+				"league": UiText.ltr_isolate(str(o.get("league_name", ""))),
+				"prestige": int(o.get("prestige", 0)),
+			}),
 			HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 190.0, 14, sub)
 		c.draw_string(UiTheme.barlow(700), Vector2(r.end.x - 168.0, r.position.y + 32.0),
-			CareerFinancesView._money(int(o.get("salary", 0))) + "/wk",
+			UiText.format_money(int(o.get("salary", 0)), true),
 			HORIZONTAL_ALIGNMENT_RIGHT, 152.0, 20, UiTokens.FOCUS_INK if sel else UiTokens.INK)
 		c.draw_string(UiTheme.inter(500), Vector2(r.end.x - 168.0, r.position.y + 56.0),
-			"Exp: %s" % str(o.get("expires_at", "")),
+			UiText.t("career.jobs.offers.exp", {"date": str(o.get("expires_at", ""))}),
 			HORIZONTAL_ALIGNMENT_RIGHT, 152.0, 14, sub)
 		ry += 82.0
 
@@ -881,20 +915,26 @@ func _draw_offers(c: Control, area: Rect2) -> void:
 	var dx := detail_x + 28.0
 	var dy := 36.0
 	var dw := detail_w - 56.0
+	var src_raw := str(sel_o.get("source", "offer")).to_lower()
+	var src_key := "career.jobs.source." + src_raw
+	var src_txt := UiText._lookup(UiText.locale(), src_key)
+	if src_txt.is_empty():
+		src_txt = UiText._lookup(UiText.FALLBACK, src_key)
+	var src_lbl := src_txt if not src_txt.is_empty() else UiText.upper(src_raw)
 	c.draw_string(UiTheme.inter(700), Vector2(dx, dy),
-		"JOB OFFER · %s" % str(sel_o.get("source", "offer")).to_upper(),
+		UiText.t("career.jobs.offers.header", {"source": src_lbl}),
 		HORIZONTAL_ALIGNMENT_LEFT, dw, 14, UiTokens.INK_2)
 	c.draw_string(UiTheme.barlow(700), Vector2(dx, dy + 42.0),
 		str(sel_o.get("club_name", "")), HORIZONTAL_ALIGNMENT_LEFT, dw, 34, UiTokens.INK)
 	c.draw_string(UiTheme.inter(500), Vector2(dx, dy + 72.0),
-		"%s  ·  %s" % [str(sel_o.get("league_name", "")), str(sel_o.get("country_name", ""))],
+		"%s  ·  %s" % [str(sel_o.get("league_name", "")), UiText.country(str(sel_o.get("country_name", "")))],
 		HORIZONTAL_ALIGNMENT_LEFT, dw, 16, UiTokens.INK_2)
 
 	var rows := [
-		["CLUB PRESTIGE", "%d / 100" % int(sel_o.get("prestige", 0))],
-		["TRANSFER BUDGET", CareerFinancesView._money(int(sel_o.get("transfer_budget", 0)))],
-		["WEEKLY SALARY", CareerFinancesView._money(int(sel_o.get("salary", 0))) + " / wk"],
-		["OFFER EXPIRES", str(sel_o.get("expires_at", "—"))],
+		[UiText.t("career.board.kpi.prestige"), "%d / 100" % int(sel_o.get("prestige", 0))],
+		[UiText.t("career.squad.finance.transfer_budget"), UiText.format_money(int(sel_o.get("transfer_budget", 0)))],
+		[UiText.t("career.summary.weekly_salary"), UiText.format_money(int(sel_o.get("salary", 0)), true)],
+		[UiText.t("career.jobs.offers.expires"), str(sel_o.get("expires_at", "—"))],
 	]
 	var row_y := dy + 114.0
 	for pair in rows:
@@ -911,11 +951,11 @@ func _draw_offers(c: Control, area: Rect2) -> void:
 	_secondary_btn_rect = Rect2(dx + half_b + GAP, btn_y, dw - half_b - GAP, 50.0)
 	c.draw_rect(_primary_btn_rect, UiTokens.FOCUS_FILL if _offer_btn == 0 else Color(UiTokens.INK, 0.10), true)
 	c.draw_string(UiTheme.barlow(700), Vector2(_primary_btn_rect.position.x, _primary_btn_rect.position.y + 33.0),
-		"ACCEPT OFFER", HORIZONTAL_ALIGNMENT_CENTER, _primary_btn_rect.size.x, 20,
+		UiText.t("career.jobs.choice.accept"), HORIZONTAL_ALIGNMENT_CENTER, _primary_btn_rect.size.x, 20,
 		UiTokens.FOCUS_MARK if _offer_btn == 0 else UiTokens.INK)
 	c.draw_rect(_secondary_btn_rect, UiTokens.FOCUS_FILL if _offer_btn == 1 else Color(UiTokens.INK, 0.10), true)
 	c.draw_string(UiTheme.barlow(700), Vector2(_secondary_btn_rect.position.x, _secondary_btn_rect.position.y + 33.0),
-		"DECLINE", HORIZONTAL_ALIGNMENT_CENTER, _secondary_btn_rect.size.x, 20,
+		UiText.t("career.jobs.choice.decline"), HORIZONTAL_ALIGNMENT_CENTER, _secondary_btn_rect.size.x, 20,
 		UiTokens.FOCUS_MARK if _offer_btn == 1 else UiTokens.INK)
 
 
@@ -930,28 +970,36 @@ func _draw_apply_detail(c: Control, area: Rect2) -> void:
 	var club := selected_apply_club()
 	if club.is_empty():
 		c.draw_string(UiTheme.barlow(700), Vector2(dr.position.x + 32.0, 62.0),
-			"NO ELIGIBLE CLUBS IN THIS LEAGUE", HORIZONTAL_ALIGNMENT_LEFT, dr.size.x - 64.0, 28, UiTokens.INK)
+			UiText.t("career.jobs.apply.empty_title"), HORIZONTAL_ALIGNMENT_LEFT, dr.size.x - 64.0, 28, UiTokens.INK)
 		c.draw_string(UiTheme.inter(500), Vector2(dr.position.x + 32.0, 96.0),
-			"Use ← / → on Country or League to browse other competitions.",
+			UiText.t("career.jobs.apply.empty_sub"),
 			HORIZONTAL_ALIGNMENT_LEFT, dr.size.x - 64.0, 16, UiTokens.INK_2)
 		return
 
 	var cid := str(club.get("id", ""))
 	var chance := CareerJobs.application_chance(_career, _catalog, cid)
-	var c_label := str(chance.get("label", "LOW"))
-	var c_col := COL_POS if c_label == "HIGH" else (COL_ACCENT if c_label == "MODERATE"
-		else (COL_AMBER if c_label == "LOW" else COL_NEG))
+	var c_raw := str(chance.get("label", "LOW"))
+	var c_col := COL_POS if c_raw == "HIGH" else (COL_ACCENT if c_raw == "MODERATE"
+		else (COL_AMBER if c_raw == "LOW" else COL_NEG))
+	var c_label := UiText.resolve_record(chance, "label")
+	if c_label == c_raw:
+		var ck := "career.jobs.chance." + c_raw.to_lower()
+		var c_txt := UiText._lookup(UiText.locale(), ck)
+		if c_txt.is_empty():
+			c_txt = UiText._lookup(UiText.FALLBACK, ck)
+		if not c_txt.is_empty():
+			c_label = c_txt
 	var meta := _club_meta(cid)
 	var apps_n := int(_snap.get("applications_count", 0))
 	var lname := str((_leagues[clampi(_league_idx, 0, _leagues.size() - 1)] as Dictionary).get("name", ""))
-	var cname := str((_countries[clampi(_country_idx, 0, _countries.size() - 1)] as Dictionary).get("name", ""))
+	var cname := UiText.country(str((_countries[clampi(_country_idx, 0, _countries.size() - 1)] as Dictionary).get("name", "")))
 
 	var pad := 34.0
 	var dx := dr.position.x + pad
 	var dw := dr.size.x - pad * 2.0
 
 	c.draw_string(UiTheme.inter(700), Vector2(dx, 38.0),
-		"APPLY TO CLUB  ·  %d / %d ACTIVE APPLICATIONS" % [apps_n, CareerJobs.MAX_APPLICATIONS],
+		UiText.t("career.jobs.apply.header", {"count": apps_n, "max": CareerJobs.MAX_APPLICATIONS}),
 		HORIZONTAL_ALIGNMENT_LEFT, dw, 14, UiTokens.INK_2)
 	c.draw_string(UiTheme.barlow(700), Vector2(dx, 86.0),
 		str(club.get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, dw, 42, UiTokens.INK)
@@ -969,10 +1017,10 @@ func _draw_apply_detail(c: Control, area: Rect2) -> void:
 	var kpi_h := 112.0
 	var kpi_w := (dw - GAP * 3.0) / 4.0
 	var kpis := [
-		{"cap": "TOP-11 OVR", "val": str(int(meta["ovr"])), "sub": "%d players" % int(meta["squad_size"]), "col": COL_DARK},
-		{"cap": "CLUB PRESTIGE", "val": "%d / 100" % int(chance.get("prestige", 50)), "sub": "Expectation tier", "col": COL_SLATE},
-		{"cap": "YOUR AUTHORITY", "val": "%d / 100" % int(_snap.get("authority", 50)), "sub": "Career reputation", "col": COL_ACCENT},
-		{"cap": "ESTIMATED CHANCE", "val": c_label, "sub": "Board assessment", "col": c_col},
+		{"cap": UiText.t("career.jobs.apply.kpi_ovr"), "val": str(int(meta["ovr"])), "sub": UiText.t("career.jobs.apply.players_n", {"count": int(meta["squad_size"])}), "col": COL_DARK},
+		{"cap": UiText.t("career.board.kpi.prestige"), "val": "%d / 100" % int(chance.get("prestige", 50)), "sub": UiText.t("career.jobs.apply.expectation_tier"), "col": COL_SLATE},
+		{"cap": UiText.t("career.jobs.apply.kpi_auth"), "val": "%d / 100" % int(_snap.get("authority", 50)), "sub": UiText.t("career.jobs.apply.reputation"), "col": COL_ACCENT},
+		{"cap": UiText.t("career.jobs.apply.kpi_chance"), "val": c_label, "sub": UiText.t("career.jobs.apply.assessment"), "col": c_col},
 	]
 	for i in range(4):
 		var kr := Rect2(dx + float(i) * (kpi_w + GAP), kpi_y, kpi_w, kpi_h)
@@ -987,9 +1035,9 @@ func _draw_apply_detail(c: Control, area: Rect2) -> void:
 
 	# Club summary rows
 	var rows := [
-		["SQUAD MARKET VALUE", CareerFinancesView._money(int(meta["value"]))],
-		["AVERAGE SQUAD AGE", "%.1f yrs" % float(meta["avg_age"])],
-		["BOARD RESPONSE WINDOW", "1 – 4 MONTHS (VIA INBOX)"],
+		[UiText.t("career.jobs.apply.squad_value"), UiText.format_money(int(meta["value"]))],
+		[UiText.t("career.jobs.apply.avg_age"), UiText.t("career.jobs.apply.avg_age_val", {"age": "%.1f" % float(meta["avg_age"])})],
+		[UiText.t("career.jobs.apply.response_window"), UiText.t("career.jobs.apply.response_window_val")],
 	]
 	var ry := kpi_y + kpi_h + 44.0
 	for pair in rows:
@@ -1004,7 +1052,8 @@ func _draw_apply_detail(c: Control, area: Rect2) -> void:
 	var at_limit := apps_n >= CareerJobs.MAX_APPLICATIONS
 	c.draw_rect(_primary_btn_rect, Color(UiTokens.INK, 0.14) if at_limit else UiTokens.FOCUS_FILL, true)
 	c.draw_string(UiTheme.barlow(700), Vector2(_primary_btn_rect.position.x, _primary_btn_rect.position.y + 36.0),
-		"MAX APPLICATIONS (3/3)" if at_limit else "SUBMIT APPLICATION  [ENTER]",
+		UiText.t("career.jobs.apply.max_apps", {"max": CareerJobs.MAX_APPLICATIONS}) if at_limit \
+			else UiText.t("career.jobs.apply.submit_btn"),
 		HORIZONTAL_ALIGNMENT_CENTER, _primary_btn_rect.size.x, 22,
 		UiTokens.INK_2 if at_limit else UiTokens.FOCUS_MARK)
 
@@ -1019,9 +1068,9 @@ func _draw_applications(c: Control, area: Rect2) -> void:
 	var apps: Array = _snap.get("applications", [])
 	if apps.is_empty():
 		c.draw_string(UiTheme.barlow(700), Vector2(28.0, 52.0),
-			"NO PENDING APPLICATIONS", HORIZONTAL_ALIGNMENT_LEFT, list_w - 56.0, 26, UiTokens.INK)
+			UiText.t("career.jobs.apps.empty_title"), HORIZONTAL_ALIGNMENT_LEFT, list_w - 56.0, 26, UiTokens.INK)
 		c.draw_string(UiTheme.inter(500), Vector2(28.0, 88.0),
-			"You can hold up to 3 active club applications at once. Replies arrive in Inbox within 1–4 months.",
+			UiText.t("career.jobs.apps.empty_sub"),
 			HORIZONTAL_ALIGNMENT_LEFT, list_w - 56.0, 16, UiTokens.INK_2)
 		return
 
@@ -1037,10 +1086,13 @@ func _draw_applications(c: Control, area: Rect2) -> void:
 		c.draw_string(UiTheme.barlow(700), Vector2(r.position.x + 18.0, r.position.y + 32.0),
 			str(a.get("club_name", "")), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 180.0, 22, ink)
 		c.draw_string(UiTheme.inter(500), Vector2(r.position.x + 18.0, r.position.y + 56.0),
-			"%s · Submitted %s" % [str(a.get("league_name", "")), str(a.get("submitted_at", ""))],
+			UiText.t("career.jobs.apps.row_sub", {
+				"league": UiText.ltr_isolate(str(a.get("league_name", ""))),
+				"date": str(a.get("submitted_at", "")),
+			}),
 			HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 180.0, 14, sub)
 		c.draw_string(UiTheme.inter(700), Vector2(r.end.x - 156.0, r.position.y + 44.0),
-			"UNDER REVIEW", HORIZONTAL_ALIGNMENT_RIGHT, 140.0, 14,
+			UiText.t("career.jobs.apps.under_review"), HORIZONTAL_ALIGNMENT_RIGHT, 140.0, 14,
 			UiTokens.FOCUS_INK if sel else UiTokens.INK_2)
 		ry += 84.0
 
@@ -1049,17 +1101,17 @@ func _draw_applications(c: Control, area: Rect2) -> void:
 	var dy := 36.0
 	var dw := detail_w - 56.0
 	c.draw_string(UiTheme.inter(700), Vector2(dx, dy),
-		"PENDING APPLICATION", HORIZONTAL_ALIGNMENT_LEFT, dw, 14, UiTokens.INK_2)
+		UiText.t("career.jobs.apps.header"), HORIZONTAL_ALIGNMENT_LEFT, dw, 14, UiTokens.INK_2)
 	c.draw_string(UiTheme.barlow(700), Vector2(dx, dy + 42.0),
 		str(sel_a.get("club_name", "")), HORIZONTAL_ALIGNMENT_LEFT, dw, 34, UiTokens.INK)
 	c.draw_string(UiTheme.inter(500), Vector2(dx, dy + 72.0),
-		"%s  ·  %s" % [str(sel_a.get("league_name", "")), str(sel_a.get("country_name", ""))],
+		"%s  ·  %s" % [str(sel_a.get("league_name", "")), UiText.country(str(sel_a.get("country_name", "")))],
 		HORIZONTAL_ALIGNMENT_LEFT, dw, 16, UiTokens.INK_2)
 
 	var rows := [
-		["SUBMITTED ON", str(sel_a.get("submitted_at", "—"))],
-		["CLUB PRESTIGE", "%d / 100" % int(sel_a.get("prestige", 0))],
-		["REVIEW WINDOW", "1 – 4 MONTHS"],
+		[UiText.t("career.jobs.apps.submitted_on"), str(sel_a.get("submitted_at", "—"))],
+		[UiText.t("career.board.kpi.prestige"), "%d / 100" % int(sel_a.get("prestige", 0))],
+		[UiText.t("career.jobs.apps.review_window"), UiText.t("career.jobs.apps.review_window_val")],
 	]
 	var row_y := dy + 114.0
 	for pair in rows:
@@ -1075,7 +1127,7 @@ func _draw_applications(c: Control, area: Rect2) -> void:
 	c.draw_rect(Rect2(_primary_btn_rect.position.x, _primary_btn_rect.position.y, 4.0, _primary_btn_rect.size.y),
 		UiTokens.RAIL, true)
 	c.draw_string(UiTheme.barlow(700), Vector2(_primary_btn_rect.position.x, _primary_btn_rect.position.y + 33.0),
-		"WITHDRAW APPLICATION", HORIZONTAL_ALIGNMENT_CENTER, _primary_btn_rect.size.x, 20, UiTokens.FOCUS_MARK)
+		UiText.t("career.jobs.apps.withdraw_btn"), HORIZONTAL_ALIGNMENT_CENTER, _primary_btn_rect.size.x, 20, UiTokens.FOCUS_MARK)
 
 
 func _set_status(text: String, is_err: bool) -> void:

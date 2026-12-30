@@ -43,6 +43,38 @@ func _run() -> void:
 	screen.open({})
 	_check(screen.mode_name() == "menu", "settings opens on the category grid")
 
+	# 8th tile (LANGUAGE) uses wide == false and Right skips disabled SIDE SELECTION [6].
+	var tiles: Array = screen.get("_tiles")
+	_check(tiles.size() == 8, "settings grid has 8 tiles including LANGUAGE")
+	_check(not (tiles[0] as BentoTile).wide and not (tiles[7] as BentoTile).wide,
+		"all settings tiles use 1x1 layout (wide == false)")
+	_check((tiles[6] as BentoTile).disabled and not (tiles[7] as BentoTile).disabled,
+		"SIDE SELECTION disabled by default while LANGUAGE is enabled")
+	# Move from Gameplay [0] -> Camera [4] -> Match Options [5] -> Right skips [6] -> Language [7]
+	screen.handle_nav(Vector2i.DOWN)
+	screen.handle_nav(Vector2i.RIGHT)
+	screen.handle_nav(Vector2i.RIGHT)
+	_check(int(screen.get("_tile_index")) == 7,
+		"Right from MATCH OPTIONS skips disabled SIDE SELECTION to LANGUAGE")
+	screen.handle_nav(Vector2i.LEFT)
+	_check(int(screen.get("_tile_index")) == 5,
+		"Left from LANGUAGE skips disabled SIDE SELECTION back to MATCH OPTIONS")
+	screen.handle_nav(Vector2i.RIGHT)
+	screen.handle_confirm()
+	await process_frame
+	var lang_layer := screen.get_node_or_null("LanguageOverlayLayer") as CanvasLayer
+	_check(lang_layer != null and lang_layer.layer == 9,
+		"LANGUAGE tile opens overlay on CanvasLayer layer 9")
+	_check(screen.get("_grid").visible, "category grid stays visible behind language scrim")
+	screen.dismiss()
+	_check(screen.get_node_or_null("LanguageOverlayLayer") == null,
+		"dismiss() synchronously frees LanguageOverlayLayer via close_immediate()")
+	screen.open({})
+	screen.handle_nav(Vector2i.UP)
+	screen.handle_nav(Vector2i.LEFT)
+	screen.handle_nav(Vector2i.LEFT)
+	screen.handle_nav(Vector2i.LEFT)
+
 	# Gameplay: the first row is the short-pass direction assist.
 	screen.handle_nav(Vector2i.DOWN)
 	screen.handle_nav(Vector2i.UP)

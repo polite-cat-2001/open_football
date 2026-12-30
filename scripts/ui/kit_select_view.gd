@@ -43,12 +43,21 @@ func _ready() -> void:
 		_ui_nav.device_changed.connect(_on_device_changed)
 	status_label = hints.status_label
 	legend = hints.legend
-	hints.setup(_keyboard_hints())
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	theme_changed.connect(_layout)
 	resized.connect(_layout)
 	get_viewport().size_changed.connect(_layout)
-	refresh_legend()
+	_apply_locale()
 	_layout()
+
+
+func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 
 
 func setup(state: Dictionary, options: Dictionary = {}) -> void:
@@ -336,6 +345,19 @@ func _on_device_changed(_gamepad: bool) -> void:
 	refresh_legend()
 
 
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	for side in 2:
+		if not _side_state(side).is_empty():
+			_apply_panel(side)
+	if preview != null:
+		preview.apply_locale()
+	refresh_legend()
+
+
 func refresh_legend() -> void:
 	if hints == null:
 		return
@@ -343,35 +365,45 @@ func refresh_legend() -> void:
 		else _keyboard_hints())
 
 
+func _localized_back_label() -> String:
+	match _back_label:
+		"leave":
+			return UiText.t("hints.leave")
+		"back":
+			return UiText.t("hints.back")
+		_:
+			return _back_label
+
+
 func _keyboard_hints() -> Array:
 	if _error:
 		return [
-			{"keys": ["ENTER"], "label": "retry"},
-			{"keys": ["ESC"], "label": _back_label},
+			{"keys": ["ENTER"], "label": UiText.t("common.retry")},
+			{"keys": ["ESC"], "label": _localized_back_label()},
 		]
-	var hints := [
-		{"keys": ["←", "→"], "label": "kit"},
-		{"keys": ["ENTER"], "label": "ready"},
-		{"keys": ["ESC"], "label": _back_label},
+	var hints_list := [
+		{"keys": ["←", "→"], "label": UiText.t("hints.kit")},
+		{"keys": ["ENTER"], "label": UiText.t("hints.ready")},
+		{"keys": ["ESC"], "label": _localized_back_label()},
 	]
 	if _shares_device():
-		hints.insert(2, {"keys": ["TAB"], "label": "panel"})
-	return hints
+		hints_list.insert(2, {"keys": ["TAB"], "label": UiText.t("hints.panel")})
+	return hints_list
 
 
 func _gamepad_hints() -> Array:
 	if _error:
 		return [
-			{"keys": ["A"], "label": "retry"},
-			{"keys": ["B"], "label": _back_label},
+			{"keys": ["A"], "label": UiText.t("common.retry")},
+			{"keys": ["B"], "label": _localized_back_label()},
 		]
-	var hints := [
-		{"keys": ["D-PAD"], "label": "kit"},
-		{"keys": ["A"], "label": "ready"},
-		{"keys": ["B"], "label": _back_label},
+	var hints_list := [
+		{"keys": ["D-PAD"], "label": UiText.t("hints.kit")},
+		{"keys": ["A"], "label": UiText.t("hints.ready")},
+		{"keys": ["B"], "label": _localized_back_label()},
 	]
 	if _shares_device():
-		hints.insert(2, {"keys": ["LB/RB"], "label": "panel"})
-	return hints
+		hints_list.insert(2, {"keys": ["LB/RB"], "label": UiText.t("hints.panel")})
+	return hints_list
 
 

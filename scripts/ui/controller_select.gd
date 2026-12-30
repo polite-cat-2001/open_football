@@ -14,6 +14,7 @@ var participants: Array = []
 var status_label: Label
 var _committed := false
 var _device_order: Array[String] = []
+var _status_key := ""
 
 
 func _ready() -> void:
@@ -35,6 +36,9 @@ func _ready() -> void:
 	view.row_cancel_requested.connect(_on_row_cancel)
 	view.back_requested.connect(_leave)
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	if not _is_career_local():
 		_warm_catalog.call_deferred()
 	# Windowed only: the crossfade hides the load, and a headless test that quits
@@ -45,6 +49,10 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	# Adopt a finished preload so its task does not linger in the loader. An
 	# in-progress one is left alone: waiting here would stall the exit (up to
 	# ~800 ms backing out of the kit screen right after entry).
@@ -220,6 +228,7 @@ func _on_row_move(row_id: String, delta: int, _input: Dictionary) -> void:
 		return
 	participant["side"] = side
 	participant["ready"] = false
+	_status_key = ""
 	view.set_status("")
 	_refresh_view()
 
@@ -229,9 +238,11 @@ func _on_row_confirm(row_id: String, _input: Dictionary) -> void:
 	if participant.is_empty():
 		return
 	if int(participant["side"]) == 0:
-		view.set_status("Choose a side first.", true)
+		_status_key = "sides.choose_first"
+		view.set_status(UiText.t(_status_key), true)
 		return
 	participant["ready"] = true
+	_status_key = ""
 	view.set_status("")
 	_refresh_view()
 	if _all_ready():
@@ -245,6 +256,7 @@ func _on_row_cancel(row_id: String, _input: Dictionary) -> void:
 		return
 	if bool(participant["ready"]):
 		participant["ready"] = false
+		_status_key = ""
 		view.set_status("")
 		_refresh_view()
 		return
@@ -283,7 +295,8 @@ func _commit() -> void:
 			"name": str(participant["name"]),
 		})
 	if active.is_empty():
-		view.set_status("Choose a side first.", true)
+		_status_key = "sides.choose_first"
+		view.set_status(UiText.t(_status_key), true)
 		return
 	_committed = true
 	ShellState.set_controllers(active)
@@ -328,3 +341,12 @@ func _side_from_spatial(spatial: int) -> int:
 
 func _side_value(side: String) -> int:
 	return 1 if side == "away" else -1
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if view != null and not _status_key.is_empty():
+		view.set_status(UiText.t(_status_key), true)

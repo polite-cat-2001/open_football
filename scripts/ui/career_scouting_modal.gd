@@ -70,7 +70,7 @@ class Row extends Button:
 			row_enabled := true) -> void:
 		id = row_id
 		enabled = row_enabled
-		_label.text = label_text.to_upper()
+		_label.text = UiText.upper(label_text)
 		_ticket.text = ticket_text
 		_apply_state()
 		_layout_content()
@@ -142,7 +142,7 @@ func _ready() -> void:
 func setup(title: String, subtitle: String, rows: Array) -> void:
 	if _title == null:
 		return
-	_title.text = title.to_upper()
+	_title.text = UiText.upper(title)
 	_subtitle.text = subtitle
 	_subtitle.visible = not subtitle.is_empty()
 	_rebuild_rows(rows)

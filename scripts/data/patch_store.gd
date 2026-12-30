@@ -131,40 +131,46 @@ static func validate_patch_dir(dir_path: String, source_id: String, read_only: b
 	}
 	var manifest_path := norm_dir.path_join("patch.json")
 	if not FileAccess.file_exists(manifest_path):
-		info["error_message"] = "Missing patch.json"
+		info["error_message"] = UiText.t("patches.err.missing_manifest")
 		return info
 
 	var raw_text := FileAccess.get_file_as_string(manifest_path)
 	if raw_text.is_empty():
-		info["error_message"] = "Empty or unreadable patch.json"
+		info["error_message"] = UiText.t("patches.err.empty_manifest")
 		return info
 
 	var parsed = JSON.parse_string(raw_text)
 	if typeof(parsed) != TYPE_DICTIONARY:
-		info["error_message"] = "Invalid JSON in patch.json"
+		info["error_message"] = UiText.t("patches.err.invalid_manifest_json")
 		return info
 	var data: Dictionary = parsed
 
 	var fmt = data.get("format_version", -1)
 	if (typeof(fmt) != TYPE_INT and typeof(fmt) != TYPE_FLOAT) or int(fmt) != FORMAT_VERSION or float(fmt) != float(FORMAT_VERSION):
-		info["error_message"] = "Unsupported format_version: %s (expected %d)" % [str(fmt), FORMAT_VERSION]
+		info["error_message"] = UiText.t("patches.err.unsupported_format_version", {
+			"version": str(fmt),
+			"expected": FORMAT_VERSION,
+		})
 		return info
 
 	var pid := str(data.get("id", "")).strip_edges()
 	if not is_valid_patch_id(pid):
-		info["error_message"] = "Invalid patch id '%s' (must match ^[a-z0-9][a-z0-9._-]{1,63}$)" % pid
+		info["error_message"] = UiText.t("patches.err.invalid_patch_id_regex", {
+			"id": pid,
+			"pattern": "^[a-z0-9][a-z0-9._-]{1,63}$",
+		})
 		return info
 	info["id"] = pid
 
 	var pname := str(data.get("name", "")).strip_edges()
 	if pname.is_empty():
-		info["error_message"] = "Missing required 'name' in patch.json"
+		info["error_message"] = UiText.t("patches.err.missing_name")
 		return info
 	info["name"] = pname
 
 	var ptype := str(data.get("type", "")).strip_edges()
 	if not VALID_TYPES.has(ptype):
-		info["error_message"] = "Invalid patch type '%s' (expected 'overlay' or 'database')" % ptype
+		info["error_message"] = UiText.t("patches.err.invalid_patch_type_expected", {"type": ptype})
 		return info
 	info["type"] = ptype
 
@@ -174,13 +180,13 @@ static func validate_patch_dir(dir_path: String, source_id: String, read_only: b
 
 	var music_mode := str(data.get("music_mode", "append")).strip_edges()
 	if not VALID_MUSIC_MODES.has(music_mode):
-		info["error_message"] = "Invalid music_mode '%s' (expected 'append' or 'replace')" % music_mode
+		info["error_message"] = UiText.t("patches.err.invalid_music_mode_expected", {"mode": music_mode})
 		return info
 	info["music_mode"] = music_mode
 
 	var compat_raw = data.get("compatible_datapacks", ["*"])
 	if typeof(compat_raw) != TYPE_ARRAY:
-		info["error_message"] = "compatible_datapacks must be an array of strings"
+		info["error_message"] = UiText.t("patches.err.compat_array_strings")
 		return info
 	var compat: Array[String] = []
 	for item in (compat_raw as Array):
@@ -204,23 +210,23 @@ static func validate_patch_dir(dir_path: String, source_id: String, read_only: b
 
 static func _validate_database_file(db_path: String) -> String:
 	if not FileAccess.file_exists(db_path):
-		return "Missing database/open_football.sqlite"
+		return UiText.t("patches.err.missing_db_file")
 	var reader := SqliteReader.new()
 	if not reader.open(db_path):
 		var err := reader.error
 		reader.close()
-		return "Invalid SQLite database: %s" % err
+		return UiText.t("patches.err.invalid_sqlite", {"error": err})
 	for table_name in REQUIRED_DB_TABLES:
 		if not reader.has_table(table_name):
 			reader.close()
-			return "Database missing required table '%s'" % table_name
+			return UiText.t("patches.err.db_missing_table", {"table": table_name})
 	var leagues := reader.select_all("leagues", PackedStringArray(["id"]))
 	var read_err := reader.error
 	reader.close()
 	if not read_err.is_empty():
-		return "Database leagues read error: %s" % read_err
+		return UiText.t("patches.err.db_leagues_read", {"error": read_err})
 	if leagues.is_empty():
-		return "Database has empty 'leagues' table"
+		return UiText.t("patches.err.db_empty_leagues")
 	return ""
 
 
@@ -338,9 +344,10 @@ static func scan_roots(roots: Array[Dictionary]) -> Array[Dictionary]:
 				winner = pool[i]
 		for item in group:
 			if item != winner:
-				item["duplicate_warning"] = "Duplicate of '%s' (superseded by %s)" % [
-					pid, str(winner.get("path", "")),
-				]
+				item["duplicate_warning"] = UiText.t("patches.err.duplicate_superseded", {
+					"id": pid,
+					"path": str(winner.get("path", "")),
+				})
 
 	for entry in discovered:
 		entry.erase("_root_idx")

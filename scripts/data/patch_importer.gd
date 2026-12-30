@@ -60,7 +60,7 @@ class ImportJob extends RefCounted:
 			_mutex.lock()
 			_finished = true
 			_phase = "error"
-			_result = {"ok": false, "error": "Failed to start background import thread (error %d)" % err}
+			_result = {"ok": false, "error": UiText.t("patches.err.import_thread_start", {"code": err})}
 			_mutex.unlock()
 			_thread = null
 			_joined = true
@@ -118,6 +118,13 @@ class ImportJob extends RefCounted:
 		return poll()
 
 
+static func _warm_locale_cache() -> void:
+	var lang := UiText.locale()
+	UiText.t_for(lang, "common.ok")
+	if lang != UiText.FALLBACK:
+		UiText.t_for(UiText.FALLBACK, "common.ok")
+
+
 static func inspect_archive(zip_path: String) -> Dictionary:
 	var out := {
 		"ok": false,
@@ -132,12 +139,12 @@ static func inspect_archive(zip_path: String) -> Dictionary:
 		"total_bytes": 0,
 	}
 	if zip_path.is_empty() or not FileAccess.file_exists(zip_path):
-		out["error"] = "Archive file not found: %s" % zip_path
+		out["error"] = UiText.t("patches.err.archive_not_found", {"path": zip_path})
 		return out
 
 	var f := FileAccess.open(zip_path, FileAccess.READ)
 	if f == null:
-		out["error"] = "Cannot open archive as ZIP (error %d)" % FileAccess.get_open_error()
+		out["error"] = UiText.t("patches.err.archive_open_zip", {"code": FileAccess.get_open_error()})
 		return out
 
 	var parsed := _inspect_open_file(f)
@@ -163,6 +170,7 @@ static func inspect_archive(zip_path: String) -> Dictionary:
 
 
 static func start_inspect_async(zip_path: String) -> ImportJob:
+	_warm_locale_cache()
 	var job := ImportJob.new()
 	job.set_progress("inspecting", 0, 0, 0, 0, zip_path.get_file())
 	var local_root := PatchRegistry.local_patches_root()
@@ -187,12 +195,12 @@ static func _inspect_archive_with_root(zip_path: String, local_root: String) -> 
 		"total_bytes": 0,
 	}
 	if zip_path.is_empty() or not FileAccess.file_exists(zip_path):
-		out["error"] = "Archive file not found: %s" % zip_path
+		out["error"] = UiText.t("patches.err.archive_not_found", {"path": zip_path})
 		return out
 
 	var f := FileAccess.open(zip_path, FileAccess.READ)
 	if f == null:
-		out["error"] = "Cannot open archive as ZIP (error %d)" % FileAccess.get_open_error()
+		out["error"] = UiText.t("patches.err.archive_open_zip", {"code": FileAccess.get_open_error()})
 		return out
 
 	var parsed := _inspect_open_file(f)
@@ -226,6 +234,7 @@ static func import_archive(zip_path: String, overwrite: bool = false) -> Diction
 
 
 static func start_import_async(zip_path: String, overwrite: bool = false, cached_parsed: Dictionary = {}) -> ImportJob:
+	_warm_locale_cache()
 	var job := ImportJob.new()
 	job.set_progress("inspecting", 0, 0, 0, 0, zip_path.get_file())
 
@@ -254,19 +263,19 @@ static func _prepare_import_on_main_thread(zip_path: String, overwrite: bool, ca
 		"replaced_active": false,
 	}
 	if zip_path.is_empty() or not FileAccess.file_exists(zip_path):
-		out["error"] = "Archive file not found: %s" % zip_path
+		out["error"] = UiText.t("patches.err.archive_not_found", {"path": zip_path})
 		return {"ready": false, "out": out}
 
 	var parsed: Dictionary = cached_parsed
 	if parsed.is_empty() or not bool(parsed.get("ok", false)):
 		var f := FileAccess.open(zip_path, FileAccess.READ)
 		if f == null:
-			out["error"] = "Cannot open archive as ZIP (error %d)" % FileAccess.get_open_error()
+			out["error"] = UiText.t("patches.err.archive_open_zip", {"code": FileAccess.get_open_error()})
 			return {"ready": false, "out": out}
 		parsed = _inspect_open_file(f)
 		f.close()
 	if not bool(parsed.get("ok", false)):
-		out["error"] = str(parsed.get("error", "Invalid archive"))
+		out["error"] = str(parsed.get("error", UiText.t("patches.err.invalid_archive")))
 		return {"ready": false, "out": out}
 
 	var manifest: Dictionary = parsed["manifest"]
@@ -282,7 +291,7 @@ static func _prepare_import_on_main_thread(zip_path: String, overwrite: bool, ca
 		return {"ready": false, "out": out}
 
 	if DirAccess.make_dir_recursive_absolute(local_root) != OK:
-		out["error"] = "Cannot create patches directory: %s" % local_root
+		out["error"] = UiText.t("patches.err.cannot_create_patches_dir", {"path": local_root})
 		return {"ready": false, "out": out}
 
 	var active_db := PatchRegistry.active_database_id()
@@ -324,7 +333,7 @@ static func _execute_import_worker(prep: Dictionary, job: ImportJob) -> Dictiona
 
 	var f := FileAccess.open(zip_path, FileAccess.READ)
 	if f == null:
-		out["error"] = "Cannot reopen archive (error %d)" % FileAccess.get_open_error()
+		out["error"] = UiText.t("patches.err.cannot_reopen_archive", {"code": FileAccess.get_open_error()})
 		return out
 
 	var strip_prefix := str(parsed["strip_prefix"])
@@ -339,7 +348,7 @@ static func _execute_import_worker(prep: Dictionary, job: ImportJob) -> Dictiona
 
 	if DirAccess.make_dir_recursive_absolute(tmp_dir) != OK:
 		f.close()
-		out["error"] = "Cannot create temporary extraction directory"
+		out["error"] = UiText.t("patches.err.cannot_create_tmp_dir")
 		return out
 
 	# Extract all validated entries sequentially in O(N).
@@ -359,7 +368,7 @@ static func _execute_import_worker(prep: Dictionary, job: ImportJob) -> Dictiona
 		var mv_bak := DirAccess.rename_absolute(target_dir, bak_dir)
 		if mv_bak != OK:
 			PatchStore._remove_dir_recursive(tmp_dir)
-			out["error"] = "Failed to move existing patch to backup (error %d — file may be locked)" % mv_bak
+			out["error"] = UiText.t("patches.err.backup_move_failed", {"code": mv_bak})
 			return out
 
 	var mv_new := DirAccess.rename_absolute(tmp_dir, target_dir)
@@ -367,7 +376,7 @@ static func _execute_import_worker(prep: Dictionary, job: ImportJob) -> Dictiona
 		if had_existing and DirAccess.dir_exists_absolute(bak_dir):
 			DirAccess.rename_absolute(bak_dir, target_dir)
 		PatchStore._remove_dir_recursive(tmp_dir)
-		out["error"] = "Failed to move extracted patch into place (error %d)" % mv_new
+		out["error"] = UiText.t("patches.err.install_move_failed", {"code": mv_new})
 		return out
 
 	# Post-install validation (catches corrupt SQLite or malformed structure -> rollback from .bak_*).
@@ -375,7 +384,7 @@ static func _execute_import_worker(prep: Dictionary, job: ImportJob) -> Dictiona
 	var failed_validation := force_post_swap_error or str(check.get("status", "")) != "ok"
 	if failed_validation:
 		var err_msg := "Simulated post-swap failure" if force_post_swap_error \
-			else str(check.get("error_message", "Patch validation failed"))
+			else str(check.get("error_message", UiText.t("patches.err.validation_failed")))
 		PatchStore._remove_dir_recursive(target_dir)
 		if had_existing and DirAccess.dir_exists_absolute(bak_dir):
 			DirAccess.rename_absolute(bak_dir, target_dir)
@@ -399,6 +408,7 @@ static func delete_patch(patch_id: String, explicit_path: String = "") -> Dictio
 
 
 static func start_delete_async(patch_id: String, explicit_path: String = "") -> ImportJob:
+	_warm_locale_cache()
 	var job := ImportJob.new()
 	job.set_progress("deleting_scan", 0, 0, 0, 0, patch_id)
 	var prep := _prepare_delete_on_main_thread(patch_id, explicit_path)
@@ -420,7 +430,7 @@ static func _prepare_delete_on_main_thread(patch_id: String, explicit_path: Stri
 		"was_active": false,
 	}
 	if patch_id == PatchRegistry.BUILTIN_DATABASE_ID:
-		out["error"] = "Cannot delete built-in base database."
+		out["error"] = UiText.t("patches.err.cannot_delete_builtin")
 		return {"ready": false, "out": out}
 
 	var local_root := PatchRegistry.local_patches_root()
@@ -434,14 +444,14 @@ static func _prepare_delete_on_main_thread(patch_id: String, explicit_path: Stri
 			if not bool(entry.get("read_only", false)):
 				target_dir = str(entry.get("path", ""))
 	if target_dir.is_empty() or not DirAccess.dir_exists_absolute(target_dir):
-		out["error"] = "Local patch folder not found (external read-only patches cannot be deleted here)."
+		out["error"] = UiText.t("patches.err.local_folder_not_found")
 		return {"ready": false, "out": out}
 
 	# Safety guard: only allow deleting directories strictly inside local_root.
 	var norm_root := local_root.simplify_path().trim_suffix("/")
 	var norm_target := target_dir.simplify_path().trim_suffix("/")
 	if not norm_target.begins_with(norm_root + "/"):
-		out["error"] = "Refusing to delete path outside local patches directory."
+		out["error"] = UiText.t("patches.err.delete_outside_root")
 		return {"ready": false, "out": out}
 
 	var active_db := PatchRegistry.active_database_id()
@@ -468,7 +478,7 @@ static func _execute_delete_worker(prep: Dictionary, job: ImportJob) -> Dictiona
 		"was_active": was_active,
 	}
 	if not _remove_dir_with_progress(norm_target, "deleting", job):
-		out["error"] = "Could not delete patch folder (a file may still be in use)."
+		out["error"] = UiText.t("patches.err.delete_folder_failed")
 		return out
 	out["ok"] = true
 	return out
@@ -538,7 +548,7 @@ static func _inspect_open_file(f: FileAccess) -> Dictionary:
 
 	var entries: Array = cd_res["entries"]
 	if entries.is_empty():
-		return {"ok": false, "error": "Archive is empty"}
+		return {"ok": false, "error": UiText.t("patches.err.archive_empty")}
 
 	var file_entries: Array[Dictionary] = []
 	var normalized_map := {}
@@ -559,14 +569,14 @@ static func _inspect_open_file(f: FileAccess) -> Dictionary:
 		if ext.is_empty() or not ALLOWED_EXTENSIONS.has(ext):
 			return {
 				"ok": false,
-				"error": "Disallowed file extension in archive: '%s'" % norm,
+				"error": UiText.t("patches.err.disallowed_extension", {"path": norm}),
 			}
 
 		var method := int(entry["method"])
 		if method != _ZIP_METHOD_STORED and method != _ZIP_METHOD_DEFLATE:
 			return {
 				"ok": false,
-				"error": "Unsupported ZIP compression method %d for '%s'" % [method, norm],
+				"error": UiText.t("patches.err.unsupported_zip_method_file", {"method": method, "path": norm}),
 			}
 
 		var slash := norm.find("/")
@@ -581,7 +591,7 @@ static func _inspect_open_file(f: FileAccess) -> Dictionary:
 		total_bytes += int(entry["uncomp_size"])
 
 	if file_entries.is_empty():
-		return {"ok": false, "error": "Archive contains no files"}
+		return {"ok": false, "error": UiText.t("patches.err.archive_no_files")}
 
 	# Locate patch.json at archive root OR inside a single top-level directory.
 	var strip_prefix := ""
@@ -599,12 +609,12 @@ static func _inspect_open_file(f: FileAccess) -> Dictionary:
 	if manifest_entry.is_empty():
 		return {
 			"ok": false,
-			"error": "Archive must contain patch.json at root or inside a single top-level folder",
+			"error": UiText.t("patches.err.archive_missing_manifest"),
 		}
 
 	var manifest_read := _read_zip_entry(f, manifest_entry)
 	if not bool(manifest_read["ok"]):
-		return {"ok": false, "error": "Failed to read patch.json: %s" % str(manifest_read["error"])}
+		return {"ok": false, "error": UiText.t("patches.err.read_manifest_failed", {"error": str(manifest_read["error"])})}
 	var manifest_text := (manifest_read["bytes"] as PackedByteArray).get_string_from_utf8()
 	var m_res := _validate_manifest_text(manifest_text)
 	if not bool(m_res["ok"]):
@@ -616,7 +626,7 @@ static func _inspect_open_file(f: FileAccess) -> Dictionary:
 		if not normalized_map.has(db_key):
 			return {
 				"ok": false,
-				"error": "Database patch archive is missing database/open_football.sqlite",
+				"error": UiText.t("patches.err.archive_missing_db"),
 			}
 
 	# Sort by local header offset so extraction performs strictly sequential reads.
@@ -638,14 +648,14 @@ static func _inspect_open_file(f: FileAccess) -> Dictionary:
 static func _read_central_directory(f: FileAccess) -> Dictionary:
 	var file_size := f.get_length()
 	if file_size < 22:
-		return {"ok": false, "error": "Cannot open archive as ZIP (file too small)"}
+		return {"ok": false, "error": UiText.t("patches.err.zip_too_small")}
 
 	var tail_len := mini(file_size, 65557)
 	var tail_start := file_size - tail_len
 	f.seek(tail_start)
 	var tail := f.get_buffer(tail_len)
 	if tail.size() < 22:
-		return {"ok": false, "error": "Failed to read ZIP trailer"}
+		return {"ok": false, "error": UiText.t("patches.err.zip_trailer_read")}
 
 	var eocd_rel := -1
 	var i := tail.size() - 22
@@ -658,7 +668,7 @@ static func _read_central_directory(f: FileAccess) -> Dictionary:
 		i -= 1
 
 	if eocd_rel < 0:
-		return {"ok": false, "error": "Cannot open archive as ZIP (EOCD signature not found)"}
+		return {"ok": false, "error": UiText.t("patches.err.zip_no_eocd")}
 
 	var eocd_off := tail_start + eocd_rel
 	var cd_entries := tail.decode_u16(eocd_rel + 10)
@@ -678,31 +688,31 @@ static func _read_central_directory(f: FileAccess) -> Dictionary:
 		if loc_buf.size() == 20 and loc_buf.decode_u32(0) == _SIG_Z64_LOC:
 			var z64_eocd_off := loc_buf.decode_u64(8)
 			if z64_eocd_off < 0 or z64_eocd_off + 56 > file_size:
-				return {"ok": false, "error": "Invalid ZIP64 EOCD offset"}
+				return {"ok": false, "error": UiText.t("patches.err.zip64_eocd_offset")}
 			f.seek(z64_eocd_off)
 			var z64 := f.get_buffer(56)
 			if z64.size() < 56 or z64.decode_u32(0) != _SIG_Z64_EOCD:
-				return {"ok": false, "error": "Invalid ZIP64 EOCD record"}
+				return {"ok": false, "error": UiText.t("patches.err.zip64_eocd_record")}
 			cd_entries = z64.decode_u64(32)
 			cd_size = z64.decode_u64(40)
 			cd_offset = z64.decode_u64(48)
 		elif needs_z64:
-			return {"ok": false, "error": "ZIP64 archive is missing ZIP64 locator"}
+			return {"ok": false, "error": UiText.t("patches.err.zip64_missing_locator")}
 
 	if cd_offset < 0 or cd_size < 0 or cd_offset + cd_size > file_size:
-		return {"ok": false, "error": "Corrupt ZIP central directory bounds"}
+		return {"ok": false, "error": UiText.t("patches.err.zip_corrupt_cd_bounds")}
 
 	f.seek(cd_offset)
 	var cd := f.get_buffer(cd_size)
 	if cd.size() != cd_size:
-		return {"ok": false, "error": "Failed to read ZIP central directory"}
+		return {"ok": false, "error": UiText.t("patches.err.zip_cd_read")}
 
 	var entries: Array[Dictionary] = []
 	var pos := 0
 	var count := 0
 	while pos + 46 <= cd.size() and count < cd_entries:
 		if cd.decode_u32(pos) != _SIG_CDH:
-			return {"ok": false, "error": "Corrupt ZIP central directory header at entry %d" % count}
+			return {"ok": false, "error": UiText.t("patches.err.zip_corrupt_cd_entry", {"index": count})}
 		var method := cd.decode_u16(pos + 10)
 		var crc32 := cd.decode_u32(pos + 16)
 		var comp_size := cd.decode_u32(pos + 20)
@@ -716,7 +726,7 @@ static func _read_central_directory(f: FileAccess) -> Dictionary:
 		var extra_start := name_start + name_len
 		var next_pos := extra_start + extra_len + comment_len
 		if next_pos > cd.size():
-			return {"ok": false, "error": "Truncated ZIP central directory entry %d" % count}
+			return {"ok": false, "error": UiText.t("patches.err.zip_truncated_cd_entry", {"index": count})}
 
 		var raw_name := cd.slice(name_start, extra_start).get_string_from_utf8()
 
@@ -766,18 +776,18 @@ static func _read_zip_entry(f: FileAccess, entry: Dictionary) -> Dictionary:
 	var file_size := f.get_length()
 
 	if local_off < 0 or local_off + 30 > file_size:
-		return {"ok": false, "error": "Invalid local file header offset"}
+		return {"ok": false, "error": UiText.t("patches.err.zip_invalid_lfh_offset")}
 
 	f.seek(local_off)
 	var lfh := f.get_buffer(30)
 	if lfh.size() < 30 or lfh.decode_u32(0) != _SIG_LFH:
-		return {"ok": false, "error": "Invalid local file header signature"}
+		return {"ok": false, "error": UiText.t("patches.err.zip_invalid_lfh_sig")}
 
 	var name_len := lfh.decode_u16(26)
 	var extra_len := lfh.decode_u16(28)
 	var data_off := local_off + 30 + name_len + extra_len
 	if data_off < 0 or data_off + comp_size > file_size:
-		return {"ok": false, "error": "Entry data extends past end of archive"}
+		return {"ok": false, "error": UiText.t("patches.err.zip_entry_past_eof")}
 
 	if uncomp_size == 0:
 		return {"ok": true, "error": "", "bytes": PackedByteArray()}
@@ -785,7 +795,7 @@ static func _read_zip_entry(f: FileAccess, entry: Dictionary) -> Dictionary:
 	f.seek(data_off)
 	var raw := f.get_buffer(comp_size)
 	if raw.size() != comp_size:
-		return {"ok": false, "error": "Unexpected EOF while reading entry data"}
+		return {"ok": false, "error": UiText.t("patches.err.zip_unexpected_eof")}
 
 	if method == _ZIP_METHOD_STORED:
 		return {"ok": true, "error": "", "bytes": raw}
@@ -803,67 +813,67 @@ static func _read_zip_entry(f: FileAccess, entry: Dictionary) -> Dictionary:
 		gz.append_array(tail)
 		var decomp := gz.decompress(uncomp_size, FileAccess.COMPRESSION_GZIP)
 		if decomp.size() != uncomp_size:
-			return {"ok": false, "error": "DEFLATE decompression or CRC32 check failed"}
+			return {"ok": false, "error": UiText.t("patches.err.zip_deflate_failed")}
 		return {"ok": true, "error": "", "bytes": decomp}
 
-	return {"ok": false, "error": "Unsupported ZIP compression method %d" % method}
+	return {"ok": false, "error": UiText.t("patches.err.unsupported_zip_method", {"method": method})}
 
 
 static func _check_entry_path_safety(raw_path: String) -> String:
 	if raw_path.is_empty():
-		return "Archive contains an empty path"
+		return UiText.t("patches.err.archive_empty_path")
 	for i in range(raw_path.length()):
 		var c := raw_path.unicode_at(i)
 		if c < 32 or c == 127:
-			return "Archive path contains control characters: '%s'" % raw_path
+			return UiText.t("patches.err.archive_control_chars", {"path": raw_path})
 	if raw_path.begins_with("/") or raw_path.begins_with("\\"):
-		return "Archive contains absolute path: '%s'" % raw_path
+		return UiText.t("patches.err.archive_abs_path", {"path": raw_path})
 	if raw_path.contains(":"):
-		return "Archive path contains forbidden ':' character: '%s'" % raw_path
+		return UiText.t("patches.err.archive_forbidden_colon", {"path": raw_path})
 	var norm := raw_path.replace("\\", "/")
 	var trimmed := norm.trim_suffix("/")
 	for seg in trimmed.split("/"):
 		if seg == ".." or seg == ".":
-			return "Archive path contains path traversal ('%s'): '%s'" % [seg, raw_path]
+			return UiText.t("patches.err.archive_path_traversal", {"segment": seg, "path": raw_path})
 	return ""
 
 
 static func _validate_manifest_text(raw_text: String) -> Dictionary:
 	if raw_text.is_empty():
-		return {"ok": false, "error": "patch.json is empty"}
+		return {"ok": false, "error": UiText.t("patches.err.manifest_empty")}
 	var text := raw_text
 	if text.unicode_at(0) == 0xFEFF:
 		text = text.substr(1)
 	var parsed = JSON.parse_string(text)
 	if typeof(parsed) != TYPE_DICTIONARY:
-		return {"ok": false, "error": "patch.json is not valid JSON"}
+		return {"ok": false, "error": UiText.t("patches.err.manifest_invalid_json")}
 	var d: Dictionary = parsed
 
 	var fmt = d.get("format_version", -1)
 	if (typeof(fmt) != TYPE_INT and typeof(fmt) != TYPE_FLOAT) \
 			or int(fmt) != PatchStore.FORMAT_VERSION \
 			or float(fmt) != float(PatchStore.FORMAT_VERSION):
-		return {"ok": false, "error": "Unsupported format_version in patch.json: %s" % str(fmt)}
+		return {"ok": false, "error": UiText.t("patches.err.manifest_unsupported_version", {"version": str(fmt)})}
 
 	var pid := str(d.get("id", "")).strip_edges()
 	if not PatchStore.is_valid_patch_id(pid):
-		return {"ok": false, "error": "Invalid patch id '%s' in patch.json" % pid}
+		return {"ok": false, "error": UiText.t("patches.err.manifest_invalid_id", {"id": pid})}
 
 	var pname := str(d.get("name", "")).strip_edges()
 	if pname.is_empty():
-		return {"ok": false, "error": "Missing required 'name' in patch.json"}
+		return {"ok": false, "error": UiText.t("patches.err.missing_name")}
 
 	var ptype := str(d.get("type", "")).strip_edges()
 	if not PatchStore.VALID_TYPES.has(ptype):
-		return {"ok": false, "error": "Invalid patch type '%s' in patch.json" % ptype}
+		return {"ok": false, "error": UiText.t("patches.err.manifest_invalid_type", {"type": ptype})}
 
 	var music_mode := str(d.get("music_mode", "append")).strip_edges()
 	if not PatchStore.VALID_MUSIC_MODES.has(music_mode):
-		return {"ok": false, "error": "Invalid music_mode '%s' in patch.json" % music_mode}
+		return {"ok": false, "error": UiText.t("patches.err.manifest_invalid_music_mode", {"mode": music_mode})}
 
 	var compat = d.get("compatible_datapacks", ["*"])
 	if typeof(compat) != TYPE_ARRAY:
-		return {"ok": false, "error": "compatible_datapacks must be an array"}
+		return {"ok": false, "error": UiText.t("patches.err.manifest_compat_array")}
 
 	return {
 		"ok": true,
@@ -918,7 +928,7 @@ static func _extract_entries(
 
 	for item_v in file_entries:
 		if job != null and (done & 31) == 0 and job.is_cancel_requested():
-			return "Import cancelled"
+			return UiText.t("patches.err.import_cancelled")
 		var item: Dictionary = item_v
 		var norm := str(item["norm"])
 		var rel := norm.substr(strip_prefix.length()) if not strip_prefix.is_empty() else norm
@@ -930,16 +940,16 @@ static func _extract_entries(
 		if not created_dirs.has(parent):
 			if not DirAccess.dir_exists_absolute(parent):
 				if DirAccess.make_dir_recursive_absolute(parent) != OK:
-					return "Failed to create directory: %s" % parent
+					return UiText.t("patches.err.create_dir_failed", {"path": parent})
 			created_dirs[parent] = true
 
 		var read_res := _read_zip_entry(f, item)
 		if not bool(read_res["ok"]):
-			return "Failed to extract '%s': %s" % [rel, str(read_res["error"])]
+			return UiText.t("patches.err.extract_entry_failed", {"path": rel, "error": str(read_res["error"])})
 
 		var out_file := FileAccess.open(dst, FileAccess.WRITE)
 		if out_file == null:
-			return "Failed to write file: %s" % dst
+			return UiText.t("patches.err.write_file_failed", {"path": dst})
 		var bytes: PackedByteArray = read_res["bytes"]
 		if not bytes.is_empty():
 			out_file.store_buffer(bytes)

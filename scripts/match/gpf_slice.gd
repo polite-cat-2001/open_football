@@ -87,6 +87,10 @@ func _perf(label: String) -> void:
 
 func _ready() -> void:
 	_perf_t = Time.get_ticks_usec()
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and not ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	# The shell has no music during a match; the fade runs under the loader.
 	var music := get_node_or_null("/root/UiMusic")
 	if music != null:
@@ -329,6 +333,10 @@ func _drop_loader_after_draw() -> void:
 
 
 func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	_end_loader_now()
 	NetworkMatchAssets.clear()
 	# The runtime node stays under the tree root for the next match; park it stopped.
@@ -338,6 +346,34 @@ func _exit_tree() -> void:
 	var music := get_node_or_null("/root/UiMusic")
 	if music != null:
 		music.set_match_active(false)
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if hud != null:
+		hud._apply_locale()
+	if pause_menu != null:
+		pause_menu._apply_locale()
+		if pause_menu.is_open() and runtime != null and is_instance_valid(runtime) \
+				and bool(runtime.is_net_active()):
+			var lobby: Dictionary = runtime.net_lobby().get("lobby", {})
+			if not lobby.is_empty():
+				_show_resume_votes(lobby)
+	if game_plan != null:
+		game_plan._apply_locale()
+	if shootout != null:
+		shootout._apply_locale()
+	if shootout_order != null:
+		shootout_order._apply_locale()
+	if match_over != null:
+		match_over._apply_locale()
+	if replay != null:
+		replay._apply_locale()
+	if _net_status_modal != null and _net_status_modal.is_open():
+		_open_host_disconnected_modal()
 
 
 # The original runtime can only initialise once per process, so its node
@@ -880,13 +916,14 @@ func _sync_match_over(snap: Dictionary) -> void:
 		return
 	if bool(snap.get("game_over", false)):
 		var caption := ""
+		var series_scores := Vector2i(-1, -1)
 		if bool(snap.get("shootout_active", false)):
-			caption = "PENALTIES %d – %d" % [
-				int(snap.get("shootout_score0", 0)),
-				int(snap.get("shootout_score1", 0)),
-			]
+			var s0 := int(snap.get("shootout_score0", 0))
+			var s1 := int(snap.get("shootout_score1", 0))
+			series_scores = Vector2i(s0, s1)
+			caption = UiText.t("result.penalties_score", {"home": s0, "away": s1})
 		if not match_over.is_open() or match_over.is_choice():
-			match_over.open_result(caption)
+			match_over.open_result(caption, series_scores)
 		return
 	if choice_needed(snap):
 		if not match_over.is_choice():
@@ -1044,7 +1081,7 @@ func _order_team_name(team: int) -> String:
 	if name.is_empty():
 		name = str(ShellState.match_package.get(side, {}).get("name", "")).strip_edges()
 	if name.is_empty():
-		name = "TEAM %d" % (team + 1)
+		name = UiText.t("match.team_fallback", {"num": team + 1})
 	return name
 
 
@@ -1057,7 +1094,7 @@ func _on_shootout_order_confirmed(orders: Array) -> void:
 	for order in orders:
 		var team := int(order.get("team", -1))
 		if team < 0 or not bool(runtime.set_shootout_order(team, order.get("ids", []))):
-			shootout_order.set_note("Could not apply the order")
+			shootout_order.set_note(UiText.t("shootout.err.apply_order"))
 			return
 	if bool(runtime.is_net_active()):
 		# The peer's half is configured in parallel; start once its order is in.
@@ -1065,7 +1102,7 @@ func _on_shootout_order_confirmed(orders: Array) -> void:
 		_sync_net_order_start()
 		return
 	if not bool(runtime.start_shootout()):
-		shootout_order.set_note("Could not start the shootout")
+		shootout_order.set_note(UiText.t("shootout.err.start"))
 		return
 	_pending_order_active = false
 	shootout_order.close_order()
@@ -1207,8 +1244,8 @@ func _on_pause_resume() -> void:
 	# (NetMatchSession::ProcessHost consumes the all-resume-ready event).
 	if bool(runtime.is_net_active()):
 		runtime.net_action("set_resume_ready", 0, 1, 0)
-		pause_menu.set_waiting("WAITING FOR RIVAL")
-		pause_menu.set_hint("resume vote sent")
+		pause_menu.set_waiting(UiText.t("pause.waiting_rival"))
+		pause_menu.set_hint(UiText.t("pause.resume_vote_sent"))
 		return
 	if pause_menu.is_break():
 		runtime.continue_after_phase_break()
@@ -1336,19 +1373,21 @@ func _show_resume_votes(lobby: Dictionary) -> void:
 			return
 	else:
 		_resume_fade_at_ms = 0
-	pause_menu.set_waiting("WAITING FOR RIVAL %d/%d" % [ready, players.size()])
-	pause_menu.set_hint("resume ready %d/%d    Enter/Esc: vote" % [ready, players.size()])
+	pause_menu.set_waiting(UiText.t("pause.waiting_rival_count",
+		{"ready": ready, "total": players.size()}))
+	pause_menu.set_hint(UiText.t("pause.resume_ready_hint",
+		{"ready": ready, "total": players.size()}))
 
 
 func _on_pause_replay() -> void:
-	pause_menu.set_hint("replay: not ported")
+	pause_menu.set_hint(UiText.t("pause.replay_unavailable"))
 
 
 func _open_side_select() -> void:
 	if side_select_overlay != null or _host_lost:
 		return
 	if not bool(runtime.is_net_active()):
-		pause_menu.set_hint("side selection: network match only")
+		pause_menu.set_hint(UiText.t("pause.side_select_net_only"))
 		return
 	# IngamePage::GoSideSelect -> CancelResumeVote: withdraw this peer's
 	# Continue vote so the match cannot resume behind the overlay.
@@ -1356,7 +1395,7 @@ func _open_side_select() -> void:
 	pause_menu.hide_for_submenu()
 	if not bool(runtime.net_side_select_open()):
 		pause_menu.open()
-		pause_menu.set_hint("side selection unavailable")
+		pause_menu.set_hint(UiText.t("pause.side_select_unavailable"))
 		return
 	_side_select_from_settings = true
 	_ensure_side_select_overlay()
@@ -1463,10 +1502,10 @@ func _roster_change_status(lobby: Dictionary) -> String:
 		return ""
 	for id in _net_last_player_ids:
 		if not ids.has(id):
-			return "Player disconnected"
+			return UiText.t("match.net.player_disconnected")
 	for id in ids:
 		if not _net_last_player_ids.has(id):
-			return "Player joined"
+			return UiText.t("match.net.player_joined")
 	return ""
 
 
@@ -1513,11 +1552,17 @@ func _show_host_disconnected() -> void:
 		)
 		_net_status_modal.closed.connect(_return_to_main_menu)
 	_net_status_layer.visible = true
+	_open_host_disconnected_modal()
+
+
+func _open_host_disconnected_modal() -> void:
+	if _net_status_modal == null:
+		return
 	var nav := get_node_or_null("/root/UiNav")
 	var gp := nav != null and bool(nav.using_gamepad())
 	_net_status_modal.open(
-		"HOST DISCONNECTED\n\nThe host has left the match.",
-		[{"id": "menu", "label": "MAIN MENU", "key": "A" if gp else "↵"}]
+		UiText.t("match.net.host_disconnected_body"),
+		[{"id": "menu", "label": UiText.t("match.net.main_menu"), "key": "A" if gp else "↵"}]
 	)
 
 

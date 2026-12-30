@@ -213,9 +213,10 @@ static func check_lobby_datapack(lobby_dict: Dictionary) -> Dictionary:
 			"message": "",
 		}
 	var can_switch := _can_switch_datapack(host_id, host_hash)
-	var msg := "Host uses datapack '%s' (%s). Match cannot start until both players use the same datapack." % [
-		host_id, host_hash if not host_hash.is_empty() else "no hash",
-	]
+	var msg := UiText.t("net.dp_banner.mismatch", {
+		"id": host_id,
+		"hash": host_hash if not host_hash.is_empty() else UiText.t("net.dp_banner.no_hash"),
+	})
 	return {
 		"mismatch": true,
 		"host_id": host_id,
@@ -288,7 +289,7 @@ static func build_datapack_banner(parent: Node, on_switch: Callable) -> PanelCon
 
 	var btn := Button.new()
 	btn.name = "SwitchButton"
-	btn.text = "SWITCH DATAPACK"
+	btn.text = UiText.t("net.dp_banner.switch_btn")
 	btn.custom_minimum_size = Vector2(200.0, 40.0)
 	btn.add_theme_font_override(&"font", UiTheme.barlow(700))
 	btn.add_theme_font_size_override(&"font_size", 18)
@@ -311,6 +312,7 @@ static func update_datapack_banner(banner: PanelContainer, dp_check: Dictionary)
 		lbl.text = str(dp_check.get("message", ""))
 	var btn := banner.get_node_or_null("Row/SwitchButton") as Button
 	if btn != null:
+		btn.text = UiText.t("net.dp_banner.switch_btn")
 		btn.visible = bool(dp_check.get("can_switch", false))
 
 

@@ -80,7 +80,7 @@ func _draw() -> void:
 				UiTokens.HUB_DIVIDER, 1.0)
 		var row: Dictionary = rows[index] if index < rows.size() else {}
 		var role := str(row.get("role", ""))
-		var final_role := str(row.get("role_label", role))
+		var final_role := str(row.get("role_label", "")) if row.has("role_label") else UiText.pos(role)
 		var number := int(row.get("number", index + 1))
 		var name := str(row.get("name", "-"))
 		if name.is_empty():
@@ -153,7 +153,7 @@ func _draw_captain(x: float, center_y: float, captain: bool) -> void:
 		return
 	var box := Rect2(x, center_y - 9.0, UiTokens.HUB_LINEUP_CAP_W, 18.0)
 	draw_rect(box, UiTokens.HUB_CAP, true)
-	_draw_text(_cap_font, "C", 14, box.position, box.size,
+	_draw_text(_cap_font, UiText.t("hub.captain_badge"), 14, box.position, box.size,
 		HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, UiTokens.FOCUS_INK)
 
 

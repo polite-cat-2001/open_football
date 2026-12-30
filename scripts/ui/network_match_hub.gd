@@ -28,7 +28,9 @@ var _host := false
 var _local_id := -1
 var _lobby: Dictionary = {}
 var _status := ""
+var _status_key := ""
 var _back_status := ""
+var _back_status_key := ""
 var _leaving := false
 var _match_started := false
 var _last_revision := -1
@@ -41,6 +43,8 @@ var _datapack_mismatch := false
 var _datapack_info: Dictionary = {}
 var _dp_banner: PanelContainer = null
 var _bundle_sync_status := ""
+var _bundle_sync_key := ""
+var _bundle_sync_params: Dictionary = {}
 var _bundle_sent_sig := ""
 var _bundle_received := false
 var _bundle_failed := false
@@ -59,6 +63,9 @@ func _ready() -> void:
 	view.lineup_changed.connect(_on_lineups_changed)
 	view.option_changed.connect(_on_option_changed)
 	view.exit_requested.connect(_on_exit_requested)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	_setup_back_vote()
 	_dp_banner = NET_SHELL.build_datapack_banner(self, _on_switch_datapack)
 	_load_data()
@@ -398,7 +405,7 @@ func _refresh_state() -> void:
 			else catalog.load_team_rating(int(team.get("id", 0)))
 		sides.append({
 			"side": index,
-			"label": "HOME" if index == 0 else "AWAY",
+			"label": UiText.t("common.home") if index == 0 else UiText.t("common.away"),
 			"team": {
 				"name": str(team.get("name", "")),
 				"texture": UiAssets.usable_texture(UiAssets.team_logo(team)),
@@ -417,11 +424,12 @@ func _refresh_state() -> void:
 	var votes := _start_vote_count()
 	var peers := _peer_count()
 	if status.is_empty():
-		status = "WAITING FOR OTHER PLAYER" if _start_vote else \
-			("START MATCH WHEN READY" if _host else "WAITING FOR HOST")
-	var start_label := "STARTING..." if _match_started else "START MATCH (%d/%d)" % [votes, peers]
+		status = UiText.t("net.hub.waiting_other") if _start_vote else \
+			(UiText.t("net.hub.start_when_ready") if _host else UiText.t("net.hub.waiting_host"))
+	var start_label := UiText.t("hub.starting") if _match_started else \
+		UiText.t("net.hub.start_match_votes", {"votes": votes, "peers": peers})
 	if _start_vote and not _match_started:
-		start_label = "WAITING FOR OTHER PLAYER"
+		start_label = UiText.t("net.hub.waiting_other")
 	var competition_label := _career_competition if _career_mode \
 		else MatchHubState.competition_name(catalog, ShellState.home_team, ShellState.away_team)
 	view.setup({
@@ -468,7 +476,7 @@ func _owner_for_side(side: int) -> String:
 			continue
 		var name := str(player.get("name", ""))
 		if int(player.get("id", -1)) == _local_id:
-			return "YOU  " + name
+			return UiText.t("sides.you_name", {"name": UiText.ltr_isolate(name)})
 		return name
 	return ""
 
@@ -535,7 +543,8 @@ func _start_host() -> void:
 	var ids: Array = lobby.get("team_ids", [])
 	var runtime := NET_SHELL.active_runtime(get_tree())
 	if runtime == null:
-		_status = "Network session is gone."
+		_status_key = "net.err.session_gone"
+		_status = UiText.t(_status_key)
 		_refresh_state()
 		return
 	if back_vote != null:
@@ -591,7 +600,8 @@ func _start_client(setup: Dictionary) -> void:
 			_drop_match_loader()
 			return
 		if runtime == null:
-			_status = "Network session is gone."
+			_status_key = "net.err.session_gone"
+			_status = UiText.t(_status_key)
 			_refresh_state()
 			_drop_match_loader()
 			return
@@ -602,7 +612,12 @@ func _start_client(setup: Dictionary) -> void:
 			"away": ShellState.kit_away,
 		})
 		if career_pkg.is_empty():
-			_status = CareerPayloadCodec.last_error if not CareerPayloadCodec.last_error.is_empty() else "Career payload is invalid."
+			if CareerPayloadCodec.last_error.is_empty():
+				_status_key = "net.err.career_payload_invalid"
+				_status = UiText.t(_status_key)
+			else:
+				_status_key = ""
+				_status = CareerPayloadCodec.last_error
 			_refresh_state()
 			_drop_match_loader()
 			return
@@ -661,6 +676,10 @@ func _drop_match_loader() -> void:
 
 
 func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	if not _match_started:
 		_drop_match_loader()
 	for path in [KIT_SCENE, SIDES_SCENE, LOBBY_SCENE, MAIN_MENU_SCENE, NETWORK_MENU_SCENE]:
@@ -684,15 +703,32 @@ func _on_back_agreed(action: int) -> void:
 	if action == NetworkBackVote.VOTE_LEAVE_SESSION:
 		_leave_session()
 	elif action == NetworkBackVote.VOTE_BACK_TO_SIDES or _career_mode:
-		_back_status = "GOING BACK TO SIDE SELECT..."
+		_back_status_key = "net.back.to_sides"
+		_back_status = UiText.t(_back_status_key)
 		_refresh_state()
 	else:
-		_back_status = "GOING BACK TO TEAM SELECT..."
+		_back_status_key = "net.back.to_teams"
+		_back_status = UiText.t(_back_status_key)
 		_refresh_state()
 
 
 func _on_back_status(status: String) -> void:
+	_back_status_key = ""
 	_back_status = status
+	_refresh_state()
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if not _status_key.is_empty():
+		_status = UiText.t(_status_key)
+	if not _back_status_key.is_empty():
+		_back_status = UiText.t(_back_status_key)
+	if not _bundle_sync_key.is_empty():
+		_bundle_sync_status = UiText.t(_bundle_sync_key, _bundle_sync_params)
 	_refresh_state()
 
 
@@ -779,15 +815,20 @@ func _poll_host_bundle() -> void:
 	var rec := int(prog.get("received_bytes", 0))
 	var tot := int(prog.get("total_bytes", 0))
 	if st == "receiving":
-		var msg := "SYNCING MATCH ASSETS · %d / %d KB" % [maxi(1, rec / 1024), maxi(1, tot / 1024)]
+		var params := {"received": maxi(1, rec / 1024), "total": maxi(1, tot / 1024)}
+		var msg := UiText.t("net.hub.assets_syncing", params)
 		if msg != _bundle_sync_status:
+			_bundle_sync_key = "net.hub.assets_syncing"
+			_bundle_sync_params = params
 			_bundle_sync_status = msg
 			_refresh_state()
 		return
 	if st == "timeout" or st == "error":
 		if not _bundle_failed:
 			_bundle_failed = true
-			_bundle_sync_status = "ASSET SYNC FAILED — USING LOCAL ASSETS"
+			_bundle_sync_key = "net.hub.assets_sync_failed"
+			_bundle_sync_params = {}
+			_bundle_sync_status = UiText.t(_bundle_sync_key)
 			_refresh_state()
 		return
 	if st == "ready" and runtime.has_method("net_take_match_bundle"):
@@ -797,7 +838,9 @@ func _poll_host_bundle() -> void:
 		var decoded := NetworkMatchAssets.decode_bundle_bytes(raw)
 		if decoded.is_empty():
 			_bundle_failed = true
-			_bundle_sync_status = "HOST ASSETS REJECTED — USING LOCAL ASSETS"
+			_bundle_sync_key = "net.hub.assets_rejected"
+			_bundle_sync_params = {}
+			_bundle_sync_status = UiText.t(_bundle_sync_key)
 			_refresh_state()
 			return
 		var accept_visuals := NET_SHELL.should_accept_host_visuals(_lobby)
@@ -810,6 +853,8 @@ func _poll_host_bundle() -> void:
 		if accept_visuals or _datapack_mismatch:
 			if NetworkMatchAssets.install(decoded):
 				_bundle_received = true
+				_bundle_sync_key = ""
+				_bundle_sync_params = {}
 				_bundle_sync_status = ""
 				var host_pkg := NetworkMatchAssets.match_package()
 				if not host_pkg.is_empty():
@@ -818,10 +863,14 @@ func _poll_host_bundle() -> void:
 				_refresh_state()
 			else:
 				_bundle_failed = true
-				_bundle_sync_status = "HOST ASSETS REJECTED — USING LOCAL ASSETS"
+				_bundle_sync_key = "net.hub.assets_rejected"
+				_bundle_sync_params = {}
+				_bundle_sync_status = UiText.t(_bundle_sync_key)
 				_refresh_state()
 		else:
 			_bundle_received = true
+			_bundle_sync_key = ""
+			_bundle_sync_params = {}
 			_bundle_sync_status = ""
 			_refresh_state()
 

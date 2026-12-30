@@ -48,6 +48,10 @@ func setup(entries: Array, kit: Dictionary) -> void:
 	_layout()
 
 
+func _apply_locale() -> void:
+	queue_redraw()
+
+
 func _on_kit_thumb_ready(tex: Texture2D, key: String) -> void:
 	if tex == null or key != _kit_key:
 		return

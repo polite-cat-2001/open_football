@@ -26,18 +26,18 @@ const TILE_IDS := [
 	"age", "status", "country", "club",
 ]
 const GROUPS := [
-	{"value": "", "label": "ALL"},
-	{"value": "FWD", "label": "FWD"},
-	{"value": "MID", "label": "MID"},
-	{"value": "DEF", "label": "DEF"},
-	{"value": "GK", "label": "GK"},
+	{"value": "", "label_key": "career.transfer.filter.all"},
+	{"value": "FWD", "label_key": "career.transfer.filter.group.fwd"},
+	{"value": "MID", "label_key": "career.transfer.filter.group.mid"},
+	{"value": "DEF", "label_key": "career.transfer.filter.group.def"},
+	{"value": "GK", "label_key": "career.transfer.filter.group.gk"},
 ]
 const STATUSES := [
-	{"value": "", "label": "ANY"},
-	{"value": "free", "label": "FREE AGENT"},
-	{"value": "transfer", "label": "TRANSFER LISTED"},
-	{"value": "loan", "label": "ON LOAN"},
-	{"value": "blocked", "label": "BLOCKED"},
+	{"value": "", "label_key": "career.transfer.filter.any"},
+	{"value": "free", "label_key": "career.transfer.filter.status.free"},
+	{"value": "transfer", "label_key": "career.transfer.filter.status.transfer"},
+	{"value": "loan", "label_key": "career.transfer.filter.status.loan"},
+	{"value": "blocked", "label_key": "career.transfer.filter.status.blocked"},
 ]
 const POSITIONS := [
 	"Goalkeeper", "Sweeper", "Defender", "Centre-Back", "Left-Back",
@@ -46,6 +46,25 @@ const POSITIONS := [
 	"Left Winger", "Right Winger", "Striker", "Centre-Forward",
 	"Second Striker",
 ]
+const POSITION_KEYS := {
+	"Goalkeeper": "career.transfer.pos.goalkeeper",
+	"Sweeper": "career.transfer.pos.sweeper",
+	"Defender": "career.transfer.pos.defender",
+	"Centre-Back": "career.transfer.pos.centre_back",
+	"Left-Back": "career.transfer.pos.left_back",
+	"Right-Back": "career.transfer.pos.right_back",
+	"Defensive Midfield": "career.transfer.pos.defensive_midfield",
+	"Central Midfield": "career.transfer.pos.central_midfield",
+	"Attacking Midfield": "career.transfer.pos.attacking_midfield",
+	"Left Midfield": "career.transfer.pos.left_midfield",
+	"Right Midfield": "career.transfer.pos.right_midfield",
+	"Midfielder": "career.transfer.pos.midfielder",
+	"Left Winger": "career.transfer.pos.left_winger",
+	"Right Winger": "career.transfer.pos.right_winger",
+	"Striker": "career.transfer.pos.striker",
+	"Centre-Forward": "career.transfer.pos.centre_forward",
+	"Second Striker": "career.transfer.pos.second_striker",
+}
 const AGE_MIN := 15
 const AGE_MAX := 50
 # Tile id -> filter schema key (the tiles label themselves, the schema is fixed).
@@ -108,8 +127,8 @@ class Tile extends Control:
 	var _icon_rect := Rect2()
 
 
-	func _init(tile_label: String, row_count: int, with_icon := false) -> void:
-		name = "Tile_%s" % tile_label.to_lower()
+	func _init(tile_id: String, tile_label: String, row_count: int, with_icon := false) -> void:
+		name = "Tile_%s" % tile_id
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		focus_mode = Control.FOCUS_NONE
 		_bg = Panel.new()
@@ -255,6 +274,11 @@ class Tile extends Control:
 		label.add_theme_font_size_override(&"font_size", 18)
 		panel.add_child(label)
 		return {"panel": panel, "label": label}
+
+
+	func set_label(text: String) -> void:
+		if _label != null:
+			_label.text = text
 
 
 	func set_rows(rows: Array, editing: bool, active_row: int) -> void:
@@ -414,7 +438,25 @@ func _ready() -> void:
 		nav.moved.connect(_on_nav_moved)
 		nav.confirmed.connect(_on_nav_confirmed)
 		nav.cancelled.connect(_on_nav_cancelled)
+	var locale := get_node_or_null("/root/UiLocale")
+	if locale != null and locale.has_signal("locale_changed"):
+		locale.connect("locale_changed", _on_locale_changed)
 	call_deferred("_layout")
+	_refresh()
+
+
+func _on_locale_changed(_lang: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if _tiles.is_empty():
+		return
+	for index in _tiles.size():
+		(_tiles[index] as Tile).set_label(_tile_label(str(TILE_IDS[index])))
+	if _actions.size() >= 2:
+		(_actions[0]["label"] as Label).text = UiText.t("career.transfer.filter.action.search")
+		(_actions[1]["label"] as Label).text = UiText.t("career.transfer.filter.action.reset")
 	_refresh()
 
 
@@ -452,16 +494,16 @@ func hints() -> Array:
 		gamepad = nav.using_gamepad()
 	if not _editing.is_empty():
 		return [
-			{"keys": ["D-PAD"] if gamepad else ["←", "→"], "label": "change"},
-			{"keys": ["A"] if gamepad else ["ENTER"], "label": "done"},
-			{"keys": ["B"] if gamepad else ["ESC"], "label": "done"},
+			{"keys": ["D-PAD"] if gamepad else ["←", "→"], "label": UiText.t("hints.change")},
+			{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("career.transfer.hint.done")},
+			{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("career.transfer.hint.done")},
 		]
 	return [
-		{"keys": ["D-PAD"] if gamepad else ["←", "→", "↑", "↓"], "label": "filters"},
-		{"keys": ["A"] if gamepad else ["ENTER"], "label": "select"},
-		{"keys": ["X"], "label": "reset"},
-		{"keys": ["Y"], "label": "search"},
-		{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+		{"keys": ["D-PAD"] if gamepad else ["←", "→", "↑", "↓"], "label": UiText.t("career.transfer.hint.filters")},
+		{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.select")},
+		{"keys": ["X"], "label": UiText.t("career.transfer.hint.reset")},
+		{"keys": ["Y"], "label": UiText.t("career.transfer.hint.search")},
+		{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 	]
 
 
@@ -499,7 +541,7 @@ func _build() -> void:
 	for index in TILE_IDS.size():
 		var id: String = TILE_IDS[index]
 		var rows := 2 if id in ["role", "age"] else 1
-		var tile := Tile.new(_tile_label(id), rows, id == "name")
+		var tile := Tile.new(id, _tile_label(id), rows, id == "name")
 		tile.mouse_entered.connect(_focus_tile.bind(index))
 		tile.activated.connect(_on_tile_activated.bind(index))
 		tile.stepped.connect(_on_tile_stepped.bind(index))
@@ -520,22 +562,27 @@ func _build() -> void:
 func _tile_label(id: String) -> String:
 	match id:
 		"name":
-			return "PLAYER NAME"
+			return UiText.t("career.transfer.filter.tile.name")
 		"role":
-			return "POSITION & ROLE"
+			return UiText.t("career.transfer.filter.tile.role")
 		"citizenship":
-			return "CITIZENSHIP"
+			return UiText.t("career.transfer.filter.tile.citizenship")
 		"league":
-			return "LEAGUE"
+			return UiText.t("career.transfer.filter.tile.league")
 		"age":
-			return "AGE"
+			return UiText.t("career.transfer.filter.tile.age")
 		"status":
-			return "TRANSFER STATUS"
+			return UiText.t("career.transfer.filter.tile.status")
 		"country":
-			return "COUNTRY"
+			return UiText.t("career.transfer.filter.tile.country")
 		"club":
-			return "CLUB"
-	return id.to_upper()
+			return UiText.t("career.transfer.filter.tile.club")
+	return UiText.upper(id)
+
+
+static func position_label(pos_name: String) -> String:
+	var key := str(POSITION_KEYS.get(pos_name, ""))
+	return UiText.t(key) if not key.is_empty() else pos_name
 
 
 func _make_action(index: int) -> Dictionary:
@@ -553,7 +600,8 @@ func _make_action(index: int) -> Dictionary:
 	box.content_margin_bottom = 12.0
 	panel.add_theme_stylebox_override(&"panel", box)
 	var label := Label.new()
-	label.text = "SEARCH" if index == 0 else "RESET"
+	label.text = UiText.t("career.transfer.filter.action.search" if index == 0 \
+		else "career.transfer.filter.action.reset")
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.add_theme_font_override(&"font", UiTheme.barlow(700))
 	label.add_theme_font_size_override(&"font_size", 24)
@@ -620,69 +668,71 @@ func _tile_rows(id: String) -> Array:
 			return [{"value": _or_any(str(_filters["name"]))}]
 		"role":
 			return [
-				{"label": "POSITION", "value": _group_label()},
-				{"label": "ROLE", "value": _position_label(),
+				{"label": UiText.t("career.transfer.filter.row.position"), "value": _group_label()},
+				{"label": UiText.t("career.transfer.filter.row.role"), "value": _position_label(),
 					"badge": _position_badge()},
 			]
 		"citizenship":
-			return [{"value": _or_any(str(_filters["citizenship"])),
-				"logo": _country_texture_by_name(str(_filters["citizenship"]))}]
+			var cit := str(_filters["citizenship"])
+			return [{"value": _or_any(UiText.country(cit) if not cit.is_empty() else ""),
+				"logo": _country_texture_by_name(cit)}]
 		"league":
 			return [{"value": _or_any(_entry_name("leagues", "id",
 				str(_filters["league_id"]))),
 				"logo": _entry_texture("leagues", str(_filters["league_id"]))}]
 		"age":
 			return [
-				{"label": "MIN.", "value": _age_text(int(_filters["age_min"]))},
-				{"label": "MAX.", "value": _age_text(int(_filters["age_max"]))},
+				{"label": UiText.t("career.transfer.filter.row.min"), "value": _age_text(int(_filters["age_min"]))},
+				{"label": UiText.t("career.transfer.filter.row.max"), "value": _age_text(int(_filters["age_max"]))},
 			]
 		"status":
 			return [{"value": _status_label(str(_filters["status"]))}]
 		"country":
-			return [{"value": _or_any(_entry_name("countries", "id",
-				str(_filters["country_id"]))),
+			var cname := _entry_name("countries", "id", str(_filters["country_id"]))
+			return [{"value": _or_any(UiText.country(cname) if not cname.is_empty() else ""),
 				"logo": _entry_texture("countries", str(_filters["country_id"]))}]
 		"club":
 			var value := _or_any(_entry_name("clubs", "id", str(_filters["club_id"])))
 			if str(_filters["league_id"]).is_empty() and str(_filters["club_id"]).is_empty():
-				value = "PICK A LEAGUE"
+				value = UiText.t("career.transfer.filter.pick_league")
 			return [{"value": value,
 				"logo": _entry_texture("clubs", str(_filters["club_id"]))}]
 	return []
 
 
 func _or_any(value: String) -> String:
-	return value if not value.is_empty() else "ANY"
+	return value if not value.is_empty() else UiText.t("career.transfer.filter.any")
 
 
 func _group_label() -> String:
 	for option in GROUPS:
 		if str(option["value"]) == str(_filters["group"]):
-			return str(option["label"])
-	return "ALL"
+			return UiText.t(str(option["label_key"]))
+	return UiText.t("career.transfer.filter.all")
 
 
 func _position_label() -> String:
 	var position := str(_filters["position"])
-	return position if not position.is_empty() else "ANY"
+	return position_label(position) if not position.is_empty() \
+		else UiText.t("career.transfer.filter.any")
 
 
 func _position_badge() -> String:
 	var position := str(_filters["position"])
 	if position.is_empty():
 		return ""
-	return CareerPlayerCard.position_code(position, str(_filters["group"]))
+	return UiText.pos(CareerPlayerCard.position_code(position, str(_filters["group"])))
 
 
 func _status_label(status: String) -> String:
 	for option in STATUSES:
 		if str(option["value"]) == status:
-			return str(option["label"])
-	return "ANY"
+			return UiText.t(str(option["label_key"]))
+	return UiText.t("career.transfer.filter.any")
 
 
 func _age_text(value: int) -> String:
-	return "ANY" if value <= 0 else str(value)
+	return UiText.t("career.transfer.filter.any") if value <= 0 else str(value)
 
 
 func _entry(collection: String) -> Array:
@@ -744,27 +794,33 @@ static func entry_texture(entry: Dictionary) -> Texture2D:
 func _options(field: String) -> Array:
 	match field:
 		"group":
-			return GROUPS
+			var group_options: Array = []
+			for opt in GROUPS:
+				group_options.append({"value": opt["value"],
+					"label": UiText.t(str(opt["label_key"]))})
+			return group_options
 		"position":
-			var options: Array = [{"value": "", "label": "ANY"}]
+			var options: Array = [{"value": "", "label": UiText.t("career.transfer.filter.any")}]
 			for position in POSITIONS:
-				options.append({"value": position, "label": position,
-					"badge": CareerPlayerCard.position_code(position)})
+				options.append({"value": position, "label": position_label(position),
+					"badge": UiText.pos(CareerPlayerCard.position_code(position))})
 			return options
 		"citizenship":
-			var countries: Array = [{"value": "", "label": "ANY"}]
+			var countries: Array = [{"value": "", "label": UiText.t("career.transfer.filter.any")}]
 			for entry in _entry("countries"):
-				countries.append({"value": str(entry.get("name", "")),
-					"label": str(entry.get("name", "")), "logo": entry_texture(entry)})
+				var cname := str(entry.get("name", ""))
+				countries.append({"value": cname,
+					"label": UiText.country(cname), "logo": entry_texture(entry)})
 			return countries
 		"country_id":
-			var country_options: Array = [{"value": "", "label": "ANY"}]
+			var country_options: Array = [{"value": "", "label": UiText.t("career.transfer.filter.any")}]
 			for entry in _entry("countries"):
+				var cname := str(entry.get("name", ""))
 				country_options.append({"value": str(entry.get("id", "")),
-					"label": str(entry.get("name", "")), "logo": entry_texture(entry)})
+					"label": UiText.country(cname), "logo": entry_texture(entry)})
 			return country_options
 		"league_id":
-			var leagues: Array = [{"value": "", "label": "ANY"}]
+			var leagues: Array = [{"value": "", "label": UiText.t("career.transfer.filter.any")}]
 			for entry in _entry("leagues"):
 				if not str(_filters["country_id"]).is_empty() and entry.has("country_id") \
 						and str(entry.get("country_id", "")) != str(_filters["country_id"]):
@@ -775,7 +831,7 @@ func _options(field: String) -> Array:
 		"club_id":
 			if str(_filters["league_id"]).is_empty():
 				return []
-			var clubs: Array = [{"value": "", "label": "ANY"}]
+			var clubs: Array = [{"value": "", "label": UiText.t("career.transfer.filter.any")}]
 			for entry in _entry("clubs"):
 				# The reference may already be scoped to the league.
 				if entry.has("league_id") \
@@ -785,7 +841,11 @@ func _options(field: String) -> Array:
 					"label": str(entry.get("name", "")), "logo": entry_texture(entry)})
 			return clubs
 		"status":
-			return STATUSES
+			var status_options: Array = []
+			for opt in STATUSES:
+				status_options.append({"value": opt["value"],
+					"label": UiText.t(str(opt["label_key"]))})
+			return status_options
 	return []
 
 
@@ -894,12 +954,12 @@ func _reset() -> void:
 func _open_keyboard() -> void:
 	if _osk == null:
 		return
-	_osk.open("Player name", str(_filters["name"]), 24, "",
+	_osk.open(UiText.t("career.transfer.filter.osk_title"), str(_filters["name"]), 24, "",
 		UiTokens.OSK_ROWS_CAREER)
 
 
 func _on_name_applied(text: String) -> void:
-	_filters["name"] = text.strip_edges().to_upper()
+	_filters["name"] = UiText.upper(text.strip_edges())
 	_refresh()
 
 

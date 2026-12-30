@@ -95,6 +95,11 @@ func set_plate_ready(team: int, ready: bool) -> void:
 		panel.set_plate_ready(team, ready)
 
 
+func _apply_locale() -> void:
+	if panel != null:
+		panel.queue_redraw()
+
+
 func set_note(text: String) -> void:
 	if panel != null:
 		panel.note = text
@@ -429,7 +434,7 @@ class OrderPanel extends Control:
 
 	func _draw() -> void:
 		draw_style_box(_plate, Rect2(Vector2.ZERO, size))
-		draw_string(_title_font, Vector2(PAD, 42.0), "PENALTY SHOOTOUT",
+		draw_string(_title_font, Vector2(PAD, 42.0), UiText.t("shootout.title"),
 			HORIZONTAL_ALIGNMENT_LEFT, size.x - PAD * 2.0, TITLE_SIZE, UiTokens.FOCUS_INK)
 		draw_line(Vector2(PAD, 64.0), Vector2(size.x - PAD, 64.0),
 			Color(UiTokens.FOCUS_INK, 0.16), 1.0)
@@ -459,15 +464,16 @@ class OrderPanel extends Control:
 				var drawn := source * scale
 				draw_texture_rect(crest, Rect2(
 					Vector2(x + 4.0, 90.0 - drawn.y * 0.5), drawn), false)
-		draw_string(_name_font, Vector2(x + 36.0, 100.0), String(list.get("name", "")),
+		draw_string(_name_font, Vector2(x + 36.0, 100.0),
+			UiText.ltr_isolate(String(list.get("name", ""))),
 			HORIZONTAL_ALIGNMENT_LEFT, width - 136.0, NAME_SIZE, UiTokens.FOCUS_INK)
-		draw_string(_small_font, Vector2(x + 8.0, 120.0), "NAME",
+		draw_string(_small_font, Vector2(x + 8.0, 120.0), UiText.t("shootout.col.name"),
 			HORIZONTAL_ALIGNMENT_LEFT, width - 190.0, SMALL, UiTokens.FOCUS_INK_2)
-		draw_string(_small_font, Vector2(x + width - 166.0, 120.0), "PEN",
+		draw_string(_small_font, Vector2(x + width - 166.0, 120.0), UiText.t("shootout.col.pen"),
 			HORIZONTAL_ALIGNMENT_RIGHT, 44.0, SMALL, UiTokens.FOCUS_INK_2)
-		draw_string(_small_font, Vector2(x + width - 112.0, 120.0), "CALM",
+		draw_string(_small_font, Vector2(x + width - 112.0, 120.0), UiText.t("shootout.col.calm"),
 			HORIZONTAL_ALIGNMENT_RIGHT, 44.0, SMALL, UiTokens.FOCUS_INK_2)
-		draw_string(_small_font, Vector2(x + width - 58.0, 120.0), "OVR",
+		draw_string(_small_font, Vector2(x + width - 58.0, 120.0), UiText.t("shootout.col.ovr"),
 			HORIZONTAL_ALIGNMENT_RIGHT, 40.0, SMALL, UiTokens.FOCUS_INK_2)
 		draw_line(Vector2(x, 126.0), Vector2(x + width, 126.0),
 			Color(UiTokens.FOCUS_INK, 0.10), 1.0)
@@ -488,16 +494,16 @@ class OrderPanel extends Control:
 
 	func _hint_for(list: Dictionary) -> String:
 		if String(list.get("device_kind", "keyboard")) == "gamepad":
-			return "A pick/swap    READY row confirms    B back"
-		return "A/ENTER pick/swap    READY row confirms    ESC/B back"
+			return UiText.t("shootout.hint.gamepad")
+		return UiText.t("shootout.hint.keyboard")
 
 
 	func _cancel_hint(list: Dictionary) -> String:
 		match String(list.get("device_kind", "keyboard")):
 			"gamepad":
-				return "B - cancel ready"
+				return UiText.t("shootout.cancel_ready.gamepad")
 			"keyboard":
-				return "ESC/B - cancel ready"
+				return UiText.t("shootout.cancel_ready.keyboard")
 		return ""
 
 
@@ -523,7 +529,8 @@ class OrderPanel extends Control:
 			draw_string(_title_font, Vector2(center - 48.0, top + 60.0),
 				String(list.get("name", "")).substr(0, 2).to_upper(),
 				HORIZONTAL_ALIGNMENT_CENTER, 96.0, 34, UiTokens.FOCUS_MARK)
-		draw_string(_title_font, Vector2(x, top + 140.0), "READY" if ready else "WAITING",
+		draw_string(_title_font, Vector2(x, top + 140.0),
+			UiText.t("shootout.ready") if ready else UiText.t("shootout.waiting"),
 			HORIZONTAL_ALIGNMENT_CENTER, width, 44,
 			UiTokens.FOCUS_MARK if ready else UiTokens.FOCUS_INK_2)
 		if ready:
@@ -544,12 +551,12 @@ class OrderPanel extends Control:
 			draw_style_box(_held_style, row)
 		var name := String(entry.get("name", ""))
 		if bool(entry.get("goalkeeper", false)):
-			name += "  (GK)"
+			name += "  (%s)" % UiText.pos("GK")
 		draw_string(_small_font, Vector2(row.position.x + 8.0, row.position.y + 22.0),
 			str(index + 1), HORIZONTAL_ALIGNMENT_LEFT, 22.0, SMALL,
 			UiTokens.FOCUS_MARK if selected else UiTokens.FOCUS_INK_2)
 		draw_string(_name_font, Vector2(row.position.x + 32.0, row.position.y + 23.0),
-			name, HORIZONTAL_ALIGNMENT_LEFT, row.size.x - 214.0, NAME_SIZE,
+			UiText.ltr_isolate(name), HORIZONTAL_ALIGNMENT_LEFT, row.size.x - 214.0, NAME_SIZE,
 			UiTokens.FOCUS_INK)
 		_draw_number(row, row.end.x - 166.0, int(entry.get("penalty", 0)), 44.0)
 		_draw_number(row, row.end.x - 112.0, int(entry.get("calmness", 0)), 44.0)
@@ -569,5 +576,5 @@ class OrderPanel extends Control:
 			draw_rect(Rect2(row.position.x, row.position.y, 4.0, ROW_H),
 				UiTokens.FOCUS_MARK, true)
 		draw_string(_name_font, Vector2(row.position.x + 8.0, row.position.y + 23.0),
-			"READY", HORIZONTAL_ALIGNMENT_LEFT, row.size.x - 16.0, NAME_SIZE,
+			UiText.t("shootout.ready"), HORIZONTAL_ALIGNMENT_LEFT, row.size.x - 16.0, NAME_SIZE,
 			UiTokens.FOCUS_MARK if ready else UiTokens.FOCUS_INK)

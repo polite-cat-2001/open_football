@@ -126,23 +126,64 @@ static func can_promote(career: Career, catalog: TeamCatalog,
 		player_id: String) -> Dictionary:
 	var entry := _find_entry_readonly(career, player_id)
 	if entry.is_empty():
-		return {"ok": false, "error": "player is not in the youth academy",
-			"reason_code": "NOT_FOUND", "senior_wage": 0}
+		return {
+			"ok": false,
+			"error": "player is not in the youth academy",
+			"error_key": "career.academy.err.not_in_academy",
+			"error_params": {},
+			"reason_code": "NOT_FOUND",
+			"reason_key": "career.academy.reason.not_found",
+			"reason_params": {},
+			"senior_wage": 0,
+		}
 	var player := CareerPlayers.by_id(career, catalog, player_id, true)
 	if player.is_empty():
-		return {"ok": false, "error": "player not found",
-			"reason_code": "NOT_FOUND", "senior_wage": 0}
+		return {
+			"ok": false,
+			"error": "player not found",
+			"error_key": "career.err.player_not_found",
+			"error_params": {},
+			"reason_code": "NOT_FOUND",
+			"reason_key": "career.academy.reason.not_found",
+			"reason_params": {},
+			"senior_wage": 0,
+		}
 	var age := int(player.get("age", 0))
 	if age < MIN_PROMOTE_AGE:
-		return {"ok": false, "error": "player must be at least 16 years old",
-			"reason_code": "MIN AGE 16", "senior_wage": 0}
+		return {
+			"ok": false,
+			"error": "player must be at least 16 years old",
+			"error_key": "career.academy.err.min_age",
+			"error_params": {"age": MIN_PROMOTE_AGE},
+			"reason_code": "MIN AGE 16",
+			"reason_key": "career.academy.reason.min_age",
+			"reason_params": {"age": MIN_PROMOTE_AGE},
+			"senior_wage": 0,
+		}
 	var senior_wage := maxi(CareerSquad.MIN_WEEKLY_WAGE,
 		CareerSearch.weekly_wage(career, player, player_id))
 	var delta_wage := maxi(0, senior_wage - int(entry.get("weekly_wage", YOUTH_WEEKLY_WAGE)))
 	if not CareerSquad.wage_fund_ok(career, "", delta_wage):
-		return {"ok": false, "error": "not enough wage budget to promote this player",
-			"reason_code": "INSUFFICIENT BUDGET", "senior_wage": senior_wage}
-	return {"ok": true, "error": "", "reason_code": "", "senior_wage": senior_wage}
+		return {
+			"ok": false,
+			"error": "not enough wage budget to promote this player",
+			"error_key": "career.academy.err.insufficient_budget",
+			"error_params": {},
+			"reason_code": "INSUFFICIENT BUDGET",
+			"reason_key": "career.academy.reason.insufficient_budget",
+			"reason_params": {},
+			"senior_wage": senior_wage,
+		}
+	return {
+		"ok": true,
+		"error": "",
+		"error_key": "",
+		"error_params": {},
+		"reason_code": "",
+		"reason_key": "",
+		"reason_params": {},
+		"senior_wage": senior_wage,
+	}
 
 
 static func snapshot(career: Career, catalog: TeamCatalog) -> Dictionary:
@@ -201,6 +242,8 @@ static func snapshot(career: Career, catalog: TeamCatalog) -> Dictionary:
 			"ready_to_promote": int(player.get("age", 0)) >= MIN_PROMOTE_AGE,
 			"can_promote": bool(check.get("ok", false)),
 			"promote_reason": str(check.get("reason_code", "")),
+			"promote_reason_key": str(check.get("reason_key", "")),
+			"promote_reason_params": (check.get("reason_params", {}) as Dictionary).duplicate(true),
 			"senior_wage": int(check.get("senior_wage", 0)),
 		})
 	return {
@@ -216,22 +259,23 @@ static func snapshot(career: Career, catalog: TeamCatalog) -> Dictionary:
 static func sign_to_academy(career: Career, catalog: TeamCatalog,
 		player_id: String) -> Dictionary:
 	if career == null:
-		return _fail("career is missing")
+		return _fail("career is missing", "career.err.career_missing")
 	var rep := CareerYouthScouting.find_report(career, player_id)
 	if rep.is_empty():
-		return _fail("prospect report not found")
+		return _fail("prospect report not found", "career.academy.err.report_not_found")
 	if str(rep.get("status", "available")) != "available":
-		return _fail("prospect was already signed by another club")
+		return _fail("prospect was already signed by another club", "career.academy.err.already_signed")
 	var store := _ensure_store(career)
 	var players: Array = store["players"]
 	if players.size() >= MAX_ACADEMY_PLAYERS:
-		return _fail("youth academy is full (16 / 16)")
+		return _fail("youth academy is full (16 / 16)", "career.academy.err.academy_full",
+			{"max": MAX_ACADEMY_PLAYERS})
 	if not CareerFinances.can_afford_wage(career, YOUTH_WEEKLY_WAGE):
-		return _fail("not enough wage budget to sign this prospect")
+		return _fail("not enough wage budget to sign this prospect", "career.academy.err.sign_wage_budget")
 
 	var player := CareerPlayers.raw_generated(career, player_id)
 	if player.is_empty():
-		return _fail("prospect data not found")
+		return _fail("prospect data not found", "career.academy.err.prospect_missing")
 	var est: Dictionary = rep.get("estimate", {})
 	var true_pot := int(roundf(float(player.get("pot", 74.0))))
 	var pot_min := clampi(int(est.get("pot_min", true_pot - 8)), 40, true_pot)
@@ -260,7 +304,7 @@ static func sign_to_academy(career: Career, catalog: TeamCatalog,
 
 static func release_from_academy(career: Career, player_id: String) -> Dictionary:
 	if career == null:
-		return _fail("career is missing")
+		return _fail("career is missing", "career.err.career_missing")
 	var store := _ensure_store(career)
 	var players: Array = store["players"]
 	var idx := -1
@@ -269,7 +313,7 @@ static func release_from_academy(career: Career, player_id: String) -> Dictionar
 			idx = i
 			break
 	if idx < 0:
-		return _fail("player is not in the youth academy")
+		return _fail("player is not in the youth academy", "career.academy.err.not_in_academy")
 	var entry: Dictionary = players[idx]
 	var youth_wage := int(entry.get("weekly_wage", YOUTH_WEEKLY_WAGE))
 	var msg_id := str(entry.get("ultimatum_msg_id", ""))
@@ -278,18 +322,30 @@ static func release_from_academy(career: Career, player_id: String) -> Dictionar
 	CareerPlayers.erase_generated(career, player_id)
 	if not msg_id.is_empty():
 		CareerInbox.resolve_external(career, msg_id, "release",
-			"RELEASED FROM ACADEMY", "Player released from the youth academy.")
+			"RELEASED FROM ACADEMY", "Player released from the youth academy.",
+			"career.academy.choice.released", {},
+			"career.academy.note.released", {})
 	_journal(career, "youth.released", {"player_id": player_id})
-	return {"ok": true, "error": "", "note": "Player released from the youth academy."}
+	return {
+		"ok": true,
+		"error": "",
+		"error_key": "",
+		"error_params": {},
+		"note": "Player released from the youth academy.",
+		"note_key": "career.academy.note.released",
+		"note_params": {},
+	}
 
 
 static func promote_to_first_team(career: Career, catalog: TeamCatalog,
 		player_id: String) -> Dictionary:
 	if career == null or catalog == null:
-		return _fail("career is missing")
+		return _fail("career is missing", "career.err.career_missing")
 	var check := can_promote(career, catalog, player_id)
 	if not bool(check.get("ok", false)):
-		return _fail(str(check.get("error", "cannot promote player")))
+		return _fail(str(check.get("error", "cannot promote player")),
+			str(check.get("error_key", "career.academy.err.cannot_promote")),
+			(check.get("error_params", {}) as Dictionary).duplicate(true))
 
 	var store := _ensure_store(career)
 	var players: Array = store["players"]
@@ -299,14 +355,14 @@ static func promote_to_first_team(career: Career, catalog: TeamCatalog,
 			idx = i
 			break
 	if idx < 0:
-		return _fail("player is not in the youth academy")
+		return _fail("player is not in the youth academy", "career.academy.err.not_in_academy")
 	var entry: Dictionary = players[idx]
 	var msg_id := str(entry.get("ultimatum_msg_id", ""))
 	players.remove_at(idx)
 
 	var gen := CareerPlayers.raw_generated(career, player_id)
 	if gen.is_empty():
-		return _fail("player record missing")
+		return _fail("player record missing", "career.academy.err.record_missing")
 	var age := CareerSearch.age_from_birth_date(str(gen.get("birth_date", "")), career.date)
 	var market_val := CareerYouthGenerator.market_value(float(gen.get("overall", 55.0)), age)
 	gen["promoted_at"] = career.date
@@ -349,12 +405,22 @@ static func promote_to_first_team(career: Career, catalog: TeamCatalog,
 	CareerCondition.ensure_player_states(career, [player_id])
 	if not msg_id.is_empty():
 		CareerInbox.resolve_external(career, msg_id, "promote",
-			"PROMOTED TO FIRST TEAM", "Player promoted to the senior squad.")
+			"PROMOTED TO FIRST TEAM", "Player promoted to the senior squad.",
+			"career.academy.choice.promoted", {},
+			"career.academy.note.promoted_senior", {})
 	_journal(career, "youth.promoted", {
 		"player_id": player_id,
 		"weekly_wage": senior_wage,
 	})
-	return {"ok": true, "error": "", "note": "Promoted to the first team."}
+	return {
+		"ok": true,
+		"error": "",
+		"error_key": "",
+		"error_params": {},
+		"note": "Promoted to the first team.",
+		"note_key": "career.academy.note.promoted",
+		"note_params": {},
+	}
 
 
 # --- daily tick & ultimatum handlers ---------------------------------------
@@ -410,12 +476,21 @@ static func process_due(career: Career, catalog: TeamCatalog,
 		if age < ULTIMATUM_AGE:
 			continue
 		var stage := str(entry.get("ultimatum_stage", "none"))
+		var pname := str(gen.get("name", "Youth Player"))
 		if stage == "none":
 			var msg := _post_ultimatum(career, catalog, gen, pid, "warned", reference)
 			if not msg.is_empty():
 				entry["ultimatum_stage"] = "warned"
 				entry["ultimatum_msg_id"] = str(msg.get("id", ""))
-				events.append({"type": "youth.ultimatum", "player_id": pid, "stage": "warned"})
+				events.append({
+					"type": "youth.ultimatum",
+					"player_id": pid,
+					"player_name": pname,
+					"stage": "warned",
+					"message": "%s is requesting promotion to the first team." % pname,
+					"message_key": "career.advance.youth_ultimatum",
+					"message_params": {"player": pname},
+				})
 		elif stage == "waited":
 			var wait_until := str(entry.get("wait_until", ""))
 			if not wait_until.is_empty() and reference >= wait_until:
@@ -423,7 +498,15 @@ static func process_due(career: Career, catalog: TeamCatalog,
 				if not msg.is_empty():
 					entry["ultimatum_stage"] = "final"
 					entry["ultimatum_msg_id"] = str(msg.get("id", ""))
-					events.append({"type": "youth.ultimatum", "player_id": pid, "stage": "final"})
+					events.append({
+						"type": "youth.ultimatum",
+						"player_id": pid,
+						"player_name": pname,
+						"stage": "final",
+						"message": "%s has issued a final request for promotion." % pname,
+						"message_key": "career.advance.youth_ultimatum_final",
+						"message_params": {"player": pname},
+					})
 	return events
 
 
@@ -431,36 +514,74 @@ static func handle_ultimatum(career: Career, catalog: TeamCatalog,
 		payload: Dictionary, option_id: String) -> Dictionary:
 	var pid := str(payload.get("player_id", ""))
 	if pid.is_empty():
-		return {"ok": false, "error": "player id missing", "note": ""}
+		return {
+			"ok": false,
+			"error": "player id missing",
+			"error_key": "career.academy.err.player_id_missing",
+			"error_params": {},
+			"note": "",
+			"note_key": "",
+			"note_params": {},
+		}
 	var entry := _find_entry_mut(career, pid)
 	if entry.is_empty():
-		return {"ok": true, "error": "", "note": "Player is no longer in the academy."}
+		return {
+			"ok": true,
+			"error": "",
+			"error_key": "",
+			"error_params": {},
+			"note": "Player is no longer in the academy.",
+			"note_key": "career.academy.note.no_longer_in_academy",
+			"note_params": {},
+		}
 
 	match option_id:
 		"promote":
 			var res := promote_to_first_team(career, catalog, pid)
+			var ok := bool(res.get("ok", false))
 			return {
-				"ok": bool(res.get("ok", false)),
+				"ok": ok,
 				"error": str(res.get("error", "")),
-				"note": "Promoted to the first team." if bool(res.get("ok", false)) else "",
+				"error_key": str(res.get("error_key", "")),
+				"error_params": (res.get("error_params", {}) as Dictionary).duplicate(true),
+				"note": "Promoted to the first team." if ok else "",
+				"note_key": "career.academy.note.promoted" if ok else "",
+				"note_params": {},
 			}
 		"wait":
 			if str(entry.get("ultimatum_stage", "")) != "warned":
-				return {"ok": false, "error": "cannot delay again", "note": ""}
+				return {
+					"ok": false,
+					"error": "cannot delay again",
+					"error_key": "career.academy.err.cannot_delay",
+					"error_params": {},
+					"note": "",
+					"note_key": "",
+					"note_params": {},
+				}
 			entry["ultimatum_stage"] = "waited"
 			entry["wait_until"] = CareerSearch.add_days(career.date, WAIT_DAYS)
 			entry["ultimatum_msg_id"] = ""
+			var wait_date := str(entry["wait_until"])
 			return {
 				"ok": true,
 				"error": "",
-				"note": "Agreed to wait until %s." % entry["wait_until"],
+				"error_key": "",
+				"error_params": {},
+				"note": "Agreed to wait until %s." % wait_date,
+				"note_key": "career.academy.note.agreed_wait",
+				"note_params": {"date": CareerInbox._date_token(wait_date)},
 			}
 		"release":
 			var res := release_from_academy(career, pid)
 			return {
 				"ok": bool(res.get("ok", false)),
 				"error": str(res.get("error", "")),
+				"error_key": str(res.get("error_key", "")),
+				"error_params": (res.get("error_params", {}) as Dictionary).duplicate(true),
 				"note": "Released from the youth academy.",
+				"note_key": "career.academy.note.released_short",
+				"note_params": {},
 			}
 		"__expired__":
 			var player := CareerPlayers.raw_generated(career, pid)
@@ -471,15 +592,21 @@ static func handle_ultimatum(career: Career, catalog: TeamCatalog,
 				"tab": CareerInbox.TAB_EMAIL,
 				"date": career.date,
 				"sender": "Assistant Manager",
+				"sender_key": "career.inbox.sender.assistant",
 				"sender_kind": "club",
 				"subject": "Academy departure: %s" % pname,
+				"subject_key": "career.academy.email.departure.subject",
+				"subject_params": {"player": pname},
 				"body": "%s has left the youth academy after receiving no decision on his first-team future." % pname,
+				"body_key": "career.academy.email.departure.body",
+				"body_params": {"player": pname},
 				"category": "youth.left",
 				"source_key": "youth.left:%s:%s" % [pid, career.date],
 				"stops_sim": false,
 				"action": {
 					"kind": "navigate",
 					"label": "OPEN YOUTH ACADEMY",
+					"label_key": "career.inbox.action.open_youth_academy",
 					"route": {
 						"tab": "academy",
 						"view": "roster",
@@ -489,23 +616,43 @@ static func handle_ultimatum(career: Career, catalog: TeamCatalog,
 					},
 				},
 			})
-			return {"ok": true, "error": "", "note": "Player left the academy."}
-	return {"ok": false, "error": "unknown option", "note": ""}
+			return {
+				"ok": true,
+				"error": "",
+				"error_key": "",
+				"error_params": {},
+				"note": "Player left the academy.",
+				"note_key": "career.academy.note.player_left",
+				"note_params": {},
+			}
+	return {
+		"ok": false,
+		"error": "unknown option",
+		"error_key": "career.inbox.err.unknown_option",
+		"error_params": {},
+		"note": "",
+		"note_key": "",
+		"note_params": {},
+	}
 
 
 static func validate_ultimatum(career: Career, catalog: TeamCatalog,
 		payload: Dictionary, options: Array) -> Array:
 	var pid := str(payload.get("player_id", ""))
 	var check := can_promote(career, catalog, pid)
+	var ok := bool(check.get("ok", false))
 	var out: Array = []
 	for opt in options:
 		if not (opt is Dictionary):
 			continue
 		var copy: Dictionary = opt.duplicate()
 		if str(copy.get("id", "")) == "promote":
-			copy["enabled"] = bool(check.get("ok", false))
-			copy["reason"] = "" if bool(check.get("ok", false)) \
-				else str(check.get("reason_code", "UNAVAILABLE"))
+			copy["enabled"] = ok
+			copy["reason"] = "" if ok else str(check.get("reason_code", "UNAVAILABLE"))
+			copy["reason_key"] = "" if ok \
+				else str(check.get("reason_key", "career.academy.reason.unavailable"))
+			copy["reason_params"] = {} if ok \
+				else (check.get("reason_params", {}) as Dictionary).duplicate(true)
 		out.append(copy)
 	return out
 
@@ -532,33 +679,43 @@ static func _post_ultimatum(career: Career, catalog: TeamCatalog, gen: Dictionar
 		player_id: String, stage: String, today: String) -> Dictionary:
 	var pname := str(gen.get("name", "Youth Player"))
 	var check := can_promote(career, catalog, player_id)
+	var ok := bool(check.get("ok", false))
 	var options: Array = [
 		{
 			"id": "promote",
 			"label": "PROMOTE TO FIRST TEAM",
-			"enabled": bool(check.get("ok", false)),
-			"reason": "" if bool(check.get("ok", false)) \
-				else str(check.get("reason_code", "INSUFFICIENT BUDGET")),
+			"label_key": "career.academy.choice.promote",
+			"enabled": ok,
+			"reason": "" if ok else str(check.get("reason_code", "INSUFFICIENT BUDGET")),
+			"reason_key": "" if ok \
+				else str(check.get("reason_key", "career.academy.reason.insufficient_budget")),
+			"reason_params": {} if ok \
+				else (check.get("reason_params", {}) as Dictionary).duplicate(true),
 		},
 	]
 	if stage == "warned":
 		options.append({
 			"id": "wait",
 			"label": "ASK TO WAIT",
+			"label_key": "career.academy.choice.wait",
 			"enabled": true,
 			"reason": "",
 		})
 	options.append({
 		"id": "release",
 		"label": "RELEASE FROM ACADEMY",
+		"label_key": "career.academy.choice.release",
 		"enabled": true,
 		"reason": "",
 	})
 	var body := ""
+	var body_key := ""
 	if stage == "warned":
 		body = "Boss, I've turned 18 and I feel ready to step up to the first team.\n\nIf there is a place for me in the senior squad, I'd love to sign a pro contract. Otherwise I'll need to look at my options."
+		body_key = "career.academy.ultimatum.warned.body"
 	else:
 		body = "Boss, I waited as you asked, but I can't stay in the youth academy any longer.\n\nPlease promote me to the first team or release me so I can continue my career."
+		body_key = "career.academy.ultimatum.final.body"
 	return CareerInbox.post(career, {
 		"tab": CareerInbox.TAB_PLAYER_CHAT,
 		"date": today,
@@ -566,7 +723,10 @@ static func _post_ultimatum(career: Career, catalog: TeamCatalog, gen: Dictionar
 		"sender_kind": "player",
 		"sender_player_id": player_id,
 		"subject": "Ready for the first team" if stage == "warned" else "Final request for promotion",
+		"subject_key": "career.academy.ultimatum.warned.subject" if stage == "warned" \
+			else "career.academy.ultimatum.final.subject",
 		"body": body,
+		"body_key": body_key,
 		"category": "youth.ultimatum",
 		"source_key": "youth.ultimatum:%s:%s:%s" % [player_id, stage, career.season_start],
 		"stops_sim": true,
@@ -623,5 +783,10 @@ static func _journal(career: Career, kind: String, payload: Dictionary) -> void:
 	})
 
 
-static func _fail(msg: String) -> Dictionary:
-	return {"ok": false, "error": msg}
+static func _fail(msg: String, error_key := "", error_params: Dictionary = {}) -> Dictionary:
+	return {
+		"ok": false,
+		"error": msg,
+		"error_key": error_key,
+		"error_params": error_params.duplicate(true),
+	}

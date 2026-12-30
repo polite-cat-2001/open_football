@@ -31,10 +31,24 @@ var external_focus := false
 
 
 func setup(labels: Array[String]) -> void:
-	_labels = labels
+	if _strip != null and _buttons.size() == labels.size():
+		set_labels(labels)
+		return
+	_labels = labels.duplicate()
 	_build()
 	_layout_tabs()
 	_update_colors()
+	_update_marker(false)
+
+
+func set_labels(labels: Array[String]) -> void:
+	if _strip == null or _buttons.size() != labels.size():
+		setup(labels)
+		return
+	_labels = labels.duplicate()
+	for i in _buttons.size():
+		_buttons[i].text = _labels[i]
+	_layout_tabs()
 	_update_marker(false)
 
 

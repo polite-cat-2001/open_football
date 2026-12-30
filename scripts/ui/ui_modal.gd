@@ -51,8 +51,8 @@ class ModalAction extends Button:
 		id = action_id
 		key = key_text
 		if _label != null:
-			_label.text = label_text.to_upper()
-			_cap_label.text = key_text.to_upper()
+			_label.text = UiText.upper(label_text)
+			_cap_label.text = UiText.upper(key_text)
 		_apply_state()
 
 	func _build() -> void:
@@ -218,7 +218,7 @@ func _apply_message(raw: String) -> void:
 	if split_idx >= 0:
 		var head := raw.substr(0, split_idx).strip_edges()
 		var body := raw.substr(split_idx + 2).strip_edges()
-		_title.text = head.to_upper()
+		_title.text = UiText.upper(head)
 		_title.visible = not head.is_empty()
 		_message.text = body
 		_message.visible = not body.is_empty()

@@ -141,13 +141,13 @@ static func state(career: Career, catalog: TeamCatalog, key) -> Dictionary:
 	# or an offer id (what the offer screen has in hand).
 	var resolved := _resolve_key(career, key)
 	if resolved.is_empty():
-		return {"error": "player not found"}
+		return {"error": "player not found", "error_key": "career.err.player_not_found", "error_params": {}}
 	var player_id: String = resolved[0]
 	var offer: Dictionary = resolved[1]
 	var player: Dictionary = {} if catalog == null \
 		else CareerPlayers.by_id(career, catalog, str(player_id), false)
 	if player.is_empty():
-		return {"error": "player not found"}
+		return {"error": "player not found", "error_key": "career.err.player_not_found", "error_params": {}}
 	var team_id := int(player.get("team_id", 0))
 	player["club_id"] = str(team_id) if team_id > 0 else ""
 	var view := transfer_contract_view(career, player_id)
@@ -155,6 +155,8 @@ static func state(career: Career, catalog: TeamCatalog, key) -> Dictionary:
 	var discuss := can_discuss(catalog, career, _with_club(player))
 	return {
 		"error": "",
+		"error_key": "",
+		"error_params": {},
 		"player_id": player_id,
 		"player_name": str(player.get("name", "")),
 		"overall": roundf(float(player.get("overall", 0.0)) * 10.0) / 10.0,
@@ -171,6 +173,8 @@ static func state(career: Career, catalog: TeamCatalog, key) -> Dictionary:
 		"due": view.get("due"),
 		"counter_offers": view.get("counter_offers", 0),
 		"message": view.get("message", ""),
+		"message_key": view.get("message_key", ""),
+		"message_params": view.get("message_params", {}),
 		"demand": view.get("demand", {}),
 		"affordable": view.get("affordable", true),
 		"balance_after": view.get("balance_after"),
@@ -196,18 +200,19 @@ static func open(career: Career, catalog: TeamCatalog, player_id, terms: Diction
 	var player: Dictionary = {} if catalog == null \
 		else CareerPlayers.by_id(career, catalog, key, false)
 	if player.is_empty():
-		return {"ok": false, "error": "player not found", "state": {}}
+		return _fail("player not found", "career.err.player_not_found")
 	var team_id := int(player.get("team_id", 0))
 	player["club_id"] = str(team_id) if team_id > 0 else ""
 	var offer: Dictionary = {}
 	if not str(offer_id).is_empty():
 		offer = CareerTransferOffers.find_offer(career, offer_id)
 		if offer.is_empty():
-			return {"ok": false, "error": "offer not found", "state": {}}
+			return _fail("offer not found", "career.transfers.err.offer_not_found")
 	var started := start(career, catalog, player, terms, offer)
 	if not started.get("ok", false):
 		return started
-	return {"ok": true, "error": "", "state": state(career, catalog, key)}
+	return {"ok": true, "error": "", "error_key": "", "error_params": {},
+		"state": state(career, catalog, key)}
 
 
 static func submit(career: Career, catalog: TeamCatalog, player_id, terms: Dictionary,
@@ -221,22 +226,26 @@ static func start(career: Career, catalog: TeamCatalog, player: Dictionary,
 		terms: Dictionary, offer: Dictionary = {}) -> Dictionary:
 	var player_id := str(player.get("id", ""))
 	if career.player_ids.has(player_id):
-		return _fail("the player is already in your squad")
+		return _fail("the player is already in your squad", "career.transfers.contract.err.already_in_squad")
 	if has_pending(career, player_id):
-		return _fail("this transfer is already agreed and waiting for the window")
+		return _fail("this transfer is already agreed and waiting for the window",
+			"career.transfers.contract.err.already_pending")
 	if offer.is_empty() and not can_discuss(catalog, career, player):
-		return _fail("contract talks are only available for free agents or expiring contracts")
+		return _fail("contract talks are only available for free agents or expiring contracts",
+			"career.transfers.contract.err.cannot_discuss")
 	var context := _offer_terms(offer)
 	if not context.get("ok", false):
-		return _fail(str(context.get("error", "")))
+		return _fail(str(context.get("error", "")), str(context.get("error_key", "")))
 	var clean := _clean_terms(terms)
 	if not clean.get("ok", false):
-		return _fail(str(clean.get("error", "")))
+		return _fail(str(clean.get("error", "")), str(clean.get("error_key", "")))
 	var state_value := state_for(career, player_id)
 	if not state_value.is_empty() and str(state_value.get("status", "")) == "accepted":
-		return _fail("the contract is already agreed, confirm it first")
+		return _fail("the contract is already agreed, confirm it first",
+			"career.transfers.contract.err.already_agreed")
 	if not state_value.is_empty() and str(state_value.get("status", "")) == "pending":
-		return _fail("the player is still thinking about the current offer")
+		return _fail("the player is still thinking about the current offer",
+			"career.transfers.contract.err.still_thinking")
 	if state_value.is_empty() or str(state_value.get("status", "")) == "refused":
 		state_value = {
 			"player_id": player_id,
@@ -251,6 +260,8 @@ static func start(career: Career, catalog: TeamCatalog, player: Dictionary,
 			"agreed": null,
 			"due": null,
 			"message": "",
+			"message_key": "",
+			"message_params": {},
 		}
 		var talks: Dictionary = career.transfer_contracts
 		talks[player_id] = state_value
@@ -269,9 +280,11 @@ static func start(career: Career, catalog: TeamCatalog, player: Dictionary,
 	state_value["agreed"] = null
 	state_value["status"] = "pending"
 	state_value["message"] = PENDING_MESSAGE
+	state_value["message_key"] = "career.transfers.contract.pending"
+	state_value["message_params"] = {}
 	if not offer.is_empty():
 		offer["contract_status"] = "pending"
-	return {"ok": true, "error": "", "state": state_value}
+	return {"ok": true, "error": "", "error_key": "", "error_params": {}, "state": state_value}
 
 
 static func accept_counter(career: Career, catalog: TeamCatalog, player_id) -> Dictionary:
@@ -279,30 +292,36 @@ static func accept_counter(career: Career, catalog: TeamCatalog, player_id) -> D
 	var state_value := state_for(career, key)
 	if state_value.is_empty() or str(state_value.get("status", "")) != "counter" \
 			or not (state_value.get("counter") is Dictionary):
-		return _fail("there is no counter-offer to accept")
+		return _fail("there is no counter-offer to accept",
+			"career.transfers.err.no_counter")
 	var clean := _clean_terms(state_value["counter"])
 	if not clean.get("ok", false):
-		return _fail(str(clean.get("error", "")))
+		return _fail(str(clean.get("error", "")), str(clean.get("error_key", "")))
 	state_value["status"] = "accepted"
 	state_value["agreed"] = clean["terms"]
 	state_value["counter"] = null
 	state_value["message"] = ACCEPTED_MESSAGE
+	state_value["message_key"] = "career.transfers.contract.accepted"
+	state_value["message_params"] = {}
 	if state_value.get("offer_id") != null:
 		var offer := CareerTransferOffers.find_offer(career, state_value.get("offer_id"))
 		if not offer.is_empty():
 			offer["contract_status"] = "accepted"
-	return {"ok": true, "error": "", "state": state(career, catalog, key)}
+	return {"ok": true, "error": "", "error_key": "", "error_params": {},
+		"state": state(career, catalog, key)}
 
 
 static func sign(career: Career, catalog: TeamCatalog, player_id) -> Dictionary:
 	var key := str(player_id)
 	var state_value := state_for(career, key)
 	if state_value.is_empty() or str(state_value.get("status", "")) != "accepted":
-		return {"ok": false, "error": "the contract is not agreed yet", "item": {}}
+		return {"ok": false, "error": "the contract is not agreed yet",
+			"error_key": "career.transfers.contract.err.not_agreed", "error_params": {}, "item": {}}
 	var player: Dictionary = {} if catalog == null \
 		else CareerPlayers.by_id(career, catalog, key, false)
 	if player.is_empty():
-		return {"ok": false, "error": "player not found", "item": {}}
+		return {"ok": false, "error": "player not found",
+			"error_key": "career.err.player_not_found", "error_params": {}, "item": {}}
 	var team_id := int(player.get("team_id", 0))
 	player["club_id"] = str(team_id) if team_id > 0 else ""
 	var terms_source = state_value.get("agreed")
@@ -310,16 +329,18 @@ static func sign(career: Career, catalog: TeamCatalog, player_id) -> Dictionary:
 		terms_source = state_value.get("offer")
 	var clean := _clean_terms(terms_source if terms_source is Dictionary else {})
 	if not clean.get("ok", false):
-		return {"ok": false, "error": str(clean.get("error", "")), "item": {}}
+		return {"ok": false, "error": str(clean.get("error", "")),
+			"error_key": str(clean.get("error_key", "")), "error_params": {}, "item": {}}
 	var terms: Dictionary = clean["terms"]
 	var fee := int(state_value.get("fee", 0))
 	var payable_wage := contract_wage(str(state_value.get("kind", "transfer")),
 		int(terms.get("weekly_wage", 0)), int(state_value.get("wage_share", 100)))
 	if not CareerFinances.can_afford_wage(career, payable_wage):
 		return {"ok": false, "error": "not enough wage budget for this contract",
-			"item": {}}
+			"error_key": "career.transfers.contract.err.wage_budget", "error_params": {}, "item": {}}
 	if not CareerFinances.can_afford_transfer(career, fee):
-		return {"ok": false, "error": "not enough transfer budget to complete this transfer", "item": {}}
+		return {"ok": false, "error": "not enough transfer budget to complete this transfer",
+			"error_key": "career.transfers.contract.err.transfer_budget", "error_params": {}, "item": {}}
 	var execute_on := execution_date(career.date)
 	var deal_kind := str(state_value.get("kind", "transfer"))
 	var item := {
@@ -410,6 +431,9 @@ static func process_due(career: Career, catalog: TeamCatalog, today := "") -> Ar
 			"player_name": str(player.get("name", "")),
 			"status": str(state_value.get("status", "")),
 			"message": str(state_value.get("message", "")),
+			"message_key": str(state_value.get("message_key", "")),
+			"message_params": (state_value.get("message_params", {}) as Dictionary).duplicate(true) \
+				if state_value.get("message_params") is Dictionary else {},
 			"counter": state_value.get("counter"),
 		})
 	return events
@@ -452,11 +476,15 @@ static func execute_pending(career: Career, catalog: TeamCatalog, today := "") -
 			_join_squad(career, catalog, player_id,
 				terms if terms is Dictionary else {}, item)
 			item["executed_at"] = reference
+			var pname := _player_name(catalog, player_id, career)
 			executed.append({
 				"type": "transfer.completed",
 				"player_id": player_id,
-				"player_name": _player_name(catalog, player_id, career),
+				"player_name": pname,
 				"date": reference,
+				"message": "%s has joined the squad." % pname,
+				"message_key": "career.advance.transfer_completed",
+				"message_params": {"player": pname},
 			})
 			_journal(career, "transfer.completed", {
 				"player_id": player_id,
@@ -475,8 +503,8 @@ static func transfer_contract_view(career: Career, player_id) -> Dictionary:
 		return {"demand": {}, "offer": null, "counter": null, "agreed": null,
 			"terms": null, "status": "", "fee": 0, "loan_fee": 0,
 			"wage_share": 100, "offer_id": null, "kind": "transfer", "due": null,
-			"counter_offers": 0, "message": "", "affordable": true,
-			"balance_after": null, "can_sign": false}
+			"counter_offers": 0, "message": "", "message_key": "", "message_params": {},
+			"affordable": true, "balance_after": null, "can_sign": false}
 	var fee := int(state_value.get("fee", 0))
 	var status := str(state_value.get("status", "pending"))
 	var terms = state_value.get("agreed")
@@ -503,6 +531,9 @@ static func transfer_contract_view(career: Career, player_id) -> Dictionary:
 		"due": state_value.get("due"),
 		"counter_offers": int(state_value.get("counter_offers", 0)),
 		"message": str(state_value.get("message", "")),
+		"message_key": str(state_value.get("message_key", "")),
+		"message_params": (state_value.get("message_params", {}) as Dictionary).duplicate(true) \
+			if state_value.get("message_params") is Dictionary else {},
 		"affordable": _affordable(career, fee),
 		"balance_after": CareerFinances.transfer_budget(career) - fee,
 		"can_sign": status == "accepted" and _affordable(career, fee) and wage_ok,
@@ -527,9 +558,11 @@ static func _offer_terms(offer: Dictionary) -> Dictionary:
 			"wage_share": 100, "offer_id": null, "offer": {}}
 	var status := str(offer.get("status", ""))
 	if status != "accepted":
-		return {"ok": false, "error": "the club has not accepted an offer for this player"}
+		return {"ok": false, "error": "the club has not accepted an offer for this player",
+			"error_key": "career.transfers.contract.err.offer_not_accepted"}
 	if bool(offer.get("signed", false)):
-		return {"ok": false, "error": "this transfer has already been completed"}
+		return {"ok": false, "error": "this transfer has already been completed",
+			"error_key": "career.transfers.contract.err.already_completed"}
 	if str(offer.get("kind", "transfer")) == "loan":
 		var fee := int(offer.get("loan_fee", 0))
 		return {"ok": true, "kind": "loan", "fee": fee, "loan_fee": fee,
@@ -543,17 +576,21 @@ static func _offer_terms(offer: Dictionary) -> Dictionary:
 static func _clean_terms(terms: Dictionary) -> Dictionary:
 	var years := int(terms.get("years", 0))
 	if years < 1 or years > 5:
-		return {"ok": false, "error": "contract length must be between 1 and 5 years"}
+		return {"ok": false, "error": "contract length must be between 1 and 5 years",
+			"error_key": "career.transfers.contract.err.years_range"}
 	var wage := int(terms.get("weekly_wage", 0))
 	if wage < CareerSquad.MIN_WEEKLY_WAGE or wage > MAX_WEEKLY_WAGE:
-		return {"ok": false, "error": "weekly wage is out of range"}
+		return {"ok": false, "error": "weekly wage is out of range",
+			"error_key": "career.transfers.contract.err.wage_range"}
 	var role_id := str(terms.get("squad_role", ""))
 	if not CareerSquad.SQUAD_ROLE_IDS.has(role_id):
-		return {"ok": false, "error": "unknown squad role"}
+		return {"ok": false, "error": "unknown squad role",
+			"error_key": "career.transfers.contract.err.unknown_role"}
 	var clause := int(terms.get("release_clause", 0))
 	if clause < 0:
-		return {"ok": false, "error": "release clause cannot be negative"}
-	return {"ok": true, "error": "", "terms": {
+		return {"ok": false, "error": "release clause cannot be negative",
+			"error_key": "career.transfers.contract.err.clause_negative"}
+	return {"ok": true, "error": "", "error_key": "", "terms": {
 		"years": years,
 		"weekly_wage": wage,
 		"squad_role": role_id,
@@ -612,11 +649,15 @@ static func _resolve_one(career: Career, player_id: String, state_value: Diction
 		state_value["counter"] = null
 		state_value["agreed"] = offer.duplicate(true)
 		state_value["message"] = ACCEPTED_MESSAGE
+		state_value["message_key"] = "career.transfers.contract.accepted"
+		state_value["message_params"] = {}
 	elif int(state_value.get("counter_offers", 0)) >= MAX_COUNTER_OFFERS:
 		state_value["status"] = "refused"
 		state_value["counter"] = null
 		state_value["agreed"] = null
 		state_value["message"] = REFUSED_MESSAGE
+		state_value["message_key"] = "career.transfers.contract.refused"
+		state_value["message_params"] = {}
 	else:
 		state_value["counter_offers"] = int(state_value.get("counter_offers", 0)) + 1
 		state_value["status"] = "counter"
@@ -624,10 +665,28 @@ static func _resolve_one(career: Career, player_id: String, state_value: Diction
 			shortfalls)
 		state_value["agreed"] = null
 		var messages: Array = []
+		var valid_keys: Array = []
 		for key in shortfalls:
 			if COUNTER_MESSAGES.has(key):
 				messages.append(str(COUNTER_MESSAGES[key]))
+				valid_keys.append(str(key))
 		state_value["message"] = " ".join(PackedStringArray(messages))
+		var joined := join_counter_keys(valid_keys)
+		state_value["message_key"] = str(joined.get("key", ""))
+		state_value["message_params"] = joined.get("params", {})
+
+
+static func join_counter_keys(shortfalls: Array) -> Dictionary:
+	if shortfalls.is_empty():
+		return {"key": "", "params": {}}
+	if shortfalls.size() == 1:
+		return {"key": "career.transfers.contract.counter.%s" % str(shortfalls[0]), "params": {}}
+	var count := mini(4, shortfalls.size())
+	var slots := ["a", "b", "c", "d"]
+	var params := {}
+	for i in range(count):
+		params[slots[i]] = {"_k": "career.transfers.contract.counter.%s" % str(shortfalls[i])}
+	return {"key": "career.transfers.contract.counter.join%d" % count, "params": params}
 
 
 static func contract_wage(kind: String, weekly_wage: int, wage_share: int) -> int:
@@ -766,5 +825,11 @@ static func _journal(career: Career, kind: String, payload: Dictionary) -> void:
 	})
 
 
-static func _fail(message: String) -> Dictionary:
-	return {"ok": false, "error": message, "state": {}}
+static func _fail(message: String, error_key := "", error_params: Dictionary = {}) -> Dictionary:
+	return {
+		"ok": false,
+		"error": message,
+		"error_key": error_key,
+		"error_params": error_params.duplicate(true),
+		"state": {},
+	}

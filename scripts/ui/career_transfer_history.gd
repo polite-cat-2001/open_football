@@ -14,31 +14,36 @@ signal closed
 signal state_changed
 
 const TABS := [
-	{"id": "all", "label": "ALL LEAGUES"},
-	{"id": "league", "label": "MY LEAGUE"},
-	{"id": "club", "label": "MY CLUB"},
+	{"id": "all", "label_key": "career.transfer.history.tab.all"},
+	{"id": "league", "label_key": "career.transfer.history.tab.league"},
+	{"id": "club", "label_key": "career.transfer.history.tab.club"},
 ]
-const STATUS_LABELS := {
-	"completed": "COMPLETED",
-	"agreed": "AGREED",
-	"signed": "SIGNED",
-	"pending": "PENDING",
-	"accepted": "ACCEPTED",
-	"refused": "REFUSED",
-	"counter": "COUNTER",
-	"expired": "EXPIRED",
+const STATUS_KEYS := {
+	"completed": "career.transfer.history.status.completed",
+	"agreed": "career.transfer.history.status.agreed",
+	"signed": "career.transfer.history.status.signed",
+	"pending": "career.transfer.history.status.pending",
+	"accepted": "career.transfer.history.status.accepted",
+	"refused": "career.transfer.history.status.refused",
+	"counter": "career.transfer.history.status.counter",
+	"expired": "career.transfer.history.status.expired",
 }
+const HEAD_KEYS := [
+	"", "career.transfer.centre.col.player", "career.transfer.history.col.clubs",
+	"career.transfer.history.col.fee", "plan.ovr", "career.transfer.centre.col.age",
+	"career.transfer.offer.fact.height", "career.transfer.history.col.date_status",
+]
 const TABS_H := 52.0
 const SORT_MODAL := preload("res://scripts/ui/career_sort_modal.gd")
 # The fields a deal feed can be ordered by (S / Y, the same modal as the search).
 const SORT_FIELDS := [
-	{"value": "date", "label": "DATE"},
-	{"value": "fee", "label": "FEE"},
-	{"value": "overall", "label": "OVR"},
-	{"value": "age", "label": "AGE"},
-	{"value": "height", "label": "HEIGHT"},
-	{"value": "position", "label": "POSITION"},
-	{"value": "player_name", "label": "PLAYER"},
+	{"value": "date", "label_key": "career.sort.field.date"},
+	{"value": "fee", "label_key": "career.sort.field.fee"},
+	{"value": "overall", "label_key": "career.sort.field.overall"},
+	{"value": "age", "label_key": "career.sort.field.age"},
+	{"value": "height", "label_key": "career.sort.field.height"},
+	{"value": "position", "label_key": "career.sort.field.position"},
+	{"value": "player_name", "label_key": "career.sort.field.player_name"},
 ]
 const GAP := 8.0
 const HEAD_H := 22.0
@@ -107,7 +112,7 @@ class Row extends Control:
 		_ovr = _label(UiTheme.barlow(700), 22, UiTokens.INK)
 		_ovr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_ovr_caption = _label(UiTheme.inter(600), 12, UiTokens.INK_2)
-		_ovr_caption.text = "OVR"
+		_ovr_caption.text = UiText.t("plan.ovr")
 		_ovr_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_age = _label(UiTheme.barlow(700), 18, UiTokens.INK)
 		_age.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -165,30 +170,35 @@ class Row extends Control:
 
 	func setup(entry: Dictionary, from_logo: Texture2D, to_logo: Texture2D) -> void:
 		_entry = entry
-		_name.text = str(entry.get("player_name", "")).to_upper()
-		var role := str(entry.get("role", ""))
-		var kind := str(entry.get("kind_label", "")).to_upper()
+		_ovr_caption.text = UiText.t("plan.ovr")
+		_name.text = UiText.upper(str(entry.get("player_name", "")))
+		var role := UiText.pos(str(entry.get("role", "")))
+		var kind_val := str(entry.get("kind", ""))
+		var kind := UiText.upper(CareerTransfers.kind_label(kind_val) if not kind_val.is_empty() \
+			else str(entry.get("kind_label", "")))
 		_meta.text = "%s · %s" % [role, kind] if not role.is_empty() else kind
 		_from_logo.texture = from_logo
 		_from_logo.visible = from_logo != null
 		_from_label.text = str(entry.get("from_club_name", ""))
 		if _from_label.text.is_empty():
-			_from_label.text = "Free agent"
+			_from_label.text = UiText.t("career.transfers.kind.free_agent")
 		_to_logo.texture = to_logo
 		_to_logo.visible = to_logo != null
 		_to_label.text = str(entry.get("to_club_name", ""))
 		if _to_label.text.is_empty():
 			_to_label.text = "—"
-		_fee.text = CareerPlayerPane.money(int(entry.get("fee", 0)))
+		_fee.text = UiText.format_money(int(entry.get("fee", 0)))
 		var ovr := int(round(float(entry.get("overall", 0.0))))
 		_ovr.text = str(ovr)
 		var age := int(entry.get("age", 0))
 		_age.text = str(age) if age > 0 else "—"
 		var height := int(entry.get("height", 0))
-		_height.text = "%d CM" % height if height > 0 else "—"
+		_height.text = UiText.t("career.transfer.height_cm", {"cm": str(height)}) \
+			if height > 0 else "—"
 		var status := str(entry.get("status", ""))
-		_status.text = str(STATUS_LABELS.get(status, status.to_upper()))
-		_date.text = CareerHubModel.short_date(str(entry.get("date", "")))
+		var status_key := str(STATUS_KEYS.get(status, ""))
+		_status.text = UiText.t(status_key) if not status_key.is_empty() else UiText.upper(status)
+		_date.text = CareerTransferHistory._short_date(str(entry.get("date", "")))
 		_photo.show_texture(CareerPlayerCard.face_texture(entry))
 		_layout()
 		_apply_state()
@@ -337,7 +347,44 @@ func _ready() -> void:
 		nav.cancelled.connect(_on_nav_cancelled)
 		nav.tab_previous.connect(_on_tab_previous)
 		nav.tab_next.connect(_on_tab_next)
+	var locale := get_node_or_null("/root/UiLocale")
+	if locale != null and locale.has_signal("locale_changed"):
+		locale.connect("locale_changed", _on_locale_changed)
 	call_deferred("_layout")
+
+
+static func _short_date(iso: String) -> String:
+	if iso.length() < 10:
+		return iso
+	return UiText.upper(UiText.format_date(
+		int(iso.substr(0, 4)), int(iso.substr(5, 2)), int(iso.substr(8, 2)), false))
+
+
+func _on_locale_changed(_lang: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if _tab_bar == null:
+		return
+	var labels: Array[String] = []
+	for data in TABS:
+		labels.append(UiText.t(str(data["label_key"])))
+	_tab_bar.setup(labels)
+	_tab_bar.fit_width()
+	_tab_bar.select_tab(_filter_index, false)
+	for index in _head_labels.size():
+		var key := str(HEAD_KEYS[index])
+		_head_labels[index].text = "" if key.is_empty() else UiText.t(key)
+	if _empty_title != null:
+		_empty_title.text = UiText.t("career.transfer.history.empty.title")
+	if _empty_text != null:
+		_empty_text.text = UiText.t("career.transfer.history.empty.body")
+	if _sort_modal != null and _sort_modal.has_method("_apply_locale"):
+		_sort_modal.call("_apply_locale")
+	if career != null:
+		_rebuild(false)
+	state_changed.emit()
 
 
 func open(next_career: Career, next_catalog: TeamCatalog, _payload := {}) -> void:
@@ -385,15 +432,15 @@ func hints() -> Array:
 		gamepad = nav.using_gamepad()
 	if _sort_modal != null and bool(_sort_modal.call("is_open")):
 		return [
-			{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": "change"},
-			{"keys": ["A"] if gamepad else ["ENTER"], "label": "confirm"},
-			{"keys": ["B"] if gamepad else ["ESC"], "label": "close"},
+			{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": UiText.t("hints.change")},
+			{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.confirm")},
+			{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.close")},
 		]
 	return [
-		{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": "navigate"},
-		{"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": "filter"},
-		{"keys": ["Y"] if gamepad else ["S"], "label": "sort"},
-		{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+		{"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": UiText.t("career.transfer.hint.navigate")},
+		{"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": UiText.t("career.transfer.hint.filter")},
+		{"keys": ["Y"] if gamepad else ["S"], "label": UiText.t("career.transfer.hint.sort")},
+		{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 	]
 
 
@@ -443,7 +490,7 @@ func _build() -> void:
 	add_child(_tab_bar)
 	var labels: Array[String] = []
 	for data in TABS:
-		labels.append(str(data["label"]))
+		labels.append(UiText.t(str(data["label_key"])))
 	_tab_bar.setup(labels)
 	_tab_bar.fit_width()
 	_tab_bar.tab_selected.connect(_on_tab_selected)
@@ -456,9 +503,9 @@ func _build() -> void:
 	head_box.border_width_bottom = 1
 	_head.add_theme_stylebox_override(&"panel", head_box)
 	add_child(_head)
-	for text in ["", "PLAYER", "CLUBS", "FEE", "OVR", "AGE", "HEIGHT", "DATE / STATUS"]:
+	for key in HEAD_KEYS:
 		var label := Label.new()
-		label.text = text
+		label.text = "" if str(key).is_empty() else UiText.t(str(key))
 		label.clip_text = true
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -494,14 +541,14 @@ func _build() -> void:
 	_empty.add_theme_stylebox_override(&"panel", empty_box)
 	add_child(_empty)
 	_empty_title = Label.new()
-	_empty_title.text = "NO DEALS YET"
+	_empty_title.text = UiText.t("career.transfer.history.empty.title")
 	_empty_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty_title.add_theme_font_override(&"font", UiTheme.barlow(800))
 	_empty_title.add_theme_font_size_override(&"font_size", 34)
 	_empty_title.add_theme_color_override(&"font_color", UiTokens.INK)
 	_empty.add_child(_empty_title)
 	_empty_text = Label.new()
-	_empty_text.text = "Suitable moves will appear here once clubs start working the transfer market."
+	_empty_text.text = UiText.t("career.transfer.history.empty.body")
 	_empty_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_empty_text.add_theme_font_override(&"font", UiTheme.inter(500))
@@ -822,7 +869,8 @@ func _open_sort() -> void:
 		return
 	if not is_inside_tree() or not is_visible_in_tree():
 		return
-	_sort_modal.call("open", _sort, _direction, SORT_FIELDS, "SORT TRANSFERS")
+	_sort_modal.call("open", _sort, _direction, SORT_FIELDS,
+		UiText.t("career.transfer.history.sort_title"))
 	state_changed.emit()
 
 

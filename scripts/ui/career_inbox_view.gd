@@ -121,8 +121,8 @@ class InboxRow extends Button:
 		var icon_name := "chat" if tab == CareerInbox.TAB_PLAYER_CHAT \
 			else ("mail_open" if read or bool(_msg.get("archived", false)) else "mail")
 		_icon.texture = UiIcon.texture(icon_name)
-		_sender.text = str(_msg.get("sender", ""))
-		_subject.text = str(_msg.get("subject", ""))
+		_sender.text = UiText.resolve_record(_msg, "sender")
+		_subject.text = UiText.resolve_record(_msg, "subject")
 		_date.text = CareerInboxView.date_label(str(_msg.get("date", "")))
 		_flag.visible = CareerInbox.is_important_active(_msg)
 		_apply_state()
@@ -212,6 +212,7 @@ var _meta_date: Label
 var _meta_from: Label
 var _meta_to: Label
 var _meta_subject: Label
+var _meta_captions: Array[Label] = []
 var _crest: CareerPlayerCard.Photo
 var _head_divider: ColorRect
 var _body_scroll: ScrollContainer
@@ -312,26 +313,54 @@ func hints() -> Array:
 	var gamepad: bool = nav != null and bool(nav.call("using_gamepad"))
 	var out: Array = []
 	if _zone == "actions":
-		out.append({"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": "choose"})
-		out.append({"keys": ["A"] if gamepad else ["ENTER"], "label": "confirm"})
-		out.append({"keys": ["B"] if gamepad else ["ESC"], "label": "messages"})
+		out.append({"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": UiText.t("hints.choose")})
+		out.append({"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.confirm")})
+		out.append({"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("career.inbox.hint.messages")})
 		return out
-	out.append({"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": "messages"})
-	out.append({"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": "folders"})
+	out.append({"keys": ["D-PAD"] if gamepad else ["↑", "↓"], "label": UiText.t("career.inbox.hint.messages")})
+	out.append({"keys": ["LB", "RB"] if gamepad else ["Q", "E"], "label": UiText.t("career.inbox.hint.folders")})
 	var msg := selected_message()
 	if not msg.is_empty():
 		var action = msg.get("action")
 		if action is Dictionary:
 			if str(action.get("kind", "")) == "navigate":
-				out.append({"keys": ["A"] if gamepad else ["ENTER"], "label": "open"})
+				out.append({"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.open")})
 			elif str(action.get("kind", "")) == "choices" and not bool(action.get("resolved", false)):
-				out.append({"keys": ["A"] if gamepad else ["ENTER"], "label": "respond"})
+				out.append({"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("career.inbox.hint.respond")})
 		if _tab != CareerInbox.TAB_ARCHIVE:
-			out.append({"keys": ["Y"] if gamepad else ["F"], "label": "archive"})
+			out.append({"keys": ["Y"] if gamepad else ["F"], "label": UiText.t("career.inbox.hint.archive")})
 		if not CareerInbox.has_unresolved_choice(msg):
-			out.append({"keys": ["X"] if gamepad else ["X"], "label": "delete"})
-	out.append({"keys": ["B"] if gamepad else ["ESC"], "label": "close"})
+			out.append({"keys": ["X"] if gamepad else ["X"], "label": UiText.t("career.load.hint.delete")})
+	out.append({"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.close")})
 	return out
+
+
+func _tab_labels() -> Array[String]:
+	return [
+		UiText.t("career.inbox.tab.email"),
+		UiText.t("career.inbox.tab.player_chat"),
+		UiText.t("career.inbox.tab.archive"),
+	]
+
+
+func _apply_locale() -> void:
+	if _tab_bar != null:
+		_tab_bar.set_labels(_tab_labels())
+		_tab_bar.fit_width(false)
+	if _empty_label != null:
+		_empty_label.text = UiText.t("career.inbox.empty_folder")
+	if _detail_empty != null:
+		_detail_empty.text = UiText.t("career.inbox.select_to_read")
+	var meta_keys := [
+		"career.inbox.meta.date",
+		"career.inbox.meta.from",
+		"career.inbox.meta.to",
+		"career.inbox.meta.subject",
+	]
+	for i in mini(_meta_captions.size(), meta_keys.size()):
+		_meta_captions[i].text = UiText.t(meta_keys[i])
+	if _open:
+		_refresh_all(false)
 
 
 func status() -> String:
@@ -443,9 +472,10 @@ func archive_selected() -> bool:
 	var idx := _index_of(_selected_id)
 	var res := CareerInbox.archive(career, _selected_id)
 	if not bool(res.get("ok", false)):
-		_set_status(str(res.get("error", "Cannot archive message.")), true)
+		var err := UiText.resolve_record(res, "error")
+		_set_status(err if not err.is_empty() else UiText.t("career.inbox.err.cannot_archive"), true)
 		return false
-	_set_status("Message archived.", false)
+	_set_status(UiText.t("career.inbox.status.archived"), false)
 	_select_after_removal(idx)
 	_refresh_all()
 	focus_initial()
@@ -459,9 +489,10 @@ func delete_selected() -> bool:
 	var idx := _index_of(_selected_id)
 	var res := CareerInbox.delete(career, _selected_id)
 	if not bool(res.get("ok", false)):
-		_set_status(str(res.get("error", "Cannot delete message.")), true)
+		var err := UiText.resolve_record(res, "error")
+		_set_status(err if not err.is_empty() else UiText.t("career.inbox.err.cannot_delete"), true)
 		return false
-	_set_status("Message deleted.", false)
+	_set_status(UiText.t("career.inbox.status.deleted"), false)
 	_select_after_removal(idx)
 	_refresh_all()
 	focus_initial()
@@ -497,10 +528,7 @@ func _build() -> void:
 	_tab_bar = UiTabBar.new()
 	_tab_bar.name = "InboxTabs"
 	add_child(_tab_bar)
-	var labels: Array[String] = []
-	for label in TABS:
-		labels.append(label)
-	_tab_bar.setup(labels)
+	_tab_bar.setup(_tab_labels())
 	_tab_bar.fit_width()
 	_tab_bar.tab_selected.connect(_on_tab_selected)
 
@@ -522,7 +550,7 @@ func _build() -> void:
 	_list_scroll.add_child(_list_box)
 
 	_empty_label = Label.new()
-	_empty_label.text = "NO MESSAGES IN THIS FOLDER"
+	_empty_label.text = UiText.t("career.inbox.empty_folder")
 	_empty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_empty_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -535,7 +563,7 @@ func _build() -> void:
 	_body.add_child(_right_panel)
 
 	_detail_empty = Label.new()
-	_detail_empty.text = "Select a message to read."
+	_detail_empty.text = UiText.t("career.inbox.select_to_read")
 	_detail_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_detail_empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_detail_empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -562,10 +590,10 @@ func _build() -> void:
 	meta_grid.add_theme_constant_override(&"v_separation", 4)
 	head_row.add_child(meta_grid)
 
-	_meta_date = _add_meta_row(meta_grid, "DATE", false)
-	_meta_from = _add_meta_row(meta_grid, "FROM", false)
-	_meta_to = _add_meta_row(meta_grid, "TO", false)
-	_meta_subject = _add_meta_row(meta_grid, "SUBJECT", true)
+	_meta_date = _add_meta_row(meta_grid, UiText.t("career.inbox.meta.date"), false)
+	_meta_from = _add_meta_row(meta_grid, UiText.t("career.inbox.meta.from"), false)
+	_meta_to = _add_meta_row(meta_grid, UiText.t("career.inbox.meta.to"), false)
+	_meta_subject = _add_meta_row(meta_grid, UiText.t("career.inbox.meta.subject"), true)
 
 	_crest = CareerPlayerCard.Photo.new()
 	_crest.custom_minimum_size = Vector2(CREST_SIZE, CREST_SIZE)
@@ -622,6 +650,7 @@ func _add_meta_row(grid: GridContainer, caption: String, bold: bool) -> Label:
 	key.add_theme_font_size_override(&"font_size", 14)
 	key.add_theme_color_override(&"font_color", UiTokens.INK_2)
 	grid.add_child(key)
+	_meta_captions.append(key)
 
 	var val := Label.new()
 	val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -804,10 +833,10 @@ func _refresh_detail() -> void:
 		return
 
 	_meta_date.text = date_label(str(msg.get("date", "")))
-	_meta_from.text = str(msg.get("sender", ""))
+	_meta_from.text = UiText.resolve_record(msg, "sender")
 	_meta_to.text = str(msg.get("to", ""))
-	_meta_subject.text = str(msg.get("subject", ""))
-	_body_label.text = str(msg.get("body", ""))
+	_meta_subject.text = UiText.resolve_record(msg, "subject")
+	_body_label.text = UiText.resolve_record(msg, "body")
 	_body_scroll.scroll_vertical = 0
 	_crest.show_texture(_sender_texture(msg))
 
@@ -827,9 +856,12 @@ func _refresh_detail() -> void:
 		row.custom_minimum_size = Vector2(0.0, CareerPlayerPane.ACTION_H)
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_action_box.add_child(row)
+		var nav_label := UiText.resolve_record(action, "label")
+		if nav_label.is_empty():
+			nav_label = UiText.t("career.inbox.action.open")
 		row.setup({
 			"id": "navigate",
-			"label": "↵ %s" % str(action.get("label", "OPEN")),
+			"label": "↵ %s" % nav_label,
 			"key": ticket,
 			"enabled": true,
 		})
@@ -851,14 +883,16 @@ func _refresh_detail() -> void:
 			status_lbl.offset_top = 10.0
 			status_lbl.offset_bottom = -10.0
 			status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			var chosen_label := str(action.get("chosen_label", ""))
-			var note := str(action.get("resolution_note", ""))
+			var chosen_label := UiText.resolve_record(action, "chosen_label")
+			var note := UiText.resolve_record(action, "resolution_note")
 			if not chosen_label.is_empty() and not note.is_empty() and note != chosen_label:
-				status_lbl.text = "DECISION: %s — %s" % [chosen_label, note]
+				status_lbl.text = UiText.t("career.inbox.decision_both", {
+					"chosen": chosen_label, "note": note,
+				})
 			elif not chosen_label.is_empty():
-				status_lbl.text = "DECISION: %s" % chosen_label
+				status_lbl.text = UiText.t("career.inbox.decision_only", {"chosen": chosen_label})
 			else:
-				status_lbl.text = note if not note.is_empty() else "RESOLVED"
+				status_lbl.text = note if not note.is_empty() else UiText.t("career.inbox.resolved")
 			status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			status_lbl.add_theme_font_override(&"font", UiTheme.barlow(700))
 			status_lbl.add_theme_font_size_override(&"font_size", 18)
@@ -876,10 +910,10 @@ func _refresh_detail() -> void:
 				row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				_action_box.add_child(row)
 				var enabled := bool(opt.get("enabled", true))
-				var reason := str(opt.get("reason", ""))
+				var reason := UiText.resolve_record(opt, "reason")
 				row.setup({
 					"id": str(opt.get("id", "")),
-					"label": str(opt.get("label", "")),
+					"label": UiText.resolve_record(opt, "label"),
 					"key": "" if enabled else reason,
 					"enabled": enabled,
 				})
@@ -889,7 +923,7 @@ func _refresh_detail() -> void:
 			var expires_at := str(action.get("expires_at", ""))
 			if not expires_at.is_empty():
 				var deadline := Label.new()
-				deadline.text = "RESPOND BY %s" % date_label(expires_at)
+				deadline.text = UiText.t("career.inbox.respond_by", {"date": date_label(expires_at)})
 				deadline.add_theme_font_override(&"font", UiTheme.inter(600))
 				deadline.add_theme_font_size_override(&"font_size", 14)
 				deadline.add_theme_color_override(&"font_color", UiTokens.INK_2)
@@ -992,7 +1026,8 @@ func _on_choice_pressed(option_id: String) -> void:
 	if not is_inside_tree():
 		return
 	if not bool(res.get("ok", false)):
-		_set_status(str(res.get("error", "Option unavailable.")), true)
+		var err := UiText.resolve_record(res, "error")
+		_set_status(err if not err.is_empty() else UiText.t("career.inbox.err.option_unavailable_msg"), true)
 		return
 	if bool(res.get("needs_retention_confirm", false)):
 		retention_requested.emit({
@@ -1004,8 +1039,8 @@ func _on_choice_pressed(option_id: String) -> void:
 			"retention": res.get("retention", {}),
 		})
 		return
-	var note := str(res.get("note", ""))
-	_set_status(note if not note.is_empty() else "Decision recorded.", false)
+	var note := UiText.resolve_record(res, "note")
+	_set_status(note if not note.is_empty() else UiText.t("career.inbox.status.decision_recorded"), false)
 	_zone = "list"
 	_refresh_all()
 	focus_initial()
@@ -1058,7 +1093,7 @@ func _on_nav_confirmed() -> void:
 			if row.enabled:
 				_on_choice_pressed(row.id)
 			else:
-				_set_status(row.key if not row.key.is_empty() else "Option unavailable.", true)
+				_set_status(row.key if not row.key.is_empty() else UiText.t("career.inbox.err.option_unavailable_msg"), true)
 		return
 	activate_selected()
 
@@ -1186,4 +1221,6 @@ func _set_music_blocked(blocked: bool) -> void:
 
 
 static func date_label(iso: String) -> String:
-	return CareerScoutReportsFeed._date_label(iso)
+	if iso.length() < 10:
+		return iso
+	return UiText.format_date(int(iso.substr(0, 4)), int(iso.substr(5, 2)), int(iso.substr(8, 2)), true)

@@ -19,6 +19,7 @@ var participants: Array = []
 var _committed := false
 var _closing := false
 var _device_order: Array[String] = []
+var _status_key := ""
 
 
 func _ready() -> void:
@@ -44,13 +45,23 @@ func _ready() -> void:
 		"show_names": false,
 		"row_layout": "stack",
 		"back_label": "back",
-		"title": "SIDE SELECT",
+		"title_key": "sides.title",
 	}
 	var teams_opt := _career_teams_option()
 	if not teams_opt.is_empty():
 		opts["teams"] = teams_opt
 	view.setup(_rows(), opts)
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	_show_animated()
+
+
+func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 
 
 func _career_teams_option() -> Dictionary:
@@ -166,6 +177,7 @@ func _on_row_move(row_id: String, delta: int, _input: Dictionary) -> void:
 		return
 	participant["side"] = side
 	participant["ready"] = false
+	_status_key = ""
 	view.set_status("")
 	view.apply_rows(_rows())
 
@@ -177,9 +189,11 @@ func _on_row_confirm(row_id: String, _input: Dictionary) -> void:
 	if participant.is_empty():
 		return
 	if int(participant["side"]) == 0:
-		view.set_status("Choose a side first.", true)
+		_status_key = "sides.choose_first"
+		view.set_status(UiText.t(_status_key), true)
 		return
 	participant["ready"] = true
+	_status_key = ""
 	view.set_status("")
 	view.apply_rows(_rows())
 	if _all_ready():
@@ -195,6 +209,7 @@ func _on_row_cancel(row_id: String, _input: Dictionary) -> void:
 		return
 	if bool(participant["ready"]):
 		participant["ready"] = false
+		_status_key = ""
 		view.set_status("")
 		view.apply_rows(_rows())
 		return
@@ -233,7 +248,8 @@ func _commit() -> void:
 			"name": str(participant["name"]),
 		})
 	if active.is_empty():
-		view.set_status("Choose a side first.", true)
+		_status_key = "sides.choose_first"
+		view.set_status(UiText.t(_status_key), true)
 		return
 	_committed = true
 	ShellState.set_controllers(active)
@@ -296,3 +312,12 @@ func _side_from_spatial(spatial: int) -> int:
 
 func _side_value(side: String) -> int:
 	return 1 if side == "away" else -1
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if view != null and not _status_key.is_empty():
+		view.set_status(UiText.t(_status_key), true)

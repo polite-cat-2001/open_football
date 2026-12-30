@@ -43,6 +43,7 @@ var _last_signature := ""
 var _dialog: Control
 var _scrim: ColorRect
 var _dialog_panel: PanelContainer
+var _dialog_eyebrow: Label
 var _dialog_title: Label
 var _dialog_text: Label
 var _dialog_rows: Array[UiModal.ModalAction] = []
@@ -57,6 +58,9 @@ func _ready() -> void:
 	z_index = 100
 	_build_dialog()
 	_connect_nav()
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed"):
+		ui_locale.locale_changed.connect(_on_locale_changed)
 	set_process(true)
 	call_deferred("_layout_dialog")
 
@@ -92,7 +96,7 @@ func request() -> void:
 		_local_vote_until_ms = Time.get_ticks_msec() + 1500
 		_pending = true
 		_dismissed_id = -1
-		_status = "WAITING FOR THE OTHER PLAYER..."
+		_status = UiText.t("net.back.waiting")
 	_emit_state()
 
 
@@ -187,7 +191,7 @@ func _poll() -> void:
 	elif _dialog_active:
 		_close_dialog()
 
-	_status = "WAITING FOR THE OTHER PLAYER..." if _pending else ""
+	_status = UiText.t("net.back.waiting") if _pending else ""
 	_emit_state()
 
 
@@ -206,10 +210,8 @@ func _open_dialog(player: Dictionary) -> void:
 	_incoming_id = int(player.get("id", -1))
 	_incoming_name = str(player.get("name", ""))
 	_incoming_action = int(player.get("hub_vote", VOTE_NONE))
-	_dialog_title.text = "%s WANTS TO GO BACK" % _incoming_name.to_upper()
-	_dialog_text.text = "Go to %s with them?" % _destination_label(_incoming_action)
-	_refresh_row_keys()
 	_dialog_active = true
+	_refresh_dialog_copy()
 	visible = true
 	_dialog.visible = true
 	move_to_front()
@@ -271,7 +273,7 @@ func _accept_incoming() -> void:
 	_agreed_emitted = false
 	_dismissed_id = -1
 	_close_dialog()
-	_status = "WAITING FOR THE OTHER PLAYER..."
+	_status = UiText.t("net.back.waiting")
 	_emit_state()
 
 
@@ -321,12 +323,12 @@ func _reset_state() -> void:
 func _destination_label(action: int) -> String:
 	match action:
 		VOTE_BACK_TO_TEAMS:
-			return "TEAM SELECT"
+			return UiText.t("net.back.dest.teams")
 		VOTE_BACK_TO_SIDES:
-			return "SIDE SELECT"
+			return UiText.t("net.back.dest.sides")
 		VOTE_LEAVE_SESSION:
-			return "NETWORK MENU"
-	return "BACK"
+			return UiText.t("net.back.dest.menu")
+	return UiText.upper(UiText.t("common.back"))
 
 
 func _build_dialog() -> void:
@@ -372,14 +374,14 @@ func _build_dialog() -> void:
 	text_col.add_theme_constant_override(&"separation", 8)
 	margin.add_child(text_col)
 
-	var eyebrow := Label.new()
-	eyebrow.name = "Eyebrow"
-	eyebrow.text = "BACK REQUEST"
-	eyebrow.add_theme_font_override(&"font", UiTheme.barlow(700))
-	eyebrow.add_theme_font_size_override(&"font_size", 15)
-	eyebrow.add_theme_color_override(&"font_color", UiTokens.RAIL)
-	eyebrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	text_col.add_child(eyebrow)
+	_dialog_eyebrow = Label.new()
+	_dialog_eyebrow.name = "Eyebrow"
+	_dialog_eyebrow.text = UiText.t("net.back.eyebrow")
+	_dialog_eyebrow.add_theme_font_override(&"font", UiTheme.barlow(700))
+	_dialog_eyebrow.add_theme_font_size_override(&"font_size", 15)
+	_dialog_eyebrow.add_theme_color_override(&"font_color", UiTokens.RAIL)
+	_dialog_eyebrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text_col.add_child(_dialog_eyebrow)
 
 	_dialog_title = Label.new()
 	_dialog_title.name = "Title"
@@ -411,7 +413,7 @@ func _build_dialog() -> void:
 	accept.pressed.connect(_accept_incoming)
 	accept.focus_entered.connect(_on_row_focused.bind(0))
 	actions.add_child(accept)
-	accept.setup("accept", "LEAVE TOO", "↵")
+	accept.setup("accept", UiText.t("net.back.leave_too"), "↵")
 	_dialog_rows.append(accept)
 
 	var stay := UiModal.ModalAction.new()
@@ -421,23 +423,50 @@ func _build_dialog() -> void:
 	stay.pressed.connect(_stay)
 	stay.focus_entered.connect(_on_row_focused.bind(1))
 	actions.add_child(stay)
-	stay.setup("stay", "STAY", "ESC")
+	stay.setup("stay", UiText.t("net.back.stay"), "ESC")
 	_dialog_rows.append(stay)
 
 	_dialog_panel.custom_minimum_size.x = DIALOG_W
 	_dialog_panel.size = Vector2(DIALOG_W, _dialog_panel.get_combined_minimum_size().y)
 
 
+func _refresh_dialog_copy() -> void:
+	if _dialog_eyebrow != null:
+		_dialog_eyebrow.text = UiText.t("net.back.eyebrow")
+	if _dialog_title != null and _incoming_action != VOTE_NONE:
+		_dialog_title.text = UiText.t("net.back.wants", {
+			"name": UiText.ltr_isolate(_incoming_name.to_upper()),
+		})
+	if _dialog_text != null and _incoming_action != VOTE_NONE:
+		_dialog_text.text = UiText.t("net.back.confirm_dest", {
+			"destination": _destination_label(_incoming_action),
+		})
+	_refresh_row_keys()
+
+
 func _refresh_row_keys() -> void:
 	if _dialog_rows.size() < 2:
 		return
 	var gp := ui_nav_last_gamepad()
-	_dialog_rows[0].setup("accept", "LEAVE TOO", "A" if gp else "↵")
-	_dialog_rows[1].setup("stay", "STAY", "B" if gp else "ESC")
+	_dialog_rows[0].setup("accept", UiText.t("net.back.leave_too"), "A" if gp else "↵")
+	_dialog_rows[1].setup("stay", UiText.t("net.back.stay"), "B" if gp else "ESC")
 
 
 func _on_row_focused(index: int) -> void:
 	_dialog_index = clampi(index, 0, _dialog_rows.size() - 1)
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	_refresh_dialog_copy()
+	if _pending:
+		_status = UiText.t("net.back.waiting")
+		_emit_state()
+	if _dialog != null and _dialog.visible:
+		_layout_dialog()
 
 
 func _layout_dialog() -> void:
@@ -549,6 +578,10 @@ func ui_nav_last_gamepad() -> bool:
 
 
 func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
 	if _dialog_active:
 		_close_dialog(true)
 	else:

@@ -248,10 +248,16 @@ func _activate(index: int) -> void:
 	close(true)
 
 
+func _apply_locale() -> void:
+	if _panel != null:
+		_panel._apply_locale()
+		_layout_panel()
+
+
 func _caption_for(entry: Dictionary) -> String:
 	var caption := String(entry.get("name", ""))
 	if String(entry.get("role", "")) == "goalkeeper":
-		caption += " (GK)"
+		caption += " (%s)" % UiText.pos("GK")
 	if bool(entry.get("current", false)):
 		caption += " *"
 	return caption
@@ -347,7 +353,8 @@ class TakerPanel extends Control:
 	var selected := 0
 	var hovered := -1
 	var owner_kind := "keyboard"
-	var title_text := "SET-PIECE TAKER"
+	var piece_type := 0
+	var title_text := ""
 	var team_name := ""
 	var crest: Texture2D
 	var columns: Array = []
@@ -399,12 +406,12 @@ class TakerPanel extends Control:
 		selected = new_selected
 		hovered = -1
 		owner_kind = new_owner_kind
-		var piece := int(context.get("piece_type", 0))
-		title_text = _title_for_piece(piece)
+		piece_type = int(context.get("piece_type", 0))
+		title_text = _title_for_piece(piece_type)
 		team_name = String(context.get("team_name", "")).strip_edges().to_upper()
 		var raw_crest = context.get("crest")
 		crest = raw_crest as Texture2D if raw_crest is Texture2D else null
-		columns = _columns_for_piece(piece)
+		columns = _columns_for_piece(piece_type)
 		has_stats = false
 		has_positions = false
 		best_primary = 0
@@ -419,6 +426,12 @@ class TakerPanel extends Control:
 				var value := _stat_value(entry, primary_key)
 				if value > best_primary:
 					best_primary = value
+		queue_redraw()
+
+
+	func _apply_locale() -> void:
+		title_text = _title_for_piece(piece_type)
+		columns = _columns_for_piece(piece_type)
 		queue_redraw()
 
 
@@ -499,7 +512,7 @@ class TakerPanel extends Control:
 		draw_string(_title_font, Vector2(text_x, title_y), title_text,
 			HORIZONTAL_ALIGNMENT_LEFT, right - text_x, TITLE_SIZE, UiTokens.FOCUS_INK)
 		if not team_name.is_empty():
-			draw_string(_small_font, Vector2(text_x, title_y + 17.0), team_name,
+			draw_string(_small_font, Vector2(text_x, title_y + 17.0), UiText.ltr_isolate(team_name),
 				HORIZONTAL_ALIGNMENT_LEFT, right - text_x, SUB_SIZE, UiTokens.FOCUS_INK_2)
 
 		var div1_y := PAD_TOP + HEADER_H
@@ -508,7 +521,7 @@ class TakerPanel extends Control:
 
 		# Column headers
 		var col_y := div1_y + 17.0
-		draw_string(_small_font, Vector2(left + 10.0, col_y), "PLAYER",
+		draw_string(_small_font, Vector2(left + 10.0, col_y), UiText.t("match.taker.col.player"),
 			HORIZONTAL_ALIGNMENT_LEFT, content_w * 0.5, COL_SIZE, UiTokens.FOCUS_INK_2)
 		var stats_block_w := 0.0
 		if has_stats and not columns.is_empty():
@@ -561,7 +574,7 @@ class TakerPanel extends Control:
 					POS_W, POS_H)
 				draw_style_box(_pos_box, pos_rect)
 				draw_string(_title_font, Vector2(pos_rect.position.x, pos_rect.position.y + 15.0),
-					pos_code, HORIZONTAL_ALIGNMENT_CENTER, POS_W, POS_SIZE, UiTokens.FOCUS_INK)
+					UiText.pos(pos_code), HORIZONTAL_ALIGNMENT_CENTER, POS_W, POS_SIZE, UiTokens.FOCUS_INK)
 			cursor_x += POS_W + 10.0
 
 		var right_limit := row.end.x - 8.0
@@ -569,15 +582,17 @@ class TakerPanel extends Control:
 			right_limit -= stats_block_w + 12.0
 
 		var is_current := bool(entry.get("current", false))
-		var badge_w := 44.0 if is_current else 0.0
+		var badge_text := UiText.t("match.taker.badge") if is_current else ""
+		var badge_w := maxf(44.0, _title_font.get_string_size(
+			badge_text, HORIZONTAL_ALIGNMENT_LEFT, -1, BADGE_SIZE).x + 12.0) if is_current else 0.0
 		var badge_gap := 8.0 if is_current else 0.0
 		var name_max_w := maxf(40.0, right_limit - cursor_x - badge_w - badge_gap)
 
 		var raw_name := String(entry.get("name", ""))
 		var drawn_name := _fit_text(_name_font, raw_name, NAME_SIZE, name_max_w)
 		var name_color := UiTokens.FOCUS_INK
-		draw_string(_name_font, Vector2(cursor_x, row.position.y + 23.0), drawn_name,
-			HORIZONTAL_ALIGNMENT_LEFT, name_max_w, NAME_SIZE, name_color)
+		draw_string(_name_font, Vector2(cursor_x, row.position.y + 23.0),
+			UiText.ltr_isolate(drawn_name), HORIZONTAL_ALIGNMENT_LEFT, name_max_w, NAME_SIZE, name_color)
 
 		if is_current:
 			var name_w := minf(name_max_w, _name_font.get_string_size(
@@ -588,7 +603,7 @@ class TakerPanel extends Control:
 				badge_w, badge_h)
 			draw_style_box(_taker_box, badge_rect)
 			draw_string(_title_font, Vector2(badge_rect.position.x, badge_rect.position.y + 13.0),
-				"TAKER", HORIZONTAL_ALIGNMENT_CENTER, badge_w, BADGE_SIZE, UiTokens.FOCUS_MARK)
+				badge_text, HORIZONTAL_ALIGNMENT_CENTER, badge_w, BADGE_SIZE, UiTokens.FOCUS_MARK)
 
 		if has_stats and not columns.is_empty():
 			var stats_start := row.end.x - stats_block_w - 6.0
@@ -608,9 +623,9 @@ class TakerPanel extends Control:
 
 	func _draw_footer(start_x: float, top_y: float) -> void:
 		var hints: Array = [
-			{"key": "D-pad" if owner_kind == "gamepad" else "↑↓", "label": "move"},
-			{"key": "A" if owner_kind == "gamepad" else "Enter", "label": "select"},
-			{"key": "B" if owner_kind == "gamepad" else "Esc", "label": "close"},
+			{"key": "D-pad" if owner_kind == "gamepad" else "↑↓", "label": UiText.t("hints.move")},
+			{"key": "A" if owner_kind == "gamepad" else "Enter", "label": UiText.t("hints.select")},
+			{"key": "B" if owner_kind == "gamepad" else "Esc", "label": UiText.t("match.taker.hint_close")},
 		]
 		var x := start_x
 		var chip_h := 20.0
@@ -647,46 +662,46 @@ class TakerPanel extends Control:
 	func _title_for_piece(piece: int) -> String:
 		match piece:
 			2:
-				return "GOAL KICK TAKER"
+				return UiText.t("match.taker.goal_kick")
 			3:
-				return "FREE KICK TAKER"
+				return UiText.t("match.taker.free_kick")
 			4:
-				return "CORNER TAKER"
+				return UiText.t("match.taker.corner")
 			6:
-				return "PENALTY TAKER"
-		return "SET-PIECE TAKER"
+				return UiText.t("match.taker.penalty")
+		return UiText.t("match.taker.generic")
 
 
 	func _columns_for_piece(piece: int) -> Array:
 		match piece:
 			2:
 				return [
-					{"key": "technical_highpass", "label": "LONG"},
-					{"key": "physical_shotpower", "label": "PWR"},
-					{"key": "ovr", "label": "OVR"},
+					{"key": "technical_highpass", "label": UiText.t("match.taker.col.long")},
+					{"key": "physical_shotpower", "label": UiText.t("match.taker.col.pwr")},
+					{"key": "ovr", "label": UiText.t("match.taker.col.ovr")},
 				]
 			3:
 				return [
-					{"key": "technical_shot", "label": "SHOT"},
-					{"key": "physical_shotpower", "label": "PWR"},
-					{"key": "ovr", "label": "OVR"},
+					{"key": "technical_shot", "label": UiText.t("match.taker.col.shot")},
+					{"key": "physical_shotpower", "label": UiText.t("match.taker.col.pwr")},
+					{"key": "ovr", "label": UiText.t("match.taker.col.ovr")},
 				]
 			4:
 				return [
-					{"key": "technical_highpass", "label": "CROSS"},
-					{"key": "technical_shortpass", "label": "PASS"},
-					{"key": "ovr", "label": "OVR"},
+					{"key": "technical_highpass", "label": UiText.t("match.taker.col.cross")},
+					{"key": "technical_shortpass", "label": UiText.t("match.taker.col.pass")},
+					{"key": "ovr", "label": UiText.t("match.taker.col.ovr")},
 				]
 			6:
 				return [
-					{"key": "technical_shot", "label": "SHOT"},
-					{"key": "mental_calmness", "label": "CALM"},
-					{"key": "ovr", "label": "OVR"},
+					{"key": "technical_shot", "label": UiText.t("match.taker.col.shot")},
+					{"key": "mental_calmness", "label": UiText.t("match.taker.col.calm")},
+					{"key": "ovr", "label": UiText.t("match.taker.col.ovr")},
 				]
 		return [
-			{"key": "technical_shot", "label": "SHOT"},
-			{"key": "technical_highpass", "label": "PASS"},
-			{"key": "ovr", "label": "OVR"},
+			{"key": "technical_shot", "label": UiText.t("match.taker.col.shot")},
+			{"key": "technical_highpass", "label": UiText.t("match.taker.col.pass")},
+			{"key": "ovr", "label": UiText.t("match.taker.col.ovr")},
 		]
 
 

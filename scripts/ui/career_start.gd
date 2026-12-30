@@ -24,15 +24,17 @@ func _ready() -> void:
 	panel_wrap.add_to_group(&"ui_transition_target")
 	theme = UiTheme.load_or_build()
 	CareerWarmup.start(self, CareerWarmup.ENTRY + CareerWarmup.TRANSFERS)
-	breadcrumb.set_items(["GAMEPLAYFOOTBALL", "CAREER"])
+	breadcrumb.set_items(["GAMEPLAYFOOTBALL", UiText.t("menu.career")])
 	grid.add_cell(continue_tile, 1, 1, 2, 2)
 	grid.add_cell(new_tile, 3, 1, 2, 1)
 	grid.add_cell(load_tile, 3, 2, 2, 1)
 	continue_tile.pressed.connect(_continue_latest)
 	new_tile.pressed.connect(_open_scene.bind(NEW_SCENE))
 	load_tile.pressed.connect(_open_scene.bind(LOAD_SCENE))
-	hints.setup(_keyboard_hints())
-	_refresh()
+	var loc := get_node_or_null("/root/UiLocale")
+	if loc != null and not loc.locale_changed.is_connected(_apply_locale):
+		loc.locale_changed.connect(_apply_locale)
+	_apply_locale()
 	UiNav.moved.connect(_on_nav_moved)
 	UiNav.confirmed.connect(_on_nav_confirmed)
 	UiNav.cancelled.connect(_open_scene.bind(MAIN_MENU_SCENE))
@@ -44,12 +46,29 @@ func _ready() -> void:
 	call_deferred("_focus_initial")
 
 
+func _exit_tree() -> void:
+	var loc := get_node_or_null("/root/UiLocale")
+	if loc != null and loc.locale_changed.is_connected(_apply_locale):
+		loc.locale_changed.disconnect(_apply_locale)
+
+
+func _apply_locale(_lang_id := "") -> void:
+	breadcrumb.set_items(["GAMEPLAYFOOTBALL", UiText.t("menu.career")])
+	new_tile.set_copy(
+		UiText.t("career.start.new_title"),
+		UiText.t("career.start.new_sub"),
+		UiText.t("career.start.new_meta")
+	)
+	hints.setup(_gamepad_hints() if UiNav.using_gamepad() else _keyboard_hints())
+	_refresh()
+
+
 func _refresh() -> void:
 	_store = CareerSaveStore.new()
 	_catalog = TeamCatalog.shared()
 	var loaded := _catalog.load_data_root()
 	if not loaded:
-		hints.set_status("Career database is unavailable.", true)
+		hints.set_status(UiText.t("career.start.err.db_unavailable"), true)
 	if not _store.ensure_directory():
 		hints.set_status(_store.last_error, true)
 	var entries := _store.scan_meta()
@@ -97,34 +116,45 @@ func _refresh() -> void:
 		var updated := str(latest_meta.get("updated_at", ""))
 		if is_unemployed:
 			continue_tile.set_copy(
-				"CONTINUE",
-				"UNEMPLOYED · %s" % manager_name,
-				"LATEST SAVE · %s" % _timestamp(updated)
+				UiText.t("career.start.continue"),
+				UiText.t("menu.continue_career.unemployed", {"manager": UiText.ltr_isolate(manager_name)}),
+				UiText.t("menu.continue_career.latest_save", {"time": _timestamp(updated)})
 			)
 			continue_tile.set_art(null)
 		else:
 			var team := _catalog.team_by_id(int(str(latest_meta.get("club_id", ""))))
 			continue_tile.set_copy(
-				"CONTINUE",
-				"%s · %s" % [str(latest_club.get("name", "")), manager_name],
-				"LATEST SAVE · %s" % _timestamp(updated)
+				UiText.t("career.start.continue"),
+				UiText.t("menu.continue_career.club_manager", {
+					"club": UiText.ltr_isolate(str(latest_club.get("name", ""))),
+					"manager": UiText.ltr_isolate(manager_name),
+				}),
+				UiText.t("menu.continue_career.latest_save", {"time": _timestamp(updated)})
 			)
 			continue_tile.set_art(UiAssets.usable_texture(UiAssets.team_logo(team)))
 		continue_tile.set_enabled(true)
 	elif entries.is_empty():
-		continue_tile.set_copy("CONTINUE", "Create a new career first", "NO SAVES")
+		continue_tile.set_copy(
+			UiText.t("career.start.continue"),
+			UiText.t("menu.continue_career.empty_sub"),
+			UiText.t("menu.continue_career.no_saves")
+		)
 		continue_tile.set_art(null)
 		continue_tile.set_enabled(false)
 	else:
-		continue_tile.set_copy("CONTINUE", "No compatible saves", "CHECK LOAD")
+		continue_tile.set_copy(
+			UiText.t("career.start.continue"),
+			UiText.t("menu.continue_career.no_compat"),
+			UiText.t("menu.continue_career.check_load")
+		)
 		continue_tile.set_art(null)
 		continue_tile.set_enabled(false)
 
 	var count := entries.size()
 	load_tile.set_copy(
-		"LOAD",
-		"No saves yet" if count == 0 else "%d %s" % [count, _career_word(count)],
-		"CAREER LIST"
+		UiText.t("career.start.load"),
+		UiText.t("career.start.no_saves_yet") if count == 0 else UiText.plural("career.start.careers_count", count),
+		UiText.t("career.start.career_list")
 	)
 	load_tile.set_enabled(count > 0)
 
@@ -203,7 +233,7 @@ func _continue_latest() -> void:
 		if busy != null:
 			busy.call("end_named", &"scene_load")
 		hints.set_status(_store.last_error if not _store.last_error.is_empty() \
-			else "Save could not be loaded.", true)
+			else UiText.t("career.start.err.load_failed"), true)
 		_refresh()
 		return
 	CareerSession.career = career
@@ -218,17 +248,17 @@ func _open_scene(path: String) -> void:
 
 func _keyboard_hints() -> Array:
 	return [
-		{"keys": ["ARROWS"], "label": "move"},
-		{"keys": ["ENTER"], "label": "select"},
-		{"keys": ["ESC"], "label": "back"},
+		{"keys": ["ARROWS"], "label": UiText.t("hints.move")},
+		{"keys": ["ENTER"], "label": UiText.t("hints.select")},
+		{"keys": ["ESC"], "label": UiText.t("hints.back")},
 	]
 
 
 func _gamepad_hints() -> Array:
 	return [
-		{"keys": ["D-PAD"], "label": "move"},
-		{"keys": ["A"], "label": "select"},
-		{"keys": ["B"], "label": "back"},
+		{"keys": ["D-PAD"], "label": UiText.t("hints.move")},
+		{"keys": ["A"], "label": UiText.t("hints.select")},
+		{"keys": ["B"], "label": UiText.t("hints.back")},
 	]
 
 

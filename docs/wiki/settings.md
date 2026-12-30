@@ -2,8 +2,9 @@
 
 Порт `src/menu/settings.cpp` из GameplayFootball на дизайн-систему оболочки.
 Один экран (`SettingsScreen`) используется в главном меню, в паузе матча и в
-предматчевом хабе: в меню каждая из 6 плиток сразу открывает свою страницу, в хабе
-пункт **SYSTEM SETTINGS** (бывший MATCH OPTIONS) открывает его поверх хаба,
+предматчевом хабе: в меню каждая из 6 плиток категорий сразу открывает свою страницу
+(7-я плитка `LANGUAGE` с флагом открывает `LanguagePickerView` поверх меню, см. [[localization]]),
+в хабе пункт **SYSTEM SETTINGS** (бывший MATCH OPTIONS) открывает `SettingsScreen` поверх хаба,
 в паузе — пункт **SETTINGS**.
 
 Файлы: `scenes/ui/settings_screen.tscn` + `scripts/ui/settings_screen.gd`,
@@ -22,7 +23,8 @@
 | AUDIO | master volume через `AudioServer` (шина Master — управляет и музыкой, и UI-кликами, и звуками матча через `GodotAudioRenderer`; в C++ `audio_volume` держится на `1.0`, чтобы не масштабировать дважды) и music volume (offset `volume_db` плеера `UiMusic`, см. [[music]]) |
 | CAMERA | zoom/height/fov/horizontal angle, живьём через `Match::SetCameraParams`; в паузе локального матча превью обновляется сразу. В сети камера по умолчанию идёт из снапшота хоста; как только клиент двигает свои настройки, `SetRemoteCameraOverride(true)` заставляет его считать камеру локально из синхронизированных позиций (как оригинальный `CameraPage::UpdateCamera`) |
 | MATCH OPTIONS | difficulty + match length (список 5/7/10/12/15 минут реального матча, влево/вправо); в главном меню это сохранённые дефолты, в прематч-хабе — копия на один матч, в карьере — per-save настройки `career.data["settings"]`, в паузе read-only («applies to the next match») |
-| SIDE SELECTION / AUTOSAVE | в локальном хабе — оверлей поверх настроек; в локальном матче настройки гаснут, side select открывается вместо них (без затемнения матча) и возвращает настройки при закрытии; commit вызывает `refresh_human_controllers`; в сети — mirrored side select, в сетевом хабе плитка выключена. В карьерном режиме (`"career": true`, вызывается из `SEASON › SETTINGS`) слот `_tiles[6]` перенастраивается на мгновенный тумблер **`AUTOSAVE`** (`ON` / `OFF`, подпись `SAVE EVERY DAY` / `MANUAL SAVE ONLY`, сигнал `autosave_toggled`, без подстраницы) |
+| SIDE SELECTION / AUTOSAVE | в локальном хабе — оверлей поверх настроек; в локальном матче настройки гаснут, side select открывается вместо них (без затемнения матча) и возвращает настройки при закрытии; commit вызывает `refresh_human_controllers`; в сети — mirrored side select, в сетевом хабе плитка выключена (навигация `_move_tiles()` пропускает отключённый слот). В карьерном режиме (`"career": true`, вызывается из `SEASON › SETTINGS`) слот `_tiles[6]` перенастраивается на мгновенный тумблер **`AUTOSAVE`** (`ON` / `OFF`, подпись `SAVE EVERY DAY` / `MANUAL SAVE ONLY`, сигнал `autosave_toggled`, без подстраницы) |
+| LANGUAGE | 8-я плитка (`wide=false`, всегда активна во всех контекстах, включая паузу матча, сетевой хаб и карьеру): флаг текущей локали `114×76` + нативное название языка; открывает оверлей `LanguagePickerView` (`CanvasLayer layer=9`, см. [[localization]]) и обновляет интерфейс вживую без перезапуска |
 
 Слайдерные страницы (Gameplay/Camera/Audio/Options) — одна колонка с
 прокруткой (фокус подтягивает строку, колесо мыши листает, справа индикатор).
@@ -31,10 +33,12 @@
 
 ## Главное меню
 
-Вкладка SETTINGS показывает 6 плиток (2×3): GAMEPLAY, CONTROLS, GRAPHICS, AUDIO,
-CAMERA, MATCH OPTIONS. SIDE SELECTION исключён — он относится к конкретному
-матчу. Каждая плитка вызывает `SettingsScreen.open(context, page)` и сразу
-открывает страницу; контекст `close_on_cancel` заставляет Esc закрыть весь
+Вкладка SETTINGS показывает 7 плиток в сетке 4×2 (`wide=false`, 8-й слот свободен под будущий
+`DATAPACKS`): GAMEPLAY, CONTROLS, GRAPHICS, AUDIO, CAMERA, MATCH OPTIONS и `LANGUAGE` (с флагом
+текущей локали). SIDE SELECTION исключён — он относится к конкретному
+матчу. Плитки 1–6 вызывают `SettingsScreen.open(context, page)` и сразу
+открывают страницу; `LANGUAGE` открывает оверлей `LanguagePickerView` поверх меню.
+Контекст `close_on_cancel` заставляет Esc закрыть весь
 экран, а не уйти в сетку категорий. На время открытия `SettingsScreen` добавляет
 на корень текущей сцены полноэкранный `WindowScrim` (не внутрь 1920×1080
 Design, альфа 0.55 — легче design-scrim 0.78), поэтому затемнение покрывает и
@@ -48,6 +52,7 @@ letterbox-поля; сам экран настроек
 ## Хранение
 
 `SettingsStore` пишет `user://settings.cfg` (`ConfigFile`), секции
+`general` (`language` — пишется только если задан, пустой ключ не создаётся),
 `gameplay`, `camera`, `audio` (`volume`, `music_volume`), `match`
 (`difficulty`, `duration`), `graphics`, `keyboard`, `gamepad`.
 Файл читается лениво и сохраняется при закрытии экрана. Значения по умолчанию —
@@ -96,8 +101,11 @@ mirrored side select он устаревает). Поэтому план из п
   два слайдера AUDIO и дефолты MATCH OPTIONS.
 - `tests/check_ui_music.gd` — `MusicOrder` (шафл без повтора на шве), имя трека
   из файла, автолоад и пилюля.
-- `tests/check_main_menu_layout.gd` — 6 плиток настроек, прямой переход на
-  страницу и возврат фокуса по B/Esc.
+- `tests/check_main_menu_layout.gd` — 7 плиток настроек (включая `LANGUAGE` с флагом в 4×2),
+  прямой переход на страницу и возврат фокуса по B/Esc.
+- `tests/check_localization_core.gd`, `tests/check_language_picker.gd`,
+  `tests/check_live_locale_switch.gd` — реестр 18 языков, `LanguagePickerView` (first-run +
+  overlay), 8-я плитка `LANGUAGE` в `SettingsScreen` и живое переключение языка.
 - `tests/check_settings_animation.gd` — окно (не headless): fade/scale хаба,
   подстраниц настроек и оверлея Side Selection при открытии/закрытии.
 - `tests/check_gpf_pause.gd` — вход/выход из настроек в паузе.

@@ -29,9 +29,9 @@ const SCREEN_IN := 0.24
 const SCREEN_SCALE := 0.96
 
 const QUIT_PAGES := [
-	{"title": "QUIT MATCH", "glyph": "exit", "chip": "", "action": "quit"},
-	{"title": "RESTART MATCH", "glyph": "resume", "chip": "SOON", "action": ""},
-	{"title": "CHANGE TEAMS", "glyph": "sides", "chip": "SOON", "action": ""},
+	{"title_key": "pause.quit_match", "glyph": "exit", "chip_key": "", "action": "quit"},
+	{"title_key": "pause.restart_match", "glyph": "resume", "chip_key": "common.soon", "action": ""},
+	{"title_key": "pause.change_teams", "glyph": "sides", "chip_key": "common.soon", "action": ""},
 ]
 
 enum Page { MENU, SETTINGS }
@@ -160,6 +160,38 @@ var _ready_seq := 0
 func _ready() -> void:
 	_build_once()
 	_connect_viewport()
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and not ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.connect(_on_locale_changed)
+
+
+func _exit_tree() -> void:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_signal("locale_changed") \
+			and ui_locale.locale_changed.is_connected(_on_locale_changed):
+		ui_locale.locale_changed.disconnect(_on_locale_changed)
+
+
+func _on_locale_changed(_lang_id: String) -> void:
+	_apply_locale()
+
+
+func _apply_locale() -> void:
+	if not _built:
+		return
+	replay_tile.set_page(UiText.t("pause.replay"), "replay", "")
+	ratings_tile.set_page(UiText.t("pause.player_ratings"), "ratings", UiText.t("common.soon"))
+	info_tile.set_page(UiText.t("pause.match_info"), "tactics", UiText.t("common.soon"))
+	settings_tile.set_page(UiText.t("pause.settings"), "gear", "")
+	_apply_quit_page()
+	_refresh_data()
+	if ready_view != null:
+		ready_view.ready_text = UiText.t("common.ready")
+		ready_view.queue_redraw()
+	if modal != null and modal.is_open():
+		_open_confirm()
+	_apply_hints()
 
 
 # Bind and wire lazily: GpfPauseMenu is instantiated and opened from headless
@@ -256,7 +288,7 @@ func _build_once() -> void:
 	# would otherwise wake these handlers and double-handle Esc/Enter.
 
 	_install_lineup()
-	_apply_hints()
+	_apply_locale()
 	_layout()
 	_connect_viewport()
 	_show_page(Page.MENU)
@@ -390,7 +422,7 @@ func show_ready() -> void:
 	var team: Dictionary = _package.get("home" if _team_id == 0 else "away", {})
 	ready_view.crest = UiAssets.package_crest(team)
 	ready_view.team_name = str(team.get("name", "")).to_upper()
-	ready_view.ready_text = "READY!"
+	ready_view.ready_text = UiText.t("common.ready")
 	ready_view.queue_redraw()
 	_apply_hints()
 	ready_view.visible = true
@@ -784,7 +816,8 @@ func _refresh_data() -> void:
 		int(snapshot.get("score1", 0)),
 		_format_clock(int(snapshot.get("match_time_ms", 0))),
 		_break_caption)
-	continue_tile.set_page("CONTINUE MATCH" if _break_continue.is_empty() else _break_continue,
+	continue_tile.set_page(
+		UiText.t("pause.continue_match") if _break_continue.is_empty() else _break_continue,
 		"resume", "")
 
 	var team: Dictionary = home if _team_id == 0 else away
@@ -795,7 +828,7 @@ func _refresh_data() -> void:
 	var formation := _formation_label(entries)
 	var team_name := str(team.get("name", "")).to_upper()
 	if team_name.is_empty():
-		team_name = "HOME" if _team_id == 0 else "AWAY"
+		team_name = UiText.t("common.home") if _team_id == 0 else UiText.t("common.away")
 	lineup_tile.set_heading(team_name, formation)
 	_pending_entries = entries
 	_pending_kit = team.get("kit", {})
@@ -1065,8 +1098,9 @@ func _apply_quit_page() -> void:
 	var pages := _quit_pages()
 	_quit_page = clampi(_quit_page, 0, pages.size() - 1)
 	var page: Dictionary = pages[_quit_page]
-	quit_tile.set_page(String(page["title"]), String(page["glyph"]),
-		String(page["chip"]))
+	var chip_key := String(page.get("chip_key", ""))
+	quit_tile.set_page(UiText.t(String(page["title_key"])), String(page["glyph"]),
+		UiText.t(chip_key) if not chip_key.is_empty() else "")
 	quit_tile.set_pages(pages.size(), _quit_page, false)
 	_update_pager()
 
@@ -1189,7 +1223,7 @@ func _open_confirm() -> void:
 	if modal == null:
 		return
 	if _career_mode and not _is_client:
-		var detail := "Leaving the match now will award a 0–3 technical defeat to your club."
+		var detail := UiText.t("pause.forfeit_detail_default")
 		if _runtime != null and is_instance_valid(_runtime):
 			var snap: Dictionary = _runtime.get_snapshot()
 			var s0 := int(snap.get("score0", 0))
@@ -1198,20 +1232,20 @@ func _open_confirm() -> void:
 			var own_s := s0 if own_idx == 0 else s1
 			var opp_s := s1 if own_idx == 0 else s0
 			if opp_s - own_s > 3:
-				detail = "Leaving the match now will record a %d–%d technical defeat for your club." % [s0, s1]
+				detail = UiText.t("pause.forfeit_detail_score", {"home": s0, "away": s1})
 		var gp := _gamepad or (_nav != null and bool(_nav.using_gamepad()))
 		modal.open(
-			"FORFEIT MATCH?\n\n" + detail,
+			UiText.t("pause.forfeit_body", {"detail": detail}),
 			[
-				{"id": "cancel", "label": "STAY", "key": "B" if gp else "ESC"},
-				{"id": "quit", "label": "FORFEIT & QUIT", "key": "A" if gp else "↵"},
+				{"id": "cancel", "label": UiText.t("pause.forfeit_stay"), "key": "B" if gp else "ESC"},
+				{"id": "quit", "label": UiText.t("pause.forfeit_quit"), "key": "A" if gp else "↵"},
 			]
 		)
 		_update_pager()
 		return
-	modal.open("Are you sure you want to quit?\n\nUnsaved progress will be lost.", [
-		{"id": "quit", "label": "QUIT MATCH", "key": "↵"},
-		{"id": "cancel", "label": "CANCEL", "key": "ESC"},
+	modal.open(UiText.t("pause.quit_confirm_body"), [
+		{"id": "quit", "label": UiText.t("pause.quit_match"), "key": "↵"},
+		{"id": "cancel", "label": UiText.upper(UiText.t("common.cancel")), "key": "ESC"},
 	])
 	_update_pager()
 
@@ -1233,18 +1267,18 @@ func _apply_hints() -> void:
 	var gamepad := _gamepad or (_nav != null and bool(_nav.using_gamepad()))
 	if ready_hints != null:
 		ready_hints.setup([
-			{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+			{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 		])
 	if _page == Page.SETTINGS:
 		hints.setup([
-			{"keys": ["D-PAD"] if gamepad else ["в†ђ", "в†‘", "в†“", "в†’"], "label": "move"},
-			{"keys": ["A"] if gamepad else ["ENTER"], "label": "select"},
-			{"keys": ["B"] if gamepad else ["ESC"], "label": "back"},
+			{"keys": ["D-PAD"] if gamepad else ["←", "↑", "↓", "→"], "label": UiText.t("hints.move")},
+			{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.select")},
+			{"keys": ["B"] if gamepad else ["ESC"], "label": UiText.t("hints.back")},
 		])
 		return
 	hints.setup([
-		{"keys": ["D-PAD"] if gamepad else ["в†ђ", "в†‘", "в†“", "в†’"], "label": "move"},
-		{"keys": ["A"] if gamepad else ["ENTER"], "label": "select"},
+		{"keys": ["D-PAD"] if gamepad else ["←", "↑", "↓", "→"], "label": UiText.t("hints.move")},
+		{"keys": ["A"] if gamepad else ["ENTER"], "label": UiText.t("hints.select")},
 		{"keys": ["B"] if gamepad else ["ESC"],
-			"label": "resume" if _break_continue.is_empty() else _break_continue.to_lower()},
+			"label": UiText.t("pause.hint_resume") if _break_continue.is_empty() else _break_continue},
 	])

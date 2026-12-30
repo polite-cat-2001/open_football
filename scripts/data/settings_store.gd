@@ -14,6 +14,16 @@ const KEY_FUNCTION_LABELS := [
 	"keeper to ball", "sliding", "pressure", "team pressure",
 	"switch", "special", "sprint", "dribble",
 ]
+const KEY_FUNCTION_KEYS := [
+	"controls.key.walk_north", "controls.key.walk_east",
+	"controls.key.walk_south", "controls.key.walk_west",
+	"controls.key.through_pass", "controls.key.high_pass",
+	"controls.key.normal_pass", "controls.key.shoot",
+	"controls.key.keeper_to_ball", "controls.key.sliding",
+	"controls.key.pressure", "controls.key.team_pressure",
+	"controls.key.switch", "controls.key.special",
+	"controls.key.sprint", "controls.key.dribble",
+]
 const KEY_DEFAULTS := [
 	KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT,
 	KEY_W, KEY_A, KEY_S, KEY_D,
@@ -25,6 +35,12 @@ const GAMEPAD_BUTTON_LABELS := [
 	"up", "right", "down", "left", "Y", "B", "A", "X",
 	"L1", "L2", "R1", "R2", "select", "start",
 ]
+const GAMEPAD_BUTTON_KEYS := [
+	"controls.pad.up", "controls.pad.right", "controls.pad.down", "controls.pad.left",
+	"controls.pad.y", "controls.pad.b", "controls.pad.a", "controls.pad.x",
+	"controls.pad.l1", "controls.pad.l2", "controls.pad.r1", "controls.pad.r2",
+	"controls.pad.select", "controls.pad.start",
+]
 # C++ encoding: >= 0 is a button index, negative is an axis half
 # (-(2*axis+1) = negative half, -(2*axis+2) = positive half).
 const GAMEPAD_BUTTON_DEFAULTS := [-3, -2, -4, -1, 3, 1, 0, 2, 9, -10, 10, -12, 4, 6]
@@ -35,6 +51,16 @@ const GAMEPAD_FUNCTION_LABELS := [
 	"through pass", "high pass", "normal pass", "shoot",
 	"keeper to ball", "sliding", "pressure", "team pressure",
 	"switch", "special", "sprint", "dribble", "select", "start",
+]
+const GAMEPAD_FUNCTION_KEYS := [
+	"controls.fn.up", "controls.fn.right", "controls.fn.down", "controls.fn.left",
+	"controls.fn.through_pass", "controls.fn.high_pass",
+	"controls.fn.normal_pass", "controls.fn.shoot",
+	"controls.fn.keeper_to_ball", "controls.fn.sliding",
+	"controls.fn.pressure", "controls.fn.team_pressure",
+	"controls.fn.switch", "controls.fn.special",
+	"controls.fn.sprint", "controls.fn.dribble",
+	"controls.fn.select", "controls.fn.start",
 ]
 # e_ControllerButton ids: Up, Right, Down, Left, Y, B, A, X, L1, L2, R1, R2,
 # Select, Start. The movement half must stay in front: C++ maps index -> function.
@@ -92,6 +118,7 @@ const NET_USE_HOST_ASSETS_DEFAULT := "auto"
 
 static var config_path := CONFIG_PATH
 static var _config: ConfigFile = null
+static var _language := ""
 static var _gameplay: Dictionary = {}
 static var _camera: Dictionary = {}
 static var _audio := AUDIO_DEFAULT
@@ -112,6 +139,9 @@ static func ensure_loaded() -> void:
 		return
 	_config = ConfigFile.new()
 	_config.load(config_path)
+
+	var raw_lang := str(_config.get_value("general", "language", "")).strip_edges()
+	_language = raw_lang if LocaleRegistry.has(raw_lang) else ""
 
 	_gameplay = GAMEPLAY_DEFAULTS.duplicate(true)
 	for key in GAMEPLAY_DEFAULTS:
@@ -178,6 +208,7 @@ static func ensure_loaded() -> void:
 
 static func reset_for_tests() -> void:
 	_config = null
+	_language = ""
 	_gameplay = {}
 	_camera = {}
 	_graphics = {}
@@ -198,6 +229,8 @@ static func save() -> void:
 	# Headless checks must not overwrite the player's real settings.
 	if DisplayServer.get_name() == "headless" and config_path == CONFIG_PATH:
 		return
+	if not _language.is_empty():
+		_config.set_value("general", "language", _language)
 	for key in _gameplay:
 		_config.set_value("gameplay", key, _gameplay[key])
 	for key in _camera:
@@ -216,6 +249,28 @@ static func save() -> void:
 	for i in _gp_functions.size():
 		_config.set_value("gamepad", "function%d" % i, _gp_functions[i])
 	_config.save(config_path)
+
+
+# General / language -----------------------------------------------------
+
+static func has_saved_language() -> bool:
+	ensure_loaded()
+	return not _language.is_empty() and LocaleRegistry.has(_language)
+
+
+static func language() -> String:
+	ensure_loaded()
+	return _language
+
+
+static func language_or_default() -> String:
+	ensure_loaded()
+	return _language if has_saved_language() else LocaleRegistry.DEFAULT_ID
+
+
+static func set_language(lang_id: String) -> void:
+	ensure_loaded()
+	_language = lang_id if LocaleRegistry.has(lang_id) else LocaleRegistry.DEFAULT_ID
 
 
 # Gameplay ---------------------------------------------------------------
@@ -445,6 +500,24 @@ static func controller_label(value: int) -> String:
 		return "B%d" % value
 	var encoded := -value - 1
 	return "A%d%s" % [encoded / 2, "+" if encoded % 2 == 1 else "-"]
+
+
+static func key_function_label(index: int) -> String:
+	if index < 0 or index >= KEY_FUNCTION_KEYS.size():
+		return ""
+	return UiText.t(str(KEY_FUNCTION_KEYS[index]))
+
+
+static func gamepad_button_label(index: int) -> String:
+	if index < 0 or index >= GAMEPAD_BUTTON_KEYS.size():
+		return ""
+	return UiText.t(str(GAMEPAD_BUTTON_KEYS[index]))
+
+
+static func gamepad_function_label(index: int) -> String:
+	if index < 0 or index >= GAMEPAD_FUNCTION_KEYS.size():
+		return ""
+	return UiText.t(str(GAMEPAD_FUNCTION_KEYS[index]))
 
 
 static func gamepad_label(function_index: int) -> String:

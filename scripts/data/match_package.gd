@@ -68,7 +68,11 @@ static func difficulty_preset(value: float) -> Dictionary:
 
 
 static func difficulty_label(value: float) -> String:
-	return str(difficulty_preset(value)["label"])
+	var preset := difficulty_preset(value)
+	var id := str(preset.get("id", "pro"))
+	var key := "settings.difficulty." + id
+	var localized := UiText.t(key)
+	return localized if localized != key else str(preset["label"])
 
 
 func build(catalog: TeamCatalog, home_team: Dictionary, away_team: Dictionary,

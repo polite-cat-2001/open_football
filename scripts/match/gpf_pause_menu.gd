@@ -25,6 +25,7 @@ var _team_id := 0
 var _career_mode := false
 var _is_client := false
 var _break := false
+var _break_next_phase := 0
 var _plan_lineups: Dictionary = {}
 
 
@@ -102,6 +103,7 @@ func dismiss_ready() -> void:
 
 func open(team_id := -1) -> void:
 	_break = false
+	_break_next_phase = 0
 	if screen != null:
 		screen.set_break_mode("", "")
 	_open(team_id)
@@ -111,10 +113,20 @@ func open(team_id := -1) -> void:
 # caption and a "begin <period>" continue tile.
 func open_break(next_phase: int, team_id := -1) -> void:
 	_break = true
+	_break_next_phase = next_phase
 	if screen != null:
 		screen.set_break_mode(_phase_break_title(next_phase),
 			_phase_break_continue(next_phase))
 	_open(team_id)
+
+
+func _apply_locale() -> void:
+	if screen == null:
+		return
+	if _break:
+		screen.set_break_mode(_phase_break_title(_break_next_phase),
+			_phase_break_continue(_break_next_phase))
+	screen._apply_locale()
 
 
 func _open(team_id: int) -> void:
@@ -129,23 +141,23 @@ func _open(team_id: int) -> void:
 func _phase_break_title(next_phase: int) -> String:
 	match next_phase:
 		2:
-			return "HALF TIME"
+			return UiText.t("match.period.half_time")
 		3:
-			return "END OF 90"
+			return UiText.t("match.period.end_of_90")
 		4:
-			return "EXTRA TIME"
-	return "BREAK"
+			return UiText.t("match.period.extra_time")
+	return UiText.t("match.period.break")
 
 
 func _phase_break_continue(next_phase: int) -> String:
 	match next_phase:
 		2:
-			return "BEGIN SECOND HALF"
+			return UiText.t("pause.begin_second_half")
 		3:
-			return "BEGIN 1ST EXTRA TIME"
+			return UiText.t("pause.begin_et1")
 		4:
-			return "BEGIN 2ND EXTRA TIME"
-	return "BEGIN NEXT PERIOD"
+			return UiText.t("pause.begin_et2")
+	return UiText.t("pause.begin_next_period")
 
 
 func close() -> void:
