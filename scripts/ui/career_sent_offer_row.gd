@@ -357,9 +357,8 @@ func _build_accordion() -> void:
 	crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	crest.custom_minimum_size = Vector2(56.0, 56.0)
-	var path := str(_player.get("club_logo", ""))
-	crest.texture = null if path.is_empty() else UiAssets.usable_texture(
-		UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+	crest.texture = UiAssets.club_crest_from_ref(
+		_player.get("club_id"), str(_player.get("club_logo", "")))
 	crest.visible = crest.texture != null
 	club.add_child(crest)
 	var info := VBoxContainer.new()

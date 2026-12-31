@@ -141,7 +141,8 @@ func _build_rows(rows: Array) -> void:
 			str(int(item.get("played", 0))),
 			str(int(item.get("points", 0))),
 			bool(item.get("own", false)),
-			false)
+			false,
+			item.get("club_id"))
 		_rows.append(row)
 
 
@@ -166,7 +167,8 @@ func _build_scorers_rows(scorers: Array) -> void:
 			str(int(item.get("apps", 0))),
 			str(int(item.get("goals", 0))),
 			bool(item.get("own", false)),
-			false)
+			false,
+			item.get("club_id"))
 		_scorers_rows.append(row)
 
 
@@ -201,12 +203,12 @@ func _make_row() -> Dictionary:
 
 
 func _set_row_text(row: Dictionary, pos: String, logo: String, club: String,
-		played: String, points: String, own: bool, head: bool) -> void:
+		played: String, points: String, own: bool, head: bool, club_id = null) -> void:
 	(row["pos"] as Label).text = pos
 	(row["name"] as Label).text = club
 	(row["played"] as Label).text = played
 	(row["points"] as Label).text = points
-	(row["crest"] as TextureRect).texture = _logo(logo)
+	(row["crest"] as TextureRect).texture = null if head else UiAssets.club_crest_from_ref(club_id, logo)
 	row["own"] = own
 	row["head"] = head
 
@@ -365,7 +367,4 @@ func _label(size: int, font: Font, color: Color) -> Label:
 
 
 func _logo(path: String) -> Texture2D:
-	if path.is_empty():
-		return null
-	return UiAssets.usable_texture(
-		UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+	return UiAssets.club_crest_from_ref(null, path)

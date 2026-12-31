@@ -344,9 +344,7 @@ static func _club_meta(catalog: TeamCatalog, club_id: String, cache: Dictionary)
 	if cache.has(club_id):
 		return cache[club_id]
 	var club := catalog.career_club(int(club_id)) if club_id.is_valid_int() else {}
-	var logo := str(club.get("career_logo", ""))
-	if logo.is_empty():
-		logo = str(club.get("logo", ""))
+	var logo := UiAssets.club_logo_ref(club)
 	var info := {"name": str(club.get("name", club_id)), "logo": logo}
 	cache[club_id] = info
 	return info

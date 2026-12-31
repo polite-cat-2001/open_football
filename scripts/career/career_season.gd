@@ -2242,8 +2242,7 @@ static func _stage_standings(stage_fixtures: Array, results: Dictionary,
 
 
 static func _club_logo(club: Dictionary) -> String:
-	var career_logo := str(club.get("career_logo", ""))
-	return career_logo if not career_logo.is_empty() else str(club.get("logo", ""))
+	return UiAssets.club_logo_ref(club)
 
 
 static func _is_iso_date(value: String) -> bool:

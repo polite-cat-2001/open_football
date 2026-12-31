@@ -123,15 +123,16 @@ static func status_label(status: String) -> String:
 
 static func face_texture(player: Dictionary) -> Texture2D:
 	var photo = player.get("photo", "")
-	if photo is String and not (photo as String).is_empty():
-		var texture := UiAssets.usable_texture(
-			UiAssets.load_texture_mipmapped((photo as String).trim_prefix("/")))
-		if texture != null:
-			return texture
 	var tm_id := str(player.get("player_id", player.get("id", "0")))
 	if photo is int or photo is float:
 		tm_id = str(int(photo))
-	return UiAssets.player_face(int(tm_id))
+	var face := UiAssets.player_face(int(tm_id)) if tm_id.is_valid_int() else null
+	if face != null:
+		return face
+	if photo is String and not (photo as String).is_empty():
+		return UiAssets.usable_texture(
+			UiAssets.load_texture_mipmapped((photo as String).trim_prefix("/")))
+	return null
 
 
 # A scouted player's OVR is known and sits next to the position.
@@ -153,11 +154,8 @@ static func age_text(player: Dictionary) -> String:
 
 
 static func crest_texture(player: Dictionary) -> Texture2D:
-	var path := str(player.get("club_logo", ""))
-	if path.is_empty():
-		return null
-	return UiAssets.usable_texture(
-		UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+	return UiAssets.club_crest_from_ref(
+		player.get("club_id"), str(player.get("club_logo", "")))
 
 
 static func flag_texture(player: Dictionary) -> Texture2D:

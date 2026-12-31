@@ -584,9 +584,7 @@ func _apply_cell_data(cell: _DayCell, date: String, in_month: bool, in_range: bo
 		var opp_id := str(f.get("away", "")) if is_home else str(f.get("home", ""))
 		if _catalog != null and opp_id.is_valid_int():
 			var opp := _catalog.career_club(int(opp_id))
-			var lp := str(opp.get("career_logo", opp.get("logo", "")))
-			if not lp.is_empty():
-				opp_logo = UiAssets.usable_texture(UiAssets.load_texture_mipmapped(lp.trim_prefix("/")))
+			opp_logo = UiAssets.club_crest(opp)
 		comp_kind = _competition_kind(str(f.get("competition", _career.league_id)))
 	var outcome := ""
 	var score_txt := ""

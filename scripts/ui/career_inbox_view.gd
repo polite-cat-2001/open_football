@@ -957,11 +957,11 @@ func _sender_texture(msg: Dictionary) -> Texture2D:
 	if kind == "other_club":
 		var cid := str(msg.get("sender_club_id", ""))
 		if not cid.is_empty() and cid.is_valid_int():
-			var tex := UiAssets.team_logo(catalog.career_club(int(cid)))
+			var tex := UiAssets.club_crest(catalog.career_club(int(cid)))
 			if tex != null:
 				return tex
 	if career.club_id.is_valid_int():
-		return UiAssets.team_logo(catalog.career_club(int(career.club_id)))
+		return UiAssets.club_crest(catalog.career_club(int(career.club_id)))
 	return null
 
 

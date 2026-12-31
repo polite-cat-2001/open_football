@@ -711,8 +711,9 @@ func _build_more(count: int) -> void:
 		node.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		node.custom_minimum_size.y = ROW_H
 		_list.add_child(node)
-		node.setup(row, _crest(str(row.get("from_club_logo", ""))),
-			_crest(str(row.get("to_club_logo", ""))))
+		node.setup(row,
+			UiAssets.club_crest_from_ref(row.get("from_club_id"), str(row.get("from_club_logo", ""))),
+			UiAssets.club_crest_from_ref(row.get("to_club_id"), str(row.get("to_club_logo", ""))))
 		node.focus_entered.connect(_on_row_focused.bind(_row_nodes.size()))
 		_row_nodes.append(node)
 
@@ -736,9 +737,7 @@ func _process(_delta: float) -> void:
 
 
 func _crest(path: String) -> Texture2D:
-	if path.is_empty():
-		return null
-	return UiAssets.usable_texture(UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+	return UiAssets.club_crest_from_ref(null, path)
 
 
 func _set_filter(index: int) -> void:

@@ -549,18 +549,18 @@ func _setup_match_actions(model: Dictionary) -> void:
 		"date": CareerHubModel.short_date(str(next.get("date", ""))),
 		"venue": UiText.t("common.home") if bool(next.get("home", true)) else UiText.t("common.away"),
 	})
-	var match_tag := UiText.t("career.hub.next.match")
 	play_tile.set_copy(
 		UiText.t("career.hub.match.play"),
 		UiText.t("career.hub.match.vs_opponent", {"club": UiText.ltr_isolate(str(opponent.get("name", "")))}),
-		meta, match_tag
+		meta
 	)
 	simulation_tile.set_copy(
 		UiText.t("career.hub.match.simulation"),
 		UiText.t("career.hub.match.simulation_sub"),
-		meta, match_tag
+		meta
 	)
-	play_tile.set_art(_logo(str(model.get("opponent_logo", ""))))
+	play_tile.set_art(UiAssets.club_crest_from_ref(
+		opponent.get("id"), str(model.get("opponent_logo", ""))))
 	simulation_tile.set_art(null)
 
 
@@ -3737,7 +3737,4 @@ static func _timestamp(iso: String) -> String:
 
 
 func _logo(path: String) -> Texture2D:
-	if path.is_empty():
-		return null
-	return UiAssets.usable_texture(
-		UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+	return UiAssets.club_crest_from_ref(null, path)

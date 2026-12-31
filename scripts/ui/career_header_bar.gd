@@ -47,10 +47,8 @@ func refresh(career: Career, catalog: TeamCatalog, snapshot: Dictionary = {}) ->
 			club = catalog.career_club(int(career.club_id))
 		var cname := str(club.get("name", career.club_id))
 		_club_line = cname
-		var logo := str(club.get("career_logo", club.get("logo", "")))
-		if logo != _crest_path:
-			_crest_path = logo
-			_crest_tex = _load_crest(logo)
+		_crest_path = UiAssets.club_logo_ref(club)
+		_crest_tex = UiAssets.club_crest(club)
 	queue_redraw()
 
 
@@ -160,8 +158,7 @@ func _draw() -> void:
 func _load_crest(path: String) -> Texture2D:
 	if path.is_empty():
 		return null
-	var tex := UiAssets.usable_texture(
-		UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+	var tex := UiAssets.club_crest_from_ref(null, path)
 	if tex != null:
 		return tex
 	if ResourceLoader.exists(path):

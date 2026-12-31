@@ -569,8 +569,8 @@ func _fill_row(row: Dictionary, item: Dictionary, head: bool) -> void:
 		var key := str(column.get("key", ""))
 		if key == "crest":
 			var crest: TextureRect = cells["crest"]
-			var logo := str(item.get("club_logo", ""))
-			crest.texture = _club_logo(logo)
+			crest.texture = null if head else UiAssets.club_crest_from_ref(
+				item.get("club_id"), str(item.get("club_logo", "")))
 			crest.visible = crest.texture != null
 			continue
 		var label: Label = cells[key]
@@ -1014,7 +1014,7 @@ func _bye_card(tie: Dictionary, x: float, y: float, w: float,
 	crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	crest.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	crest.texture = _club_logo(str(club.get("logo", "")))
+	crest.texture = null if bool(club.get("placeholder", false)) else UiAssets.club_crest(club)
 	crest.visible = crest.texture != null
 	crest.position = Vector2(8.0, (BYE_H - 13.0) * 0.5)
 	crest.size = Vector2(13.0, 13.0)
@@ -1120,7 +1120,7 @@ func _tie_side(panel: Panel, club: Dictionary, y: float, row_h: float, w: float,
 	crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	crest.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	crest.texture = _club_logo(str(club.get("logo", "")))
+	crest.texture = null if bool(club.get("placeholder", false)) else UiAssets.club_crest(club)
 	crest.visible = crest.texture != null
 	crest.position = Vector2(10.0, y + (row_h - 16.0) * 0.5)
 	crest.size = Vector2(16.0, 16.0)
@@ -1338,7 +1338,7 @@ func _match_club(panel: Panel, club: Dictionary, x: float, y: float, w: float,
 	crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	crest.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	crest.texture = _club_logo(str(club.get("logo", "")))
+	crest.texture = null if bool(club.get("placeholder", false)) else UiAssets.club_crest(club)
 	crest.visible = crest.texture != null
 	crest.position = Vector2(x + (w - 56.0) * 0.5, y)
 	crest.size = Vector2(56.0, 56.0)
@@ -1473,10 +1473,7 @@ func _logo_texture(section: Dictionary) -> Texture2D:
 
 
 func _club_logo(path: String) -> Texture2D:
-	if path.is_empty():
-		return null
-	return UiAssets.usable_texture(
-		UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+	return UiAssets.club_crest_from_ref(null, path)
 
 
 func _label(size: int, font: Font, color: Color) -> Label:

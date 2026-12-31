@@ -859,12 +859,12 @@ class _FixtureRow extends Button:
 		var ac := catalog.career_club(int(a_id)) if catalog != null and a_id.is_valid_int() else {}
 		_home_name = str(hc.get("name", h_id))
 		_away_name = str(ac.get("name", a_id))
-		_home_logo_path = str(hc.get("career_logo", hc.get("logo", "")))
-		_away_logo_path = str(ac.get("career_logo", ac.get("logo", "")))
+		_home_logo_path = UiAssets.club_logo_ref(hc)
+		_away_logo_path = UiAssets.club_logo_ref(ac)
 		if _home_logo != null:
-			_home_logo.texture = _logo(_home_logo_path)
+			_home_logo.texture = UiAssets.club_crest(hc)
 		if _away_logo != null:
-			_away_logo.texture = _logo(_away_logo_path)
+			_away_logo.texture = UiAssets.club_crest(ac)
 		if sc.is_empty():
 			_score_txt = UiText.t("common.vs")
 			_wdl = ""
@@ -935,6 +935,4 @@ class _FixtureRow extends Button:
 		return t
 
 	func _logo(path: String) -> Texture2D:
-		if path.is_empty():
-			return null
-		return UiAssets.usable_texture(UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+		return UiAssets.club_crest_from_ref(null, path)

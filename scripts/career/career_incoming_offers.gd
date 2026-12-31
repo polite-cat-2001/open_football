@@ -115,7 +115,7 @@ static func create_offer(career: Career, day: String, players: Array, clubs: Arr
 			"overall": roundf(float(player.get("overall", 0.0)) * 10.0) / 10.0,
 			"club_id": club_id,
 			"club_name": str(club.get("name", "")),
-			"club_logo": str(club.get("logo", "")),
+			"club_logo": UiAssets.club_logo_ref(club),
 			"club_country_id": str(club.get("country_id", "")),
 			"club_country_name": str(club.get("country_name", "")),
 			"club_league_name": str(club.get("league_name", "")),

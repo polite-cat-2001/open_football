@@ -771,21 +771,26 @@ func _country_texture_by_name(name: String) -> Texture2D:
 # country tm_id (flags) or join a league/country by id; otherwise the career
 # asset helpers resolve it from the entry itself.
 static func entry_texture(entry: Dictionary) -> Texture2D:
+	if entry.has("league_id") or entry.has("career_logo"):
+		var club_tex := UiAssets.club_crest(entry)
+		if club_tex != null:
+			return club_tex
+	if entry.has("legacy_id") or entry.has("tier"):
+		var league_tex := UiAssets.usable_texture(UiAssets.league_logo(entry))
+		if league_tex != null:
+			return league_tex
+	if entry.has("tm_id") and not entry.has("league_id") and not entry.has("career_logo"):
+		var flag_tex := UiAssets.usable_texture(
+			UiAssets.country_flag({"tm_id": str(entry.get("tm_id", ""))}))
+		if flag_tex != null:
+			return flag_tex
 	for key in ["flag", "logo", "career_logo", "logo_url"]:
 		var path := str(entry.get(key, ""))
 		if path.is_empty():
 			continue
-		var texture := UiAssets.usable_texture(
-			UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+		var texture := UiAssets.club_crest_from_ref(entry.get("id"), path)
 		if texture != null:
 			return texture
-	if entry.has("league_id") or entry.has("career_logo"):
-		return UiAssets.usable_texture(UiAssets.team_logo(entry))
-	if entry.has("legacy_id") or entry.has("tier"):
-		return UiAssets.usable_texture(UiAssets.league_logo(entry))
-	if entry.has("tm_id"):
-		return UiAssets.usable_texture(
-			UiAssets.country_flag({"tm_id": str(entry.get("tm_id", ""))}))
 	return null
 
 

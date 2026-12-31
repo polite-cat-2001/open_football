@@ -729,20 +729,19 @@ func _competition_label(comp_id: String) -> String:
 
 
 func _league_logo(comp_id: String) -> Texture2D:
-	if _catalog == null or comp_id.is_empty():
+	if comp_id.is_empty():
 		return null
-	var lg := _catalog.league_by_id(comp_id)
-	var path := str(lg.get("logo", ""))
-	if path.is_empty():
-		return null
-	return UiAssets.usable_texture(UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+	if _catalog != null:
+		var lg := _catalog.league_by_id(comp_id)
+		if not lg.is_empty():
+			var tex := UiAssets.usable_texture(UiAssets.league_logo(lg))
+			if tex != null:
+				return tex
+	return UiAssets.usable_texture(UiAssets.tournament_logo(comp_id))
 
 
 func _club_logo(club: Dictionary) -> Texture2D:
-	var path := str(club.get("career_logo", club.get("logo", "")))
-	if path.is_empty():
-		return null
-	return UiAssets.usable_texture(UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+	return UiAssets.club_crest(club)
 
 
 static func _date_long(iso: String) -> String:

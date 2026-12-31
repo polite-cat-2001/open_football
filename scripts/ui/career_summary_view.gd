@@ -93,9 +93,7 @@ func refresh() -> void:
 	_club_logo = null
 	if _catalog != null and not CareerJobs.is_unemployed(_career) and _career.club_id.is_valid_int():
 		var club := _catalog.career_club(int(_career.club_id))
-		var path := str(club.get("career_logo", club.get("logo", "")))
-		if not path.is_empty():
-			_club_logo = UiAssets.usable_texture(UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+		_club_logo = UiAssets.club_crest(club)
 	queue_redraw()
 
 

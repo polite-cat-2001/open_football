@@ -348,7 +348,7 @@ func refresh() -> void:
 	KitThumbnail3D.cancel(self)
 	if not squad.is_empty():
 		var club: Dictionary = catalog.career_club(int(career.club_id))
-		_club_logo = UiAssets.team_logo(club)
+		_club_logo = UiAssets.club_crest(club)
 		var kc := KitCatalog.new()
 		kc.load_data_root()
 		_kit = kc.default_kit(club, 0)

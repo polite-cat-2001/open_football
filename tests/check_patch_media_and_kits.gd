@@ -167,6 +167,32 @@ func _run() -> void:
 	var crest_pkg := UiAssets.package_crest({"database_id": 131, "career_logo": "raster/teams_emblems/131.png"})
 	_check(_pixel_close(crest_pkg, Color(0.0, 1.0, 0.0, 1.0)),
 		"UiAssets.package_crest resolves overlay emblems/131.png via 'database_id'")
+	var crest_career_dict := UiAssets.club_crest({"id": "131", "career_logo": ""})
+	_check(_pixel_close(crest_career_dict, Color(0.0, 1.0, 0.0, 1.0)),
+		"UiAssets.club_crest resolves overlay emblems/131.png from career string id even with empty career_logo")
+	var crest_career_path := UiAssets.club_crest_from_ref(null, "raster/teams_emblems/131.png")
+	_check(_pixel_close(crest_career_path, Color(0.0, 1.0, 0.0, 1.0)),
+		"UiAssets.club_crest_from_ref resolves overlay emblems/131.png from canonical path string")
+	var crest_card := CareerPlayerCard.crest_texture({"club_id": "131", "club_logo": ""})
+	_check(_pixel_close(crest_card, Color(0.0, 1.0, 0.0, 1.0)),
+		"CareerPlayerCard.crest_texture resolves overlay emblems/131.png via unified lookup")
+	var crest_filter := CareerTransferFilters.entry_texture({
+		"id": "131", "league_id": "ES1", "career_logo": "raster/teams_emblems/131.png"
+	})
+	_check(_pixel_close(crest_filter, Color(0.0, 1.0, 0.0, 1.0)),
+		"CareerTransferFilters.entry_texture resolves overlay emblems/131.png before raw path fallback")
+	var base_418 := UiAssets.load_texture_mipmapped("raster/teams_emblems/418.png")
+	_check(base_418 != null and UiAssets.club_crest({"id": "418"}) == base_418
+			and UiAssets.club_crest_from_ref(null, "raster/teams_emblems/418.png") == base_418,
+		"Clubs absent from patch overlay fall back cleanly to default base emblem")
+	var cat_check := TeamCatalog.new()
+	if cat_check.load_data_root(data_root):
+		var c131 := cat_check.career_club(131)
+		_check(str(c131.get("career_logo", "")) == "raster/teams_emblems/131.png",
+			"TeamCatalog.career_club supplies canonical raster/teams_emblems/<id>.png on clean base")
+		_check(_pixel_close(UiAssets.club_crest(c131), Color(0.0, 1.0, 0.0, 1.0)),
+			"UiAssets.club_crest(catalog.career_club(131)) uses active patch emblem")
+		cat_check.close()
 	var face_tex := UiAssets.player_face(777777)
 	_check(_pixel_close(face_tex, Color(1.0, 1.0, 0.0, 1.0)),
 		"UiAssets.player_face resolves overlay faces/777777.png")
@@ -298,6 +324,20 @@ func _run() -> void:
 	KitThumbnail3D.clear_cache()
 	_check(KitThumbnail3D.cache_size() == 0, "KitThumbnail3D.clear_cache succeeds cleanly")
 	thumb_owner.free()
+
+	# Disabling overlays restores default base emblem for club 131
+	PatchRegistry.apply_and_reload({
+		"version": 1,
+		"active_database": "builtin:clean",
+		"enabled_overlays": [],
+		"conflict_resolutions": {"category_order": {}, "items": {}},
+	}, false)
+	var base_131 := UiAssets.load_texture_mipmapped("raster/teams_emblems/131.png")
+	_check(base_131 != null
+			and UiAssets.club_crest({"id": "131"}) == base_131
+			and UiAssets.club_crest_from_ref(null, "raster/teams_emblems/131.png") == base_131
+			and UiAssets.package_crest({"database_id": 131}) == base_131,
+		"Without active overlays, all crest entry points return default base emblem")
 
 	# Cleanup
 	PatchRegistry.shared().patches_reloaded.disconnect(_on_patches_reloaded)

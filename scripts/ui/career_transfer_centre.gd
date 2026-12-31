@@ -357,10 +357,10 @@ class Detail extends ScrollContainer:
 		crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		crest.custom_minimum_size = Vector2(36.0, 36.0)
 		crest.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var cid = _player().get("club_id") if _mode == "sent" else _row.get("club_id")
 		var path := str(_player().get("club_logo", "")) if _mode == "sent" \
 			else str(_row.get("club_logo", ""))
-		crest.texture = null if path.is_empty() else UiAssets.usable_texture(
-			UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+		crest.texture = UiAssets.club_crest_from_ref(cid, path)
 		var cell := Control.new()
 		cell.custom_minimum_size = Vector2(46.0, 36.0)
 		crest.position = Vector2(0.0, 0.0)

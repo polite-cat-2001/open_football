@@ -208,6 +208,21 @@ func _check_hub_flow(catalog: TeamCatalog, league_clubs: Array,
 	_check(bool(hub.get("_match_day")), "the hub knows it is match day")
 	_check(not next_tile.visible and play_tile.visible and simulation_tile.visible,
 		"the calendar is replaced by PLAY and SIMULATION")
+	_check(play_tile.tags.is_empty() and not play_tile.get_node("Tags").visible,
+		"PLAY matchday tile has no top-right tags label")
+	_check(simulation_tile.tags.is_empty() and not simulation_tile.get_node("Tags").visible,
+		"SIMULATION matchday tile has no top-right tags label")
+	var header_bar = hub.get_node("Design/PanelWrap/HeaderBar")
+	var overview_tile = hub.get_node("Design/PanelWrap/Body/Grid/TableTile")
+	var table_rows: Array = overview_tile.get("_rows")
+	_check(header_bar.get("_crest_tex") != null,
+		"career header bar resolves club crest through unified UiAssets")
+	_check((play_tile.get("_art_rect") as TextureRect).texture != null,
+		"PLAY matchday tile resolves opponent crest through unified UiAssets")
+	_check(table_rows.size() > 1 and (table_rows[1]["crest"] as TextureRect).texture != null,
+		"career hub table tile resolves club crests through unified UiAssets")
+	_check(next_tile.get("_home_crest").texture != null and next_tile.get("_away_crest").texture != null,
+		"career hub calendar tile resolves home and away crests through unified UiAssets")
 	_check(tab_bar.get_tab_button(0).has_focus(),
 		"the active tab owns focus when the hub opens")
 	nav.moved.emit(Vector2i.DOWN)

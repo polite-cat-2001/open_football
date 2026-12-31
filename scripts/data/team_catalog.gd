@@ -1424,9 +1424,14 @@ func _team_columns(with_sort: bool = _has_team_sort_order) -> PackedStringArray:
 
 
 func _team_from_row(row: Dictionary) -> Dictionary:
+	var team_id := _int(row.get("id"))
+	var league_id := _text(row.get("league_id"))
+	var career_logo := _text(row.get("career_logo"))
+	if career_logo.is_empty() and team_id > 0 and not _is_national_league_id(league_id):
+		career_logo = "raster/teams_emblems/%d.png" % team_id
 	var team := {
-		"id": _int(row.get("id")),
-		"league_id": _text(row.get("league_id")),
+		"id": team_id,
+		"league_id": league_id,
 		"country_id": _int(row.get("country_id")),
 		"name": _text(row.get("name")),
 		"shortname": _text(row.get("shortname")),
@@ -1434,21 +1439,26 @@ func _team_from_row(row: Dictionary) -> Dictionary:
 		"color2": _text(row.get("color2")),
 		"colors": _json_array(row.get("colors")),
 		"logo_url": _text(row.get("logo_url")),
-		"career_logo": _text(row.get("career_logo")),
+		"career_logo": career_logo,
 		"kit_url": _text(row.get("kit_url")),
 		"stadium_name": _text(row.get("stadium_name")),
 		"stadium_seats": _int(row.get("stadium_seats")),
 		"founded_on": _text(row.get("founded_on")),
 		"sort_order": _int(row.get("sort_order"), 0),
-		"tm_id": str(_int(row.get("id"))),
+		"tm_id": str(team_id),
 	}
 	return _apply_team_overlay(team)
 
 
 func _team_from_row_with(row: Dictionary, team_overlays: Dictionary) -> Dictionary:
+	var team_id := _int(row.get("id"))
+	var league_id := _text(row.get("league_id"))
+	var career_logo := _text(row.get("career_logo"))
+	if career_logo.is_empty() and team_id > 0 and not _is_national_league_id(league_id):
+		career_logo = "raster/teams_emblems/%d.png" % team_id
 	var team := {
-		"id": _int(row.get("id")),
-		"league_id": _text(row.get("league_id")),
+		"id": team_id,
+		"league_id": league_id,
 		"country_id": _int(row.get("country_id")),
 		"name": _text(row.get("name")),
 		"shortname": _text(row.get("shortname")),
@@ -1456,13 +1466,13 @@ func _team_from_row_with(row: Dictionary, team_overlays: Dictionary) -> Dictiona
 		"color2": _text(row.get("color2")),
 		"colors": _json_array(row.get("colors")),
 		"logo_url": _text(row.get("logo_url")),
-		"career_logo": _text(row.get("career_logo")),
+		"career_logo": career_logo,
 		"kit_url": _text(row.get("kit_url")),
 		"stadium_name": _text(row.get("stadium_name")),
 		"stadium_seats": _int(row.get("stadium_seats")),
 		"founded_on": _text(row.get("founded_on")),
 		"sort_order": _int(row.get("sort_order"), 0),
-		"tm_id": str(_int(row.get("id"))),
+		"tm_id": str(team_id),
 	}
 	var ov: Dictionary = team_overlays.get(int(team["id"]), {})
 	return _apply_team_overlay_dict(team, ov)

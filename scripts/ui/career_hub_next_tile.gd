@@ -365,7 +365,4 @@ func _label(size: int, font: Font, color: Color) -> Label:
 
 
 func _logo(path: String) -> Texture2D:
-	if path.is_empty():
-		return null
-	return UiAssets.usable_texture(
-		UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+	return UiAssets.club_crest_from_ref(null, path)

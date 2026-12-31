@@ -273,9 +273,8 @@ func _refresh() -> void:
 		and str(row.get("status", "")) in ["pending", "counter"]
 	_flag.visible = bool(row.get("unread", false))
 	_flag.custom_minimum_size = Vector2(FLAG, FLAG)
-	var path := str(row.get("club_logo", ""))
-	_crest.texture = null if path.is_empty() else UiAssets.usable_texture(
-		UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+	_crest.texture = UiAssets.club_crest_from_ref(
+		row.get("club_id"), str(row.get("club_logo", "")))
 	_crest.visible = _crest.texture != null
 	var kind_val := str(row.get("kind", ""))
 	_kind.text = UiText.upper(CareerTransfers.kind_label(kind_val) if not kind_val.is_empty() \

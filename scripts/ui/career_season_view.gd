@@ -432,8 +432,7 @@ func _refresh_landing() -> void:
 					"competition": UiText.ltr_isolate(comp_name),
 				}),
 				UiText.t("career.season.eyebrow.schedule"))
-			var opp_logo := str(opp.get("career_logo", opp.get("logo", "")))
-			_calendar_tile.set_art(_logo(opp_logo))
+			_calendar_tile.set_art(UiAssets.club_crest(opp))
 			_calendar_tile.set_badge(UiText.t("common.home" if is_home else "common.away"))
 
 	# 2. OTHER LEAGUES
@@ -915,10 +914,7 @@ func _ui_nav() -> Node:
 
 
 func _logo(path: String) -> Texture2D:
-	if path.is_empty():
-		return null
-	return UiAssets.usable_texture(
-		UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+	return UiAssets.club_crest_from_ref(null, path)
 
 
 class _FormDots extends Control:

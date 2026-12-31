@@ -213,7 +213,7 @@ static func _enrich_archive_rows(raw_rows: Array, catalog: TeamCatalog) -> Array
 			if str(r.get("club_name", "")).is_empty():
 				r["club_name"] = str(c.get("name", cid))
 			if str(r.get("club_logo", "")).is_empty():
-				r["club_logo"] = str(c.get("career_logo", c.get("logo", "")))
+				r["club_logo"] = UiAssets.club_logo_ref(c)
 		if int(r.get("position", 0)) <= 0:
 			r["position"] = i + 1
 		r["own"] = false
@@ -1623,7 +1623,7 @@ static func _club(catalog: TeamCatalog, clubs: Dictionary, club_id,
 		club = catalog.career_club(int(id))
 	var result := {
 		"id": id, "name": str(club.get("name", id)),
-		"logo": str(club.get("career_logo", club.get("logo", ""))),
+		"logo": UiAssets.club_logo_ref(club),
 		"placeholder": false,
 	}
 	clubs[id] = result

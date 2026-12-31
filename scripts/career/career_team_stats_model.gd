@@ -383,5 +383,4 @@ static func _apply_match_to_club(s: Dictionary, opp_id: String, opp_info: Dictio
 
 
 static func _club_logo(club: Dictionary) -> String:
-	var career_logo := str(club.get("career_logo", ""))
-	return career_logo if not career_logo.is_empty() else str(club.get("logo", ""))
+	return UiAssets.club_logo_ref(club)

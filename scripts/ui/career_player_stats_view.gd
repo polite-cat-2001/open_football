@@ -1054,9 +1054,8 @@ class _PlayerRow extends Button:
 	func _apply_crest() -> void:
 		if _crest == null:
 			return
-		var lp := str(_data.get("club_logo", ""))
-		_crest.texture = UiAssets.usable_texture(UiAssets.load_texture_mipmapped(lp.trim_prefix("/"))) \
-			if not lp.is_empty() else null
+		_crest.texture = UiAssets.club_crest_from_ref(
+			_data.get("club_id"), str(_data.get("club_logo", "")))
 		_layout_crest()
 
 	func _layout_crest() -> void:

@@ -1185,7 +1185,7 @@ static func list_entries(store: CareerSaveStore, catalog: TeamCatalog) -> Array:
 				"manager_name": manager_name,
 				"club_id": club_id,
 				"club_name": str(club.get("name", "")),
-				"club_logo": str(club.get("logo", "")),
+				"club_logo": _club_logo(club),
 				"league_name": str(club.get("league_name", "")),
 				"country_name": str(club.get("country_name", "")),
 				"club": team,
@@ -1249,7 +1249,7 @@ static func _raw_entry(entry: Dictionary, catalog: TeamCatalog, problem: String,
 		"manager_name": manager_name,
 		"club_id": club_id,
 		"club_name": str(club.get("name", "Unknown club")),
-		"club_logo": str(club.get("logo", "")),
+		"club_logo": _club_logo(club),
 		"league_name": str(club.get("league_name", "")),
 		"country_name": str(club.get("country_name", "")),
 		"club": team,
@@ -1260,8 +1260,7 @@ static func _raw_entry(entry: Dictionary, catalog: TeamCatalog, problem: String,
 
 
 static func _club_logo(club: Dictionary) -> String:
-	var career_logo := str(club.get("career_logo", ""))
-	return career_logo if not career_logo.is_empty() else str(club.get("logo", ""))
+	return UiAssets.club_logo_ref(club)
 
 
 static func _clubs_for_schedule(catalog: TeamCatalog, career: Career) -> Dictionary:

@@ -186,6 +186,67 @@ static func team_logo(team: Dictionary) -> Texture2D:
 	return orange_fallback()
 
 
+# Unified club crest lookup for career/HUD/tables (mipmapped by default; returns
+# null instead of the orange placeholder when no emblem exists).
+static func club_crest(club: Dictionary, mipmapped: bool = true) -> Texture2D:
+	return _resolve_team_crest(club, mipmapped, true)
+
+
+# Unified club crest lookup when a caller holds a club id and/or a stored logo
+# path string. Always checks NetworkMatchAssets and PatchRegistry before falling
+# back to base data/raster/teams_emblems/<id>.png.
+static func club_crest_from_ref(club_id = null, path: String = "",
+		mipmapped: bool = true) -> Texture2D:
+	var tid := _parse_team_id(club_id)
+	if tid <= 0 and not path.is_empty():
+		tid = _emblem_id_from_path(path)
+	if tid > 0:
+		return _resolve_team_crest({
+			"id": tid,
+			"career_logo": path,
+		}, mipmapped, true)
+	if not path.is_empty():
+		return usable_texture(_load_image(path.trim_prefix("/"), mipmapped))
+	return null
+
+
+# Canonical club logo path reference for career models and snapshots.
+static func club_logo_ref(club: Dictionary) -> String:
+	var raw_career = club.get("career_logo")
+	var career_url := (str(raw_career) if raw_career != null else "").strip_edges()
+	if not career_url.is_empty():
+		return career_url
+	var raw_logo = club.get("logo", club.get("logo_url", ""))
+	var logo_url := (str(raw_logo) if raw_logo != null else "").strip_edges()
+	if not logo_url.is_empty():
+		return logo_url
+	var tid := _parse_team_id(
+		club.get("id", club.get("club_id", club.get("database_id", 0))))
+	if tid > 0 and str(club.get("league_id", "")) != TeamCatalog.NATIONAL_LEAGUE_ID:
+		return "raster/teams_emblems/%d.png" % tid
+	return ""
+
+
+static func _parse_team_id(raw) -> int:
+	if raw == null:
+		return 0
+	if raw is int:
+		return raw
+	if raw is float:
+		return int(raw)
+	var text := str(raw).strip_edges()
+	return int(text) if text.is_valid_int() else 0
+
+
+static func _emblem_id_from_path(path: String) -> int:
+	var clean := path.trim_prefix("/").strip_edges()
+	const PREFIX := "raster/teams_emblems/"
+	if not clean.begins_with(PREFIX) or not clean.ends_with(".png"):
+		return 0
+	var stem := clean.substr(PREFIX.length(), clean.length() - PREFIX.length() - 4)
+	return int(stem) if stem.is_valid_int() else 0
+
+
 static func _load_image(relative_path: String, mipmapped: bool) -> Texture2D:
 	return load_texture_mipmapped(relative_path) if mipmapped else load_texture(relative_path)
 
@@ -194,8 +255,16 @@ static func _resolve_team_crest(team: Dictionary, mipmapped: bool,
 		allow_emblem_id_fallback: bool) -> Texture2D:
 	# Single crest source of truth shared by career, shell menus, and match HUD:
 	# 0. NetworkMatchAssets -> PatchRegistry (overlay -> active DB cosmetics).
-	var raw_id = team.get("id", team.get("database_id", 0))
-	var team_id := int(raw_id) if raw_id != null else 0
+	var raw_id = team.get("id", team.get("database_id", team.get("club_id", 0)))
+	var team_id := _parse_team_id(raw_id)
+	var raw_career = team.get("career_logo")
+	var career_url := (str(raw_career) if raw_career != null else "").strip_edges()
+	var raw_url = team.get("logo_url", team.get("logo", ""))
+	var url := (str(raw_url) if raw_url != null else "").trim_prefix("/").strip_edges()
+	if team_id <= 0:
+		team_id = _emblem_id_from_path(career_url)
+	if team_id <= 0:
+		team_id = _emblem_id_from_path(url)
 	if team_id > 0:
 		var net_tex := NetworkMatchAssets.team_crest(team_id)
 		if net_tex != null:
@@ -207,7 +276,7 @@ static func _resolve_team_crest(team: Dictionary, mipmapped: bool,
 				return patch_tex
 	# 1. National teams: country flag (by country_id), else their own logo_url.
 	var raw_country = team.get("country_id")
-	var country_id := int(raw_country) if raw_country != null else 0
+	var country_id := _parse_team_id(raw_country)
 	if str(team.get("league_id", "")) == TeamCatalog.NATIONAL_LEAGUE_ID and country_id > 0:
 		var flag := usable_texture(_load_image(
 			"databases/default/images_countries/%d.png" % country_id,
@@ -215,8 +284,6 @@ static func _resolve_team_crest(team: Dictionary, mipmapped: bool,
 		if flag != null:
 			return flag
 	# 2. Club emblem from the unified career/game database (raster/teams_emblems/<id>.png).
-	var raw_career = team.get("career_logo")
-	var career_url := str(raw_career) if raw_career != null else ""
 	if not career_url.is_empty():
 		var career_texture := usable_texture(
 			_load_image(career_url.trim_prefix("/"), mipmapped))
@@ -224,8 +291,6 @@ static func _resolve_team_crest(team: Dictionary, mipmapped: bool,
 			return career_texture
 	# 3. Explicit logo_url (national team logos or test fixtures); accept both
 	#    already-prefixed MatchPackage paths and bare database-relative paths.
-	var raw_url = team.get("logo_url")
-	var url := (str(raw_url) if raw_url != null else "").trim_prefix("/")
 	if not url.is_empty():
 		var rel := url if (url.begins_with("databases/") or url.begins_with("raster/")
 			or url.begins_with("media/")) else "databases/default/%s" % url

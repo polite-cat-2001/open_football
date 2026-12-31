@@ -605,9 +605,8 @@ func _update_summary_card() -> void:
 		"pts": int(row.get("points", 0)),
 		"played": int(row.get("played", 0)),
 	})
-	var lp := str(row.get("club_logo", ""))
-	_card_crest.texture = UiAssets.usable_texture(UiAssets.load_texture_mipmapped(lp.trim_prefix("/"))) \
-		if not lp.is_empty() else null
+	_card_crest.texture = UiAssets.club_crest_from_ref(
+		row.get("club_id"), str(row.get("club_logo", "")))
 
 	# Last 5 matches
 	var h1 := _label(13, UiTheme.barlow(700), UiTokens.FOCUS_MARK)
@@ -805,9 +804,8 @@ class _TeamRow extends Button:
 	func _apply_crest() -> void:
 		if _crest == null:
 			return
-		var lp := str(_data.get("club_logo", ""))
-		_crest.texture = UiAssets.usable_texture(UiAssets.load_texture_mipmapped(lp.trim_prefix("/"))) \
-			if not lp.is_empty() else null
+		_crest.texture = UiAssets.club_crest_from_ref(
+			_data.get("club_id"), str(_data.get("club_logo", "")))
 		_layout_crest()
 
 	func _layout_crest() -> void:

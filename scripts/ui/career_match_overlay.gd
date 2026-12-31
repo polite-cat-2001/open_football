@@ -367,7 +367,7 @@ func _board_club(team: Dictionary, away: bool) -> Control:
 		else BoxContainer.ALIGNMENT_END
 	var crest := _crest_rect()
 	crest.custom_minimum_size = Vector2(54.0, 54.0)
-	crest.texture = _logo(str(team.get("logo", "")))
+	crest.texture = UiAssets.club_crest(team)
 	var name := _label(28, UiTheme.barlow(700), UiTokens.FOCUS_INK)
 	name.text = UiText.upper(str(team.get("name", "")))
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if away \
@@ -842,7 +842,7 @@ func _result_side(team: Dictionary, away: bool, outcome := 0) -> Control:
 	var crest := _crest_rect()
 	crest.custom_minimum_size = Vector2(24.0, 24.0)
 	crest.size = Vector2(24.0, 24.0)
-	crest.texture = _logo(str(team.get("logo", "")))
+	crest.texture = UiAssets.club_crest(team)
 	if outcome < 0:
 		crest.modulate = Color(1.0, 1.0, 1.0, 0.58)
 	var font := UiTheme.inter(700) if outcome > 0 else (
@@ -950,7 +950,7 @@ func _table_line(item: Dictionary, head: bool, own: bool) -> Control:
 	crest.custom_minimum_size = Vector2(26.0, 20.0)
 	crest.size = Vector2(26.0, 20.0)
 	if not head:
-		crest.texture = _logo(str(item.get("club_logo", "")))
+		crest.texture = UiAssets.club_crest_from_ref(item.get("club_id"), str(item.get("club_logo", "")))
 	row.add_child(crest)
 	var name := _label(size, weight, _ink_2)
 	name.text = str(item.get("club_name", "")) if not head else UiText.t("table.col.club")
@@ -1099,7 +1099,7 @@ func _review_line(row: Dictionary, head: bool, up: bool, down: bool,
 		var crest := _crest_rect()
 		crest.custom_minimum_size = Vector2(24.0, 24.0)
 		crest.size = Vector2(24.0, 24.0)
-		crest.texture = _logo(str(row.get("club_logo", "")))
+		crest.texture = UiAssets.club_crest_from_ref(row.get("club_id"), str(row.get("club_logo", "")))
 		line.add_child(crest)
 	else:
 		var spacer := Control.new()
@@ -1176,7 +1176,7 @@ func _review_zone(title: String, clubs: Array, mark: Color) -> Control:
 		var crest := _crest_rect()
 		crest.custom_minimum_size = Vector2(20.0, 20.0)
 		crest.size = Vector2(20.0, 20.0)
-		crest.texture = _logo(str(club.get("logo", "")))
+		crest.texture = UiAssets.club_crest(club)
 		var name := _label(16, UiTheme.inter(500), _ink)
 		name.text = str(club.get("name", ""))
 		chip.add_child(crest)
@@ -1242,10 +1242,7 @@ func _review_transition() -> Control:
 	var crest := _crest_rect()
 	crest.custom_minimum_size = Vector2(96.0, 96.0)
 	crest.size = Vector2(96.0, 96.0)
-	var club_logo := str(_review_club.get("career_logo", ""))
-	if club_logo.is_empty():
-		club_logo = str(_review_club.get("logo", ""))
-	crest.texture = _logo(club_logo)
+	crest.texture = UiAssets.club_crest(_review_club)
 	row.add_child(crest)
 	var copy := VBoxContainer.new()
 	copy.add_theme_constant_override(&"separation", 6)
@@ -1440,7 +1437,4 @@ func _label(size: int, font: Font, color: Color) -> Label:
 
 
 func _logo(path: String) -> Texture2D:
-	if path.is_empty():
-		return null
-	return UiAssets.usable_texture(
-		UiAssets.load_texture_mipmapped(path.trim_prefix("/")))
+	return UiAssets.club_crest_from_ref(null, path)
