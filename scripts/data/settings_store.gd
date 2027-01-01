@@ -113,6 +113,8 @@ const DIFFICULTY_MAX := 1.0
 # Main-menu MATCH OPTIONS defaults: the hub starts each match from these and
 # its own edits live only in ShellState for that match.
 const MATCH_DEFAULTS := {"difficulty": MatchPackage.DEFAULT_DIFFICULTY, "duration": MatchPackage.DEFAULT_DURATION}
+const GAME_PACE_VALUES: Array[String] = ["realistic", "arcade"]
+const GAME_PACE_DEFAULT := "realistic"
 const NET_USE_HOST_ASSETS_VALUES: Array[String] = ["auto", "always", "never"]
 const NET_USE_HOST_ASSETS_DEFAULT := "auto"
 
@@ -120,6 +122,7 @@ static var config_path := CONFIG_PATH
 static var _config: ConfigFile = null
 static var _language := ""
 static var _gameplay: Dictionary = {}
+static var _game_pace := GAME_PACE_DEFAULT
 static var _camera: Dictionary = {}
 static var _audio := AUDIO_DEFAULT
 static var _music := MUSIC_DEFAULT
@@ -154,6 +157,10 @@ static func ensure_loaded() -> void:
 			_gameplay["throughpass_direction"] = GAMEPLAY_DEFAULTS["throughpass_direction"]
 		if is_equal_approx(float(_gameplay["throughpass_power"]), 0.7):
 			_gameplay["throughpass_power"] = GAMEPLAY_DEFAULTS["throughpass_power"]
+
+	var raw_pace := str(_config.get_value("gameplay", "pace",
+		GAME_PACE_DEFAULT)).strip_edges().to_lower()
+	_game_pace = raw_pace if GAME_PACE_VALUES.has(raw_pace) else GAME_PACE_DEFAULT
 
 	_camera = CAMERA_DEFAULTS.duplicate(true)
 	for key in CAMERA_DEFAULTS:
@@ -217,6 +224,7 @@ static func reset_for_tests() -> void:
 	_config = null
 	_language = ""
 	_gameplay = {}
+	_game_pace = GAME_PACE_DEFAULT
 	_camera = {}
 	_graphics = {}
 	_graphics_saved = false
@@ -240,6 +248,7 @@ static func save() -> void:
 		_config.set_value("general", "language", _language)
 	for key in _gameplay:
 		_config.set_value("gameplay", key, _gameplay[key])
+	_config.set_value("gameplay", "pace", _game_pace)
 	_config.set_value("gameplay", "throughpass_defaults_v2", true)
 	for key in _camera:
 		_config.set_value("camera", key, _camera[key])
@@ -297,7 +306,22 @@ static func gameplay_for_runtime() -> Dictionary:
 	var mapped := {}
 	for key in values:
 		mapped[String(GAMEPLAY_KEYS[key])] = float(values[key])
+	mapped["gameplay_pace"] = 1.0 if _game_pace == "realistic" else 0.0
 	return mapped
+
+
+static func game_pace() -> String:
+	ensure_loaded()
+	return _game_pace
+
+
+static func set_game_pace(value: String) -> void:
+	ensure_loaded()
+	var norm := value.strip_edges().to_lower()
+	if not GAME_PACE_VALUES.has(norm):
+		norm = GAME_PACE_DEFAULT
+	_game_pace = norm
+	save()
 
 
 static func set_gameplay_value(key: String, value: float) -> void:

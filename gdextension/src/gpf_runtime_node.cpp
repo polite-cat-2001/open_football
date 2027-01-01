@@ -609,7 +609,7 @@ void GpfRuntimeNode::set_gameplay_settings(const Dictionary &values) {
         "gameplay_shot_autodirection", "gameplay_shot_curlspin",
         "gameplay_shot_curlaimout", "gameplay_agilityfactor",
         "gameplay_accelerationfactor", "gameplay_quantizeddirectionbias",
-        "gameplay_goalkeeperskill",
+        "gameplay_goalkeeperskill", "gameplay_pace",
     };
     for (const char *key : keys) {
         if (values.has(key)) {

@@ -368,7 +368,12 @@ void Player::Process() {
     Vector3 posAfter = CastHumanoid()->GetPosition();
 
     float distance = (posAfter - posBefore).GetLength();
-    fatigueFactorInv -= distance * 0.00003f * (2.0f - GetStaminaStat()) * (1.0f / match->GetMatchDurationFactor());
+    float fatigueMult = 1.0f;
+    if (IsRealisticPace() && (!team || team->GetGoalie() != this) &&
+        GetFloatVelocity() > walkSprintSwitch) {
+      fatigueMult = 1.45f; // constant sprinting costs noticeably more stamina in Realistic pace
+    }
+    fatigueFactorInv -= distance * 0.00003f * fatigueMult * (2.0f - GetStaminaStat()) * (1.0f / match->GetMatchDurationFactor());
     fatigueFactorInv = clamp(fatigueFactorInv, 0.01f, 1.0f);
     //if (GetDebug() && match->GetActualTime_ms() % 1000 == 0) printf("fatigue: %f\n", GetFatigueFactorInv());
 
@@ -562,6 +567,10 @@ float Player::GetStat(const char *name) const {
 
 float Player::GetVelocityMultiplier() const {
   float base = PlayerBase::GetVelocityMultiplier();
+  if (IsRealisticPace() && (!team || team->GetGoalie() != this)) {
+    // Grounded top sprint speed (~6.5-7.2 m/s near authored 7.0 m/s mocap) without touching goalkeepers.
+    base *= 0.90f;
+  }
   if (team && team->GetHumanGamerCount() == 0) {
     const float d = clamp(team->GetMatch()->GetMatchDifficulty(), 0.0f, 1.0f);
     // Reduce top running speed ONLY on Novice (d < 0.45); Amateur..Legend (0.50..1.00) keep normal pace.

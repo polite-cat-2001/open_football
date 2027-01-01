@@ -17,7 +17,7 @@
 
 | Плитка | Содержимое |
 |---|---|
-| GAMEPLAY | 12 слайдеров 0..1: short/through/high pass direction+power, shot direction, curl spin (0..300) и aim (0..0.3 рад), agility, acceleration, 8-way quantization |
+| GAMEPLAY | переключатель `GAME PACE` (`REALISTIC` / `ARCADE`, по умолчанию `REALISTIC`, ключ `gameplay_pace` в C++ — без `sim_time_scale`, влияет на вес/скорость полевых, темп дриблинга/пасов/прессинга ИИ и расход выносливости; вратари, удары и кручёные не трогаются) + 13 слайдеров 0..1: short/through/high pass direction+power, shot direction, curl spin (0..200) и aim (0..0.25 рад), agility, acceleration, 8-way quantization, goalkeeper skill |
 | CONTROLS | KEYBOARD (16 биндингов) и GAMEPADS → button mapping (14 кнопок) / function setup (switch, special, sprint, dribble; on the ball; off the ball) |
 | GRAPHICS | список разрешений в вариантах windowed/fullscreen, применяется сразу через `DisplayServer` |
 | AUDIO | master volume через `AudioServer` (шина Master — управляет и музыкой, и UI-кликами, и звуками матча через `GodotAudioRenderer`; в C++ `audio_volume` держится на `1.0`, чтобы не масштабировать дважды) и music volume (offset `volume_db` плеера `UiMusic`, см. [[music]]) |

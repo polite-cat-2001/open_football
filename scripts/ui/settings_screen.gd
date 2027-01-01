@@ -624,6 +624,10 @@ func _build_page() -> void:
 	_breadcrumb.set_items(_page_crumbs())
 	match _mode:
 		"gameplay":
+			_add_string_choice_row(UiText.t("settings.gp.game_pace"),
+				SettingsStore.GAME_PACE_VALUES,
+				SettingsStore.game_pace(),
+				"gameplay:pace", true)
 			for entry in GAMEPLAY_ROWS:
 				_add_slider_row(UiText.t(str(entry["label_key"])), SettingsStore.gameplay()[entry["key"]],
 					0.0, 1.0, 0.01, str(entry.get("format", "ratio")),
@@ -865,6 +869,9 @@ func _step_choice(row: Dictionary, delta: int) -> void:
 		var target := str(row.get("target", ""))
 		if target == "network:use_host_assets":
 			SettingsStore.set_net_use_host_assets(str(values[row["index"]]))
+		elif target == "gameplay:pace":
+			SettingsStore.set_game_pace(str(values[row["index"]]))
+			_apply_runtime()
 		return
 	_update_choice_value(row)
 	_on_slider_changed(float(values[row["index"]]), row)
@@ -891,6 +898,8 @@ func _update_string_choice_value(row: Dictionary) -> void:
 	var val := str(values[index])
 	if str(row.get("target", "")) == "network:use_host_assets":
 		(row["value"] as Label).text = UiText.t("settings.options.host_assets." + val)
+	elif str(row.get("target", "")) == "gameplay:pace":
+		(row["value"] as Label).text = UiText.t("settings.gp.game_pace." + val)
 	else:
 		(row["value"] as Label).text = val.to_upper()
 

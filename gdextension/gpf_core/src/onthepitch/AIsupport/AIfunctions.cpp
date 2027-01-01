@@ -452,6 +452,7 @@ void AI_GetBestDribbleMovement(Match *match, int thisPlayerID, const MentalImage
 
   float nearestAheadDist = 999.0f;
   int tightBlockersAhead = 0;
+  bool chasedFromBehind = false;
 
   for (size_t i = 0; i < oppPositions.size(); ++i) {
     const Vector3 toOpp = oppPositions[i] - evalPos;
@@ -497,6 +498,7 @@ void AI_GetBestDribbleMovement(Match *match, int thisPlayerID, const MentalImage
       }
     } else if (dist < 5.5f) {
       // Chasing defender behind us: burst forward away from them instead of retreating!
+      chasedFromBehind = true;
       const float chaseProx = 1.0f - dist / 5.5f;
       steer += toGoal * (chaseProx * 0.55f);
       if (absLat < 2.5f) {
@@ -554,14 +556,31 @@ void AI_GetBestDribbleMovement(Match *match, int thisPlayerID, const MentalImage
     }
   }
 
-  // 5. Purposeful pace control: sprint into open grass, walk/dribble when weaving around close pressure.
+  // 5. Purposeful pace control:
+  //    Arcade: sprint into any open grass.
+  //    Realistic: composed walk/dribble in build-up, sprinting only into clear runways, wing breaks, or counters.
   float vel = sprintVelocity;
-  if (boxedIn) {
-    vel = dribbleVelocity;
-  } else if (nearestAheadDist < 2.8f) {
-    vel = walkVelocity;
-  } else if (nearestAheadDist < 5.5f) {
-    vel = (fabs(dir.coords[1]) > 0.55f) ? walkVelocity : sprintVelocity;
+  if (IsRealisticPace()) {
+    const bool clearRunway = (nearestAheadDist > 10.5f && attX < 38.0f);
+    const bool wingBreak = (nearestAheadDist > 8.0f && absY > 16.0f && attX > 5.0f && attX < 40.0f);
+    const bool counterBurst = (chasedFromBehind && nearestAheadDist > 7.5f);
+    if (boxedIn) {
+      vel = dribbleVelocity;
+    } else if (clearRunway || wingBreak || counterBurst) {
+      vel = sprintVelocity;
+    } else if (nearestAheadDist < 3.4f) {
+      vel = dribbleVelocity;
+    } else {
+      vel = walkVelocity;
+    }
+  } else {
+    if (boxedIn) {
+      vel = dribbleVelocity;
+    } else if (nearestAheadDist < 2.8f) {
+      vel = walkVelocity;
+    } else if (nearestAheadDist < 5.5f) {
+      vel = (fabs(dir.coords[1]) > 0.55f) ? walkVelocity : sprintVelocity;
+    }
   }
 
   desiredDirection = dir;
@@ -1402,7 +1421,7 @@ Vector3 RefineThroughPassAroundDefenders(const Vector3 &passerPos,
 
 void AI_GetAutoPass(e_FunctionType passType, const Vector3 &vector, Vector3 &resultingDirection, float &resultingPower) {
   float heightOffset = 0.04f;
-  float powerFactor = 1.15f;
+  float powerFactor = (passType == e_FunctionType_ShortPass && IsRealisticPace()) ? 1.05f : 1.15f;
   float distanceExp = 0.82f;
   if (passType == e_FunctionType_LongPass) {
     // Crisp through-ball into space: arrives at catchable stride speed (~7.5-9.5 m/s) across 10-35 m.

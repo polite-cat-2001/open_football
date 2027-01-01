@@ -75,11 +75,21 @@ func _run() -> void:
 	screen.handle_nav(Vector2i.LEFT)
 	screen.handle_nav(Vector2i.LEFT)
 
-	# Gameplay: the first row is the short-pass direction assist.
+	# Gameplay: row 0 is the Game Pace selector (Realistic / Arcade), row 1 is short-pass direction assist.
 	screen.handle_nav(Vector2i.DOWN)
 	screen.handle_nav(Vector2i.UP)
 	screen.handle_confirm()
 	_check(screen.mode_name() == "gameplay", "Gameplay tile opens its sliders")
+	_check(SettingsStore.game_pace() == "realistic", "default game pace is realistic")
+	screen.handle_nav(Vector2i.RIGHT)
+	_check(SettingsStore.game_pace() == "arcade", "Right toggles game pace to arcade")
+	_check(is_equal_approx(float(SettingsStore.gameplay_for_runtime()["gameplay_pace"]), 0.0),
+		"arcade pace maps to gameplay_pace = 0.0")
+	screen.handle_nav(Vector2i.LEFT)
+	_check(SettingsStore.game_pace() == "realistic", "Left toggles game pace back to realistic")
+	_check(is_equal_approx(float(SettingsStore.gameplay_for_runtime()["gameplay_pace"]), 1.0),
+		"realistic pace maps to gameplay_pace = 1.0")
+	screen.handle_nav(Vector2i.DOWN)
 	var before := float(SettingsStore.gameplay()["shortpass_direction"])
 	screen.handle_nav(Vector2i.RIGHT)
 	var after := float(SettingsStore.gameplay()["shortpass_direction"])

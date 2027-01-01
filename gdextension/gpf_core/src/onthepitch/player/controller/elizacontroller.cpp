@@ -895,6 +895,9 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
         // Apply difficulty scaling strictly to CPU teams (human AI teammates stay sharp).
         // Novice (~0.31x), Amateur (~0.51x: gives time to look up), Pro (~0.75x: presses immediately), Legend (1.0x).
         huntDistanceThreshold *= 0.16f + 0.84f * std::pow(diff, 1.25f);
+        if (IsRealisticPace()) {
+          huntDistanceThreshold *= 0.85f; // calmer midfield shape in Realistic pace
+        }
       }
 
       PlayerImage oppImg = _mentalImage->GetPlayerImage(opp->GetID());
@@ -929,6 +932,9 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
           // or, defend an opponent, if we don't have anything better to do anyway
 
           int huntingPlayersNum = (isCpuTeam && diff < 0.65f) ? 1 : 2; // remember, this includes players with man marking id that are not controlled by this hunting code
+          if (isCpuTeam && IsRealisticPace() && oppHuntPos.coords[0] * team->GetSide() < -10.0f) {
+            huntingPlayersNum = 1; // avoid two-man swarm pressing deep in opponent half in Realistic pace
+          }
           std::vector<Player*> closestPlayers;
           AI_GetClosestPlayers(team, oppHuntPos, false, closestPlayers, huntingPlayersNum);
           bool close = false;
@@ -1737,6 +1743,9 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand> &commandQu
   int minPassHold_ms = (holdFactor > 0.0f)
       ? int(std::round(std::pow(holdFactor, 1.15f) * 1050.0f)) + int(std::round(passJitter_ms * holdFactor))
       : 0;
+  if (IsRealisticPace() && !underPressure) {
+    minPassHold_ms += 280; // composed build-up beat instead of one-touch ping-pong
+  }
   if (underPressure) {
     minPassHold_ms = int(std::round(minPassHold_ms * 0.45f));
   }

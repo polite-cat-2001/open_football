@@ -54,6 +54,10 @@ bool Verbose();
 bool UpdateNonImportableDB();
 
 Properties *GetConfiguration();
+inline bool IsRealisticPace() {
+  Properties *cfg = GetConfiguration();
+  return cfg && cfg->GetReal("gameplay_pace", 0.0f) >= 0.5f;
+}
 std::string GetActiveSaveDirectory();
 void SetActiveSaveDirectory(const std::string &dir);
 bool SuperDebug();

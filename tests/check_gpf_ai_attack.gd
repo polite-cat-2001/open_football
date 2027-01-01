@@ -195,3 +195,21 @@ func _run() -> void:
 	var s3 := _measure(0, 200) # 20s
 	_check(s3["max_att_x"] > 10.0,
 		"Amateur diff=0.40 reclaims ball from idle human and advances (max_att_x=%.1fm)" % s3["max_att_x"])
+
+	# 4. Realistic pace preset (gameplay_pace = 1.0): still progressive forward play, no runaway retreats.
+	runtime.set_gameplay_settings({"gameplay_pace": 1.0})
+	runtime.set("human_control", false)
+	runtime.set_controller_setup([])
+	runtime.set("seed", 20260808)
+	runtime.set_match_difficulty(0.80)
+	runtime.restart_match()
+	var s4 := _measure(-1, 600) # 60s
+	_check(s4["max_back_run"] < 8.0,
+		"Realistic pace AI vs AI has no runaway backward retreat (max_back_run=%.1fm)" % s4["max_back_run"])
+	_check(s4["back_share"] < 30.0,
+		"Realistic pace AI vs AI dribbles predominantly forward (back_share=%.1f%%, fwd=%.1fm, back=%.1fm)" % [
+			s4["back_share"], s4["fwd_m"], s4["back_m"]])
+	_check(s4["passes"] >= 8,
+		"Realistic pace AI vs AI links composed attacking passes (%d)" % s4["passes"])
+	# Reset pace back to arcade default before exit.
+	runtime.set_gameplay_settings({"gameplay_pace": 0.0})

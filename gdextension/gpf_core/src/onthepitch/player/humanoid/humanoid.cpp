@@ -101,6 +101,10 @@ void Humanoid::Process() {
   ClearDirectPoseOverride();
   _cache_AgilityFactor = GetConfiguration()->GetReal("gameplay_agilityfactor", _default_AgilityFactor);
   _cache_AccelerationFactor = GetConfiguration()->GetReal("gameplay_accelerationfactor", _default_AccelerationFactor);
+  if (IsRealisticPace() && CastPlayer()->GetFormationEntry().role != e_PlayerRole_GK) {
+    _cache_AgilityFactor *= 0.74f;
+    _cache_AccelerationFactor *= 0.72f;
+  }
 
   // this might be the solution to long-term inbalance
   decayingPositionOffset *= 0.95f;

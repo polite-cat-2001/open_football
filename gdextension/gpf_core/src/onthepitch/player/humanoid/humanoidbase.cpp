@@ -2431,9 +2431,16 @@ Vector3 HumanoidBase::CalculatePhysicsVector(Animation *anim, bool useDesiredMov
     // adapt sprint velocity to player's max velocity stat
 
     if (animVelo > walkSprintSwitch && (animType.compare("movement") == 0 || animType.compare("ballcontrol") == 0 || animType.compare("trap") == 0)) {
-
-      if (maxVelocity > animVelo) { // only speed up, don't slow down. may be faster parts (jumps and such) within anim, allow this
-        adaptedAnimVelo = StretchSprintTo(animVelo, animSprintVelocity, maxVelocity);
+      const bool realisticPace = IsRealisticPace();
+      float effectiveMaxVelo = maxVelocity;
+      if (realisticPace && animType.compare("ballcontrol") == 0) {
+        effectiveMaxVelo *= 0.94f; // slight on-ball sprint drag so off-ball defenders can track back
+      }
+      if (effectiveMaxVelo > animVelo) { // only speed up, don't slow down. may be faster parts (jumps and such) within anim, allow this
+        adaptedAnimVelo = StretchSprintTo(animVelo, animSprintVelocity, effectiveMaxVelo);
+        adaptedAnimMovement = adaptedAnimMovement.GetNormalized(0) * adaptedAnimVelo;
+      } else if (realisticPace && animVelo > effectiveMaxVelo) {
+        adaptedAnimVelo = std::max(walkSprintSwitch, effectiveMaxVelo);
         adaptedAnimMovement = adaptedAnimMovement.GetNormalized(0) * adaptedAnimVelo;
       }
 
