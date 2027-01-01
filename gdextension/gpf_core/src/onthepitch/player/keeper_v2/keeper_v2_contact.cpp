@@ -344,18 +344,19 @@ ContactResult KeeperV2Contact::CheckAndResolve(const blunted::Vector3 &prevPos,
   const float dRPalmExact = SegPointDist(prevPos, curPos, fk.rightPalm);
   const float dPalmExact = std::min(dLPalmExact, dRPalmExact);
 
-  // During a calm intentional LOW ground pickup (e.g. catch_scoop off the grass, z < 0.55 m),
+  // During a calm intentional LOW ground pickup (e.g. catch_scoop of a rolling grass ball),
   // never trigger an early 21.5 cm fingertip/forearm air-grab before the ball physically reaches
-  // the actual palms. Never apply this rejection to high airborne catches (z >= 0.55 m) where
-  // grazing fingertips must still catch/deflect instead of letting chips ghost through the gloves!
-  const bool isLowGroundPickup = (curPos.coords[2] < 0.55f);
+  // the actual palms. Never apply this rejection to bouncing/rising balls (|vz| >= 0.8 m/s or
+  // z >= 0.26 m) where rejecting fingertips/shins lets a bouncing Panenka or half-volley ghost
+  // straight through the keeper into the net!
+  const bool isLowGroundPickup = (curPos.coords[2] < 0.26f && std::fabs(ballVel.coords[2]) < 0.8f);
   const bool tightPalmContact = (dPalmExact <= 0.165f || dMid <= 0.175f || (palmsTogether && dHandBridge <= 0.145f));
   if (ctx.isCatch && isLowGroundPickup && speed < 14.0f && !tightPalmContact &&
       (hitPart == ContactPart::FINGERTIP ||
        (hitPart == ContactPart::HAND && curPos.coords[1] < palmMid.coords[1] - 0.02f))) {
     return out;
   }
-  // During an intentional standing/scoop catch, if the incoming/slow ball grazes the keeper's
+  // During an intentional standing/scoop catch of a rolling ground ball, if it grazes the keeper's
   // bent-over shin/knee/upper-arm slightly in front of his cupped gloves, let it travel the last
   // ~15-25 cm straight into his actual palms instead of bouncing off or magnet-snapping early!
   if (ctx.isCatch && isLowGroundPickup && (hitPart == ContactPart::FOOT || hitPart == ContactPart::BODY) &&
@@ -363,11 +364,12 @@ ContactResult KeeperV2Contact::CheckAndResolve(const blunted::Vector3 &prevPos,
       ballVel.coords[1] > -0.5f && curPos.coords[1] < palmMid.coords[1] - 0.03f) {
     return out;
   }
+  const float bodyCatchPocket = (speed <= maxCatchSpeed * 0.82f) ? 0.42f : 0.26f;
   const bool cleanCatchHit =
       (hitPart == ContactPart::HAND && (twoHands || ctx.isCatch)) ||
       (ctx.isCatch && hitPart == ContactPart::FINGERTIP &&
        ((!isLowGroundPickup || speed >= 14.0f) ? (twoHands || dMid <= 0.24f || speed <= 19.0f) : tightPalmContact)) ||
-      (ctx.isCatch && hitPart == ContactPart::BODY && dMid <= 0.26f && speed <= maxCatchSpeed) ||
+      (ctx.isCatch && hitPart == ContactPart::BODY && dMid <= bodyCatchPocket && speed <= maxCatchSpeed) ||
       (ctx.isCatch && hitPart == ContactPart::FOOT && dMid <= 0.20f && speed <= maxCatchSpeed);
 
   if (ctx.allowCatch && cleanCatchHit && speed <= maxCatchSpeed && !ctx.isTipOver) {

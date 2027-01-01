@@ -56,6 +56,13 @@ const ARCH_NAMES := {
 	14: "RUSH_SMOTHER",
 }
 
+const STANDING_CATCH_CLIPS := {
+	"mixamo_catch_scoop.anim": 68,
+	"mixamo_catch_middle.anim": 28,
+	"mixamo_catch_head.anim": 36,
+	"mixamo_catch_top_jump.anim": 72,
+}
+
 # Shot presets fired toward team 1's goal at +X = +55.0 (raw GPF coordinates: +X toward goal, +Y width, +Z up)
 const SHOT_PRESETS := [
 	{"key": "1", "name": "Грудь / живот (сильный)", "pos": Vector3(39.0,  0.0, 0.35), "vel": Vector3(21.0,  0.0, 3.6)},
@@ -65,6 +72,9 @@ const SHOT_PRESETS := [
 	{"key": "5", "name": "Парашют (TIP_OVER)",      "pos": Vector3(39.0,  0.3, 0.20), "vel": Vector3(13.6,  0.15, 8.85)},
 	{"key": "6", "name": "Высокий к ногам (нырок)", "pos": Vector3(30.0,  0.0, 0.25), "vel": Vector3(13.5,  0.0, 8.5)},
 	{"key": "7", "name": "Мимо ворот (взгляд)",     "pos": Vector3(35.0, -2.0, 0.25), "vel": Vector3(22.0, -3.8, 3.2)},
+	{"key": "8", "name": "Сильный мимо плеча",      "pos": Vector3(39.0,  0.55, 0.30), "vel": Vector3(22.5, 0.10, 3.2)},
+	{"key": "9", "name": "Высокий быстрый",         "pos": Vector3(39.0,  0.55, 0.25), "vel": Vector3(22.0, 0.20, 6.2)},
+	{"key": "0", "name": "Проброс мимо (1v1)",      "pos": Vector3(45.5,  0.55, 0.14), "vel": Vector3(10.5, 2.80, 0.0)},
 ]
 
 const CAM_NAMES := [
@@ -358,6 +368,9 @@ func _build_hud() -> void:
 	var preset_row := HBoxContainer.new()
 	preset_row.add_theme_constant_override("separation", 4)
 	vbox.add_child(preset_row)
+	var preset_row2 := HBoxContainer.new()
+	preset_row2.add_theme_constant_override("separation", 4)
+	vbox.add_child(preset_row2)
 	for idx in SHOT_PRESETS.size():
 		var p: Dictionary = SHOT_PRESETS[idx]
 		var b := Button.new()
@@ -365,7 +378,10 @@ func _build_hud() -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		var captured_idx := idx
 		b.pressed.connect(func(): _fire_preset(captured_idx))
-		preset_row.add_child(b)
+		if idx < 7:
+			preset_row.add_child(b)
+		else:
+			preset_row2.add_child(b)
 
 	_status_label = Label.new()
 	_status_label.add_theme_font_size_override("font_size", 13)
@@ -385,7 +401,7 @@ func _build_hud() -> void:
 	_help_label.offset_top = -44
 	_help_label.add_theme_font_size_override("font_size", 13)
 	_help_label.add_theme_color_override("font_color", Color(0.92, 0.94, 0.98, 0.92))
-	_help_label.text = "Tab: 1v1 Арена / Пушка | 1-7: пресет удара | R: сброс | Space/P: пауза | . : +10ms | [ ]: скорость | M: авто-слоумо | C: камера | V: маркеры | F9: дамп лога"
+	_help_label.text = "Tab: 1v1 Арена / Пушка | 1-9,0: пресет удара | R: сброс | Space/P: пауза | . : +10ms | [ ]: скорость | M: авто-слоумо | C: камера | V: маркеры | F9: дамп лога"
 	_hud_layer.add_child(_help_label)
 	_refresh_buttons()
 
@@ -860,6 +876,14 @@ func _record_telemetry_tick(snap: Dictionary, gk_pose: Dictionary, st_pose: Dict
 		evts.append("ARCH:%s->%s" % [ARCH_NAMES.get(_tel_prev_arch, str(_tel_prev_arch)), ARCH_NAMES.get(gk_arch, str(gk_arch))])
 	if not _tel_prev_anim.is_empty() and gk_anim != _tel_prev_anim:
 		evts.append("CLIP:%s->%s(f=%d)" % [_tel_prev_anim, gk_anim, gk_fr])
+		if STANDING_CATCH_CLIPS.has(_tel_prev_anim) and ret_id != _gk_id and _tel_prev_retainer != _gk_id:
+			evts.append("ABORT_CATCH(%s->%s)" % [_tel_prev_anim, gk_anim])
+			_push_log("ABORT_CATCH t=%d | %s -> %s" % [_sim_ticks, _tel_prev_anim, gk_anim])
+	if STANDING_CATCH_CLIPS.has(gk_anim) and ret_id != _gk_id:
+		var touch_f := int(STANDING_CATCH_CLIPS[gk_anim])
+		if gk_fr == touch_f + 12:
+			evts.append("WARN_EMPTY_CATCH_CRADLE(%s f=%d)" % [gk_anim, gk_fr])
+			_push_log("WARN EMPTY CATCH t=%d | %s f=%d" % [_sim_ticks, gk_anim, gk_fr])
 	if ret_id == _gk_id and _tel_prev_retainer != _gk_id:
 		evts.append("BALL_ASSIGNED_TO_GK(dMin=%.1fcm)" % d_min_cm)
 		if _tel_shot_active:
@@ -1366,8 +1390,11 @@ func _input(event: InputEvent) -> void:
 			KEY_F9:
 				_dump_recent_ring_telemetry()
 				return
-			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9:
 				_fire_preset(int(ke.keycode) - int(KEY_1))
+				return
+			KEY_0:
+				_fire_preset(9)
 				return
 
 	# Record keyboard bindings for camera-relative _sync_arena_inputs()

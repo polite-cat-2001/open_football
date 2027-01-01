@@ -175,6 +175,35 @@ void KeeperV2Motor::CancelPendingPlan() {
   urgentRecover = false;
 }
 
+bool KeeperV2Motor::IsStandingCatchClip(const std::string &clipId) {
+  return clipId == "catch_scoop" ||
+         clipId == "catch_middle" ||
+         clipId == "catch_head" ||
+         clipId == "catch_top_jump";
+}
+
+bool KeeperV2Motor::IsInStandingCatch() const {
+  return IsStandingCatchClip(activeClipId) &&
+         (state == MotorState::PUSH_OFF ||
+          state == MotorState::AIRBORNE ||
+          state == MotorState::LANDING_SKID ||
+          state == MotorState::RECOVER);
+}
+
+void KeeperV2Motor::AbortMissedCatch(float blendDur) {
+  plan = SavePlan();
+  holdBallAfterRecover_ = false;
+  urgentRecover = false;
+  state = MotorState::SET_STANCE;
+  stateTime = 0.0f;
+  timeSincePlan = 0.0f;
+  locoClipLockT_ = 0.0f;
+  vel.coords[0] *= 0.35f;
+  vel.coords[1] *= 0.35f;
+  vel.coords[2] = 0.0f;
+  TransitionClip("idle", 0.0f, blendDur);
+}
+
 void KeeperV2Motor::EnterHoldingBall() {
   if (state == MotorState::HOLDING_BALL) return;
   if (state == MotorState::PUSH_OFF ||
@@ -872,6 +901,14 @@ void KeeperV2Motor::StepLandingSkid(float dt) {
     return;
   }
 
+  if (IsStandingCatchClip(activeClipId) && !holdBallAfterRecover_) {
+    const float missCutoffF = (touchF > 0.0f) ? (touchF + 8.0f) : 36.0f;
+    if (activeFrame >= missCutoffF) {
+      AbortMissedCatch(0.20f);
+      return;
+    }
+  }
+
   if (activeFrame >= getupF || activeFrame >= endF - 0.5f) {
     state = MotorState::RECOVER;
     stateTime = 0.0f;
@@ -883,6 +920,10 @@ void KeeperV2Motor::StepLandingSkid(float dt) {
 }
 
 void KeeperV2Motor::StepRecover(float dt, const blunted::Vector3 &ballPos) {
+  if (IsStandingCatchClip(activeClipId) && !holdBallAfterRecover_) {
+    AbortMissedCatch(0.20f);
+    return;
+  }
   const KeeperClipEntry &rec = clips_->GetEntry(activeClipId);
   const int rawEnd = std::max(1, rec.frameCount - 1);
   const float endF = static_cast<float>((rec.endFrame > 0 && rec.endFrame < rawEnd) ? rec.endFrame : rawEnd);

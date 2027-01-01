@@ -51,9 +51,12 @@ public:
   bool CanCommitNow() const;
   void CommitPlan(const SavePlan &newPlan);
   void CancelPendingPlan();
+  void AbortMissedCatch(float blendDur = 0.20f);
   void EnterHoldingBall();
   void SetHoldMoveInput(const blunted::Vector3 &moveLocal, bool sprinting);
 
+  static bool IsStandingCatchClip(const std::string &clipId);
+  bool IsInStandingCatch() const;
   bool IsActionActive() const;
   bool IsDistributeWindup() const;
   void StartDistribute(const blunted::Vector3 &targetPos, DistributeKind kind);

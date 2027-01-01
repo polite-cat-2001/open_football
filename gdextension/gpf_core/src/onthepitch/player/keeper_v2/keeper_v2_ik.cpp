@@ -1110,7 +1110,7 @@ KeeperIkSolveResult KeeperV2Ik::Solve(KeeperPose &worldPoseLocal,
       fk = ComputeFullFK(worldPoseLocal, zMult);
     }
 
-    if (isCatch && tToImpact <= 0.0f && w < 0.85f) {
+    if (isCatch && tToImpact <= 0.0f && tToImpact >= -0.06f && w < 0.85f) {
       ApplyLiveGripSpread(worldPoseLocal, 1.0f, zMult);
     }
     EnforceArmGroundFloor(worldPoseLocal, zMult);

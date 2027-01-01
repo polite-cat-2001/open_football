@@ -89,6 +89,7 @@ struct PlanConfig {
   bool wasLobPlan = false;
   bool wasPenaltyChip = false;
   bool wasPenaltyGuessedRight = false;
+  bool allowStandingCatch = true;
 };
 
 struct SavePlan {
