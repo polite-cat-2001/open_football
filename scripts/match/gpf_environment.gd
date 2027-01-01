@@ -4,6 +4,7 @@ extends Node3D
 # the imported stadium and the merged pitch with its C++ generated texture.
 # The node transform is the raw-asset -> world basis (set in gpf_slice.tscn).
 
+const AdBoards := preload("res://scripts/match/gpf_ad_boards.gd")
 const STADIUM_SCENE := "res://assets/models/gpf_stadium.glb"
 const PITCH_SCENE := "res://assets/models/gpf_pitch.glb"
 const PITCH_SHADER := "res://shaders/pitch.gdshader"
@@ -150,6 +151,9 @@ var floodlights: Node3D
 var flood_lights: Array[Light3D] = []
 var goal_lights: Array[SpotLight3D] = []
 var _seat_materials: Array[StandardMaterial3D] = []
+var _ad_board_materials: Dictionary = {}  # material_index (3..25) -> StandardMaterial3D
+var _ad_board_locale := ""
+var _ad_board_textures: Array[ImageTexture] = []
 var _stadium_meshes: Array[MeshInstance3D] = []
 # Staged material pass: one entry per [mesh, surface, source, material index].
 var _stadium_work: Array = []
@@ -246,6 +250,8 @@ func begin_stadium_materials() -> void:
 	_stadium_work.clear()
 	_stadium_work_index = 0
 	_seat_copies.clear()
+	_ad_board_materials.clear()
+	_request_ad_boards_for_locale(_active_locale())
 	for node in _stadium.find_children("*", "MeshInstance3D", true, false):
 		var mesh_instance := node as MeshInstance3D
 		if mesh_instance.mesh == null:
@@ -291,6 +297,10 @@ func step_stadium_materials(count: int) -> bool:
 				_seat_copies[material] = seat
 				_seat_materials.append(seat)
 			material = _seat_copies[material]
+		elif material_index >= 3 and material_index <= 25 and material is StandardMaterial3D:
+			var board_mat := material as StandardMaterial3D
+			_ad_board_materials[material_index] = board_mat
+			_apply_ad_board_material(board_mat, material_index)
 		mesh_instance.set_surface_override_material(surface, material)
 	return _stadium_work_index < _stadium_work.size()
 
@@ -627,6 +637,9 @@ func _apply_lighting() -> void:
 	# albedo instead of adding more lights (the fixtures are already lit).
 	for seat in _seat_materials:
 		seat.albedo_color = Color(1.2, 1.25, 1.35) if floodlit else Color.WHITE
+	var board_emission := 0.22 if floodlit else 0.06
+	for mat in _ad_board_materials.values():
+		(mat as StandardMaterial3D).emission_energy_multiplier = board_emission
 	_refresh_pitch_tint()
 
 
@@ -657,12 +670,20 @@ func _stadium_material(source: Material, material_index: int) -> Material:
 			# test.ase stores each ad panel as a coplanar front/back pair;
 			# rendering both sides makes the pair z-fight.
 			material.cull_mode = BaseMaterial3D.CULL_BACK
-		var texture := material.albedo_texture
-		if texture is ImageTexture:
-			var image := (texture as ImageTexture).get_image()
-			if image != null and not image.has_mipmaps():
-				image.generate_mipmaps()
-				material.albedo_texture = ImageTexture.create_from_image(image)
+			material.albedo_color = Color.WHITE
+			material.roughness = 0.72
+			material.metallic = 0.0
+			material.emission_enabled = true
+			material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+			material.emission = Color.WHITE
+			material.emission_energy_multiplier = 0.06
+		else:
+			var texture := material.albedo_texture
+			if texture is ImageTexture:
+				var image := (texture as ImageTexture).get_image()
+				if image != null and not image.has_mipmaps():
+					image.generate_mipmaps()
+					material.albedo_texture = ImageTexture.create_from_image(image)
 		if material_index == 30:
 			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			material.alpha_scissor_threshold = 0.12
@@ -973,11 +994,52 @@ func regenerate_pitch() -> void:
 
 
 func _exit_tree() -> void:
+	AdBoards.cancel(self)
 	# Never leave a worker dangling when the scene goes away.
 	if _pitch_thread != null:
 		_pitch_thread.wait_to_finish()
 		_pitch_thread = null
 	join_pitch_texture_warm()
+
+
+func refresh_ad_boards() -> void:
+	_request_ad_boards_for_locale(_active_locale())
+
+
+func _active_locale() -> String:
+	var ui_locale := get_node_or_null("/root/UiLocale")
+	if ui_locale != null and ui_locale.has_method("current"):
+		return str(ui_locale.call("current"))
+	return LocaleRegistry.DEFAULT_ID
+
+
+func _request_ad_boards_for_locale(lang_id: String) -> void:
+	_ad_board_locale = lang_id
+	_ad_board_textures = AdBoards.request_textures(lang_id, _on_ad_boards_baked, self)
+	_apply_all_ad_boards()
+
+
+func _on_ad_boards_baked(textures: Array[ImageTexture], lang_id: String) -> void:
+	if lang_id != _ad_board_locale or textures.is_empty():
+		return
+	_ad_board_textures = textures
+	_apply_all_ad_boards()
+
+
+func _apply_all_ad_boards() -> void:
+	for mat_index in _ad_board_materials.keys():
+		_apply_ad_board_material(_ad_board_materials[mat_index] as StandardMaterial3D, int(mat_index))
+
+
+func _apply_ad_board_material(material: StandardMaterial3D, material_index: int) -> void:
+	if material == null or _ad_board_textures.is_empty():
+		return
+	var variant := AdBoards.variant_for_material(material_index)
+	var tex: ImageTexture = _ad_board_textures[variant % _ad_board_textures.size()]
+	material.albedo_texture = tex
+	material.emission_texture = tex
+	var preset: Dictionary = LIGHTING_PRESETS[lighting_index % LIGHTING_PRESETS.size()]
+	material.emission_energy_multiplier = 0.22 if bool(preset.get("floodlights", false)) else 0.06
 
 
 func _refresh_pitch_tint() -> void:

@@ -372,6 +372,8 @@ func _apply_locale() -> void:
 		match_over._apply_locale()
 	if replay != null:
 		replay._apply_locale()
+	if environment_view != null:
+		environment_view.refresh_ad_boards()
 	if _net_status_modal != null and _net_status_modal.is_open():
 		_open_host_disconnected_modal()
 
@@ -1698,15 +1700,20 @@ func _forward_overlay_input(event: InputEvent) -> void:
 				int(motion.axis), motion.axis_value)
 
 
+func _debug_keys_enabled() -> bool:
+	return hud != null and not hud.is_legacy_hidden()
+
+
 func _handle_key(key_event: InputEventKey) -> void:
 	if shootout_order != null and shootout_order.is_open():
 		shootout_order.handle_key(key_event)
 		return
-	if key_event.keycode == KEY_F4:
+	var debug_on := _debug_keys_enabled()
+	if debug_on and key_event.keycode == KEY_F4:
 		if key_event.pressed:
 			_start_fresh_match()
 		return
-	if key_event.keycode == KEY_F5:
+	if debug_on and key_event.keycode == KEY_F5:
 		# Skip to the next break: the host (or a local match) pushes the clock to
 		# the period end; the referee's own whistle opens the break.
 		if key_event.pressed and not _menu_open() \
@@ -1732,27 +1739,29 @@ func _handle_key(key_event: InputEventKey) -> void:
 		if key_event.pressed and key_event.keycode in [KEY_SPACE, KEY_ESCAPE, KEY_ENTER]:
 			replay.finish()
 		return
-	if key_event.keycode == KEY_F6:
+	# Alt+X toggles the dev text HUD (hidden by default) and gates all match
+	# debug keys; the design-system HUD (score, banners, substitutions, hints)
+	# stays on screen (ticket 10).
+	if (key_event.keycode == KEY_X or key_event.physical_keycode == KEY_X) \
+			and key_event.alt_pressed:
+		if key_event.pressed:
+			hud.toggle_legacy_hud()
+		return
+	if debug_on and key_event.keycode == KEY_F6:
 		if key_event.pressed:
 			camera_rig.toggle()
 		return
-	if key_event.keycode == KEY_F7:
+	if debug_on and key_event.keycode == KEY_F7:
 		if key_event.pressed:
 			environment_view.regenerate_pitch()
 		return
-	if key_event.keycode == KEY_F8:
+	if debug_on and key_event.keycode == KEY_F8:
 		if key_event.pressed:
 			environment_view.cycle_lighting()
 			goal_nets.set_frame_night(environment_view.lighting_name() == "Night")
 		return
-	# Alt+X hides only the dev text HUD; the design-system HUD (score, banners,
-	# substitutions, hints) stays on screen (ticket 10).
-	if key_event.keycode == KEY_X and key_event.alt_pressed:
-		if key_event.pressed:
-			hud.toggle_legacy_hud()
-		return
 	var shootout_running := bool(runtime.get_snapshot().get("shootout_active", false))
-	if key_event.keycode == KEY_F3:
+	if debug_on and key_event.keycode == KEY_F3:
 		if key_event.pressed and not shootout_running:
 			if hud.is_taker_menu_open():
 				hud.close_taker_menu(false)
@@ -1762,7 +1771,7 @@ func _handle_key(key_event: InputEventKey) -> void:
 	# Tab and F2 keys while it runs. Movement/action buttons MUST keep flowing to the runtime below:
 	# the series needs the aim stick, the shot button and the keeper's dive stick.
 	if not shootout_running:
-		if key_event.keycode == KEY_F2:
+		if debug_on and key_event.keycode == KEY_F2:
 			if key_event.pressed:
 				runtime.toggle_debug_park_opponents()
 			return
@@ -1779,7 +1788,7 @@ func _handle_key(key_event: InputEventKey) -> void:
 		if key_event.pressed and key_event.keycode == KEY_ESCAPE and _can_pause():
 			_open_pause()
 			return
-		if SET_PIECE_KEYS.has(key_event.keycode):
+		if debug_on and SET_PIECE_KEYS.has(key_event.keycode):
 			if key_event.pressed:
 				var human_team: int = runtime.get_human_team_id()
 				if human_team < 0:
