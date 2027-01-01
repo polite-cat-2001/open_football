@@ -306,15 +306,16 @@ class GamePlanPitch extends Control:
 			var role := str(card.get("display_role", entry.get("role", "")))
 			var rating := int(entry.get("rating", -1))
 			var role_size := maxi(11, int(photo.size.y * 0.32))
-			var rating_size := maxi(16, int(photo.size.y * 0.46))
+			var rating_size := role_size
 			var role_color := BenchCard._pos_color(role)
 			var rating_color := C_FOCUS_INK
+			var badge_baseline := role_rect.position.y + role_rect.size.y * 0.76
 			draw_string(UiTheme.inter(500), Vector2(role_rect.position.x + 2.0,
-				role_rect.position.y + role_rect.size.y * 0.76), UiText.pos(role),
+				badge_baseline), UiText.pos(role),
 				HORIZONTAL_ALIGNMENT_LEFT, role_rect.size.x * 0.62, role_size, role_color)
 			if rating >= 0:
 				draw_string(UiTheme.barlow(700), Vector2(role_rect.position.x + role_rect.size.x * 0.60,
-					role_rect.position.y + role_rect.size.y * 0.80), str(rating),
+					badge_baseline), str(rating),
 					HORIZONTAL_ALIGNMENT_RIGHT, role_rect.size.x * 0.38, rating_size, rating_color)
 
 			var name := UiText.ltr_isolate(_short_name(str(entry.get("name", "")))
