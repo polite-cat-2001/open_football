@@ -1,0 +1,32 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/language_first_run.gd" id="first_run"]
+[ext_resource type="PackedScene" path="res://scenes/ui/ui_stage.tscn" id="stage"]
+[ext_resource type="PackedScene" path="res://scenes/ui/language_picker.tscn" id="picker"]
+
+[node name="LanguageFirstRun" type="Control" groups=["ui_shell"]]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("first_run")
+
+[node name="Stage" parent="." instance=ExtResource("stage")]
+layout_mode = 1
+
+[node name="Design" type="Control" parent="."]
+layout_mode = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+
+[node name="PanelWrap" type="Control" parent="Design" groups=["ui_transition_target"]]
+layout_mode = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+
+[node name="LanguagePickerView" parent="Design/PanelWrap" instance=ExtResource("picker")]
+layout_mode = 0
+offset_right = 1920.0
+offset_bottom = 1080.0

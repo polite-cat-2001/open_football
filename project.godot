@@ -16,12 +16,22 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 config/name="OpenFootball"
 config/description="A football simulation game"
-run/main_scene="res://scenes/main_menu.tscn"
+run/main_scene="res://scenes/boot.tscn"
 config/features=PackedStringArray("4.7")
+config/icon="res://icon.png"
+config/windows_native_icon="res://icon.ico"
 
 [autoload]
 
 FootballConstants="*res://scripts/data/football_constants.gd"
+UiLocale="*res://scripts/ui/ui_locale.gd"
+UiNav="*res://scripts/ui/ui_nav.gd"
+UiTransition="*res://scripts/ui/ui_transition.gd"
+UiSfx="*res://scripts/ui/ui_sfx.gd"
+UiMusic="*res://scripts/ui/ui_music.gd"
+UiBusy="*res://scripts/ui/ui_busy.gd"
+godot_mcp_runtime="*res://addons/godot-mcp/runtime_bridge.gd"
+UiHarness="*res://scripts/ui/ui_harness.gd"
 
 [display]
 
@@ -30,6 +40,14 @@ window/size/viewport_height=1080
 window/size/mode=2
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+
+[dotnet]
+
+project/assembly_name="OpenFootball"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/godot-mcp/plugin.cfg")
 
 [input]
 
@@ -77,7 +95,13 @@ pause={
 
 devices/pointing/emulate_touch_from_mouse=false
 
+[physics]
+
+common/physics_ticks_per_second=100
+
 [rendering]
 
+environment/defaults/default_clear_color=Color(0.0392157, 0.0627451, 0.12549, 1)
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="gl_compatibility"
+anti_aliasing/quality/screen_space_aa=1

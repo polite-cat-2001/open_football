@@ -1,0 +1,3007 @@
+{
+  "leagues": {
+    "2DVB": {
+      "level": 4,
+      "size": 59,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Russia"
+    },
+    "510": {
+      "level": 4,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Netherlands"
+    },
+    "A1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Austria"
+    },
+    "A2SW": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Australia"
+    },
+    "A2VI": {
+      "level": 2,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Australia"
+    },
+    "ALB1": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Albania"
+    },
+    "ALB2": {
+      "level": 2,
+      "size": 12,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Albania"
+    },
+    "ALG1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Algeria"
+    },
+    "AND1": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Andorra"
+    },
+    "AR3F": {
+      "level": 3,
+      "size": 37,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Argentina"
+    },
+    "ARG2": {
+      "level": 2,
+      "size": 36,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Argentina"
+    },
+    "ARGC": {
+      "level": 1,
+      "size": 30,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Argentina"
+    },
+    "ARM1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Armenia"
+    },
+    "ARM2": {
+      "level": 2,
+      "size": 15,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Armenia"
+    },
+    "AUS1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Australia"
+    },
+    "AZ1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Azerbaijan"
+    },
+    "BE1": {
+      "level": 1,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Belgium"
+    },
+    "BE2": {
+      "level": 2,
+      "size": 15,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Belgium"
+    },
+    "BE21": {
+      "level": 99,
+      "size": 11,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Belgium"
+    },
+    "BE3A": {
+      "level": 3,
+      "size": 12,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Belgium"
+    },
+    "BE3V": {
+      "level": 3,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Belgium"
+    },
+    "BEY1": {
+      "level": 99,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Belgium"
+    },
+    "BO1A": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Bolivia"
+    },
+    "BRA1": {
+      "level": 1,
+      "size": 20,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Brazil"
+    },
+    "BRA2": {
+      "level": 2,
+      "size": 20,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Brazil"
+    },
+    "BU1": {
+      "level": 1,
+      "size": 14,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Bulgaria"
+    },
+    "BU2": {
+      "level": 2,
+      "size": 20,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Bulgaria"
+    },
+    "C1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Switzerland"
+    },
+    "C2": {
+      "level": 2,
+      "size": 10,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Switzerland"
+    },
+    "CDN1": {
+      "level": 1,
+      "size": 8,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Canada"
+    },
+    "CHL3": {
+      "level": 3,
+      "size": 12,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "China"
+    },
+    "CHPR": {
+      "level": 3,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Switzerland"
+    },
+    "CL2B": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Chile"
+    },
+    "CL2F": {
+      "level": 3,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Chile"
+    },
+    "CL3S": {
+      "level": 3,
+      "size": 12,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "China"
+    },
+    "CLO": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "China"
+    },
+    "CLPD": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Chile"
+    },
+    "CNAT": {
+      "level": 5,
+      "size": 24,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "England"
+    },
+    "CO22": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Colombia"
+    },
+    "COL1": {
+      "level": 1,
+      "size": 20,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Colombia"
+    },
+    "CPSA": {
+      "level": 4,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Portugal"
+    },
+    "CPSB": {
+      "level": 4,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Portugal"
+    },
+    "CPSC": {
+      "level": 4,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Portugal"
+    },
+    "CPSD": {
+      "level": 4,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Portugal"
+    },
+    "CRPD": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Costa Rica"
+    },
+    "CSL": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "China"
+    },
+    "CYP2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Cyprus"
+    },
+    "CZ3C": {
+      "level": 3,
+      "size": 32,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Czech Republic"
+    },
+    "CZ3M": {
+      "level": 3,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Czech Republic"
+    },
+    "DK1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Denmark"
+    },
+    "DK2": {
+      "level": 2,
+      "size": 12,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Denmark"
+    },
+    "DK3O": {
+      "level": 3,
+      "size": 12,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Denmark"
+    },
+    "DK4L": {
+      "level": 4,
+      "size": 12,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Denmark"
+    },
+    "E3G1": {
+      "level": 3,
+      "size": 20,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Spain"
+    },
+    "E3G2": {
+      "level": 3,
+      "size": 20,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Spain"
+    },
+    "E4G2": {
+      "level": 4,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Spain"
+    },
+    "E4G3": {
+      "level": 4,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Spain"
+    },
+    "E4G4": {
+      "level": 4,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Spain"
+    },
+    "E4G5": {
+      "level": 4,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Spain"
+    },
+    "EC1N": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Ecuador"
+    },
+    "EC2L": {
+      "level": 2,
+      "size": 12,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Ecuador"
+    },
+    "EE19": {
+      "level": 99,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Estonia"
+    },
+    "EGY1": {
+      "level": 1,
+      "size": 20,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Egypt"
+    },
+    "ELME": {
+      "level": 99,
+      "size": 8,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Estonia"
+    },
+    "ES1": {
+      "level": 1,
+      "size": 20,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Spain"
+    },
+    "ES2": {
+      "level": 2,
+      "size": 22,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Spain"
+    },
+    "EST1": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Estonia"
+    },
+    "EST2": {
+      "level": 2,
+      "size": 10,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Estonia"
+    },
+    "EST3": {
+      "level": 3,
+      "size": 10,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Estonia"
+    },
+    "ETP1": {
+      "level": 1,
+      "size": 20,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Ethiopia"
+    },
+    "FAR2": {
+      "level": 2,
+      "size": 10,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Faroe Islands"
+    },
+    "FARO": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Faroe Islands"
+    },
+    "FI1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Finland"
+    },
+    "FI2": {
+      "level": 2,
+      "size": 10,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Finland"
+    },
+    "FIYK": {
+      "level": 3,
+      "size": 12,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Finland"
+    },
+    "FR1": {
+      "level": 1,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "France"
+    },
+    "FR2": {
+      "level": 2,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "France"
+    },
+    "FR3": {
+      "level": 3,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "France"
+    },
+    "FR4A": {
+      "level": 4,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "France"
+    },
+    "FR4B": {
+      "level": 4,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "France"
+    },
+    "FR4C": {
+      "level": 4,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "France"
+    },
+    "FR5E": {
+      "level": 5,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "France"
+    },
+    "FR5F": {
+      "level": 5,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "France"
+    },
+    "FR5G": {
+      "level": 5,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "France"
+    },
+    "GB1": {
+      "level": 1,
+      "size": 20,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "England"
+    },
+    "GB2": {
+      "level": 2,
+      "size": 24,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "England"
+    },
+    "GB21": {
+      "level": 99,
+      "size": 31,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "England"
+    },
+    "GB3": {
+      "level": 3,
+      "size": 24,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "England"
+    },
+    "GB4": {
+      "level": 4,
+      "size": 24,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "England"
+    },
+    "GE1N": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Georgia"
+    },
+    "GEO2": {
+      "level": 2,
+      "size": 10,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Georgia"
+    },
+    "GHPL": {
+      "level": 1,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Ghana"
+    },
+    "GI1": {
+      "level": 1,
+      "size": 11,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Gibraltar"
+    },
+    "GIIL": {
+      "level": 99,
+      "size": 9,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Gibraltar"
+    },
+    "GR1": {
+      "level": 1,
+      "size": 14,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Greece"
+    },
+    "GRS2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Greece"
+    },
+    "HGKG": {
+      "level": 1,
+      "size": 11,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Hongkong"
+    },
+    "HK22": {
+      "level": 99,
+      "size": 11,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Hongkong"
+    },
+    "HK2L": {
+      "level": 2,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Hongkong"
+    },
+    "HK3L": {
+      "level": 3,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Hongkong"
+    },
+    "IJ1": {
+      "level": 99,
+      "size": 20,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Italy"
+    },
+    "ILI2": {
+      "level": 2,
+      "size": 20,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Indonesia"
+    },
+    "IN1L": {
+      "level": 1,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Indonesia"
+    },
+    "IN3L": {
+      "level": 3,
+      "size": 24,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Indonesia"
+    },
+    "IND1": {
+      "level": 1,
+      "size": 13,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "India"
+    },
+    "IND2": {
+      "level": 3,
+      "size": 8,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "India"
+    },
+    "INIL": {
+      "level": 2,
+      "size": 11,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "India"
+    },
+    "IR1": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Ireland"
+    },
+    "IRN1": {
+      "level": 1,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Iran"
+    },
+    "IRN2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Iran"
+    },
+    "IRN3": {
+      "level": 3,
+      "size": 28,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Iran"
+    },
+    "IRQ1": {
+      "level": 1,
+      "size": 20,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Iraq"
+    },
+    "IS1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Iceland"
+    },
+    "IS2": {
+      "level": 2,
+      "size": 12,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Iceland"
+    },
+    "ISL3": {
+      "level": 3,
+      "size": 12,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Iceland"
+    },
+    "ISR1": {
+      "level": 1,
+      "size": 14,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Israel"
+    },
+    "ISR2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Israel"
+    },
+    "IT1": {
+      "level": 1,
+      "size": 20,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Italy"
+    },
+    "IT2": {
+      "level": 2,
+      "size": 20,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Italy"
+    },
+    "IT3A": {
+      "level": 3,
+      "size": 20,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Italy"
+    },
+    "IT3B": {
+      "level": 3,
+      "size": 20,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Italy"
+    },
+    "IT3C": {
+      "level": 3,
+      "size": 20,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Italy"
+    },
+    "ITJ7": {
+      "level": 99,
+      "size": 20,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Italy"
+    },
+    "JAP1": {
+      "level": 1,
+      "size": 20,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Japan"
+    },
+    "JAP2": {
+      "level": 2,
+      "size": 20,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Japan"
+    },
+    "JAP3": {
+      "level": 3,
+      "size": 20,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Japan"
+    },
+    "JFL": {
+      "level": 4,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Japan"
+    },
+    "JO1L": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Jordan"
+    },
+    "JPL1": {
+      "level": 1,
+      "size": 14,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Jamaica"
+    },
+    "KAS1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Kazakhstan"
+    },
+    "KAS2": {
+      "level": 2,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Kazakhstan"
+    },
+    "KHM1": {
+      "level": 1,
+      "size": 11,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Cambodia"
+    },
+    "KO1": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Kosovo"
+    },
+    "KOG2": {
+      "level": 5,
+      "size": 12,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Finland"
+    },
+    "KR1": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Croatia"
+    },
+    "KR2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Croatia"
+    },
+    "L1": {
+      "level": 1,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Germany"
+    },
+    "L2": {
+      "level": 2,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Germany"
+    },
+    "L3": {
+      "level": 3,
+      "size": 20,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Germany"
+    },
+    "LET1": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Latvia"
+    },
+    "LET2": {
+      "level": 2,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Latvia"
+    },
+    "LI1": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Lithuania"
+    },
+    "LIB1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Lebanon"
+    },
+    "LPL": {
+      "level": 1,
+      "size": 28,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Libya"
+    },
+    "LTU2": {
+      "level": 2,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Lithuania"
+    },
+    "LUX1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Luxembourg"
+    },
+    "LUX2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Luxembourg"
+    },
+    "M191": {
+      "level": 99,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Mexico"
+    },
+    "M21A": {
+      "level": 99,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Mexico"
+    },
+    "MAL2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Malta"
+    },
+    "MAL3": {
+      "level": 3,
+      "size": 12,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Malta"
+    },
+    "MAR1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Morocco"
+    },
+    "MAY2": {
+      "level": 2,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Malaysia"
+    },
+    "MAZ1": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "North Macedonia"
+    },
+    "MDL2": {
+      "level": 2,
+      "size": 11,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Moldova"
+    },
+    "MEX2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Mexico"
+    },
+    "MEXA": {
+      "level": 1,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Mexico"
+    },
+    "MLS1": {
+      "level": 1,
+      "size": 30,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "United States"
+    },
+    "MNE1": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Montenegro"
+    },
+    "MNE2": {
+      "level": 2,
+      "size": 10,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Montenegro"
+    },
+    "MNP3": {
+      "level": 3,
+      "size": 30,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "United States"
+    },
+    "MO1N": {
+      "level": 1,
+      "size": 8,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Moldova"
+    },
+    "MT1N": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Malta"
+    },
+    "MYA1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Myanmar"
+    },
+    "MYS1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Malaysia"
+    },
+    "NC1A": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Nicaragua"
+    },
+    "NC2A": {
+      "level": 2,
+      "size": 12,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Nicaragua"
+    },
+    "NCL1": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "New Zealand"
+    },
+    "NIR1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Northern Ireland"
+    },
+    "NIR2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Northern Ireland"
+    },
+    "NL1": {
+      "level": 1,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Netherlands"
+    },
+    "NL2": {
+      "level": 2,
+      "size": 20,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Netherlands"
+    },
+    "NLN6": {
+      "level": 6,
+      "size": 24,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "England"
+    },
+    "NLS6": {
+      "level": 6,
+      "size": 24,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "England"
+    },
+    "NNL1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "New Zealand"
+    },
+    "NO1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Norway"
+    },
+    "NO2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Norway"
+    },
+    "NO31": {
+      "level": 3,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Norway"
+    },
+    "NO32": {
+      "level": 3,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Norway"
+    },
+    "NO41": {
+      "level": 4,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Norway"
+    },
+    "NO42": {
+      "level": 4,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Norway"
+    },
+    "NO43": {
+      "level": 4,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Norway"
+    },
+    "NO44": {
+      "level": 4,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Norway"
+    },
+    "NO45": {
+      "level": 4,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Norway"
+    },
+    "NO46": {
+      "level": 4,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Norway"
+    },
+    "NPFL": {
+      "level": 1,
+      "size": 20,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Nigeria"
+    },
+    "NSL1": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "New Zealand"
+    },
+    "NTD": {
+      "level": 3,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Netherlands"
+    },
+    "OM1L": {
+      "level": 1,
+      "size": 14,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Oman"
+    },
+    "PAR2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Paraguay"
+    },
+    "PER2": {
+      "level": 2,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Peru"
+    },
+    "PFL1": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Philippines"
+    },
+    "PL1": {
+      "level": 1,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Poland"
+    },
+    "PL2": {
+      "level": 2,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Poland"
+    },
+    "PL2L": {
+      "level": 3,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Poland"
+    },
+    "PL31": {
+      "level": 4,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Poland"
+    },
+    "PL32": {
+      "level": 4,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Poland"
+    },
+    "PL33": {
+      "level": 4,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Poland"
+    },
+    "PL34": {
+      "level": 4,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Poland"
+    },
+    "PLI3": {
+      "level": 3,
+      "size": 37,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Peru"
+    },
+    "PN1A": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Panama"
+    },
+    "PO1": {
+      "level": 1,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Portugal"
+    },
+    "PO2": {
+      "level": 2,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Portugal"
+    },
+    "PR1C": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Paraguay"
+    },
+    "PRA1": {
+      "level": 1,
+      "size": 9,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Puerto Rico"
+    },
+    "PT23": {
+      "level": 99,
+      "size": 20,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Portugal"
+    },
+    "PT3A": {
+      "level": 3,
+      "size": 20,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Portugal"
+    },
+    "QSL": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Qatar"
+    },
+    "QU2L": {
+      "level": 2,
+      "size": 8,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Qatar"
+    },
+    "R3D1": {
+      "level": 3,
+      "size": 17,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Russia"
+    },
+    "RLB3": {
+      "level": 4,
+      "size": 19,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Germany"
+    },
+    "RLN4": {
+      "level": 4,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Germany"
+    },
+    "RLSW": {
+      "level": 4,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Germany"
+    },
+    "RO1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Romania"
+    },
+    "RO2": {
+      "level": 2,
+      "size": 22,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Romania"
+    },
+    "RU1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Russia"
+    },
+    "RU2": {
+      "level": 2,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Russia"
+    },
+    "SA1": {
+      "level": 1,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Saudi Arabia"
+    },
+    "SA2L": {
+      "level": 2,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Saudi Arabia"
+    },
+    "SB19": {
+      "level": 99,
+      "size": 14,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Serbia"
+    },
+    "SC1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Scotland"
+    },
+    "SC2": {
+      "level": 2,
+      "size": 10,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Scotland"
+    },
+    "SC3": {
+      "level": 3,
+      "size": 10,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Scotland"
+    },
+    "SC4": {
+      "level": 4,
+      "size": 10,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Scotland"
+    },
+    "SE1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Sweden"
+    },
+    "SE2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Sweden"
+    },
+    "SE3N": {
+      "level": 3,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Sweden"
+    },
+    "SE3S": {
+      "level": 3,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Sweden"
+    },
+    "SEN1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Senegal"
+    },
+    "SEN2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Senegal"
+    },
+    "SER1": {
+      "level": 1,
+      "size": 14,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Serbia"
+    },
+    "SER2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Serbia"
+    },
+    "SFA1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "South Africa"
+    },
+    "SIN1": {
+      "level": 1,
+      "size": 8,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Singapore"
+    },
+    "SIN2": {
+      "level": 99,
+      "size": 8,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Singapore"
+    },
+    "SK19": {
+      "level": 99,
+      "size": 14,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Slovakia"
+    },
+    "SK2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Slovakia"
+    },
+    "SL1": {
+      "level": 1,
+      "size": 10,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Slovenia"
+    },
+    "SL19": {
+      "level": 99,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Slovenia"
+    },
+    "SL2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Slovenia"
+    },
+    "SLO1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Slovakia"
+    },
+    "SMR1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "San Marino"
+    },
+    "T191": {
+      "level": 99,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Türkiye"
+    },
+    "TDeC": {
+      "level": 1,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Peru"
+    },
+    "TFL2": {
+      "level": 2,
+      "size": 10,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Chinese Taipei"
+    },
+    "TFPL": {
+      "level": 1,
+      "size": 8,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Chinese Taipei"
+    },
+    "THA1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Thailand"
+    },
+    "THA2": {
+      "level": 2,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Thailand"
+    },
+    "TR1": {
+      "level": 1,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Türkiye"
+    },
+    "TS1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Czech Republic"
+    },
+    "TS2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Czech Republic"
+    },
+    "TUN1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Tunisia"
+    },
+    "UA2P": {
+      "level": 99,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Ukraine"
+    },
+    "UA3L": {
+      "level": 3,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Ukraine"
+    },
+    "UAE1": {
+      "level": 1,
+      "size": 14,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "United Arab Emirates"
+    },
+    "UAE2": {
+      "level": 2,
+      "size": 15,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "United Arab Emirates"
+    },
+    "UGL1": {
+      "level": 1,
+      "size": 18,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Uganda"
+    },
+    "UKR1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Ukraine"
+    },
+    "UKR2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "Ukraine"
+    },
+    "UN2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Hungary"
+    },
+    "UNG1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Hungary"
+    },
+    "UR2T": {
+      "level": 2,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Uruguay"
+    },
+    "URL3": {
+      "level": 3,
+      "size": 22,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Argentina"
+    },
+    "URUC": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Uruguay"
+    },
+    "USC3": {
+      "level": 3,
+      "size": 17,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "United States"
+    },
+    "USL": {
+      "level": 2,
+      "size": 25,
+      "closed_up": false,
+      "closed_down": false,
+      "country": "United States"
+    },
+    "UZ1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Uzbekistan"
+    },
+    "UZ2L": {
+      "level": 2,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Uzbekistan"
+    },
+    "VIE1": {
+      "level": 1,
+      "size": 14,
+      "closed_up": true,
+      "closed_down": true,
+      "country": "Vietnam"
+    },
+    "VN2A": {
+      "level": 2,
+      "size": 17,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Venezuela"
+    },
+    "VZ1C": {
+      "level": 1,
+      "size": 14,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Venezuela"
+    },
+    "WA2S": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Wales"
+    },
+    "WAL1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Wales"
+    },
+    "WAL2": {
+      "level": 2,
+      "size": 16,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Wales"
+    },
+    "WER1": {
+      "level": 1,
+      "size": 16,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Belarus"
+    },
+    "WER2": {
+      "level": 2,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Belarus"
+    },
+    "ZYP1": {
+      "level": 1,
+      "size": 14,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "Cyprus"
+    },
+    "RLN3": {
+      "level": 4,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Germany"
+    },
+    "RLW3": {
+      "level": 4,
+      "size": 18,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "Germany"
+    },
+    "FR5A": {
+      "level": 5,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "France"
+    },
+    "FR5B": {
+      "level": 5,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "France"
+    },
+    "FR5C": {
+      "level": 5,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "France"
+    },
+    "FR5D": {
+      "level": 5,
+      "size": 14,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "France"
+    },
+    "FR5H": {
+      "level": 5,
+      "size": 13,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "France"
+    },
+    "RSK1": {
+      "level": 1,
+      "size": 12,
+      "closed_up": true,
+      "closed_down": false,
+      "country": "South Korea"
+    },
+    "RSK2": {
+      "level": 2,
+      "size": 17,
+      "closed_up": false,
+      "closed_down": true,
+      "country": "South Korea"
+    }
+  },
+  "boundaries": [
+    {
+      "country": "Albania",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Argentina",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Argentina",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 4,
+      "down_total": 4,
+      "up_playoff": 2,
+      "down_playoff": 0
+    },
+    {
+      "country": "Armenia",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 1,
+      "down_total": 1,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Australia",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 0,
+      "down_total": 0,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Belarus",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Belgium",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Belgium",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Bulgaria",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 2,
+      "down_playoff": 2
+    },
+    {
+      "country": "Chile",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Chile",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 1,
+      "down_total": 1,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "China",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "China",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Chinese Taipei",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 1,
+      "down_total": 1,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Colombia",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Croatia",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 1,
+      "down_total": 1,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Cyprus",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Czech Republic",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 2,
+      "down_playoff": 2
+    },
+    {
+      "country": "Czech Republic",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Denmark",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Denmark",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Denmark",
+      "upper": 3,
+      "lower": 4,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Ecuador",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "England",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "England",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "England",
+      "upper": 3,
+      "lower": 4,
+      "up_total": 4,
+      "down_total": 4,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "England",
+      "upper": 4,
+      "lower": 5,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "England",
+      "upper": 5,
+      "lower": 6,
+      "up_total": 4,
+      "down_total": 4,
+      "up_playoff": 2,
+      "down_playoff": 0
+    },
+    {
+      "country": "Estonia",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Estonia",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Faroe Islands",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Finland",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Finland",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "France",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "France",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "France",
+      "upper": 3,
+      "lower": 4,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "France",
+      "upper": 4,
+      "lower": 5,
+      "up_total": 8,
+      "down_total": 8,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Georgia",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 2,
+      "down_playoff": 2
+    },
+    {
+      "country": "Germany",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Germany",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Germany",
+      "upper": 3,
+      "lower": 4,
+      "up_total": 4,
+      "down_total": 4,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Greece",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 2
+    },
+    {
+      "country": "Hongkong",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 1,
+      "down_total": 1,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Hongkong",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Hungary",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Iceland",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Iceland",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "India",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 1,
+      "down_total": 1,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "India",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Indonesia",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Indonesia",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Iran",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Iran",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Israel",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Italy",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Italy",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 4,
+      "down_total": 4,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Japan",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Japan",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Japan",
+      "upper": 3,
+      "lower": 4,
+      "up_total": 1,
+      "down_total": 1,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Kazakhstan",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Latvia",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Lithuania",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Luxembourg",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 4,
+      "down_total": 4,
+      "up_playoff": 2,
+      "down_playoff": 2
+    },
+    {
+      "country": "Malaysia",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Malta",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 2
+    },
+    {
+      "country": "Malta",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Mexico",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 0,
+      "down_total": 0,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Moldova",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Montenegro",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 2,
+      "down_playoff": 2
+    },
+    {
+      "country": "Netherlands",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Netherlands",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 0,
+      "down_total": 0,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Netherlands",
+      "upper": 3,
+      "lower": 4,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 2
+    },
+    {
+      "country": "Nicaragua",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Northern Ireland",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Norway",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Norway",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Norway",
+      "upper": 3,
+      "lower": 4,
+      "up_total": 6,
+      "down_total": 6,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Paraguay",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Peru",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 2,
+      "down_playoff": 0
+    },
+    {
+      "country": "Peru",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 2,
+      "down_playoff": 0
+    },
+    {
+      "country": "Poland",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Poland",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Poland",
+      "upper": 3,
+      "lower": 4,
+      "up_total": 4,
+      "down_total": 4,
+      "up_playoff": 2,
+      "down_playoff": 2
+    },
+    {
+      "country": "Portugal",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Portugal",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Portugal",
+      "upper": 3,
+      "lower": 4,
+      "up_total": 4,
+      "down_total": 4,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Qatar",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Romania",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 4,
+      "down_total": 4,
+      "up_playoff": 2,
+      "down_playoff": 2
+    },
+    {
+      "country": "Saudi Arabia",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Scotland",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Scotland",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Scotland",
+      "upper": 3,
+      "lower": 4,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Senegal",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Serbia",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Slovakia",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Slovenia",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Sweden",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Sweden",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 4,
+      "down_total": 4,
+      "up_playoff": 2,
+      "down_playoff": 2
+    },
+    {
+      "country": "Switzerland",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Switzerland",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 1,
+      "down_total": 1,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Thailand",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Ukraine",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 2
+    },
+    {
+      "country": "Ukraine",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "United Arab Emirates",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 2,
+      "down_total": 2,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Uruguay",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Uzbekistan",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Venezuela",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 1,
+      "down_total": 1,
+      "up_playoff": 0,
+      "down_playoff": 0
+    },
+    {
+      "country": "Wales",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 1
+    },
+    {
+      "country": "Spain",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 3,
+      "down_total": 3,
+      "up_playoff": 1,
+      "down_playoff": 0
+    },
+    {
+      "country": "Spain",
+      "upper": 2,
+      "lower": 3,
+      "up_total": 4,
+      "down_total": 4,
+      "up_playoff": 2,
+      "down_playoff": 0
+    },
+    {
+      "country": "South Korea",
+      "upper": 1,
+      "lower": 2,
+      "up_total": 1,
+      "down_total": 1,
+      "up_playoff": 1,
+      "down_playoff": 1
+    }
+  ]
+}

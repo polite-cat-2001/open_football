@@ -6,3 +6,44 @@ user.cfg
 # Raw Mixamo FBX — не распространяем (public/open-source); коммитим только собранный .glb
 assets/models/mixamo_src/
 
+# Сырьё Hunyuan 3D (23 МБ, три 4K-текстуры) — коммитим только собранный .glb
+assets/models/hunyuan_src/
+
+tools/__pycache__/
+assets/models/gpf_src/*.blend1
+
+# Выходные файлы оракула (трассы и манифесты) — генерируются прогонами, не версионируются
+out/
+
+# GDExtension build artifacts
+gdextension/build/
+gdextension/build-*/
+gdextension/bin/
+# GDExtension runtime build (links GameplayFootball prebuilt libs)
+gdextension/build-runtime/
+gdextension/build-ofport/
+# Built GDExtension DLL and its runtime dependencies
+bin/
+
+# Player face cutouts (Transfermarkt-derived, external bundle)
+assets/faces/*
+!assets/faces/.gdignore
+
+# Personal music: local mp3s only, the folder/README stay in the repo
+assets/music/*.mp3
+assets/music/*.mp3.import
+
+# Local scratch screenshots and probes (not part of the game)
+.scratch/
+scratch_*.png
+scratch_*.png.import
+
+# Local game data root: databases, images, kits, media (copied from the
+# GameplayFootball data tree). Rebuild the career DB with
+# tools/build_open_football_db.py.
+/data/
+
+gdextension/build-sql/
+
+# Exported desktop/platform builds
+/build/

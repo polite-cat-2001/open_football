@@ -220,7 +220,7 @@ func _teardown_block_wall() -> void:
 func update(delta: float) -> void:
 	# Пер-кадровый телепорт-выталкивание держим ТОЛЬКО когда бьёт человек (соперники — заморожены,
 	# рывка не видно). При ИИ-ударе живую защиту держит физическая стена (_build_block_wall) — телепорт
-	# тут дал бы «отброс на полметра», см. [[ввод-от-ворот]].
+	# тут дал бы «отброс на полметра», см. [[goal-kick]].
 	var enforce := _presentation.owns_camera()
 	match _phase:
 		Phase.AIM:
@@ -338,7 +338,7 @@ func _on_kicker_contact(_action: String) -> void:
 		var vy: float = lob.y
 		var flight_t: float = (2.0 * vy / g) if g > 0.01 else 0.0
 		var dt := 1.0 / float(Engine.physics_ticks_per_second)
-		var hspeed := KeeperLogic.drag_horizontal_speed(land_dist, flight_t, _ball.drag_factor, dt)
+		var hspeed := KeeperLogic.drag_horizontal_speed(land_dist, flight_t, _ball.drag_per_tick, dt)
 		var vel := flat * hspeed + Vector3.UP * vy
 		if _ball.has_method(&"launch"):
 			_ball.launch(vel, false)

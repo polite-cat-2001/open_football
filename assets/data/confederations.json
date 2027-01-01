@@ -1,0 +1,2728 @@
+{
+  "uefa": {
+    "season": "2026-27",
+    "checked": "2026-11-20",
+    "coefficients": [
+      {
+        "rank": 1,
+        "association": "England",
+        "coefficient": 115.196,
+        "ucl_teams": 4,
+        "extra": "+1 (EPS)"
+      },
+      {
+        "rank": 2,
+        "association": "Italy",
+        "coefficient": 97.231,
+        "ucl_teams": 4,
+        "extra": null
+      },
+      {
+        "rank": 3,
+        "association": "Spain",
+        "coefficient": 94.453,
+        "ucl_teams": 4,
+        "extra": "+1 (EPS)"
+      },
+      {
+        "rank": 4,
+        "association": "Germany",
+        "coefficient": 86.331,
+        "ucl_teams": 4,
+        "extra": null
+      },
+      {
+        "rank": 5,
+        "association": "France",
+        "coefficient": 73.093,
+        "ucl_teams": 4,
+        "extra": null
+      },
+      {
+        "rank": 6,
+        "association": "Netherlands",
+        "coefficient": 67.15,
+        "ucl_teams": 3,
+        "extra": null
+      },
+      {
+        "rank": 7,
+        "association": "Portugal",
+        "coefficient": 62.266,
+        "ucl_teams": 2,
+        "extra": null
+      },
+      {
+        "rank": 8,
+        "association": "Belgium",
+        "coefficient": 56.85,
+        "ucl_teams": 2,
+        "extra": null
+      },
+      {
+        "rank": 9,
+        "association": "Czech Republic",
+        "coefficient": 44.1,
+        "ucl_teams": 2,
+        "extra": null
+      },
+      {
+        "rank": 10,
+        "association": "Turkey",
+        "coefficient": 43.9,
+        "ucl_teams": 2,
+        "extra": null
+      },
+      {
+        "rank": 11,
+        "association": "Norway",
+        "coefficient": 39.687,
+        "ucl_teams": 2,
+        "extra": null
+      },
+      {
+        "rank": 12,
+        "association": "Greece",
+        "coefficient": 39.312,
+        "ucl_teams": 2,
+        "extra": null
+      },
+      {
+        "rank": 13,
+        "association": "Austria",
+        "coefficient": 36.45,
+        "ucl_teams": 2,
+        "extra": null
+      },
+      {
+        "rank": 14,
+        "association": "Scotland",
+        "coefficient": 35.55,
+        "ucl_teams": 2,
+        "extra": null
+      },
+      {
+        "rank": 15,
+        "association": "Poland",
+        "coefficient": 35.0,
+        "ucl_teams": 2,
+        "extra": null
+      },
+      {
+        "rank": 16,
+        "association": "Denmark",
+        "coefficient": 33.981,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 17,
+        "association": "Switzerland",
+        "coefficient": 33.625,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 18,
+        "association": "Israel",
+        "coefficient": 31.625,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 19,
+        "association": "Cyprus",
+        "coefficient": 27.537,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 20,
+        "association": "Sweden",
+        "coefficient": 27.125,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 21,
+        "association": "Croatia",
+        "coefficient": 27.025,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 22,
+        "association": "Serbia",
+        "coefficient": 25.5,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 23,
+        "association": "Ukraine",
+        "coefficient": 24.4,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 24,
+        "association": "Hungary",
+        "coefficient": 24.0,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 25,
+        "association": "Romania",
+        "coefficient": 23.25,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 26,
+        "association": "Russia",
+        "coefficient": 22.632,
+        "ucl_teams": 0,
+        "extra": null
+      },
+      {
+        "rank": 27,
+        "association": "Slovakia",
+        "coefficient": 21.25,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 28,
+        "association": "Slovenia",
+        "coefficient": 20.343,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 29,
+        "association": "Bulgaria",
+        "coefficient": 19.875,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 30,
+        "association": "Azerbaijan",
+        "coefficient": 19.625,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 31,
+        "association": "Republic of Ireland",
+        "coefficient": 14.968,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 32,
+        "association": "Moldova",
+        "coefficient": 14.5,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 33,
+        "association": "Iceland",
+        "coefficient": 13.52,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 34,
+        "association": "Bosnia and Herzegovina",
+        "coefficient": 13.031,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 35,
+        "association": "Armenia",
+        "coefficient": 12.25,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 36,
+        "association": "Latvia",
+        "coefficient": 12.25,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 37,
+        "association": "Kosovo",
+        "coefficient": 12.041,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 38,
+        "association": "Finland",
+        "coefficient": 11.75,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 39,
+        "association": "Kazakhstan",
+        "coefficient": 11.125,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 40,
+        "association": "Faroe Islands",
+        "coefficient": 10.75,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 41,
+        "association": "Malta",
+        "coefficient": 8.5,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 42,
+        "association": "Northern Ireland",
+        "coefficient": 8.333,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 43,
+        "association": "Lithuania",
+        "coefficient": 8.25,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 44,
+        "association": "Liechtenstein",
+        "coefficient": 8.0,
+        "ucl_teams": 0,
+        "extra": null
+      },
+      {
+        "rank": 45,
+        "association": "Estonia",
+        "coefficient": 7.957,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 46,
+        "association": "Albania",
+        "coefficient": 7.875,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 47,
+        "association": "Montenegro",
+        "coefficient": 7.208,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 48,
+        "association": "Luxembourg",
+        "coefficient": 6.875,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 49,
+        "association": "Wales",
+        "coefficient": 6.791,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 50,
+        "association": "Georgia",
+        "coefficient": 6.625,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 51,
+        "association": "North Macedonia",
+        "coefficient": 6.166,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 52,
+        "association": "Belarus",
+        "coefficient": 6.0,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 53,
+        "association": "Andorra",
+        "coefficient": 5.498,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 54,
+        "association": "Gibraltar",
+        "coefficient": 5.457,
+        "ucl_teams": 1,
+        "extra": null
+      },
+      {
+        "rank": 55,
+        "association": "San Marino",
+        "coefficient": 2.498,
+        "ucl_teams": 1,
+        "extra": null
+      }
+    ],
+    "bands": [
+      {
+        "rank_from": 1,
+        "rank_to": 4,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "league_phase",
+            "path": null
+          },
+          {
+            "slot": "2nd",
+            "entry": "league_phase",
+            "path": null
+          },
+          {
+            "slot": "3rd",
+            "entry": "league_phase",
+            "path": null
+          },
+          {
+            "slot": "4th",
+            "entry": "league_phase",
+            "path": null
+          }
+        ],
+        "EL": [
+          {
+            "slot": "5th",
+            "entry": "league_phase",
+            "path": "main"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "league_phase",
+            "path": "main"
+          }
+        ],
+        "UCOL": [
+          {
+            "slot": "6th",
+            "entry": "playoff_round",
+            "path": "league"
+          }
+        ]
+      },
+      {
+        "rank_from": 5,
+        "rank_to": 5,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "league_phase",
+            "path": null
+          },
+          {
+            "slot": "2nd",
+            "entry": "league_phase",
+            "path": null
+          },
+          {
+            "slot": "3rd",
+            "entry": "league_phase",
+            "path": null
+          },
+          {
+            "slot": "4th",
+            "entry": "q3",
+            "path": "league"
+          }
+        ],
+        "EL": [
+          {
+            "slot": "5th",
+            "entry": "league_phase",
+            "path": "main"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "league_phase",
+            "path": "main"
+          }
+        ],
+        "UCOL": [
+          {
+            "slot": "6th",
+            "entry": "playoff_round",
+            "path": "league"
+          }
+        ]
+      },
+      {
+        "rank_from": 6,
+        "rank_to": 6,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "league_phase",
+            "path": null
+          },
+          {
+            "slot": "2nd",
+            "entry": "league_phase",
+            "path": null
+          },
+          {
+            "slot": "3rd",
+            "entry": "q3",
+            "path": "league"
+          }
+        ],
+        "EL": [
+          {
+            "slot": "4th",
+            "entry": "q2",
+            "path": "main"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "league_phase",
+            "path": "main"
+          }
+        ],
+        "UCOL": [
+          {
+            "slot": "5th",
+            "entry": "q2",
+            "path": "league"
+          }
+        ]
+      },
+      {
+        "rank_from": 7,
+        "rank_to": 7,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "league_phase",
+            "path": null
+          },
+          {
+            "slot": "2nd",
+            "entry": "q3",
+            "path": "league"
+          }
+        ],
+        "EL": [
+          {
+            "slot": "3rd",
+            "entry": "q2",
+            "path": "main"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "league_phase",
+            "path": "main"
+          }
+        ],
+        "UCOL": [
+          {
+            "slot": "4th",
+            "entry": "q2",
+            "path": "league"
+          }
+        ]
+      },
+      {
+        "rank_from": 8,
+        "rank_to": 9,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "league_phase",
+            "path": null
+          },
+          {
+            "slot": "2nd",
+            "entry": "q3",
+            "path": "league"
+          }
+        ],
+        "EL": [
+          {
+            "slot": "3rd",
+            "entry": "q2",
+            "path": "main"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "playoff_round",
+            "path": "main"
+          }
+        ],
+        "UCOL": [
+          {
+            "slot": "4th",
+            "entry": "q2",
+            "path": "league"
+          }
+        ]
+      },
+      {
+        "rank_from": 10,
+        "rank_to": 10,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "league_phase",
+            "path": null
+          },
+          {
+            "slot": "2nd",
+            "entry": "q2",
+            "path": "league"
+          }
+        ],
+        "EL": [
+          {
+            "slot": "3rd",
+            "entry": "q2",
+            "path": "main"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "playoff_round",
+            "path": "main"
+          }
+        ],
+        "UCOL": [
+          {
+            "slot": "4th",
+            "entry": "q2",
+            "path": "league"
+          }
+        ]
+      },
+      {
+        "rank_from": 11,
+        "rank_to": 12,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "playoff_round",
+            "path": "champions"
+          },
+          {
+            "slot": "2nd",
+            "entry": "q2",
+            "path": "league"
+          }
+        ],
+        "EL": [
+          {
+            "slot": "3rd",
+            "entry": "q2",
+            "path": "main"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "playoff_round",
+            "path": "main"
+          }
+        ],
+        "UCOL": [
+          {
+            "slot": "4th",
+            "entry": "q2",
+            "path": "league"
+          }
+        ]
+      },
+      {
+        "rank_from": 13,
+        "rank_to": 14,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "playoff_round",
+            "path": "champions"
+          },
+          {
+            "slot": "2nd",
+            "entry": "q2",
+            "path": "league"
+          }
+        ],
+        "EL": [
+          {
+            "slot": "cup_winner",
+            "entry": "q3",
+            "path": "main"
+          }
+        ],
+        "UCOL": [
+          {
+            "slot": "3rd",
+            "entry": "q2",
+            "path": "league"
+          },
+          {
+            "slot": "4th",
+            "entry": "q2",
+            "path": "league"
+          }
+        ]
+      },
+      {
+        "rank_from": 15,
+        "rank_to": 15,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "q2",
+            "path": "champions"
+          },
+          {
+            "slot": "2nd",
+            "entry": "q2",
+            "path": "league"
+          }
+        ],
+        "EL": [
+          {
+            "slot": "cup_winner",
+            "entry": "q3",
+            "path": "main"
+          }
+        ],
+        "UCOL": [
+          {
+            "slot": "3rd",
+            "entry": "q2",
+            "path": "league"
+          },
+          {
+            "slot": "4th",
+            "entry": "q2",
+            "path": "league"
+          }
+        ]
+      },
+      {
+        "rank_from": 16,
+        "rank_to": 20,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "q2",
+            "path": "champions"
+          }
+        ],
+        "EL": [
+          {
+            "slot": "cup_winner",
+            "entry": "q2",
+            "path": "main"
+          }
+        ],
+        "UCOL": [
+          {
+            "slot": "2nd",
+            "entry": "q2",
+            "path": "league"
+          },
+          {
+            "slot": "3rd",
+            "entry": "q2",
+            "path": "league"
+          }
+        ]
+      },
+      {
+        "rank_from": 21,
+        "rank_to": 22,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "q2",
+            "path": "champions"
+          }
+        ],
+        "EL": [
+          {
+            "slot": "cup_winner",
+            "entry": "q1",
+            "path": "main"
+          }
+        ],
+        "UCOL": [
+          {
+            "slot": "2nd",
+            "entry": "q2",
+            "path": "league"
+          },
+          {
+            "slot": "3rd",
+            "entry": "q2",
+            "path": "league"
+          }
+        ]
+      },
+      {
+        "rank_from": 23,
+        "rank_to": 29,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "q1",
+            "path": "champions"
+          }
+        ],
+        "EL": [
+          {
+            "slot": "cup_winner",
+            "entry": "q1",
+            "path": "main"
+          }
+        ],
+        "UCOL": [
+          {
+            "slot": "2nd",
+            "entry": "q2",
+            "path": "league"
+          },
+          {
+            "slot": "3rd",
+            "entry": "q2",
+            "path": "league"
+          }
+        ]
+      },
+      {
+        "rank_from": 30,
+        "rank_to": 33,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "q1",
+            "path": "champions"
+          }
+        ],
+        "EL": [
+          {
+            "slot": "cup_winner",
+            "entry": "q1",
+            "path": "main"
+          }
+        ],
+        "UCOL": [
+          {
+            "slot": "2nd",
+            "entry": "q2",
+            "path": "league"
+          },
+          {
+            "slot": "3rd",
+            "entry": "q1",
+            "path": "league"
+          }
+        ]
+      },
+      {
+        "rank_from": 34,
+        "rank_to": 44,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "q1",
+            "path": "champions"
+          }
+        ],
+        "EL": [],
+        "UCOL": [
+          {
+            "slot": "cup_winner",
+            "entry": "q2",
+            "path": "league"
+          },
+          {
+            "slot": "2nd",
+            "entry": "q1",
+            "path": "league"
+          },
+          {
+            "slot": "3rd",
+            "entry": "q1",
+            "path": "league"
+          }
+        ]
+      },
+      {
+        "rank_from": 45,
+        "rank_to": 50,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "q1",
+            "path": "champions"
+          }
+        ],
+        "EL": [],
+        "UCOL": [
+          {
+            "slot": "cup_winner",
+            "entry": "q1",
+            "path": "league"
+          },
+          {
+            "slot": "2nd",
+            "entry": "q1",
+            "path": "league"
+          },
+          {
+            "slot": "3rd",
+            "entry": "q1",
+            "path": "league"
+          }
+        ]
+      },
+      {
+        "rank_from": 51,
+        "rank_to": 55,
+        "CL": [
+          {
+            "slot": "champion",
+            "entry": "q1",
+            "path": "champions"
+          }
+        ],
+        "EL": [],
+        "UCOL": [
+          {
+            "slot": "cup_winner",
+            "entry": "q1",
+            "path": "league"
+          },
+          {
+            "slot": "2nd",
+            "entry": "q1",
+            "path": "league"
+          }
+        ]
+      }
+    ],
+    "eps": [
+      "England",
+      "Spain"
+    ],
+    "cup_slots": [
+      {
+        "association": "England",
+        "rank": 1,
+        "entry": "uel_league_phase",
+        "second_entry": "playoff_round",
+        "second_path": "league",
+        "main_cup_id": "FAC",
+        "second_cup_id": "CGB"
+      },
+      {
+        "association": "Italy",
+        "rank": 2,
+        "entry": "uel_league_phase",
+        "second_entry": null,
+        "main_cup_id": "CIT",
+        "second_cup_id": null
+      },
+      {
+        "association": "Spain",
+        "rank": 3,
+        "entry": "uel_league_phase",
+        "second_entry": null,
+        "main_cup_id": "CDR",
+        "second_cup_id": null
+      },
+      {
+        "association": "Germany",
+        "rank": 4,
+        "entry": "uel_league_phase",
+        "second_entry": null,
+        "main_cup_id": "DFB",
+        "second_cup_id": null
+      },
+      {
+        "association": "France",
+        "rank": 5,
+        "entry": "uel_league_phase",
+        "second_entry": null,
+        "main_cup_id": "FRC",
+        "second_cup_id": null
+      },
+      {
+        "association": "Portugal",
+        "rank": 7,
+        "entry": "uel_league_phase",
+        "second_entry": null,
+        "main_cup_id": "POPO",
+        "second_cup_id": null
+      }
+    ],
+    "entry_round_sizes": {
+      "CL": {
+        "q1": 28,
+        "q2_champions": 24,
+        "q2_league": 4,
+        "q3_champions": 12,
+        "q3_league": 8,
+        "playoff_champions": 10,
+        "playoff_league": 4,
+        "league_phase": 36
+      },
+      "EL": {
+        "q1": 12,
+        "q2": 18,
+        "q3_champions": 12,
+        "q3_main": 14,
+        "playoff": 24,
+        "league_phase": 36
+      },
+      "UCOL": {
+        "q1": 52,
+        "q2_champions": 12,
+        "q2_league": 86,
+        "q3_champions": 8,
+        "q3_league": 52,
+        "playoff_champions": 10,
+        "playoff_league": 38,
+        "league_phase": 36
+      }
+    },
+    "drop_downs": [
+      {
+        "from": "CL",
+        "round": "q1",
+        "to": "UCOL",
+        "entry": "q2",
+        "path": "champions",
+        "count": 12
+      },
+      {
+        "from": "CL",
+        "round": "q2",
+        "path_from": "champions",
+        "to": "EL",
+        "entry": "q3",
+        "path": "champions",
+        "count": 12
+      },
+      {
+        "from": "CL",
+        "round": "q2",
+        "path_from": "league",
+        "to": "EL",
+        "entry": "q3",
+        "path": "main",
+        "count": 2
+      },
+      {
+        "from": "CL",
+        "round": "q3",
+        "path_from": "champions",
+        "to": "EL",
+        "entry": "playoff_round",
+        "path": "main",
+        "count": 6
+      },
+      {
+        "from": "CL",
+        "round": "q3",
+        "path_from": "league",
+        "to": "EL",
+        "entry": "league_phase",
+        "path": null,
+        "count": 4
+      },
+      {
+        "from": "CL",
+        "round": "playoff_round",
+        "path_from": "champions",
+        "to": "EL",
+        "entry": "league_phase",
+        "path": null,
+        "count": 5
+      },
+      {
+        "from": "CL",
+        "round": "playoff_round",
+        "path_from": "league",
+        "to": "EL",
+        "entry": "league_phase",
+        "path": null,
+        "count": 2
+      },
+      {
+        "from": "EL",
+        "round": "q1",
+        "to": "UCOL",
+        "entry": "q2",
+        "path": "league",
+        "count": 6
+      },
+      {
+        "from": "EL",
+        "round": "q2",
+        "to": "UCOL",
+        "entry": "q3",
+        "path": "league",
+        "count": 9
+      },
+      {
+        "from": "EL",
+        "round": "q3",
+        "path_from": "champions",
+        "to": "UCOL",
+        "entry": "playoff_round",
+        "path": "champions",
+        "count": 6
+      },
+      {
+        "from": "EL",
+        "round": "q3",
+        "path_from": "main",
+        "to": "UCOL",
+        "entry": "playoff_round",
+        "path": "league",
+        "count": 7
+      },
+      {
+        "from": "EL",
+        "round": "playoff_round",
+        "to": "UCOL",
+        "entry": "league_phase",
+        "path": null,
+        "count": 12
+      }
+    ],
+    "rebalancing": {
+      "rule": "When a title holder is already qualified its berth is not wasted: the best-coefficient club still in the qualifying rounds is pulled into the league phase and the hole behind it is filled from the round below.",
+      "entries": [
+        {
+          "trigger": "UCL title holder already qualified",
+          "moved": "Shakhtar Donetsk (Ukraine, association 23 champion)",
+          "from": "q2_champions",
+          "to": "league_phase"
+        },
+        {
+          "trigger": "UCL title holder already qualified",
+          "moved": "Slovan Bratislava and Celje",
+          "from": "q1_champions",
+          "to": "q2_champions"
+        },
+        {
+          "trigger": "UEL title holder already qualified",
+          "moved": "Sporting CP (Portugal, association 7 runner-up)",
+          "from": "q3_league",
+          "to": "league_phase"
+        },
+        {
+          "trigger": "UEL title holder already qualified",
+          "moved": "Bodo/Glimt and Olympiacos",
+          "from": "q2_league",
+          "to": "q3_league"
+        }
+      ],
+      "knock_on": "Every promotion leaves a hole filled from the round below, so the league phase stays at 36 and every qualifying round stays even. Loser counts in drop_downs are post-rebalancing."
+    },
+    "suspended": [
+      "Russia"
+    ],
+    "windows": {
+      "league_phase": {
+        "start_md": "09-15",
+        "end_md": "01-31"
+      },
+      "knockout": {
+        "start_md": "02-10",
+        "end_md": "05-30"
+      }
+    }
+  },
+  "conmebol": {
+    "id": "CONMEBOL",
+    "season": "2026",
+    "competitions": [
+      {
+        "id": "libertadores",
+        "name": "Copa Sur",
+        "clubs": 47,
+        "entry_rounds": [
+          "first_stage",
+          "second_stage",
+          "third_stage",
+          "group_stage"
+        ]
+      },
+      {
+        "id": "sudamericana",
+        "name": "Copa Plata",
+        "clubs": 44,
+        "entry_rounds": [
+          "first_stage",
+          "group_stage"
+        ]
+      }
+    ],
+    "allocation_basis": "fixed_quota",
+    "continental_berths": [
+      {
+        "competition": "libertadores",
+        "slot": "libertadores_title_holder",
+        "entry": "group_stage"
+      },
+      {
+        "competition": "libertadores",
+        "slot": "sudamericana_winner",
+        "entry": "group_stage"
+      }
+    ],
+    "slots": [
+      {
+        "country": "Brazil",
+        "CLI": [
+          {
+            "slot": "cup_winner",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_1st",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_3rd",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_4th",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_5th",
+            "entry": "second_stage"
+          },
+          {
+            "slot": "league_6th",
+            "entry": "second_stage"
+          }
+        ],
+        "CS": [
+          {
+            "slot": "league_1st_not_qualified",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_2nd_not_qualified",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_3rd_not_qualified",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_4th_not_qualified",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_5th_not_qualified",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_6th_not_qualified",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "Argentina",
+        "CLI": [
+          {
+            "slot": "apertura_champion",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "clausura_champion",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "aggregate_1st_not_qualified",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "aggregate_2nd_not_qualified",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "aggregate_3rd_not_qualified",
+            "entry": "second_stage"
+          }
+        ],
+        "CS": [
+          {
+            "slot": "aggregate_1st_not_qualified",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "aggregate_2nd_not_qualified",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "aggregate_3rd_not_qualified",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "aggregate_4th_not_qualified",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "aggregate_5th_not_qualified",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "aggregate_6th_not_qualified",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "Bolivia",
+        "CLI": [
+          {
+            "slot": "league_1st",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "second_stage"
+          },
+          {
+            "slot": "aggregate_best_not_qualified",
+            "entry": "first_stage"
+          }
+        ],
+        "CS": [
+          {
+            "slot": "1st_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "2nd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "3rd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "4th_not_qualified",
+            "entry": "first_stage"
+          }
+        ]
+      },
+      {
+        "country": "Chile",
+        "CLI": [
+          {
+            "slot": "league_1st",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_3rd",
+            "entry": "second_stage"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "second_stage"
+          }
+        ],
+        "CS": [
+          {
+            "slot": "1st_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "2nd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "3rd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "4th_not_qualified",
+            "entry": "first_stage"
+          }
+        ]
+      },
+      {
+        "country": "Colombia",
+        "CLI": [
+          {
+            "slot": "apertura_champion",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "finalizacion_champion",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "aggregate_best_not_qualified",
+            "entry": "second_stage"
+          },
+          {
+            "slot": "aggregate_2nd_not_qualified",
+            "entry": "second_stage"
+          }
+        ],
+        "CS": [
+          {
+            "slot": "1st_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "2nd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "3rd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "4th_not_qualified",
+            "entry": "first_stage"
+          }
+        ]
+      },
+      {
+        "country": "Ecuador",
+        "CLI": [
+          {
+            "slot": "league_1st",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_best_not_qualified",
+            "entry": "second_stage"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "first_stage"
+          }
+        ],
+        "CS": [
+          {
+            "slot": "1st_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "2nd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "3rd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "4th_not_qualified",
+            "entry": "first_stage"
+          }
+        ]
+      },
+      {
+        "country": "Paraguay",
+        "CLI": [
+          {
+            "slot": "champion_better_aggregate",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "champion_worse_aggregate",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "aggregate_best_not_qualified",
+            "entry": "second_stage"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "first_stage"
+          }
+        ],
+        "CS": [
+          {
+            "slot": "1st_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "2nd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "3rd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "4th_not_qualified",
+            "entry": "first_stage"
+          }
+        ]
+      },
+      {
+        "country": "Peru",
+        "CLI": [
+          {
+            "slot": "league_1st",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_3rd",
+            "entry": "second_stage"
+          },
+          {
+            "slot": "league_4th",
+            "entry": "first_stage"
+          }
+        ],
+        "CS": [
+          {
+            "slot": "1st_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "2nd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "3rd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "4th_not_qualified",
+            "entry": "first_stage"
+          }
+        ]
+      },
+      {
+        "country": "Uruguay",
+        "CLI": [
+          {
+            "slot": "league_champion",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_runner_up",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "aggregate_best_not_qualified",
+            "entry": "second_stage"
+          },
+          {
+            "slot": "aggregate_2nd_not_qualified",
+            "entry": "first_stage"
+          }
+        ],
+        "CS": [
+          {
+            "slot": "1st_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "2nd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "3rd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "4th_not_qualified",
+            "entry": "first_stage"
+          }
+        ]
+      },
+      {
+        "country": "Venezuela",
+        "CLI": [
+          {
+            "slot": "grand_final_champion",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "aggregate_1st",
+            "entry": "group_stage"
+          },
+          {
+            "slot": "league_runner_up",
+            "entry": "second_stage"
+          },
+          {
+            "slot": "aggregate_best_not_qualified",
+            "entry": "first_stage"
+          }
+        ],
+        "CS": [
+          {
+            "slot": "1st_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "2nd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "3rd_not_qualified",
+            "entry": "first_stage"
+          },
+          {
+            "slot": "4th_not_qualified",
+            "entry": "first_stage"
+          }
+        ]
+      }
+    ],
+    "drop_downs": [
+      {
+        "from": "libertadores",
+        "round": "third_stage",
+        "to": "sudamericana",
+        "entry": "group_stage",
+        "clubs": 4
+      },
+      {
+        "from": "libertadores",
+        "round": "group_stage",
+        "condition": "third-placed teams",
+        "to": "sudamericana",
+        "entry": "knockout_round_playoffs",
+        "clubs": 8
+      },
+      {
+        "from": "sudamericana",
+        "round": "group_stage",
+        "condition": "runners-up",
+        "to": "sudamericana",
+        "entry": "knockout_round_playoffs",
+        "clubs": 8
+      }
+    ],
+    "qualifying_window": {
+      "CLI": {
+        "from": "2026-02-03",
+        "to": "2026-03-12"
+      },
+      "CS": {
+        "from": "2026-03-03",
+        "to": "2026-03-05"
+      }
+    }
+  },
+  "afc": {
+    "id": "AFC",
+    "season": "2026-27",
+    "competitions": [
+      {
+        "id": "acl_elite",
+        "name": "Asia Cup",
+        "clubs": 36,
+        "entry_rounds": [
+          "playoff",
+          "league_stage"
+        ]
+      },
+      {
+        "id": "acl_two",
+        "name": "Asia Shield",
+        "clubs": 35,
+        "entry_rounds": [
+          "preliminary",
+          "group_stage"
+        ]
+      },
+      {
+        "id": "afc_challenge_league",
+        "name": "Asia Plate",
+        "clubs": null,
+        "entry_rounds": [
+          "group_stage"
+        ]
+      }
+    ],
+    "allocation_basis": "association_ranking",
+    "ranking_table": {
+      "west": [
+        {
+          "rank_region": 1,
+          "rank_afc": 1,
+          "country": "Saudi Arabia",
+          "points": 119.957,
+          "elite_league_stage": 4,
+          "elite_playoff": 1,
+          "acl_two_group": 1
+        },
+        {
+          "rank_region": 2,
+          "rank_afc": 4,
+          "country": "United Arab Emirates",
+          "points": 74.466,
+          "elite_league_stage": 3,
+          "elite_playoff": 1,
+          "acl_two_group": 2
+        },
+        {
+          "rank_region": 3,
+          "rank_afc": 5,
+          "country": "Qatar",
+          "points": 69.326,
+          "elite_league_stage": 3,
+          "elite_playoff": 0,
+          "acl_two_group": 1
+        },
+        {
+          "rank_region": 4,
+          "rank_afc": 6,
+          "country": "Iran",
+          "points": 68.907,
+          "elite_league_stage": 2,
+          "elite_playoff": 0,
+          "acl_two_group": 1
+        },
+        {
+          "rank_region": 5,
+          "rank_afc": 9,
+          "country": "Uzbekistan",
+          "points": 49.821,
+          "elite_league_stage": 1,
+          "elite_playoff": 1,
+          "acl_two_group": 1
+        },
+        {
+          "rank_region": 6,
+          "rank_afc": 12,
+          "country": "Iraq",
+          "points": 39.28,
+          "elite_league_stage": 1,
+          "elite_playoff": 0,
+          "acl_two_group": 1
+        },
+        {
+          "rank_region": 7,
+          "rank_afc": 13,
+          "country": "Jordan",
+          "points": 36.905,
+          "elite_league_stage": 0,
+          "elite_playoff": 1,
+          "acl_two_group": 2
+        },
+        {
+          "rank_region": 8,
+          "rank_afc": 16,
+          "country": "Bahrain",
+          "points": 27.233,
+          "elite_league_stage": 0,
+          "elite_playoff": 0,
+          "acl_two_group": 2
+        },
+        {
+          "rank_region": 9,
+          "rank_afc": 17,
+          "country": "Oman",
+          "points": 26.069,
+          "elite_league_stage": 0,
+          "elite_playoff": 0,
+          "acl_two_group": 2
+        },
+        {
+          "rank_region": 10,
+          "rank_afc": 18,
+          "country": "India",
+          "points": 24.958,
+          "elite_league_stage": 0,
+          "elite_playoff": 0,
+          "acl_two_group": 0,
+          "acl_two_preliminary": 2
+        },
+        {
+          "rank_region": 11,
+          "rank_afc": 20,
+          "country": "Turkmenistan",
+          "points": 24.211,
+          "elite_league_stage": 0,
+          "elite_playoff": 0,
+          "acl_two_group": 0,
+          "acl_two_preliminary": 1
+        },
+        {
+          "rank_region": 12,
+          "rank_afc": 21,
+          "country": "Kuwait",
+          "points": 21.26,
+          "elite_league_stage": 0,
+          "elite_playoff": 0,
+          "acl_two_group": 1,
+          "acl_two_preliminary": 1
+        }
+      ],
+      "east": [
+        {
+          "rank_region": 1,
+          "rank_afc": 2,
+          "country": "Japan",
+          "points": 107.663,
+          "elite_league_stage": 4,
+          "elite_playoff": 1,
+          "acl_two_group": 1
+        },
+        {
+          "rank_region": 2,
+          "rank_afc": 3,
+          "country": "South Korea",
+          "points": 90.982,
+          "elite_league_stage": 3,
+          "elite_playoff": 1,
+          "acl_two_group": 2
+        },
+        {
+          "rank_region": 3,
+          "rank_afc": 7,
+          "country": "Thailand",
+          "points": 54.873,
+          "elite_league_stage": 3,
+          "elite_playoff": 0,
+          "acl_two_group": 1
+        },
+        {
+          "rank_region": 4,
+          "rank_afc": 8,
+          "country": "China",
+          "points": 54.682,
+          "elite_league_stage": 2,
+          "elite_playoff": 0,
+          "acl_two_group": 1
+        },
+        {
+          "rank_region": 5,
+          "rank_afc": 10,
+          "country": "Australia",
+          "points": 40.42,
+          "elite_league_stage": 1,
+          "elite_playoff": 1,
+          "acl_two_group": 2
+        },
+        {
+          "rank_region": 6,
+          "rank_afc": 11,
+          "country": "Malaysia",
+          "points": 40.039,
+          "elite_league_stage": 1,
+          "elite_playoff": 0,
+          "acl_two_group": 1
+        },
+        {
+          "rank_region": 7,
+          "rank_afc": 14,
+          "country": "Vietnam",
+          "points": 35.038,
+          "elite_league_stage": 0,
+          "elite_playoff": 1,
+          "acl_two_group": 1
+        },
+        {
+          "rank_region": 8,
+          "rank_afc": 15,
+          "country": "Singapore",
+          "points": 29.405,
+          "elite_league_stage": 0,
+          "elite_playoff": 0,
+          "acl_two_group": 2
+        },
+        {
+          "rank_region": 9,
+          "rank_afc": 19,
+          "country": "Hong Kong",
+          "points": 24.436,
+          "elite_league_stage": 0,
+          "elite_playoff": 0,
+          "acl_two_group": 2
+        },
+        {
+          "rank_region": 10,
+          "rank_afc": 23,
+          "country": "Cambodia",
+          "points": 20.112,
+          "elite_league_stage": 0,
+          "elite_playoff": 0,
+          "acl_two_group": 2
+        },
+        {
+          "rank_region": 11,
+          "rank_afc": 25,
+          "country": "Indonesia",
+          "points": 18.653,
+          "elite_league_stage": 0,
+          "elite_playoff": 0,
+          "acl_two_group": 0,
+          "acl_two_preliminary": 1
+        },
+        {
+          "rank_region": 12,
+          "rank_afc": 27,
+          "country": "Philippines",
+          "points": 16.706,
+          "elite_league_stage": 0,
+          "elite_playoff": 0,
+          "acl_two_group": 0,
+          "acl_two_preliminary": 1
+        }
+      ]
+    },
+    "slots": [
+      {
+        "country": "Saudi Arabia",
+        "ACLE": [
+          {
+            "slot": "league_1st",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "league_3rd",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "league_4th",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "league_5th",
+            "entry": "playoff"
+          }
+        ],
+        "ACL2": [
+          {
+            "slot": "league_6th",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "Japan",
+        "ACLE": [
+          {
+            "slot": "league_1st",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "league_3rd",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "j1_100_year_vision_league_champion",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "acl_two_winner",
+            "entry": "playoff"
+          }
+        ],
+        "ACL2": [
+          {
+            "slot": "cup_winner",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "South Korea",
+        "ACLE": [
+          {
+            "slot": "league_1st",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "league_4th",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "league_5th",
+            "entry": "playoff"
+          }
+        ],
+        "ACL2": [
+          {
+            "slot": "league_6th",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "China",
+        "ACLE": [
+          {
+            "slot": "league_1st",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "league_stage"
+          }
+        ],
+        "ACL2": [
+          {
+            "slot": "league_2nd",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "Qatar",
+        "ACLE": [
+          {
+            "slot": "league_1st",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "league_stage"
+          }
+        ],
+        "ACL2": [
+          {
+            "slot": "league_3rd",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "United Arab Emirates",
+        "ACLE": [
+          {
+            "slot": "league_1st",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "league_3rd",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "league_4th",
+            "entry": "playoff"
+          }
+        ],
+        "ACL2": [
+          {
+            "slot": "league_5th",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "Iran",
+        "ACLE": [
+          {
+            "slot": "league_1st",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "league_stage"
+          }
+        ],
+        "ACL2": [
+          {
+            "slot": "league_4th",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "Uzbekistan",
+        "ACLE": [
+          {
+            "slot": "league_1st",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "playoff"
+          }
+        ],
+        "ACL2": [
+          {
+            "slot": "league_3rd",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "Iraq",
+        "ACLE": [
+          {
+            "slot": "league_1st",
+            "entry": "league_stage"
+          }
+        ],
+        "ACL2": [
+          {
+            "slot": "league_2nd",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "Australia",
+        "ACLE": [
+          {
+            "slot": "regular_season_1st",
+            "entry": "league_stage"
+          },
+          {
+            "slot": "regular_season_2nd",
+            "entry": "playoff"
+          }
+        ],
+        "ACL2": [
+          {
+            "slot": "league_4th",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "Malaysia",
+        "ACLE": [
+          {
+            "slot": "league_1st",
+            "entry": "league_stage"
+          }
+        ],
+        "ACL2": [
+          {
+            "slot": "league_2nd",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "Vietnam",
+        "ACLE": [
+          {
+            "slot": "league_1st",
+            "entry": "playoff"
+          }
+        ],
+        "ACL2": [
+          {
+            "slot": "league_2nd",
+            "entry": "group_stage"
+          }
+        ]
+      }
+    ],
+    "drop_downs": [
+      {
+        "from": "acl_elite",
+        "round": "playoff",
+        "to": "acl_two",
+        "entry": "group_stage",
+        "clubs": 4
+      },
+      {
+        "from": "acl_two",
+        "round": "preliminary",
+        "to": "afc_challenge_league",
+        "entry": "group_stage",
+        "clubs": 3
+      }
+    ],
+    "promotions": [
+      {
+        "from": "acl_two",
+        "condition": "winner",
+        "to": "acl_elite",
+        "entry": "playoff"
+      },
+      {
+        "from": "afc_challenge_league",
+        "condition": "winner",
+        "to": "acl_two",
+        "entry": "group_stage"
+      }
+    ],
+    "qualifying_window": {
+      "ACLE": {
+        "from": "2026-08-11",
+        "to": "2026-08-11"
+      },
+      "ACL2": {
+        "from": "2026-08-12",
+        "to": "2026-08-31"
+      }
+    }
+  },
+  "caf": {
+    "id": "CAF",
+    "season": "2026-27",
+    "competitions": [
+      {
+        "id": "champions_league",
+        "name": "Africa Cup",
+        "clubs": 61,
+        "entry_rounds": [
+          "first_round",
+          "second_round",
+          "group_stage"
+        ]
+      },
+      {
+        "id": "confederation_cup",
+        "name": "Africa Shield",
+        "clubs": 56,
+        "entry_rounds": [
+          "first_round",
+          "second_round",
+          "group_stage"
+        ]
+      }
+    ],
+    "allocation_basis": "fixed_quota",
+    "two_berth_associations": [
+      "Egypt",
+      "Morocco",
+      "Algeria",
+      "South Africa",
+      "Tanzania",
+      "Tunisia",
+      "Angola",
+      "DR Congo",
+      "Sudan",
+      "Mali",
+      "Ivory Coast",
+      "Nigeria"
+    ],
+    "slots": [
+      {
+        "country": "Egypt",
+        "champions_league": [
+          {
+            "slot": "league_1st",
+            "entry": "first_round"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "first_round"
+          }
+        ],
+        "confederation_cup": [
+          {
+            "slot": "league_3rd",
+            "entry": "first_round"
+          },
+          {
+            "slot": "cup_runner_up",
+            "entry": "first_round"
+          }
+        ]
+      },
+      {
+        "country": "Morocco",
+        "champions_league": [
+          {
+            "slot": "league_1st",
+            "entry": "first_round"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "first_round"
+          }
+        ],
+        "confederation_cup": [
+          {
+            "slot": "league_3rd",
+            "entry": "first_round"
+          },
+          {
+            "slot": "league_4th",
+            "entry": "first_round"
+          }
+        ]
+      },
+      {
+        "country": "Algeria",
+        "champions_league": [
+          {
+            "slot": "league_1st",
+            "entry": "first_round"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "first_round"
+          }
+        ],
+        "confederation_cup": [
+          {
+            "slot": "confederation_cup_holder",
+            "entry": "first_round"
+          },
+          {
+            "slot": "league_3rd",
+            "entry": "first_round"
+          }
+        ]
+      },
+      {
+        "country": "South Africa",
+        "champions_league": [
+          {
+            "slot": "league_1st",
+            "entry": "first_round"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "first_round"
+          }
+        ],
+        "confederation_cup": [
+          {
+            "slot": "league_3rd",
+            "entry": "first_round"
+          },
+          {
+            "slot": "cup_winner",
+            "entry": "first_round"
+          }
+        ]
+      },
+      {
+        "country": "Tunisia",
+        "champions_league": [
+          {
+            "slot": "league_1st",
+            "entry": "first_round"
+          },
+          {
+            "slot": "league_2nd",
+            "entry": "first_round"
+          }
+        ],
+        "confederation_cup": [
+          {
+            "slot": "league_3rd",
+            "entry": "first_round"
+          },
+          {
+            "slot": "cup_runner_up",
+            "entry": "first_round"
+          }
+        ]
+      }
+    ],
+    "single_berth_pattern": {
+      "champions_league": "league champion only",
+      "confederation_cup": "usually the national cup winner; the remaining associations field one club of their choosing"
+    },
+    "drop_downs": [],
+    "qualifying_window": {
+      "champions_league": {
+        "from": "2026-09-04",
+        "to": "2026-10-25"
+      },
+      "confederation_cup": {
+        "from": "2026-09-04",
+        "to": "2026-10-25"
+      }
+    }
+  },
+  "concacaf": {
+    "id": "CONCACAF",
+    "season": "2026",
+    "competitions": [
+      {
+        "id": "champions_cup",
+        "name": "North Cup",
+        "clubs": 27,
+        "entry_rounds": [
+          "round_one",
+          "round_of_16"
+        ]
+      }
+    ],
+    "allocation_basis": "fixed_quota",
+    "zone_totals": {
+      "north_america": 18,
+      "central_america": 6,
+      "caribbean": 3
+    },
+    "slots": [
+      {
+        "country": "Mexico",
+        "CCL": [
+          {
+            "slot": "liga_mx_champion_higher_aggregate",
+            "entry": "round_of_16"
+          },
+          {
+            "slot": "liga_mx_other_champion",
+            "entry": "round_one"
+          },
+          {
+            "slot": "liga_mx_runner_up",
+            "entry": "round_one"
+          },
+          {
+            "slot": "liga_mx_runner_up_other_tournament",
+            "entry": "round_one"
+          },
+          {
+            "slot": "liga_mx_aggregate_next_1",
+            "entry": "round_one"
+          },
+          {
+            "slot": "liga_mx_aggregate_next_2",
+            "entry": "round_one"
+          }
+        ]
+      },
+      {
+        "country": "United States",
+        "CCL": [
+          {
+            "slot": "mls_cup_winner",
+            "entry": "round_of_16"
+          },
+          {
+            "slot": "supporters_shield_winner",
+            "entry": "round_one"
+          },
+          {
+            "slot": "mls_conference_regular_season_leader",
+            "entry": "round_one"
+          },
+          {
+            "slot": "supporters_shield_next_1",
+            "entry": "round_one"
+          },
+          {
+            "slot": "supporters_shield_next_2",
+            "entry": "round_one"
+          },
+          {
+            "slot": "us_open_cup_winner",
+            "entry": "round_one"
+          },
+          {
+            "slot": "leagues_cup_winner",
+            "entry": "round_of_16"
+          },
+          {
+            "slot": "leagues_cup_third_place",
+            "entry": "round_one"
+          }
+        ]
+      },
+      {
+        "country": "Canada",
+        "CCL": [
+          {
+            "slot": "canadian_championship_winner",
+            "entry": "round_one"
+          },
+          {
+            "slot": "cpl_playoff_champion",
+            "entry": "round_one"
+          },
+          {
+            "slot": "cpl_shield_winner",
+            "entry": "round_one"
+          },
+          {
+            "slot": "mls_supporters_shield_standing",
+            "entry": "round_one"
+          }
+        ]
+      },
+      {
+        "country": "Costa Rica",
+        "CCL": [
+          {
+            "slot": "central_american_cup_champion",
+            "entry": "round_of_16"
+          },
+          {
+            "slot": "central_american_cup_play_in_winner",
+            "entry": "round_one"
+          }
+        ]
+      },
+      {
+        "country": "Honduras",
+        "CCL": [
+          {
+            "slot": "central_american_cup_semi_finalist",
+            "entry": "round_one"
+          },
+          {
+            "slot": "central_american_cup_semi_finalist",
+            "entry": "round_one"
+          }
+        ]
+      },
+      {
+        "country": "Panama",
+        "CCL": [
+          {
+            "slot": "central_american_cup_play_in_winner",
+            "entry": "round_one"
+          }
+        ]
+      },
+      {
+        "country": "Guatemala",
+        "CCL": [
+          {
+            "slot": "central_american_cup_runner_up",
+            "entry": "round_one"
+          }
+        ]
+      },
+      {
+        "country": "Jamaica",
+        "CCL": [
+          {
+            "slot": "caribbean_cup_champion",
+            "entry": "round_of_16"
+          }
+        ]
+      },
+      {
+        "country": "Dominican Republic",
+        "CCL": [
+          {
+            "slot": "caribbean_cup_runner_up",
+            "entry": "round_one"
+          }
+        ]
+      },
+      {
+        "country": "Trinidad and Tobago",
+        "CCL": [
+          {
+            "slot": "caribbean_cup_third_place",
+            "entry": "round_one"
+          }
+        ]
+      }
+    ],
+    "country_totals": {
+      "Mexico": 6,
+      "United States": 8,
+      "Canada": 4,
+      "Costa Rica": 2,
+      "Honduras": 2,
+      "Guatemala": 1,
+      "Panama": 1,
+      "Jamaica": 1,
+      "Dominican Republic": 1,
+      "Trinidad and Tobago": 1
+    },
+    "drop_downs": [],
+    "qualifying_window": {
+      "from": "2026-02-03",
+      "to": "2026-02-26"
+    }
+  },
+  "ofc": {
+    "id": "OFC",
+    "season": "2026",
+    "competitions": [
+      {
+        "id": "champions_league",
+        "name": "Oceania Cup",
+        "clubs": 11,
+        "entry_rounds": [
+          "qualifying_stage",
+          "group_stage"
+        ]
+      }
+    ],
+    "allocation_basis": "fixed_quota",
+    "slots": [
+      {
+        "country": "New Zealand",
+        "champions_league": [
+          {
+            "slot": "national_league_champion",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "Fiji",
+        "champions_league": [
+          {
+            "slot": "league_champion",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "New Caledonia",
+        "champions_league": [
+          {
+            "slot": "league_champion",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "Papua New Guinea",
+        "champions_league": [
+          {
+            "slot": "league_champion",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "Solomon Islands",
+        "champions_league": [
+          {
+            "slot": "league_champion",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "Tahiti",
+        "champions_league": [
+          {
+            "slot": "league_champion",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "Vanuatu",
+        "champions_league": [
+          {
+            "slot": "league_champion",
+            "entry": "group_stage"
+          }
+        ]
+      },
+      {
+        "country": "American Samoa",
+        "champions_league": [
+          {
+            "slot": "league_placing",
+            "entry": "qualifying_stage"
+          }
+        ]
+      },
+      {
+        "country": "Cook Islands",
+        "champions_league": [
+          {
+            "slot": "cup_winner",
+            "entry": "qualifying_stage"
+          }
+        ]
+      },
+      {
+        "country": "Samoa",
+        "champions_league": [
+          {
+            "slot": "league_placing",
+            "entry": "qualifying_stage"
+          }
+        ]
+      },
+      {
+        "country": "Tonga",
+        "champions_league": [
+          {
+            "slot": "league_champion",
+            "entry": "qualifying_stage"
+          }
+        ]
+      }
+    ],
+    "drop_downs": [],
+    "qualifying_window": {
+      "from": "2026-01-31",
+      "to": "2026-02-06"
+    }
+  }
+}

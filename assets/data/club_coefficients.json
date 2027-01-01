@@ -1,0 +1,4336 @@
+{
+  "season": "2026-27",
+  "checked": "2026-11-22",
+  "seasons": [
+    "2021-22",
+    "2022-23",
+    "2023-24",
+    "2024-25",
+    "2025-26"
+  ],
+  "clubs": {
+    "27": {
+      "country": "Ger",
+      "points": [
+        26.0,
+        27.0,
+        28.0,
+        27.25,
+        39.25
+      ],
+      "country_part": 18.58
+    },
+    "418": {
+      "country": "Esp",
+      "points": [
+        30.0,
+        29.0,
+        34.0,
+        24.5,
+        27.0
+      ],
+      "country_part": 19.409
+    },
+    "583": {
+      "country": "Fra",
+      "points": [
+        19.0,
+        19.0,
+        23.0,
+        33.5,
+        37.5
+      ],
+      "country_part": 16.699
+    },
+    "31": {
+      "country": "Eng",
+      "points": [
+        33.0,
+        19.0,
+        20.0,
+        29.5,
+        28.5
+      ],
+      "country_part": 23.903
+    },
+    "46": {
+      "country": "Ita",
+      "points": [
+        18.0,
+        29.0,
+        20.0,
+        40.25,
+        19.75
+      ],
+      "country_part": 19.989
+    },
+    "281": {
+      "country": "Eng",
+      "points": [
+        27.0,
+        33.0,
+        28.0,
+        14.75,
+        22.75
+      ],
+      "country_part": 23.903
+    },
+    "11": {
+      "country": "Eng",
+      "points": [
+        0.0,
+        17.0,
+        22.0,
+        36.0,
+        44.0
+      ],
+      "country_part": 23.903
+    },
+    "131": {
+      "country": "Esp",
+      "points": [
+        15.0,
+        9.0,
+        23.0,
+        36.25,
+        30.0
+      ],
+      "country_part": 19.409
+    },
+    "15": {
+      "country": "Ger",
+      "points": [
+        14.0,
+        19.0,
+        29.0,
+        23.25,
+        19.75
+      ],
+      "country_part": 18.58
+    },
+    "13": {
+      "country": "Esp",
+      "points": [
+        19.0,
+        8.0,
+        24.0,
+        26.5,
+        27.25
+      ],
+      "country_part": 19.409
+    },
+    "16": {
+      "country": "Ger",
+      "points": [
+        10.0,
+        18.0,
+        29.0,
+        27.75,
+        16.0
+      ],
+      "country_part": 18.58
+    },
+    "631": {
+      "country": "Eng",
+      "points": [
+        25.0,
+        21.0,
+        0.0,
+        30.0,
+        23.25
+      ],
+      "country_part": 23.903
+    },
+    "12": {
+      "country": "Ita",
+      "points": [
+        23.0,
+        22.0,
+        21.0,
+        14.5,
+        17.25
+      ],
+      "country_part": 19.989
+    },
+    "294": {
+      "country": "Por",
+      "points": [
+        20.0,
+        25.0,
+        14.0,
+        18.75,
+        12.25
+      ],
+      "country_part": 14.633
+    },
+    "336": {
+      "country": "Por",
+      "points": [
+        16.0,
+        14.0,
+        12.0,
+        14.5,
+        27.5
+      ],
+      "country_part": 14.633
+    },
+    "800": {
+      "country": "Ita",
+      "points": [
+        16.0,
+        0.0,
+        28.0,
+        21.0,
+        19.0
+      ],
+      "country_part": 19.989
+    },
+    "405": {
+      "country": "Eng",
+      "points": [
+        0.0,
+        0.0,
+        17.0,
+        30.25,
+        35.75
+      ],
+      "country_part": 23.903
+    },
+    "24": {
+      "country": "Ger",
+      "points": [
+        28.0,
+        16.0,
+        7.0,
+        23.0,
+        9.0
+      ],
+      "country_part": 18.58
+    },
+    "148": {
+      "country": "Eng",
+      "points": [
+        5.0,
+        18.0,
+        0.0,
+        32.25,
+        26.75
+      ],
+      "country_part": 23.903
+    },
+    "720": {
+      "country": "Por",
+      "points": [
+        10.0,
+        18.0,
+        19.0,
+        9.75,
+        24.0
+      ],
+      "country_part": 14.633
+    },
+    "985": {
+      "country": "Eng",
+      "points": [
+        18.0,
+        19.0,
+        7.0,
+        32.5,
+        0.0
+      ],
+      "country_part": 23.903
+    },
+    "430": {
+      "country": "Ita",
+      "points": [
+        0.0,
+        20.0,
+        22.0,
+        20.0,
+        14.25
+      ],
+      "country_part": 19.989
+    },
+    "2282": {
+      "country": "Bel",
+      "points": [
+        7.0,
+        17.0,
+        21.0,
+        15.75,
+        14.5
+      ],
+      "country_part": 12.45
+    },
+    "150": {
+      "country": "Esp",
+      "points": [
+        11.0,
+        16.0,
+        6.0,
+        19.25,
+        22.25
+      ],
+      "country_part": 19.409
+    },
+    "506": {
+      "country": "Ita",
+      "points": [
+        20.0,
+        17.0,
+        0.0,
+        16.25,
+        19.0
+      ],
+      "country_part": 19.989
+    },
+    "383": {
+      "country": "Ned",
+      "points": [
+        10.0,
+        11.0,
+        17.0,
+        21.25,
+        12.0
+      ],
+      "country_part": 13.585
+    },
+    "234": {
+      "country": "Ned",
+      "points": [
+        24.0,
+        17.0,
+        8.0,
+        18.0,
+        4.0
+      ],
+      "country_part": 13.585
+    },
+    "379": {
+      "country": "Eng",
+      "points": [
+        21.0,
+        29.0,
+        19.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 23.903
+    },
+    "1082": {
+      "country": "Fra",
+      "points": [
+        17.0,
+        0.0,
+        17.0,
+        24.0,
+        10.75
+      ],
+      "country_part": 16.699
+    },
+    "5": {
+      "country": "Ita",
+      "points": [
+        7.0,
+        24.0,
+        16.0,
+        19.0,
+        0.0
+      ],
+      "country_part": 19.989
+    },
+    "1041": {
+      "country": "Fra",
+      "points": [
+        21.0,
+        0.0,
+        0.0,
+        22.75,
+        22.0
+      ],
+      "country_part": 16.699
+    },
+    "501": {
+      "country": "Nor",
+      "points": [
+        15.0,
+        3.0,
+        8.0,
+        21.0,
+        17.0
+      ],
+      "country_part": 8.247
+    },
+    "1075": {
+      "country": "Por",
+      "points": [
+        16.0,
+        7.0,
+        7.0,
+        7.0,
+        26.75
+      ],
+      "country_part": 14.633
+    },
+    "6195": {
+      "country": "Ita",
+      "points": [
+        9.0,
+        25.0,
+        17.0,
+        0.0,
+        12.0
+      ],
+      "country_part": 19.989
+    },
+    "1090": {
+      "country": "Ned",
+      "points": [
+        13.0,
+        19.0,
+        4.0,
+        12.5,
+        14.38
+      ],
+      "country_part": 13.585
+    },
+    "683": {
+      "country": "Gre",
+      "points": [
+        8.0,
+        3.0,
+        17.0,
+        18.5,
+        15.75
+      ],
+      "country_part": 9.682
+    },
+    "23826": {
+      "country": "Ger",
+      "points": [
+        17.0,
+        18.0,
+        18.0,
+        8.0,
+        0.0
+      ],
+      "country_part": 18.58
+    },
+    "124": {
+      "country": "Sco",
+      "points": [
+        19.0,
+        4.0,
+        14.0,
+        19.25,
+        3.0
+      ],
+      "country_part": 6.41
+    },
+    "1050": {
+      "country": "Esp",
+      "points": [
+        24.0,
+        12.0,
+        16.0,
+        0.0,
+        7.0
+      ],
+      "country_part": 19.409
+    },
+    "398": {
+      "country": "Ita",
+      "points": [
+        9.0,
+        6.0,
+        18.0,
+        26.0,
+        0.0
+      ],
+      "country_part": 19.989
+    },
+    "610": {
+      "country": "Ned",
+      "points": [
+        22.0,
+        8.0,
+        5.0,
+        13.25,
+        10.0
+      ],
+      "country_part": 13.585
+    },
+    "36": {
+      "country": "Tur",
+      "points": [
+        5.0,
+        17.0,
+        14.0,
+        11.25,
+        10.5
+      ],
+      "country_part": 10.375
+    },
+    "681": {
+      "country": "Esp",
+      "points": [
+        9.0,
+        16.0,
+        18.0,
+        14.0,
+        0.0
+      ],
+      "country_part": 19.409
+    },
+    "60": {
+      "country": "Ger",
+      "points": [
+        0.0,
+        15.0,
+        13.0,
+        0.0,
+        28.5
+      ],
+      "country_part": 18.58
+    },
+    "660": {
+      "country": "Ukr",
+      "points": [
+        6.0,
+        11.0,
+        10.0,
+        11.0,
+        18.25
+      ],
+      "country_part": 5.182
+    },
+    "162": {
+      "country": "Fra",
+      "points": [
+        15.0,
+        9.0,
+        0.0,
+        17.0,
+        15.0
+      ],
+      "country_part": 16.699
+    },
+    "190": {
+      "country": "Den",
+      "points": [
+        13.0,
+        7.0,
+        15.0,
+        7.38,
+        12.0
+      ],
+      "country_part": 8.421
+    },
+    "244": {
+      "country": "Fra",
+      "points": [
+        16.0,
+        8.0,
+        18.0,
+        0.0,
+        12.0
+      ],
+      "country_part": 16.699
+    },
+    "141": {
+      "country": "Tur",
+      "points": [
+        15.0,
+        0.0,
+        8.0,
+        12.75,
+        17.75
+      ],
+      "country_part": 10.375
+    },
+    "279": {
+      "country": "Hun",
+      "points": [
+        3.0,
+        12.0,
+        9.0,
+        10.0,
+        17.25
+      ],
+      "country_part": 5.437
+    },
+    "941": {
+      "country": "Cze",
+      "points": [
+        2.5,
+        4.0,
+        17.0,
+        13.25,
+        13.75
+      ],
+      "country_part": 9.705
+    },
+    "865": {
+      "country": "Den",
+      "points": [
+        7.0,
+        8.0,
+        2.5,
+        9.25,
+        21.5
+      ],
+      "country_part": 8.421
+    },
+    "1091": {
+      "country": "Gre",
+      "points": [
+        13.0,
+        1.5,
+        15.0,
+        7.75,
+        11.0
+      ],
+      "country_part": 9.682
+    },
+    "3948": {
+      "country": "Bel",
+      "points": [
+        0.0,
+        19.0,
+        8.0,
+        9.0,
+        12.0
+      ],
+      "country_part": 12.45
+    },
+    "159": {
+      "country": "Srb",
+      "points": [
+        15.0,
+        4.0,
+        5.0,
+        10.0,
+        12.5
+      ],
+      "country_part": 5.15
+    },
+    "419": {
+      "country": "Cro",
+      "points": [
+        9.0,
+        7.0,
+        9.0,
+        14.0,
+        7.5
+      ],
+      "country_part": 5.631
+    },
+    "409": {
+      "country": "Aut",
+      "points": [
+        17.0,
+        9.0,
+        7.0,
+        8.0,
+        4.0
+      ],
+      "country_part": 6.77
+    },
+    "371": {
+      "country": "Sco",
+      "points": [
+        6.0,
+        6.0,
+        7.0,
+        16.0,
+        9.0
+      ],
+      "country_part": 6.41
+    },
+    "62": {
+      "country": "Cze",
+      "points": [
+        10.0,
+        6.0,
+        15.0,
+        4.0,
+        9.0
+      ],
+      "country_part": 9.705
+    },
+    "10625": {
+      "country": "Azb",
+      "points": [
+        9.0,
+        6.0,
+        11.0,
+        3.0,
+        13.75
+      ],
+      "country_part": 4.587
+    },
+    "157": {
+      "country": "Bel",
+      "points": [
+        11.0,
+        11.0,
+        10.0,
+        7.0,
+        0.0
+      ],
+      "country_part": 12.45
+    },
+    "368": {
+      "country": "Esp",
+      "points": [
+        12.0,
+        21.0,
+        6.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 19.409
+    },
+    "621": {
+      "country": "Esp",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        26.75,
+        12.0
+      ],
+      "country_part": 19.409
+    },
+    "197": {
+      "country": "Cze",
+      "points": [
+        5.0,
+        1.5,
+        10.0,
+        9.0,
+        12.75
+      ],
+      "country_part": 9.705
+    },
+    "540": {
+      "country": "Svk",
+      "points": [
+        6.0,
+        12.0,
+        8.0,
+        6.0,
+        4.0
+      ],
+      "country_part": 4.475
+    },
+    "273": {
+      "country": "Fra",
+      "points": [
+        14.0,
+        11.0,
+        10.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 16.699
+    },
+    "26": {
+      "country": "Sui",
+      "points": [
+        12.0,
+        17.0,
+        1.5,
+        0.0,
+        4.0
+      ],
+      "country_part": 6.94
+    },
+    "255": {
+      "country": "Pol",
+      "points": [
+        4.0,
+        0.0,
+        9.0,
+        15.5,
+        4.0
+      ],
+      "country_part": 9.35
+    },
+    "119": {
+      "country": "Isr",
+      "points": [
+        9.0,
+        2.5,
+        14.0,
+        4.0,
+        3.0
+      ],
+      "country_part": 5.5
+    },
+    "1044": {
+      "country": "Swe",
+      "points": [
+        0.0,
+        13.0,
+        1.5,
+        17.5,
+        0.0
+      ],
+      "country_part": 5.925
+    },
+    "1025": {
+      "country": "Ita",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        11.0,
+        19.75
+      ],
+      "country_part": 19.989
+    },
+    "58": {
+      "country": "Bel",
+      "points": [
+        2.5,
+        12.0,
+        0.0,
+        13.75,
+        2.5
+      ],
+      "country_part": 12.45
+    },
+    "762": {
+      "country": "Eng",
+      "points": [
+        0.0,
+        0.0,
+        8.0,
+        0.0,
+        21.75
+      ],
+      "country_part": 23.903
+    },
+    "170": {
+      "country": "Aut",
+      "points": [
+        4.0,
+        2.5,
+        2.5,
+        18.25,
+        2.5
+      ],
+      "country_part": 6.77
+    },
+    "452": {
+      "country": "Sui",
+      "points": [
+        8.0,
+        2.5,
+        7.0,
+        6.0,
+        6.0
+      ],
+      "country_part": 6.94
+    },
+    "265": {
+      "country": "Gre",
+      "points": [
+        0.0,
+        2.0,
+        3.0,
+        11.0,
+        13.25
+      ],
+      "country_part": 9.682
+    },
+    "1184": {
+      "country": "Bel",
+      "points": [
+        4.0,
+        0.0,
+        7.0,
+        0.0,
+        18.0
+      ],
+      "country_part": 12.45
+    },
+    "31614": {
+      "country": "Bul",
+      "points": [
+        3.0,
+        5.0,
+        9.0,
+        4.0,
+        7.75
+      ],
+      "country_part": 4.212
+    },
+    "122": {
+      "country": "Aut",
+      "points": [
+        3.0,
+        6.0,
+        4.0,
+        10.0,
+        5.0
+      ],
+      "country_part": 6.77
+    },
+    "79": {
+      "country": "Ger",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        13.0,
+        14.5
+      ],
+      "country_part": 18.58
+    },
+    "238": {
+      "country": "Pol",
+      "points": [
+        0.0,
+        14.0,
+        2.0,
+        0.0,
+        11.25
+      ],
+      "country_part": 9.35
+    },
+    "301": {
+      "country": "Rom",
+      "points": [
+        1.5,
+        2.5,
+        2.0,
+        14.5,
+        5.0
+      ],
+      "country_part": 5.05
+    },
+    "45457": {
+      "country": "Cyp",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        11.12,
+        13.0
+      ],
+      "country_part": 7.138
+    },
+    "2441": {
+      "country": "Gre",
+      "points": [
+        1.5,
+        0.0,
+        3.0,
+        2.0,
+        17.5
+      ],
+      "country_part": 9.682
+    },
+    "703": {
+      "country": "Eng",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        23.0
+      ],
+      "country_part": 23.903
+    },
+    "873": {
+      "country": "Eng",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        21.88
+      ],
+      "country_part": 23.903
+    },
+    "1237": {
+      "country": "Eng",
+      "points": [
+        0.0,
+        0.0,
+        16.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 23.903
+    },
+    "1003": {
+      "country": "Eng",
+      "points": [
+        13.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 23.903
+    },
+    "710": {
+      "country": "Slo",
+      "points": [
+        0.0,
+        0.0,
+        2.5,
+        9.5,
+        11.0
+      ],
+      "country_part": 4.893
+    },
+    "89": {
+      "country": "Ger",
+      "points": [
+        5.0,
+        12.0,
+        6.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 18.58
+    },
+    "9644": {
+      "country": "Pol",
+      "points": [
+        2.5,
+        2.5,
+        3.0,
+        0.0,
+        14.25
+      ],
+      "country_part": 9.35
+    },
+    "367": {
+      "country": "Esp",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        22.0
+      ],
+      "country_part": 19.409
+    },
+    "2300": {
+      "country": "Pol",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        14.0,
+        8.0
+      ],
+      "country_part": 9.35
+    },
+    "669": {
+      "country": "Srb",
+      "points": [
+        7.0,
+        8.0,
+        2.5,
+        2.5,
+        2.0
+      ],
+      "country_part": 5.15
+    },
+    "687": {
+      "country": "Nor",
+      "points": [
+        2.0,
+        5.0,
+        7.0,
+        7.75,
+        0.0
+      ],
+      "country_part": 8.247
+    },
+    "667": {
+      "country": "Fra",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        21.5
+      ],
+      "country_part": 16.699
+    },
+    "829": {
+      "country": "Cyp",
+      "points": [
+        4.0,
+        3.0,
+        2.0,
+        5.38,
+        6.88
+      ],
+      "country_part": 7.138
+    },
+    "2790": {
+      "country": "Sui",
+      "points": [
+        0.0,
+        2.0,
+        3.0,
+        14.25,
+        2.0
+      ],
+      "country_part": 6.94
+    },
+    "413": {
+      "country": "Aut",
+      "points": [
+        15.0,
+        0.0,
+        3.0,
+        3.0,
+        0.0
+      ],
+      "country_part": 6.77
+    },
+    "2156": {
+      "country": "Cyp",
+      "points": [
+        0.0,
+        4.0,
+        2.0,
+        1.5,
+        12.75
+      ],
+      "country_part": 7.138
+    },
+    "417": {
+      "country": "Fra",
+      "points": [
+        0.0,
+        14.0,
+        0.0,
+        3.0,
+        3.0
+      ],
+      "country_part": 16.699
+    },
+    "2481": {
+      "country": "Mol",
+      "points": [
+        9.0,
+        4.0,
+        3.0,
+        2.0,
+        2.0
+      ],
+      "country_part": 2.925
+    },
+    "6890": {
+      "country": "Tur",
+      "points": [
+        0.0,
+        12.0,
+        0.0,
+        5.0,
+        2.5
+      ],
+      "country_part": 10.375
+    },
+    "940": {
+      "country": "Esp",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        16.25
+      ],
+      "country_part": 19.409
+    },
+    "12321": {
+      "country": "Esp",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        8.0,
+        0.0
+      ],
+      "country_part": 19.409
+    },
+    "331": {
+      "country": "Esp",
+      "points": [
+        0.0,
+        0.0,
+        2.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 19.409
+    },
+    "3258": {
+      "country": "Irl",
+      "points": [
+        2.5,
+        2.5,
+        1.5,
+        9.88,
+        3.0
+      ],
+      "country_part": 3.468
+    },
+    "2420": {
+      "country": "Por",
+      "points": [
+        0.0,
+        2.0,
+        1.5,
+        15.25,
+        0.0
+      ],
+      "country_part": 14.633
+    },
+    "144": {
+      "country": "Cro",
+      "points": [
+        2.5,
+        1.5,
+        2.5,
+        2.5,
+        9.62
+      ],
+      "country_part": 5.631
+    },
+    "39": {
+      "country": "Ger",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        17.5
+      ],
+      "country_part": 18.58
+    },
+    "2036": {
+      "country": "Ger",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        8.12,
+        0.0
+      ],
+      "country_part": 18.58
+    },
+    "533": {
+      "country": "Ger",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        7.0,
+        0.0
+      ],
+      "country_part": 18.58
+    },
+    "3": {
+      "country": "Ger",
+      "points": [
+        0.0,
+        6.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 18.58
+    },
+    "82": {
+      "country": "Ger",
+      "points": [
+        8.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 18.58
+    },
+    "4772": {
+      "country": "Slo",
+      "points": [
+        2.0,
+        1.5,
+        4.0,
+        8.38,
+        2.5
+      ],
+      "country_part": 4.893
+    },
+    "338": {
+      "country": "Ukr",
+      "points": [
+        5.0,
+        3.0,
+        2.5,
+        3.0,
+        4.0
+      ],
+      "country_part": 5.182
+    },
+    "7769": {
+      "country": "Rom",
+      "points": [
+        3.0,
+        8.0,
+        1.5,
+        2.5,
+        2.5
+      ],
+      "country_part": 5.05
+    },
+    "1064": {
+      "country": "Isr",
+      "points": [
+        3.0,
+        6.0,
+        5.0,
+        1.5,
+        2.0
+      ],
+      "country_part": 5.5
+    },
+    "3911": {
+      "country": "Fra",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        16.75,
+        0.0
+      ],
+      "country_part": 16.699
+    },
+    "826": {
+      "country": "Fra",
+      "points": [
+        0.0,
+        0.0,
+        10.0,
+        2.5,
+        0.0
+      ],
+      "country_part": 16.699
+    },
+    "415": {
+      "country": "Fra",
+      "points": [
+        0.0,
+        0.0,
+        10.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 16.699
+    },
+    "995": {
+      "country": "Fra",
+      "points": [
+        0.0,
+        8.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 16.699
+    },
+    "114": {
+      "country": "Tur",
+      "points": [
+        4.0,
+        0.0,
+        3.0,
+        6.0,
+        2.5
+      ],
+      "country_part": 10.375
+    },
+    "496": {
+      "country": "Swe",
+      "points": [
+        5.0,
+        3.0,
+        0.0,
+        4.0,
+        3.0
+      ],
+      "country_part": 5.925
+    },
+    "2784": {
+      "country": "Cyp",
+      "points": [
+        0.0,
+        2.5,
+        2.5,
+        9.75,
+        0.0
+      ],
+      "country_part": 7.138
+    },
+    "2423": {
+      "country": "Por",
+      "points": [
+        2.5,
+        0.0,
+        0.0,
+        0.0,
+        2.5
+      ],
+      "country_part": 14.633
+    },
+    "8024": {
+      "country": "Por",
+      "points": [
+        0.0,
+        0.0,
+        2.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 14.633
+    },
+    "2424": {
+      "country": "Por",
+      "points": [
+        0.0,
+        2.5,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 14.633
+    },
+    "2995": {
+      "country": "Por",
+      "points": [
+        2.5,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 14.633
+    },
+    "6251": {
+      "country": "Fin",
+      "points": [
+        2.5,
+        2.0,
+        1.5,
+        1.5,
+        6.5
+      ],
+      "country_part": 2.8
+    },
+    "1008": {
+      "country": "Fin",
+      "points": [
+        4.0,
+        3.0,
+        2.5,
+        3.0,
+        1.5
+      ],
+      "country_part": 2.8
+    },
+    "2976": {
+      "country": "Isr",
+      "points": [
+        2.5,
+        6.0,
+        2.0,
+        2.0,
+        1.5
+      ],
+      "country_part": 5.5
+    },
+    "33741": {
+      "country": "Kos",
+      "points": [
+        1.5,
+        1.5,
+        1.5,
+        2.5,
+        6.62
+      ],
+      "country_part": 2.797
+    },
+    "1435": {
+      "country": "Ned",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.5,
+        5.0
+      ],
+      "country_part": 13.585
+    },
+    "200": {
+      "country": "Ned",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        3.0
+      ],
+      "country_part": 13.585
+    },
+    "317": {
+      "country": "Ned",
+      "points": [
+        0.0,
+        2.5,
+        2.5,
+        8.5,
+        0.0
+      ],
+      "country_part": 13.585
+    },
+    "499": {
+      "country": "Ned",
+      "points": [
+        9.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 13.585
+    },
+    "38204": {
+      "country": "Gib",
+      "points": [
+        2.5,
+        1.5,
+        2.0,
+        2.5,
+        5.0
+      ],
+      "country_part": 1.424
+    },
+    "520": {
+      "country": "Bel",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        12.75,
+        0.0
+      ],
+      "country_part": 12.45
+    },
+    "33783": {
+      "country": "Lat",
+      "points": [
+        2.0,
+        2.5,
+        1.5,
+        4.0,
+        2.5
+      ],
+      "country_part": 2.575
+    },
+    "61": {
+      "country": "Sui",
+      "points": [
+        1.5,
+        0.0,
+        6.0,
+        2.5,
+        2.5
+      ],
+      "country_part": 6.94
+    },
+    "22220": {
+      "country": "Kaz",
+      "points": [
+        2.0,
+        1.5,
+        3.0,
+        4.0,
+        2.0
+      ],
+      "country_part": 2.75
+    },
+    "1096": {
+      "country": "Bel",
+      "points": [
+        4.0,
+        2.5,
+        6.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 12.45
+    },
+    "172": {
+      "country": "Bel",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 12.45
+    },
+    "1100": {
+      "country": "Nor",
+      "points": [
+        0.0,
+        0.0,
+        2.5,
+        2.5,
+        7.25
+      ],
+      "country_part": 8.247
+    },
+    "3737": {
+      "country": "Isl",
+      "points": [
+        2.0,
+        2.0,
+        2.5,
+        1.5,
+        4.0
+      ],
+      "country_part": 3.304
+    },
+    "602": {
+      "country": "Lit",
+      "points": [
+        2.5,
+        4.0,
+        2.5,
+        1.5,
+        1.5
+      ],
+      "country_part": 1.55
+    },
+    "10690": {
+      "country": "Ukr",
+      "points": [
+        5.0,
+        2.0,
+        5.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 5.182
+    },
+    "232": {
+      "country": "Rus",
+      "points": [
+        12.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 4.526
+    },
+    "5849": {
+      "country": "Isl",
+      "points": [
+        0.0,
+        2.0,
+        1.0,
+        6.75,
+        2.0
+      ],
+      "country_part": 3.304
+    },
+    "43": {
+      "country": "Sco",
+      "points": [
+        0.0,
+        4.0,
+        2.5,
+        5.0,
+        0.0
+      ],
+      "country_part": 6.41
+    },
+    "152": {
+      "country": "Tur",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        11.12
+      ],
+      "country_part": 10.375
+    },
+    "10482": {
+      "country": "Kaz",
+      "points": [
+        2.5,
+        1.5,
+        0.0,
+        0.0,
+        7.0
+      ],
+      "country_part": 2.75
+    },
+    "1101": {
+      "country": "Swe",
+      "points": [
+        2.5,
+        1.5,
+        0.0,
+        7.0,
+        0.0
+      ],
+      "country_part": 5.925
+    },
+    "449": {
+      "country": "Tur",
+      "points": [
+        2.5,
+        6.0,
+        0.0,
+        2.5,
+        0.0
+      ],
+      "country_part": 10.375
+    },
+    "1167": {
+      "country": "Mac",
+      "points": [
+        1.5,
+        2.0,
+        1.0,
+        1.0,
+        5.38
+      ],
+      "country_part": 1.551
+    },
+    "60368": {
+      "country": "Arm",
+      "points": [
+        1.0,
+        0.0,
+        0.0,
+        3.0,
+        6.75
+      ],
+      "country_part": 3.012
+    },
+    "40812": {
+      "country": "Rom",
+      "points": [
+        1.5,
+        2.5,
+        0.0,
+        1.5,
+        5.0
+      ],
+      "country_part": 5.05
+    },
+    "48325": {
+      "country": "Lat",
+      "points": [
+        2.5,
+        2.0,
+        2.0,
+        1.5,
+        2.5
+      ],
+      "country_part": 2.575
+    },
+    "6170": {
+      "country": "Far",
+      "points": [
+        1.0,
+        2.0,
+        3.0,
+        2.5,
+        2.0
+      ],
+      "country_part": 1.95
+    },
+    "365": {
+      "country": "Svk",
+      "points": [
+        2.0,
+        2.0,
+        2.5,
+        2.0,
+        2.0
+      ],
+      "country_part": 4.475
+    },
+    "2293": {
+      "country": "Tur",
+      "points": [
+        0.0,
+        2.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 10.375
+    },
+    "527": {
+      "country": "Sui",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        10.0
+      ],
+      "country_part": 6.94
+    },
+    "1109": {
+      "country": "Swe",
+      "points": [
+        1.5,
+        0.0,
+        3.0,
+        2.5,
+        3.0
+      ],
+      "country_part": 5.925
+    },
+    "370": {
+      "country": "Sco",
+      "points": [
+        2.5,
+        0.0,
+        5.0,
+        0.0,
+        2.5
+      ],
+      "country_part": 6.41
+    },
+    "28082": {
+      "country": "Kos",
+      "points": [
+        0.0,
+        3.0,
+        3.0,
+        2.0,
+        2.0
+      ],
+      "country_part": 2.797
+    },
+    "447": {
+      "country": "Cro",
+      "points": [
+        1.5,
+        2.5,
+        2.0,
+        2.0,
+        2.0
+      ],
+      "country_part": 5.631
+    },
+    "10301": {
+      "country": "Arm",
+      "points": [
+        0.0,
+        4.0,
+        2.0,
+        2.5,
+        1.5
+      ],
+      "country_part": 3.012
+    },
+    "790": {
+      "country": "Slo",
+      "points": [
+        1.5,
+        2.5,
+        2.0,
+        2.5,
+        1.5
+      ],
+      "country_part": 4.893
+    },
+    "1002": {
+      "country": "Est",
+      "points": [
+        4.0,
+        1.0,
+        2.0,
+        2.0,
+        1.0
+      ],
+      "country_part": 1.641
+    },
+    "2311": {
+      "country": "Cze",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        6.62
+      ],
+      "country_part": 9.705
+    },
+    "377": {
+      "country": "Cze",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        2.0,
+        2.5
+      ],
+      "country_part": 9.705
+    },
+    "5546": {
+      "country": "Cze",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        4.0,
+        0.0
+      ],
+      "country_part": 9.705
+    },
+    "715": {
+      "country": "Cze",
+      "points": [
+        0.0,
+        0.0,
+        1.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 9.705
+    },
+    "5544": {
+      "country": "Cze",
+      "points": [
+        1.5,
+        4.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 9.705
+    },
+    "1322": {
+      "country": "Cze",
+      "points": [
+        5.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 9.705
+    },
+    "605": {
+      "country": "Gre",
+      "points": [
+        1.5,
+        2.0,
+        2.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 9.682
+    },
+    "206": {
+      "country": "Den",
+      "points": [
+        3.0,
+        2.0,
+        0.0,
+        2.0,
+        2.5
+      ],
+      "country_part": 8.421
+    },
+    "3471": {
+      "country": "Nir",
+      "points": [
+        2.0,
+        2.5,
+        1.5,
+        1.0,
+        2.5
+      ],
+      "country_part": 1.45
+    },
+    "14": {
+      "country": "Aut",
+      "points": [
+        1.5,
+        2.5,
+        2.0,
+        1.5,
+        2.0
+      ],
+      "country_part": 6.77
+    },
+    "422": {
+      "country": "Pol",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        2.5,
+        0.0
+      ],
+      "country_part": 9.35
+    },
+    "759": {
+      "country": "Pol",
+      "points": [
+        2.0,
+        0.0,
+        0.0,
+        2.0,
+        0.0
+      ],
+      "country_part": 9.35
+    },
+    "324": {
+      "country": "Pol",
+      "points": [
+        1.5,
+        1.5,
+        2.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 9.35
+    },
+    "4000": {
+      "country": "Pol",
+      "points": [
+        0.0,
+        1.5,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 9.35
+    },
+    "3461": {
+      "country": "Nir",
+      "points": [
+        2.0,
+        1.0,
+        1.5,
+        2.5,
+        2.0
+      ],
+      "country_part": 1.45
+    },
+    "46643": {
+      "country": "Mol",
+      "points": [
+        1.5,
+        2.0,
+        1.5,
+        2.5,
+        1.5
+      ],
+      "country_part": 2.925
+    },
+    "10734": {
+      "country": "Wal",
+      "points": [
+        2.0,
+        1.5,
+        1.5,
+        2.5,
+        1.5
+      ],
+      "country_part": 1.124
+    },
+    "17149": {
+      "country": "Mlt",
+      "points": [
+        0.0,
+        2.5,
+        2.0,
+        1.5,
+        2.5
+      ],
+      "country_part": 1.8
+    },
+    "163": {
+      "country": "Lie",
+      "points": [
+        1.5,
+        2.5,
+        1.0,
+        1.5,
+        2.0
+      ],
+      "country_part": 1.7
+    },
+    "1177": {
+      "country": "Den",
+      "points": [
+        0.0,
+        4.0,
+        0.0,
+        2.0,
+        2.0
+      ],
+      "country_part": 8.421
+    },
+    "2778": {
+      "country": "Den",
+      "points": [
+        0.0,
+        0.0,
+        7.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 8.421
+    },
+    "678": {
+      "country": "Den",
+      "points": [
+        1.5,
+        0.0,
+        1.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 8.421
+    },
+    "1063": {
+      "country": "Den",
+      "points": [
+        0.0,
+        2.5,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 8.421
+    },
+    "5724": {
+      "country": "Den",
+      "points": [
+        7.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 8.421
+    },
+    "195": {
+      "country": "Nor",
+      "points": [
+        2.5,
+        0.0,
+        2.0,
+        0.0,
+        2.5
+      ],
+      "country_part": 8.247
+    },
+    "3837": {
+      "country": "Nor",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        2.5
+      ],
+      "country_part": 8.247
+    },
+    "239": {
+      "country": "Nor",
+      "points": [
+        0.0,
+        2.5,
+        0.0,
+        0.0,
+        2.0
+      ],
+      "country_part": 8.247
+    },
+    "1293": {
+      "country": "Nor",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        2.0,
+        0.0
+      ],
+      "country_part": 8.247
+    },
+    "353": {
+      "country": "Nor",
+      "points": [
+        0.0,
+        2.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 8.247
+    },
+    "76": {
+      "country": "Nor",
+      "points": [
+        1.5,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 8.247
+    },
+    "3137": {
+      "country": "Srb",
+      "points": [
+        0.0,
+        0.0,
+        3.0,
+        5.12,
+        0.0
+      ],
+      "country_part": 5.15
+    },
+    "853": {
+      "country": "Lux",
+      "points": [
+        1.5,
+        2.5,
+        1.5,
+        1.5,
+        1.0
+      ],
+      "country_part": 1.325
+    },
+    "10481": {
+      "country": "Kaz",
+      "points": [
+        2.0,
+        2.0,
+        2.5,
+        1.5,
+        0.0
+      ],
+      "country_part": 2.75
+    },
+    "964": {
+      "country": "Rus",
+      "points": [
+        8.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 4.526
+    },
+    "1189": {
+      "country": "Irl",
+      "points": [
+        0.0,
+        2.0,
+        1.0,
+        2.5,
+        2.0
+      ],
+      "country_part": 3.468
+    },
+    "30686": {
+      "country": "Mol",
+      "points": [
+        1.5,
+        1.5,
+        1.0,
+        1.5,
+        2.0
+      ],
+      "country_part": 2.925
+    },
+    "5771": {
+      "country": "Est",
+      "points": [
+        1.5,
+        1.5,
+        1.0,
+        1.5,
+        2.0
+      ],
+      "country_part": 1.641
+    },
+    "23371": {
+      "country": "Est",
+      "points": [
+        1.0,
+        2.0,
+        1.0,
+        2.0,
+        1.5
+      ],
+      "country_part": 1.641
+    },
+    "41916": {
+      "country": "And",
+      "points": [
+        1.5,
+        1.5,
+        1.5,
+        1.5,
+        1.5
+      ],
+      "country_part": 1.366
+    },
+    "4391": {
+      "country": "Mon",
+      "points": [
+        1.5,
+        1.5,
+        1.5,
+        1.5,
+        1.5
+      ],
+      "country_part": 1.316
+    },
+    "4040": {
+      "country": "Alb",
+      "points": [
+        1.5,
+        1.0,
+        2.5,
+        1.5,
+        1.0
+      ],
+      "country_part": 1.625
+    },
+    "327": {
+      "country": "Cro",
+      "points": [
+        2.0,
+        1.5,
+        2.0,
+        2.0,
+        0.0
+      ],
+      "country_part": 5.631
+    },
+    "10586": {
+      "country": "Cyp",
+      "points": [
+        0.0,
+        1.5,
+        3.0,
+        0.0,
+        2.0
+      ],
+      "country_part": 7.138
+    },
+    "429": {
+      "country": "Cyp",
+      "points": [
+        1.5,
+        5.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 7.138
+    },
+    "3899": {
+      "country": "Cyp",
+      "points": [
+        5.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 7.138
+    },
+    "786": {
+      "country": "Cyp",
+      "points": [
+        2.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 7.138
+    },
+    "156": {
+      "country": "Bul",
+      "points": [
+        0.0,
+        2.0,
+        2.5,
+        0.0,
+        2.5
+      ],
+      "country_part": 4.212
+    },
+    "903": {
+      "country": "Sco",
+      "points": [
+        2.0,
+        0.0,
+        2.5,
+        0.0,
+        2.5
+      ],
+      "country_part": 6.41
+    },
+    "53453": {
+      "country": "Arm",
+      "points": [
+        0.0,
+        1.5,
+        1.5,
+        2.0,
+        2.0
+      ],
+      "country_part": 3.012
+    },
+    "37169": {
+      "country": "Hun",
+      "points": [
+        1.5,
+        1.5,
+        0.0,
+        2.5,
+        1.5
+      ],
+      "country_part": 5.437
+    },
+    "4313": {
+      "country": "Far",
+      "points": [
+        2.0,
+        1.0,
+        1.0,
+        1.5,
+        1.5
+      ],
+      "country_part": 1.95
+    },
+    "257": {
+      "country": "Sui",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        4.0,
+        0.0
+      ],
+      "country_part": 6.94
+    },
+    "260": {
+      "country": "Sui",
+      "points": [
+        0.0,
+        3.0,
+        0.0,
+        2.0,
+        0.0
+      ],
+      "country_part": 6.94
+    },
+    "434": {
+      "country": "Sui",
+      "points": [
+        2.0,
+        0.0,
+        2.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 6.94
+    },
+    "4441": {
+      "country": "Aut",
+      "points": [
+        0.0,
+        2.5,
+        0.0,
+        0.0,
+        2.5
+      ],
+      "country_part": 6.77
+    },
+    "11914": {
+      "country": "Lux",
+      "points": [
+        0.0,
+        1.0,
+        1.5,
+        1.5,
+        2.5
+      ],
+      "country_part": 1.325
+    },
+    "1180": {
+      "country": "Bls",
+      "points": [
+        0.0,
+        1.5,
+        1.0,
+        2.5,
+        1.5
+      ],
+      "country_part": 1.325
+    },
+    "8671": {
+      "country": "Alb",
+      "points": [
+        1.5,
+        1.5,
+        1.0,
+        1.0,
+        1.5
+      ],
+      "country_part": 1.625
+    },
+    "49149": {
+      "country": "Lit",
+      "points": [
+        1.5,
+        1.0,
+        1.5,
+        2.5,
+        0.0
+      ],
+      "country_part": 1.55
+    },
+    "6621": {
+      "country": "Srb",
+      "points": [
+        2.0,
+        2.0,
+        2.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 5.15
+    },
+    "8031": {
+      "country": "Azb",
+      "points": [
+        2.5,
+        2.0,
+        2.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 4.587
+    },
+    "208": {
+      "country": "Bul",
+      "points": [
+        2.5,
+        2.5,
+        1.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 4.212
+    },
+    "1519": {
+      "country": "Sco",
+      "points": [
+        0.0,
+        2.0,
+        0.0,
+        0.0,
+        2.0
+      ],
+      "country_part": 6.41
+    },
+    "2553": {
+      "country": "Sco",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        2.5,
+        0.0
+      ],
+      "country_part": 6.41
+    },
+    "465": {
+      "country": "Sco",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        2.0,
+        0.0
+      ],
+      "country_part": 6.41
+    },
+    "987": {
+      "country": "Sco",
+      "points": [
+        0.0,
+        1.5,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 6.41
+    },
+    "2578": {
+      "country": "Sco",
+      "points": [
+        2.5,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 6.41
+    },
+    "14178": {
+      "country": "Bls",
+      "points": [
+        0.0,
+        0.0,
+        2.0,
+        1.5,
+        2.5
+      ],
+      "country_part": 1.325
+    },
+    "63993": {
+      "country": "Azb",
+      "points": [
+        0.0,
+        0.0,
+        2.0,
+        2.0,
+        2.0
+      ],
+      "country_part": 4.587
+    },
+    "24832": {
+      "country": "Far",
+      "points": [
+        0.0,
+        1.5,
+        1.0,
+        1.5,
+        2.0
+      ],
+      "country_part": 1.95
+    },
+    "40090": {
+      "country": "Lit",
+      "points": [
+        1.5,
+        1.0,
+        1.5,
+        0.0,
+        2.0
+      ],
+      "country_part": 1.55
+    },
+    "1059": {
+      "country": "Swe",
+      "points": [
+        2.5,
+        0.0,
+        1.5,
+        0.0,
+        2.0
+      ],
+      "country_part": 5.925
+    },
+    "3070": {
+      "country": "Mon",
+      "points": [
+        1.5,
+        1.5,
+        1.5,
+        0.0,
+        1.5
+      ],
+      "country_part": 1.316
+    },
+    "24349": {
+      "country": "Sma",
+      "points": [
+        1.0,
+        1.5,
+        1.0,
+        1.5,
+        1.0
+      ],
+      "country_part": 0.566
+    },
+    "4529": {
+      "country": "Svk",
+      "points": [
+        1.5,
+        2.0,
+        1.0,
+        1.5,
+        0.0
+      ],
+      "country_part": 4.475
+    },
+    "11344": {
+      "country": "Geo",
+      "points": [
+        2.0,
+        1.5,
+        1.0,
+        1.5,
+        0.0
+      ],
+      "country_part": 1.2
+    },
+    "54585": {
+      "country": "Rom",
+      "points": [
+        1.5,
+        2.0,
+        2.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 5.05
+    },
+    "272": {
+      "country": "Swe",
+      "points": [
+        0.0,
+        2.5,
+        0.0,
+        0.0,
+        2.0
+      ],
+      "country_part": 5.925
+    },
+    "3654": {
+      "country": "Swe",
+      "points": [
+        0.0,
+        0.0,
+        1.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 5.925
+    },
+    "599": {
+      "country": "Cro",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 5.631
+    },
+    "3793": {
+      "country": "Isr",
+      "points": [
+        0.0,
+        0.0,
+        1.5,
+        0.0,
+        2.0
+      ],
+      "country_part": 5.5
+    },
+    "46710": {
+      "country": "Azb",
+      "points": [
+        0.0,
+        1.5,
+        0.0,
+        2.5,
+        1.5
+      ],
+      "country_part": 4.587
+    },
+    "11065": {
+      "country": "Mon",
+      "points": [
+        1.0,
+        1.0,
+        0.0,
+        2.0,
+        1.5
+      ],
+      "country_part": 1.316
+    },
+    "7964": {
+      "country": "Bls",
+      "points": [
+        1.5,
+        0.0,
+        1.5,
+        1.0,
+        1.5
+      ],
+      "country_part": 1.325
+    },
+    "32017": {
+      "country": "Geo",
+      "points": [
+        1.0,
+        1.0,
+        2.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 1.2
+    },
+    "1443": {
+      "country": "Svk",
+      "points": [
+        2.5,
+        0.0,
+        1.5,
+        0.0,
+        1.5
+      ],
+      "country_part": 4.475
+    },
+    "10604": {
+      "country": "Mlt",
+      "points": [
+        2.0,
+        2.0,
+        0.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 1.8
+    },
+    "448": {
+      "country": "Srb",
+      "points": [
+        2.0,
+        0.0,
+        1.5,
+        2.0,
+        0.0
+      ],
+      "country_part": 5.15
+    },
+    "11107": {
+      "country": "Hun",
+      "points": [
+        1.0,
+        2.5,
+        0.0,
+        2.0,
+        0.0
+      ],
+      "country_part": 5.437
+    },
+    "3785": {
+      "country": "Isr",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        2.0,
+        0.0
+      ],
+      "country_part": 5.5
+    },
+    "713": {
+      "country": "Bls",
+      "points": [
+        1.5,
+        1.5,
+        2.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.325
+    },
+    "32768": {
+      "country": "Mlt",
+      "points": [
+        1.5,
+        2.0,
+        2.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.8
+    },
+    "5223": {
+      "country": "Isr",
+      "points": [
+        0.0,
+        1.5,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 5.5
+    },
+    "6105": {
+      "country": "Isr",
+      "points": [
+        1.5,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 5.5
+    },
+    "6055": {
+      "country": "Hun",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        2.5
+      ],
+      "country_part": 5.437
+    },
+    "12163": {
+      "country": "Hun",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        2.5,
+        2.0
+      ],
+      "country_part": 5.437
+    },
+    "84": {
+      "country": "Hun",
+      "points": [
+        0.0,
+        0.0,
+        2.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 5.437
+    },
+    "12423": {
+      "country": "Hun",
+      "points": [
+        0.0,
+        0.0,
+        1.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 5.437
+    },
+    "1391": {
+      "country": "Hun",
+      "points": [
+        0.0,
+        0.0,
+        1.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 5.437
+    },
+    "30613": {
+      "country": "Hun",
+      "points": [
+        0.0,
+        2.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 5.437
+    },
+    "708": {
+      "country": "Hun",
+      "points": [
+        2.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 5.437
+    },
+    "53646": {
+      "country": "Ukr",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.5,
+        2.5
+      ],
+      "country_part": 5.182
+    },
+    "18303": {
+      "country": "Ukr",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 5.182
+    },
+    "3592": {
+      "country": "Ukr",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        2.5,
+        0.0
+      ],
+      "country_part": 5.182
+    },
+    "48332": {
+      "country": "Ukr",
+      "points": [
+        2.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 5.182
+    },
+    "4645": {
+      "country": "Srb",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.5,
+        1.5
+      ],
+      "country_part": 5.15
+    },
+    "4633": {
+      "country": "Srb",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 5.15
+    },
+    "7567": {
+      "country": "Srb",
+      "points": [
+        0.0,
+        1.5,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 5.15
+    },
+    "6429": {
+      "country": "Rom",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 5.05
+    },
+    "41061": {
+      "country": "Rom",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        2.0,
+        0.0
+      ],
+      "country_part": 5.05
+    },
+    "29831": {
+      "country": "Rom",
+      "points": [
+        0.0,
+        0.0,
+        2.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 5.05
+    },
+    "41133": {
+      "country": "Geo",
+      "points": [
+        0.0,
+        1.5,
+        0.0,
+        2.0,
+        1.5
+      ],
+      "country_part": 1.2
+    },
+    "64780": {
+      "country": "And",
+      "points": [
+        0.0,
+        1.0,
+        1.5,
+        1.0,
+        1.5
+      ],
+      "country_part": 1.366
+    },
+    "38208": {
+      "country": "Gib",
+      "points": [
+        1.0,
+        1.5,
+        0.0,
+        1.0,
+        1.5
+      ],
+      "country_part": 1.424
+    },
+    "10854": {
+      "country": "And",
+      "points": [
+        1.5,
+        0.0,
+        2.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 1.366
+    },
+    "11411": {
+      "country": "Arm",
+      "points": [
+        1.0,
+        0.0,
+        1.5,
+        1.5,
+        1.0
+      ],
+      "country_part": 3.012
+    },
+    "64534": {
+      "country": "Mac",
+      "points": [
+        1.0,
+        0.0,
+        2.5,
+        1.5,
+        0.0
+      ],
+      "country_part": 1.551
+    },
+    "10532": {
+      "country": "Far",
+      "points": [
+        0.0,
+        2.0,
+        2.0,
+        1.0,
+        0.0
+      ],
+      "country_part": 1.95
+    },
+    "663": {
+      "country": "Geo",
+      "points": [
+        1.5,
+        1.0,
+        1.5,
+        1.0,
+        0.0
+      ],
+      "country_part": 1.2
+    },
+    "37914": {
+      "country": "Arm",
+      "points": [
+        2.5,
+        1.0,
+        1.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 3.012
+    },
+    "433": {
+      "country": "Slo",
+      "points": [
+        0.0,
+        1.5,
+        0.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 4.893
+    },
+    "26985": {
+      "country": "Slo",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.5,
+        0.0
+      ],
+      "country_part": 4.893
+    },
+    "4059": {
+      "country": "Slo",
+      "points": [
+        2.5,
+        1.5,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 4.893
+    },
+    "44360": {
+      "country": "Azb",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        2.0
+      ],
+      "country_part": 4.587
+    },
+    "36999": {
+      "country": "Azb",
+      "points": [
+        1.5,
+        0.0,
+        0.0,
+        1.5,
+        0.0
+      ],
+      "country_part": 4.587
+    },
+    "22010": {
+      "country": "Azb",
+      "points": [
+        0.0,
+        1.5,
+        1.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 4.587
+    },
+    "932": {
+      "country": "Rus",
+      "points": [
+        3.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 4.526
+    },
+    "41231": {
+      "country": "Rus",
+      "points": [
+        2.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 4.526
+    },
+    "2698": {
+      "country": "Rus",
+      "points": [
+        2.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 4.526
+    },
+    "27114": {
+      "country": "Alb",
+      "points": [
+        0.0,
+        0.0,
+        1.0,
+        1.5,
+        2.0
+      ],
+      "country_part": 1.625
+    },
+    "2714": {
+      "country": "Mol",
+      "points": [
+        0.0,
+        0.0,
+        1.5,
+        1.5,
+        1.5
+      ],
+      "country_part": 2.925
+    },
+    "253": {
+      "country": "Geo",
+      "points": [
+        0.0,
+        0.0,
+        1.5,
+        1.5,
+        1.5
+      ],
+      "country_part": 1.2
+    },
+    "1033": {
+      "country": "Isl",
+      "points": [
+        1.5,
+        0.0,
+        0.0,
+        1.5,
+        1.5
+      ],
+      "country_part": 3.304
+    },
+    "10157": {
+      "country": "Kaz",
+      "points": [
+        0.0,
+        0.0,
+        2.0,
+        1.0,
+        1.5
+      ],
+      "country_part": 2.75
+    },
+    "16779": {
+      "country": "Kaz",
+      "points": [
+        0.0,
+        0.0,
+        1.5,
+        2.0,
+        1.0
+      ],
+      "country_part": 2.75
+    },
+    "8606": {
+      "country": "Lat",
+      "points": [
+        0.0,
+        0.0,
+        1.5,
+        2.0,
+        1.0
+      ],
+      "country_part": 2.575
+    },
+    "43032": {
+      "country": "Gib",
+      "points": [
+        0.0,
+        1.0,
+        1.0,
+        1.5,
+        1.0
+      ],
+      "country_part": 1.424
+    },
+    "10747": {
+      "country": "Sma",
+      "points": [
+        1.0,
+        1.0,
+        1.5,
+        1.0,
+        0.0
+      ],
+      "country_part": 0.566
+    },
+    "5084": {
+      "country": "Lat",
+      "points": [
+        1.0,
+        1.5,
+        2.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 2.575
+    },
+    "51316": {
+      "country": "Svk",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 4.475
+    },
+    "7087": {
+      "country": "Svk",
+      "points": [
+        0.0,
+        1.5,
+        0.0,
+        2.5,
+        0.0
+      ],
+      "country_part": 4.475
+    },
+    "40604": {
+      "country": "Bul",
+      "points": [
+        1.5,
+        0.0,
+        0.0,
+        0.0,
+        2.5
+      ],
+      "country_part": 4.212
+    },
+    "967": {
+      "country": "Bul",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.5,
+        1.5
+      ],
+      "country_part": 4.212
+    },
+    "61955": {
+      "country": "Bul",
+      "points": [
+        0.0,
+        0.0,
+        1.5,
+        2.0,
+        0.0
+      ],
+      "country_part": 4.212
+    },
+    "2531": {
+      "country": "Bul",
+      "points": [
+        0.0,
+        1.5,
+        0.0,
+        2.0,
+        0.0
+      ],
+      "country_part": 4.212
+    },
+    "2259": {
+      "country": "Bul",
+      "points": [
+        2.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 4.212
+    },
+    "3909": {
+      "country": "Irl",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.5,
+        2.5
+      ],
+      "country_part": 3.468
+    },
+    "10613": {
+      "country": "Sma",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.5,
+        2.5
+      ],
+      "country_part": 0.566
+    },
+    "10603": {
+      "country": "Mlt",
+      "points": [
+        0.0,
+        1.0,
+        0.0,
+        1.5,
+        1.5
+      ],
+      "country_part": 1.8
+    },
+    "920": {
+      "country": "Irl",
+      "points": [
+        0.0,
+        1.0,
+        2.0,
+        1.0,
+        0.0
+      ],
+      "country_part": 3.468
+    },
+    "2049": {
+      "country": "Alb",
+      "points": [
+        0.0,
+        1.5,
+        1.5,
+        1.0,
+        0.0
+      ],
+      "country_part": 1.625
+    },
+    "21532": {
+      "country": "Nir",
+      "points": [
+        0.0,
+        1.5,
+        1.5,
+        1.0,
+        0.0
+      ],
+      "country_part": 1.45
+    },
+    "43162": {
+      "country": "Lat",
+      "points": [
+        1.5,
+        1.5,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "country_part": 2.575
+    },
+    "3189": {
+      "country": "Fin",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        2.0,
+        1.5
+      ],
+      "country_part": 2.8
+    },
+    "1839": {
+      "country": "Isl",
+      "points": [
+        0.0,
+        0.0,
+        2.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 3.304
+    },
+    "1918": {
+      "country": "Kos",
+      "points": [
+        2.0,
+        0.0,
+        0.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 2.797
+    },
+    "1251": {
+      "country": "Nir",
+      "points": [
+        0.0,
+        1.0,
+        0.0,
+        1.5,
+        1.0
+      ],
+      "country_part": 1.45
+    },
+    "10262": {
+      "country": "Mlt",
+      "points": [
+        1.5,
+        0.0,
+        1.0,
+        0.0,
+        1.0
+      ],
+      "country_part": 1.8
+    },
+    "13467": {
+      "country": "Lux",
+      "points": [
+        1.0,
+        1.5,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "country_part": 1.325
+    },
+    "33206": {
+      "country": "Kos",
+      "points": [
+        1.0,
+        1.0,
+        0.0,
+        1.5,
+        0.0
+      ],
+      "country_part": 2.797
+    },
+    "22499": {
+      "country": "Wal",
+      "points": [
+        1.5,
+        0.0,
+        1.0,
+        1.0,
+        0.0
+      ],
+      "country_part": 1.124
+    },
+    "6066": {
+      "country": "Irl",
+      "points": [
+        2.0,
+        0.0,
+        1.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 3.468
+    },
+    "130767": {
+      "country": "Bls",
+      "points": [
+        1.5,
+        2.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.325
+    },
+    "22140": {
+      "country": "Alb",
+      "points": [
+        2.0,
+        1.5,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.625
+    },
+    "11976": {
+      "country": "Lux",
+      "points": [
+        2.5,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.325
+    },
+    "8780": {
+      "country": "Irl",
+      "points": [
+        1.0,
+        2.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 3.468
+    },
+    "9211": {
+      "country": "Irl",
+      "points": [
+        2.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 3.468
+    },
+    "21875": {
+      "country": "Isl",
+      "points": [
+        1.0,
+        0.0,
+        0.0,
+        1.5,
+        0.0
+      ],
+      "country_part": 3.304
+    },
+    "3237": {
+      "country": "Isl",
+      "points": [
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 3.304
+    },
+    "1185": {
+      "country": "Isl",
+      "points": [
+        1.5,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 3.304
+    },
+    "11912": {
+      "country": "Arm",
+      "points": [
+        1.5,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 3.012
+    },
+    "12346": {
+      "country": "Lux",
+      "points": [
+        0.0,
+        0.0,
+        1.5,
+        1.5,
+        0.0
+      ],
+      "country_part": 1.325
+    },
+    "27843": {
+      "country": "Wal",
+      "points": [
+        1.0,
+        1.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "country_part": 1.124
+    },
+    "9284": {
+      "country": "Lux",
+      "points": [
+        1.0,
+        0.0,
+        2.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.325
+    },
+    "42246": {
+      "country": "Gib",
+      "points": [
+        1.0,
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.424
+    },
+    "8047": {
+      "country": "Lit",
+      "points": [
+        1.5,
+        1.5,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.55
+    },
+    "23777": {
+      "country": "Fin",
+      "points": [
+        0.0,
+        1.5,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "country_part": 2.8
+    },
+    "1102": {
+      "country": "Fin",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "country_part": 2.8
+    },
+    "1225": {
+      "country": "Fin",
+      "points": [
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 2.8
+    },
+    "8042": {
+      "country": "Fin",
+      "points": [
+        1.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 2.8
+    },
+    "80996": {
+      "country": "Kos",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0
+      ],
+      "country_part": 2.797
+    },
+    "46887": {
+      "country": "Kos",
+      "points": [
+        0.0,
+        0.0,
+        1.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 2.797
+    },
+    "29053": {
+      "country": "Kos",
+      "points": [
+        0.0,
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 2.797
+    },
+    "10480": {
+      "country": "Kaz",
+      "points": [
+        2.5,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 2.75
+    },
+    "28931": {
+      "country": "Lat",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "country_part": 2.575
+    },
+    "588": {
+      "country": "Alb",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        2.5
+      ],
+      "country_part": 1.625
+    },
+    "21835": {
+      "country": "Lux",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.5
+      ],
+      "country_part": 1.325
+    },
+    "25232": {
+      "country": "Wal",
+      "points": [
+        0.0,
+        0.0,
+        1.5,
+        0.0,
+        1.0
+      ],
+      "country_part": 1.124
+    },
+    "10617": {
+      "country": "Sma",
+      "points": [
+        0.0,
+        1.5,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "country_part": 0.566
+    },
+    "6131": {
+      "country": "Bls",
+      "points": [
+        1.5,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "country_part": 1.325
+    },
+    "31130": {
+      "country": "Wal",
+      "points": [
+        1.0,
+        1.5,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.124
+    },
+    "69752": {
+      "country": "Lit",
+      "points": [
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        1.0
+      ],
+      "country_part": 1.55
+    },
+    "62026": {
+      "country": "Wal",
+      "points": [
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        1.0
+      ],
+      "country_part": 1.124
+    },
+    "11540": {
+      "country": "Far",
+      "points": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "country_part": 1.95
+    },
+    "535": {
+      "country": "Mac",
+      "points": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "country_part": 1.551
+    },
+    "4639": {
+      "country": "Mon",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        2.0,
+        0.0
+      ],
+      "country_part": 1.316
+    },
+    "9026": {
+      "country": "Nir",
+      "points": [
+        1.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.45
+    },
+    "3739": {
+      "country": "Alb",
+      "points": [
+        2.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.625
+    },
+    "329": {
+      "country": "Mlt",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.5,
+        0.0
+      ],
+      "country_part": 1.8
+    },
+    "10605": {
+      "country": "Mlt",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "country_part": 1.8
+    },
+    "32129": {
+      "country": "Mlt",
+      "points": [
+        0.0,
+        0.0,
+        1.5,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.8
+    },
+    "32125": {
+      "country": "Mlt",
+      "points": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.8
+    },
+    "22783": {
+      "country": "Est",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 1.641
+    },
+    "23370": {
+      "country": "Est",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "country_part": 1.641
+    },
+    "7130": {
+      "country": "Est",
+      "points": [
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.641
+    },
+    "77": {
+      "country": "Mac",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 1.551
+    },
+    "8969": {
+      "country": "Mac",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "country_part": 1.551
+    },
+    "23559": {
+      "country": "Lit",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 1.55
+    },
+    "98841": {
+      "country": "Lit",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.5,
+        0.0
+      ],
+      "country_part": 1.55
+    },
+    "42310": {
+      "country": "Lit",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "country_part": 1.55
+    },
+    "21515": {
+      "country": "Nir",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 1.45
+    },
+    "72702": {
+      "country": "Geo",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.5
+      ],
+      "country_part": 1.2
+    },
+    "22461": {
+      "country": "Wal",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.5,
+        0.0
+      ],
+      "country_part": 1.124
+    },
+    "87637": {
+      "country": "Bls",
+      "points": [
+        0.0,
+        1.5,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.325
+    },
+    "11479": {
+      "country": "Sma",
+      "points": [
+        1.5,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 0.566
+    },
+    "3831": {
+      "country": "Nir",
+      "points": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.45
+    },
+    "42546": {
+      "country": "Gib",
+      "points": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.424
+    },
+    "36755": {
+      "country": "Bls",
+      "points": [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "country_part": 1.325
+    },
+    "37989": {
+      "country": "Mon",
+      "points": [
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.316
+    },
+    "35545": {
+      "country": "Mon",
+      "points": [
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.316
+    },
+    "50983": {
+      "country": "Mon",
+      "points": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.316
+    },
+    "22842": {
+      "country": "Geo",
+      "points": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 1.2
+    },
+    "24350": {
+      "country": "Sma",
+      "points": [
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "country_part": 0.566
+    }
+  }
+}

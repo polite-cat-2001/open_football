@@ -1,0 +1,2126 @@
+{
+  "checked": "2026-11-21",
+  "competitions": {
+    "CDR": {
+      "kind": "cup",
+      "label": "Spain Cup",
+      "country": "Spain",
+      "tiers": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "start_md": "09-27",
+      "end_md": "04-18",
+      "two_legged": [
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      }
+    },
+    "FAC": {
+      "kind": "cup",
+      "label": "England Cup",
+      "country": "England",
+      "tiers": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "start_md": "11-01",
+      "end_md": "05-16",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      }
+    },
+    "CGB": {
+      "kind": "cup",
+      "label": "England Shield",
+      "country": "England",
+      "tiers": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "start_md": "08-15",
+      "end_md": "03-22",
+      "two_legged": [
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      }
+    },
+    "DFB": {
+      "kind": "cup",
+      "label": "Germany Cup",
+      "country": "Germany",
+      "tiers": [
+        1,
+        2,
+        3
+      ],
+      "start_md": "08-15",
+      "end_md": "05-23",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      }
+    },
+    "CIT": {
+      "kind": "cup",
+      "label": "Italy Cup",
+      "country": "Italy",
+      "tiers": [
+        1,
+        2
+      ],
+      "start_md": "08-23",
+      "end_md": "05-13",
+      "two_legged": [
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      }
+    },
+    "FRC": {
+      "kind": "cup",
+      "label": "France Cup",
+      "country": "France",
+      "tiers": [
+        1,
+        2
+      ],
+      "start_md": "11-01",
+      "end_md": "05-22",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      }
+    },
+    "SUC": {
+      "kind": "super_cup",
+      "label": "Spain Supercup",
+      "country": "Spain",
+      "league_tier": 1,
+      "cup": "CDR",
+      "teams": 4,
+      "start_md": "01-07",
+      "end_md": "01-11",
+      "neutral": true,
+      "tiebreak": {
+        "method": "extra_time_pens"
+      }
+    },
+    "GBCS": {
+      "kind": "super_cup",
+      "label": "England Supercup",
+      "country": "England",
+      "league_tier": 1,
+      "cup": "FAC",
+      "teams": 2,
+      "start_md": "08-15",
+      "end_md": "08-18",
+      "neutral": true,
+      "tiebreak": {
+        "method": "pens"
+      }
+    },
+    "DFL": {
+      "kind": "super_cup",
+      "label": "Germany Supercup",
+      "country": "Germany",
+      "league_tier": 1,
+      "cup": "DFB",
+      "teams": 2,
+      "start_md": "08-16",
+      "end_md": "08-19",
+      "neutral": false,
+      "tiebreak": {
+        "method": "extra_time_pens"
+      }
+    },
+    "SCI": {
+      "kind": "super_cup",
+      "label": "Italy Supercup",
+      "country": "Italy",
+      "league_tier": 1,
+      "cup": "CIT",
+      "teams": 4,
+      "start_md": "12-18",
+      "end_md": "12-22",
+      "neutral": true,
+      "tiebreak": {
+        "method": "extra_time_pens"
+      }
+    },
+    "FRCH": {
+      "kind": "super_cup",
+      "label": "France Supercup",
+      "country": "France",
+      "league_tier": 1,
+      "cup": "FRC",
+      "teams": 2,
+      "start_md": "01-08",
+      "end_md": "01-11",
+      "neutral": true,
+      "tiebreak": {
+        "method": "pens"
+      }
+    },
+    "NLP": {
+      "kind": "cup",
+      "label": "Netherlands Cup",
+      "country": "Netherlands",
+      "field_size": 64,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "09-02",
+      "end_md": "04-19"
+    },
+    "POPO": {
+      "kind": "cup",
+      "label": "Portugal Cup",
+      "country": "Portugal",
+      "field_size": 149,
+      "two_legged": [
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "08-30",
+      "end_md": "05-24"
+    },
+    "TRP": {
+      "kind": "cup",
+      "label": "Turkey Cup",
+      "country": "Turkey",
+      "field_size": 155,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "09-02",
+      "end_md": "05-22"
+    },
+    "BRC": {
+      "kind": "cup",
+      "label": "Brazil Cup",
+      "country": "Brazil",
+      "field_size": 92,
+      "two_legged": [
+        "qf",
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "02-18",
+      "end_md": "12-21"
+    },
+    "ARCA": {
+      "kind": "cup",
+      "label": "Argentina Cup",
+      "country": "Argentina",
+      "field_size": 64,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "01-22",
+      "end_md": "11-05"
+    },
+    "CPMX": {
+      "kind": "cup",
+      "label": "Mexico Cup",
+      "country": "Mexico",
+      "field_size": 2020,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "07-16",
+      "end_md": "04-26"
+    },
+    "MLSP": {
+      "kind": "cup",
+      "label": "USA Cup",
+      "country": "USA",
+      "field_size": 96,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "03-18",
+      "end_md": "10-01"
+    },
+    "JEMP": {
+      "kind": "cup",
+      "label": "Japan Cup",
+      "country": "Japan",
+      "field_size": 88,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "05-24",
+      "end_md": "11-22"
+    },
+    "CHFA": {
+      "kind": "cup",
+      "label": "China Cup",
+      "country": "China",
+      "field_size": 64,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "03-14",
+      "end_md": "12-06"
+    },
+    "EGYP": {
+      "kind": "cup",
+      "label": "Egypt Trophy",
+      "country": "Egypt",
+      "field_size": 72,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "10-03",
+      "end_md": "05-10"
+    },
+    "SAKC": {
+      "kind": "cup",
+      "label": "Saudi Cup",
+      "country": "Saudi Arabia",
+      "field_size": 32,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "08-31",
+      "end_md": "05-08"
+    },
+    "FFAC": {
+      "kind": "cup",
+      "label": "Australia Trophy",
+      "country": "Australia",
+      "field_size": 718,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "01-31",
+      "end_md": "10-04"
+    },
+    "ALBP": {
+      "kind": "cup",
+      "label": "Albania Cup",
+      "country": "Albania",
+      "field_size": 42,
+      "two_legged": [
+        "qf",
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "10-01",
+      "end_md": "05-13"
+    },
+    "ANDP": {
+      "kind": "cup",
+      "label": "Andorra Cup",
+      "country": "Andorra",
+      "field_size": 12,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "01-11",
+      "end_md": "05-23"
+    },
+    "ARPO": {
+      "kind": "cup",
+      "label": "Armenia Cup",
+      "country": "Armenia",
+      "field_size": 20,
+      "two_legged": [
+        "qf",
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "09-16",
+      "end_md": "05-14"
+    },
+    "ofb": {
+      "kind": "cup",
+      "label": "Austria Cup",
+      "country": "Austria",
+      "field_size": 64,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "07-25",
+      "end_md": "05-01"
+    },
+    "ASPK": {
+      "kind": "cup",
+      "label": "Azerbaijan Cup",
+      "country": "Azerbaijan",
+      "field_size": 34,
+      "two_legged": [
+        "qf",
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "10-09",
+      "end_md": "05-13"
+    },
+    "WRPO": {
+      "kind": "cup",
+      "label": "Belarus Cup",
+      "country": "Belarus",
+      "field_size": 16,
+      "two_legged": [
+        "qf",
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "04-03",
+      "end_md": "05-16"
+    },
+    "CCB": {
+      "kind": "cup",
+      "label": "Belgium Cup",
+      "country": "Belgium",
+      "field_size": 301,
+      "two_legged": [
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "07-19",
+      "end_md": "05-14"
+    },
+    "BULP": {
+      "kind": "cup",
+      "label": "Bulgaria Cup",
+      "country": "Bulgaria",
+      "field_size": 47,
+      "two_legged": [
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "10-11",
+      "end_md": "05-20"
+    },
+    "KRC": {
+      "kind": "cup",
+      "label": "Croatia Cup",
+      "country": "Croatia",
+      "field_size": 48,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "08-27",
+      "end_md": "05-13"
+    },
+    "CPO1": {
+      "kind": "cup",
+      "label": "Cyprus Cup",
+      "country": "Cyprus",
+      "field_size": 28,
+      "two_legged": [
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "10-01",
+      "end_md": "05-29"
+    },
+    "TSP": {
+      "kind": "cup",
+      "label": "Czechia Cup",
+      "country": "Czech Republic",
+      "field_size": 135,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "07-20",
+      "end_md": "05-20"
+    },
+    "DKP": {
+      "kind": "cup",
+      "label": "Denmark Cup",
+      "country": "Denmark",
+      "field_size": 104,
+      "two_legged": [
+        "qf",
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "08-05",
+      "end_md": "05-14"
+    },
+    "ESTP": {
+      "kind": "cup",
+      "label": "Estonia Cup",
+      "country": "Estonia",
+      "field_size": 71,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "06-10",
+      "end_md": "05-23"
+    },
+    "FAPO": {
+      "kind": "cup",
+      "label": "Faroe Cup",
+      "country": "Faroe Islands",
+      "field_size": 15,
+      "two_legged": [
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "04-07",
+      "end_md": "10-31"
+    },
+    "FIS": {
+      "kind": "cup",
+      "label": "Finland Cup",
+      "country": "Finland",
+      "field_size": 420,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "02-07",
+      "end_md": "09-20"
+    },
+    "GEP1": {
+      "kind": "cup",
+      "label": "Georgia Cup",
+      "country": "Georgia",
+      "field_size": 32,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "05-04",
+      "end_md": "12-10"
+    },
+    "GIRC": {
+      "kind": "cup",
+      "label": "Gibraltar Cup",
+      "country": "Gibraltar",
+      "field_size": 12,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "01-31",
+      "end_md": "03-14"
+    },
+    "GRP": {
+      "kind": "cup",
+      "label": "Greece Cup",
+      "country": "Greece",
+      "field_size": 31,
+      "two_legged": [
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "08-18",
+      "end_md": "04-25"
+    },
+    "UNGP": {
+      "kind": "cup",
+      "label": "Hungary Cup",
+      "country": "Hungary",
+      "field_size": 144,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "08-02",
+      "end_md": "05-09"
+    },
+    "ISP": {
+      "kind": "cup",
+      "label": "Iceland Cup",
+      "country": "Iceland",
+      "field_size": 74,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "03-28",
+      "end_md": "08-22"
+    },
+    "ISPO": {
+      "kind": "cup",
+      "label": "Israel Cup",
+      "country": "Israel",
+      "field_size": 186,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "08-29",
+      "end_md": "05-26"
+    },
+    "KAZP": {
+      "kind": "cup",
+      "label": "Kazakhstan Trophy",
+      "country": "Kazakhstan",
+      "field_size": 30,
+      "two_legged": [
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "03-15",
+      "end_md": "10-04"
+    },
+    "KOP1": {
+      "kind": "cup",
+      "label": "Kosovo Cup",
+      "country": "Kosovo",
+      "field_size": 32,
+      "two_legged": [
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "12-03",
+      "end_md": "05-21"
+    },
+    "LETP": {
+      "kind": "cup",
+      "label": "Latvia Cup",
+      "country": "Latvia",
+      "field_size": 49,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "05-02",
+      "end_md": "10-29"
+    },
+    "LTVP": {
+      "kind": "cup",
+      "label": "Lithuania Cup",
+      "country": "Lithuania",
+      "field_size": 50,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "04-11",
+      "end_md": "09-28"
+    },
+    "LUXP": {
+      "kind": "cup",
+      "label": "Luxembourg Cup",
+      "country": "Luxembourg",
+      "field_size": 100,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "09-03",
+      "end_md": "05-29"
+    },
+    "MALC": {
+      "kind": "cup",
+      "label": "Malta Cup",
+      "country": "Malta",
+      "field_size": 13,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "12-06",
+      "end_md": "05-23"
+    },
+    "MWP1": {
+      "kind": "cup",
+      "label": "Moldova Cup",
+      "country": "Moldova",
+      "field_size": 37,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "09-03",
+      "end_md": "05-23"
+    },
+    "MNEC": {
+      "kind": "cup",
+      "label": "Montenegro Cup",
+      "country": "Montenegro",
+      "field_size": 16,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "10-22",
+      "end_md": "05-28"
+    },
+    "NMAP": {
+      "kind": "cup",
+      "label": "Macedonia Cup",
+      "country": "North Macedonia",
+      "field_size": 29,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "08-26",
+      "end_md": "05-20"
+    },
+    "NIRC": {
+      "kind": "cup",
+      "label": "N. Ireland Cup",
+      "country": "Northern Ireland",
+      "field_size": 3,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "08-09",
+      "end_md": "05-02"
+    },
+    "NOPO": {
+      "kind": "cup",
+      "label": "Norway Cup",
+      "country": "Norway",
+      "field_size": 80,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "08-13",
+      "end_md": "05-09"
+    },
+    "POPU": {
+      "kind": "cup",
+      "label": "Poland Cup",
+      "country": "Poland",
+      "field_size": 70,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "08-05",
+      "end_md": "05-02"
+    },
+    "IRPO": {
+      "kind": "cup",
+      "label": "Ireland Cup",
+      "country": "Ireland",
+      "field_size": 44,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "05-10",
+      "end_md": "11-08"
+    },
+    "ROMP": {
+      "kind": "cup",
+      "label": "Romania Cup",
+      "country": "Romania",
+      "field_size": 171,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "07-30",
+      "end_md": "05-13"
+    },
+    "RUP": {
+      "kind": "cup",
+      "label": "Russia Cup",
+      "country": "Russia",
+      "field_size": 104,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "07-29",
+      "end_md": "05-24"
+    },
+    "SMP1": {
+      "kind": "cup",
+      "label": "San Marino Cup",
+      "country": "San Marino",
+      "field_size": 15,
+      "two_legged": [
+        "qf",
+        "semi"
+      ],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "09-23",
+      "end_md": "05-23"
+    },
+    "SFA": {
+      "kind": "cup",
+      "label": "Scotland Cup",
+      "country": "Scotland",
+      "field_size": 132,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "08-09",
+      "end_md": "05-23"
+    },
+    "SERP": {
+      "kind": "cup",
+      "label": "Serbia Cup",
+      "country": "Serbia",
+      "field_size": 36,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "09-10",
+      "end_md": "05-13"
+    },
+    "SKC": {
+      "kind": "cup",
+      "label": "Slovakia Cup",
+      "country": "Slovakia",
+      "field_size": 292,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "07-18",
+      "end_md": "05-01"
+    },
+    "SLP": {
+      "kind": "cup",
+      "label": "Slovenia Cup",
+      "country": "Slovenia",
+      "field_size": 32,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "end_md": "05-22",
+      "start_md": "07-17"
+    },
+    "SEC": {
+      "kind": "cup",
+      "label": "Sweden Cup",
+      "country": "Sweden",
+      "field_size": 96,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "05-07",
+      "end_md": "05-14"
+    },
+    "SCC": {
+      "kind": "cup",
+      "label": "Switzerland Cup",
+      "country": "Switzerland",
+      "field_size": 64,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "08-15",
+      "end_md": "05-24"
+    },
+    "UKRP": {
+      "kind": "cup",
+      "label": "Ukraine Cup",
+      "country": "Ukraine",
+      "field_size": 68,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "08-08",
+      "end_md": "05-20"
+    },
+    "WALE": {
+      "kind": "cup",
+      "label": "Wales Cup",
+      "country": "Wales",
+      "field_size": 100,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "07-25",
+      "end_md": "04-12"
+    },
+    "BIHP": {
+      "kind": "cup",
+      "label": "Bosnia Cup",
+      "country": "Bosnia and Herzegovina",
+      "field_size": 32,
+      "two_legged": [
+        "qf",
+        "semi"
+      ],
+      "final_legs": 2,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "10-28",
+      "end_md": "05-13"
+    },
+    "LIEP": {
+      "kind": "cup",
+      "label": "Liechtenstein Trophy",
+      "country": "Liechtenstein",
+      "field_size": 7,
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner",
+      "tiebreak": {
+        "method": "extra_time_pens",
+        "away_goals": false
+      },
+      "start_md": "08-12",
+      "end_md": "05-05"
+    },
+    "ALGP": {
+      "kind": "cup",
+      "label": "Algeria Cup",
+      "country": "Algeria",
+      "tiers": [],
+      "start_md": "12-04",
+      "end_md": "05-01",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "ETHICUP": {
+      "kind": "cup",
+      "label": "Ethiopia Cup",
+      "country": "Ethiopia",
+      "tiers": [],
+      "start_md": "09-20",
+      "end_md": "07-08",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "GHANFACUP": {
+      "kind": "cup",
+      "label": "Ghana Cup",
+      "country": "Ghana",
+      "tiers": [],
+      "start_md": "10-24",
+      "end_md": "05-31",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "LIBYCUP": {
+      "kind": "cup",
+      "label": "Libya Cup",
+      "country": "Libya",
+      "tiers": [],
+      "start_md": "12-11",
+      "end_md": "08-12",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "MARP": {
+      "kind": "cup",
+      "label": "Morocco Cup",
+      "country": "Morocco",
+      "tiers": [],
+      "start_md": "09-24",
+      "end_md": "05-23",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "NIGEFEDECUP": {
+      "kind": "cup",
+      "label": "Nigeria Cup",
+      "country": "Nigeria",
+      "tiers": [],
+      "start_md": "05-06",
+      "end_md": "07-11",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "COUPDUSENE": {
+      "kind": "cup",
+      "label": "Senegal Cup",
+      "country": "Senegal",
+      "tiers": [],
+      "start_md": "10-25",
+      "end_md": "06-29",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "NEDC": {
+      "kind": "cup",
+      "label": "S. Africa Cup",
+      "country": "South Africa",
+      "tiers": [],
+      "start_md": "02-04",
+      "end_md": "05-02",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "TUNP": {
+      "kind": "cup",
+      "label": "Tunisia Cup",
+      "country": "Tunisia",
+      "tiers": [],
+      "start_md": "04-03",
+      "end_md": "06-01",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "UGANCUP": {
+      "kind": "cup",
+      "label": "Uganda Trophy",
+      "country": "Uganda",
+      "tiers": [],
+      "start_md": "08-28",
+      "end_md": "05-23",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "BVC1": {
+      "kind": "cup",
+      "label": "Bolivia Cup",
+      "country": "Bolivia",
+      "tiers": [],
+      "start_md": "08-18",
+      "end_md": "11-25",
+      "two_legged": [
+        "quarter-final",
+        "semi-final",
+        "final"
+      ],
+      "final_legs": 2,
+      "champion": "winner"
+    },
+    "CAN": {
+      "kind": "cup",
+      "label": "Canada Cup",
+      "country": "Canada",
+      "tiers": [],
+      "start_md": "05-05",
+      "end_md": "10-21",
+      "two_legged": [
+        "quarter-final",
+        "semi-final"
+      ],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "CH1C": {
+      "kind": "cup",
+      "label": "Chile Cup",
+      "country": "Chile",
+      "tiers": [],
+      "start_md": "01-26",
+      "end_md": "12-10",
+      "two_legged": [
+        "round of 16",
+        "quarter-final",
+        "semi-final"
+      ],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "COPO": {
+      "kind": "cup",
+      "label": "Colombia Cup",
+      "country": "Colombia",
+      "tiers": [],
+      "start_md": "05-28",
+      "end_md": "12-17",
+      "two_legged": [
+        "semi-final",
+        "final"
+      ],
+      "final_legs": 2,
+      "champion": "winner"
+    },
+    "CRPO": {
+      "kind": "cup",
+      "label": "Costa Rica Cup",
+      "country": "Costa Rica",
+      "tiers": [],
+      "start_md": "07-27",
+      "end_md": "04-15",
+      "two_legged": [
+        "fase 1",
+        "round of 16",
+        "quarter-final"
+      ],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "ECUP": {
+      "kind": "cup",
+      "label": "Ecuador Cup",
+      "country": "Ecuador",
+      "tiers": [],
+      "start_md": "03-28",
+      "end_md": "12-10",
+      "two_legged": [
+        "semi-final"
+      ],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "JFFCHAMCUP": {
+      "kind": "cup",
+      "label": "Jamaica Cup",
+      "country": "Jamaica",
+      "tiers": [],
+      "start_md": "03-21",
+      "end_md": "05-26",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "CNIC": {
+      "kind": "cup",
+      "label": "Nicaragua Cup",
+      "country": "Nicaragua",
+      "tiers": [],
+      "start_md": "07-17",
+      "end_md": "05-16",
+      "two_legged": [
+        "preliminary round 1",
+        "preliminary round 2",
+        "round of 16",
+        "quarter-final",
+        "semi-final",
+        "final"
+      ],
+      "final_legs": 2,
+      "champion": "winner"
+    },
+    "TORNDECOPA2": {
+      "kind": "cup",
+      "label": "Panama Cup",
+      "country": "Panama",
+      "tiers": [],
+      "start_md": "07-24",
+      "end_md": "05-31",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "PYC1": {
+      "kind": "cup",
+      "label": "Paraguay Cup",
+      "country": "Paraguay",
+      "tiers": [],
+      "start_md": "06-02",
+      "end_md": "12-06",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "CBII": {
+      "kind": "cup",
+      "label": "Peru Cup",
+      "country": "Peru",
+      "tiers": [],
+      "start_md": "01-30",
+      "end_md": "11-22",
+      "two_legged": [
+        "round of 16",
+        "quarter-final",
+        "semi-final"
+      ],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "COPALUISVILL": {
+      "kind": "cup",
+      "label": "Puerto Rico Cup",
+      "country": "Puerto Rico",
+      "tiers": [],
+      "start_md": "02-27",
+      "end_md": "05-26",
+      "two_legged": [
+        "quarter-final",
+        "semi-final"
+      ],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "URP1": {
+      "kind": "cup",
+      "label": "Uruguay Cup",
+      "country": "Uruguay",
+      "tiers": [],
+      "start_md": "03-13",
+      "end_md": "11-29",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "VEC1": {
+      "kind": "cup",
+      "label": "Venezuela Cup",
+      "country": "Venezuela",
+      "tiers": [],
+      "start_md": "06-24",
+      "end_md": "12-24",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "HUNSENCUP": {
+      "kind": "cup",
+      "label": "Cambodia Cup",
+      "country": "Cambodia",
+      "tiers": [],
+      "start_md": "12-21",
+      "end_md": "05-24",
+      "two_legged": [
+        "round of 16",
+        "quarter-finals",
+        "semi-finals"
+      ],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "TWC1": {
+      "kind": "cup",
+      "label": "Taipei Cup",
+      "country": "Chinese Taipei",
+      "tiers": [],
+      "start_md": "04-12",
+      "end_md": "05-31",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "HKFA": {
+      "kind": "cup",
+      "label": "Hong Kong Cup",
+      "country": "Hongkong",
+      "tiers": [],
+      "start_md": "12-20",
+      "end_md": "05-30",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "INSC": {
+      "kind": "cup",
+      "label": "India Cup",
+      "country": "India",
+      "tiers": [],
+      "start_md": "10-25",
+      "end_md": "12-07",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "INPI": {
+      "kind": "cup",
+      "label": "Indonesia Cup",
+      "country": "Indonesia",
+      "tiers": [],
+      "start_md": "09-04",
+      "end_md": "06-05",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "IRNP": {
+      "kind": "cup",
+      "label": "Iran Cup",
+      "country": "Iran",
+      "tiers": [],
+      "start_md": "09-29",
+      "end_md": "05-29",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "IRQC": {
+      "kind": "cup",
+      "label": "Iraq Cup",
+      "country": "Iraq",
+      "tiers": [],
+      "start_md": "08-14",
+      "end_md": "05-28",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "JORDFACUP": {
+      "kind": "cup",
+      "label": "Jordan Cup",
+      "country": "Jordan",
+      "tiers": [],
+      "start_md": "06-15",
+      "end_md": "05-16",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "LEBAFACUP": {
+      "kind": "cup",
+      "label": "Lebanon Cup",
+      "country": "Lebanon",
+      "tiers": [],
+      "start_md": "11-16",
+      "end_md": "07-08",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "MYSP": {
+      "kind": "cup",
+      "label": "Malaysia Cup",
+      "country": "Malaysia",
+      "tiers": [],
+      "start_md": "08-16",
+      "end_md": "12-14",
+      "two_legged": [
+        "round of 16",
+        "quarter-finals",
+        "semi-finals"
+      ],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "GENEAUNGSAN": {
+      "kind": "cup",
+      "label": "Myanmar Cup",
+      "country": "Myanmar",
+      "tiers": [],
+      "start_md": "08-28",
+      "end_md": "03-14",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "SULTQABOCUP": {
+      "kind": "cup",
+      "label": "Oman Cup",
+      "country": "Oman",
+      "tiers": [],
+      "start_md": "08-30",
+      "end_md": "05-31",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "PHPO": {
+      "kind": "cup",
+      "label": "Philippines Cup",
+      "country": "Philippines",
+      "tiers": [],
+      "start_md": "07-15",
+      "end_md": "12-09",
+      "two_legged": [
+        "quarter-finals",
+        "semi-finals"
+      ],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "QEC1": {
+      "kind": "cup",
+      "label": "Qatar Cup",
+      "country": "Qatar",
+      "tiers": [],
+      "start_md": "04-21",
+      "end_md": "05-24",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "SINP": {
+      "kind": "cup",
+      "label": "Singapore Trophy",
+      "country": "Singapore",
+      "tiers": [],
+      "start_md": "11-01",
+      "end_md": "01-10",
+      "two_legged": [
+        "semi-finals"
+      ],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "THFA": {
+      "kind": "cup",
+      "label": "Thailand Cup",
+      "country": "Thailand",
+      "tiers": [],
+      "start_md": "09-24",
+      "end_md": "05-31",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "UAEP": {
+      "kind": "cup",
+      "label": "UAE Cup",
+      "country": "United Arab Emirates",
+      "tiers": [],
+      "start_md": "09-18",
+      "end_md": "06-02",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "KOBU": {
+      "kind": "cup",
+      "label": "Uzbekistan Trophy",
+      "country": "Uzbekistan",
+      "tiers": [],
+      "start_md": "02-02",
+      "end_md": "10-29",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "VPO1": {
+      "kind": "cup",
+      "label": "Vietnam Cup",
+      "country": "Vietnam",
+      "tiers": [],
+      "start_md": "09-13",
+      "end_md": "06-14",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "NZP1": {
+      "kind": "cup",
+      "label": "N. Zealand Cup",
+      "country": "New Zealand",
+      "tiers": [],
+      "start_md": "04-25",
+      "end_md": "09-07",
+      "two_legged": [],
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "IRSC": {
+      "kind": "super_cup",
+      "label": "Iran Supercup",
+      "country": "Iran",
+      "start_md": "08-11",
+      "end_md": "08-11",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "IKSC": {
+      "kind": "super_cup",
+      "label": "Iraq Supercup",
+      "country": "Iraq",
+      "start_md": "08-07",
+      "end_md": "08-07",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "THCC": {
+      "kind": "super_cup",
+      "label": "Thailand Supercup",
+      "country": "Thailand",
+      "start_md": "08-28",
+      "end_md": "08-28",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "UZSC": {
+      "kind": "super_cup",
+      "label": "Uzbekistan Super Shield",
+      "country": "Uzbekistan",
+      "start_md": "02-20",
+      "end_md": "02-20",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "UASC": {
+      "kind": "super_cup",
+      "label": "UAE Super Shield",
+      "country": "United Arab Emirates",
+      "start_md": "08-07",
+      "end_md": "08-07",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "CSUC": {
+      "kind": "super_cup",
+      "label": "Chile Supercup",
+      "country": "Chile",
+      "teams": 2,
+      "cup": "CH1C",
+      "start_md": "01-23",
+      "end_md": "01-23",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "COSP": {
+      "kind": "super_cup",
+      "label": "Colombia Supercup",
+      "country": "Colombia",
+      "teams": 2,
+      "cup": "COPO",
+      "start_md": "01-09",
+      "end_md": "01-09",
+      "final_legs": 2,
+      "champion": "winner"
+    },
+    "CSC2": {
+      "kind": "super_cup",
+      "label": "Costa Rica Supercup",
+      "country": "Costa Rica",
+      "teams": 2,
+      "cup": "CRPO",
+      "start_md": "07-19",
+      "end_md": "07-19",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "ECSC": {
+      "kind": "super_cup",
+      "label": "Ecuador Supercup",
+      "country": "Ecuador",
+      "teams": 2,
+      "cup": "ECUP",
+      "start_md": "02-13",
+      "end_md": "02-13",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "PYSC": {
+      "kind": "super_cup",
+      "label": "Paraguay Supercup",
+      "country": "Paraguay",
+      "teams": 2,
+      "cup": "PYC1",
+      "start_md": "01-16",
+      "end_md": "01-16",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "URSC": {
+      "kind": "super_cup",
+      "label": "Uruguay Supercup",
+      "country": "Uruguay",
+      "teams": 2,
+      "cup": "URP1",
+      "start_md": "03-06",
+      "end_md": "03-06",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "SUPERCOP6": {
+      "kind": "super_cup",
+      "label": "Venezuela Supercup",
+      "country": "Venezuela",
+      "teams": 2,
+      "cup": "VEC1",
+      "start_md": "01-22",
+      "end_md": "01-22",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "JOSC": {
+      "kind": "super_cup",
+      "label": "Jordan Super Shield",
+      "country": "Jordan",
+      "teams": 4,
+      "cup": "JORDFACUP",
+      "start_md": "08-27",
+      "end_md": "08-27",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "LBSC": {
+      "kind": "super_cup",
+      "label": "Lebanon Supercup",
+      "country": "Lebanon",
+      "teams": 2,
+      "cup": "LEBAFACUP",
+      "start_md": "10-01",
+      "end_md": "10-01",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "MYSC": {
+      "kind": "super_cup",
+      "label": "Malaysia Supercup",
+      "country": "Malaysia",
+      "teams": 2,
+      "cup": "MYSP",
+      "start_md": "08-14",
+      "end_md": "08-14",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "OMANSUPE": {
+      "kind": "super_cup",
+      "label": "Oman Super Shield",
+      "country": "Oman",
+      "teams": 2,
+      "cup": "SULTQABOCUP",
+      "start_md": "08-23",
+      "end_md": "08-23",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "SPCS": {
+      "kind": "super_cup",
+      "label": "Singapore Supercup",
+      "country": "Singapore",
+      "teams": 2,
+      "cup": "SINP",
+      "start_md": "09-04",
+      "end_md": "09-04",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "VSCU": {
+      "kind": "super_cup",
+      "label": "Vietnam Supercup",
+      "country": "Vietnam",
+      "teams": 2,
+      "cup": "VPO1",
+      "start_md": "08-28",
+      "end_md": "08-28",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "ALBS": {
+      "kind": "super_cup",
+      "label": "Albania Supercup",
+      "country": "Albania",
+      "teams": 2,
+      "cup": "ALBP",
+      "start_md": "08-14",
+      "end_md": "08-14",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "ANSC": {
+      "kind": "super_cup",
+      "label": "Andorra Supercup",
+      "country": "Andorra",
+      "teams": 2,
+      "cup": "ANDP",
+      "start_md": "10-04",
+      "end_md": "10-04",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "ARSC": {
+      "kind": "super_cup",
+      "label": "Armenia Supercup",
+      "country": "Armenia",
+      "teams": 2,
+      "cup": "ARPO",
+      "start_md": "07-24",
+      "end_md": "07-24",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "WRSP": {
+      "kind": "super_cup",
+      "label": "Belarus Supercup",
+      "country": "Belarus",
+      "teams": 2,
+      "cup": "WRPO",
+      "start_md": "03-13",
+      "end_md": "03-13",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "BESC": {
+      "kind": "super_cup",
+      "label": "Belgium Supercup",
+      "country": "Belgium",
+      "teams": 2,
+      "cup": "CCB",
+      "start_md": "07-31",
+      "end_md": "07-31",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "BULS": {
+      "kind": "super_cup",
+      "label": "Bulgaria Supercup",
+      "country": "Bulgaria",
+      "teams": 2,
+      "cup": "BULP",
+      "start_md": "07-10",
+      "end_md": "07-10",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "HRSC": {
+      "kind": "super_cup",
+      "label": "Croatia Supercup",
+      "country": "Croatia",
+      "teams": 2,
+      "cup": "KRC",
+      "start_md": "07-24",
+      "end_md": "07-24",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "CYSC": {
+      "kind": "super_cup",
+      "label": "Cyprus Supercup",
+      "country": "Cyprus",
+      "teams": 2,
+      "cup": "CPO1",
+      "start_md": "08-21",
+      "end_md": "08-21",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "ESTS": {
+      "kind": "super_cup",
+      "label": "Estonia Supercup",
+      "country": "Estonia",
+      "teams": 2,
+      "cup": "ESTP",
+      "start_md": "02-28",
+      "end_md": "02-28",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "FASC": {
+      "kind": "super_cup",
+      "label": "Faroe Supercup",
+      "country": "Faroe Islands",
+      "teams": 2,
+      "cup": "FAPO",
+      "start_md": "02-28",
+      "end_md": "02-28",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "GESC": {
+      "kind": "super_cup",
+      "label": "Georgia Supercup",
+      "country": "Georgia",
+      "teams": 4,
+      "cup": "GEP1",
+      "start_md": "02-21",
+      "end_md": "02-21",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "GISC": {
+      "kind": "super_cup",
+      "label": "Gibraltar Supercup",
+      "country": "Gibraltar",
+      "teams": 2,
+      "cup": "GIRC",
+      "start_md": "08-14",
+      "end_md": "08-14",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "GRSC": {
+      "kind": "super_cup",
+      "label": "Greece Supercup",
+      "country": "Greece",
+      "teams": 2,
+      "cup": "GRP",
+      "start_md": "08-15",
+      "end_md": "08-15",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "SZUPERKU": {
+      "kind": "super_cup",
+      "label": "Hungary Supercup",
+      "country": "Hungary",
+      "teams": 2,
+      "cup": "UNGP",
+      "start_md": "07-17",
+      "end_md": "07-17",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "ISLS": {
+      "kind": "super_cup",
+      "label": "Iceland Supercup",
+      "country": "Iceland",
+      "teams": 2,
+      "cup": "ISP",
+      "start_md": "04-03",
+      "end_md": "04-03",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "IRLP": {
+      "kind": "super_cup",
+      "label": "Israel Supercup",
+      "country": "Israel",
+      "teams": 2,
+      "cup": "ISPO",
+      "start_md": "08-15",
+      "end_md": "08-15",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "KASC": {
+      "kind": "super_cup",
+      "label": "Kazakhstan Super Shield",
+      "country": "Kazakhstan",
+      "teams": 2,
+      "cup": "KAZP",
+      "start_md": "02-28",
+      "end_md": "02-28",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "SKKO": {
+      "kind": "super_cup",
+      "label": "Kosovo Supercup",
+      "country": "Kosovo",
+      "teams": 2,
+      "cup": "KOP1",
+      "start_md": "08-08",
+      "end_md": "08-08",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "LTSC": {
+      "kind": "super_cup",
+      "label": "Lithuania Supercup",
+      "country": "Lithuania",
+      "teams": 2,
+      "cup": "LTVP",
+      "start_md": "02-14",
+      "end_md": "02-14",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "MALS": {
+      "kind": "super_cup",
+      "label": "Malta Supercup",
+      "country": "Malta",
+      "teams": 2,
+      "cup": "MALC",
+      "start_md": "08-10",
+      "end_md": "08-10",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "MOSC": {
+      "kind": "super_cup",
+      "label": "Moldova Supercup",
+      "country": "Moldova",
+      "teams": 2,
+      "cup": "MWP1",
+      "start_md": "06-20",
+      "end_md": "06-20",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "NSC": {
+      "kind": "super_cup",
+      "label": "N. Ireland Supercup",
+      "country": "Northern Ireland",
+      "teams": 2,
+      "cup": "NIRC",
+      "start_md": "07-31",
+      "end_md": "07-31",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "PLSC": {
+      "kind": "super_cup",
+      "label": "Poland Supercup",
+      "country": "Poland",
+      "teams": 2,
+      "cup": "POPU",
+      "start_md": "07-17",
+      "end_md": "07-17",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "IRPC": {
+      "kind": "super_cup",
+      "label": "Ireland Supercup",
+      "country": "Ireland",
+      "teams": 2,
+      "cup": "IRPO",
+      "start_md": "01-30",
+      "end_md": "01-30",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "ROMS": {
+      "kind": "super_cup",
+      "label": "Romania Supercup",
+      "country": "Romania",
+      "teams": 2,
+      "cup": "ROMP",
+      "start_md": "07-10",
+      "end_md": "07-10",
+      "final_legs": 1,
+      "champion": "winner"
+    },
+    "RUSS": {
+      "kind": "super_cup",
+      "label": "Russia Supercup",
+      "country": "Russia",
+      "teams": 2,
+      "cup": "RUP",
+      "start_md": "07-17",
+      "end_md": "07-17",
+      "final_legs": 1,
+      "champion": "winner"
+    }
+  }
+}
