@@ -31,6 +31,7 @@ SetPiecePresentation::SetPiecePresentation(Match *match) : match(match) {
   setPieceCurl = 0.0f;
   setPiecePassStickY = 0.0f;
   setPieceLowShot = false;
+  setPiecePowerShot = false;
   setPieceKickCommitted = false;
   setPieceWasButtonHeld = false;
   lastSetPieceAimTime_ms = 0;
@@ -247,6 +248,7 @@ void SetPiecePresentation::UpdateFreeKickInput(float stickX, float stickY, bool 
     setPieceCurl = 0.0f;
     setPiecePassStickY = 0.0f;
     setPieceLowShot = false;
+    setPiecePowerShot = false;
     setPieceKickCommitted = false;
     setPieceWasButtonHeld = false;
     setPieceAimInitialized = true;
@@ -301,7 +303,7 @@ void SetPiecePresentation::UpdateFreeKickInput(float stickX, float stickY, bool 
   setPieceWasButtonHeld = buttonHeld;
 }
 
-void SetPiecePresentation::SetAIFreeKickPlan(const Vector3 &heading, bool lowShot, float curl) {
+void SetPiecePresentation::SetAIFreeKickPlan(const Vector3 &heading, bool lowShot, float curl, bool powerShot) {
   if (type != e_SetPiece_FreeKick) return;
   Player *kickTaker = match->IsRemotePresentation() ? taker : match->GetRefereeBuffer().taker;
   if (!kickTaker) return;
@@ -315,6 +317,7 @@ void SetPiecePresentation::SetAIFreeKickPlan(const Vector3 &heading, bool lowSho
   setPieceAim.angle = clamp(angle, -setpiecelogic::SetPieceAimArc(e_SetPiece_FreeKick),
                             setpiecelogic::SetPieceAimArc(e_SetPiece_FreeKick));
   setPieceLowShot = lowShot;
+  setPiecePowerShot = !lowShot && powerShot;
   setPieceCurl = clamp(curl, -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
   setPieceAimInitialized = true;
 }
@@ -347,6 +350,16 @@ bool SetPiecePresentation::PlanSetPieceKick(e_FunctionType functionType, float c
     if (setPieceLowShot) {
       float lowSpeed = 21.0f + 21.0f * hold;
       plan.launch = dir * lowSpeed;
+    } else if (setPiecePowerShot) {
+      // Power instep free kick: faster, flatter dipping drive (11.5..18.5 deg, 29.0..36.5 m/s)
+      // suited for 22..35 m strikes over the wall or into the keeper's side.
+      const float fkPowElevMin = 11.5f * pi / 180.0f;
+      const float fkPowElevMax = 18.5f * pi / 180.0f;
+      const float fkPowSpeedMin = 29.0f;
+      const float fkPowSpeedMax = 36.5f;
+      float speed = fkPowSpeedMin + (fkPowSpeedMax - fkPowSpeedMin) * hold;
+      float elevation = fkPowElevMin + (fkPowElevMax - fkPowElevMin) * hold;
+      plan.launch = dir * (speed * std::cos(elevation)) + Vector3(0.0f, 0.0f, speed * std::sin(elevation));
     } else {
       // Default Arena free-kick: lofted over-wall arc with topspin dip (13..26 deg, 23.5..33.0 m/s)
       // so normal 40-55% strikes reliably clear the jumping wall and dip under the crossbar.
@@ -369,6 +382,7 @@ void SetPiecePresentation::ResetSetPieceAim() {
   setPieceCurl = 0.0f;
   setPiecePassStickY = 0.0f;
   setPieceLowShot = false;
+  setPiecePowerShot = false;
   setPieceKickCommitted = false;
   setPieceWasButtonHeld = false;
   lastSetPieceAimTime_ms = 0;

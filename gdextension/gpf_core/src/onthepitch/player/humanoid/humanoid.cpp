@@ -776,11 +776,13 @@ void Humanoid::Process() {
         if (currentAnim->originatingCommand.touchInfo.shotType == e_ShotType_Curl) {
           const int touchedSpv = atoi(currentAnim->anim->GetVariable("specialvar2").c_str());
           lastCurlWasMixamo = (touchedSpv == 5);
-          // Apply the live kick-frame assisted direction & curl sign so late stick/key adjustments
-          // steer curled finesse shots cleanly into the aimed corner, while keeping the spin sign
-          // physically consistent with the kicking foot's inside-of-foot animation (right foot ->
-          // CCW / bend left -> curl = -1; left foot -> CW / bend right -> curl = +1).
-          currentAnim->originatingCommand.touchInfo.desiredDirection = ballDirection;
+          // Apply the live kick-frame assisted direction for human players so late stick/key
+          // adjustments steer curled finesse shots cleanly into the aimed corner, while keeping
+          // the spin sign physically consistent with the kicking foot's inside-of-foot animation
+          // (right foot -> CCW / bend left -> curl = -1; left foot -> CW / bend right -> curl = +1).
+          if (CastPlayer()->GetExternalController()) {
+            currentAnim->originatingCommand.touchInfo.desiredDirection = ballDirection;
+          }
           const std::string touchFootTag = currentAnim->anim->GetVariable("touchfoot");
           if (touchFootTag == "right") {
             currentAnim->originatingCommand.touchInfo.curl = -1.0f;
@@ -1966,17 +1968,24 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
     //   specialvar2=4 -> Power instep / laces ("подъём") for strong shots & hard whipped crosses
     // Automatically mirrors for left-footed takers via AnimCollection::LoadExtraAnimFile.
     const float spPower = command.touchInfo.desiredPower;
+    const float spCurlAbs = fabs(command.touchInfo.curl);
     bool wantPowerInstep = false;
     if (setPieceType == e_SetPiece_Penalty) {
       // Penalty desiredPower = pow(charge, 0.6f); 0.62f corresponds to ~45% charge bar.
       wantPowerInstep = (spPower >= 0.62f);
     } else if (command.desiredFunctionType == e_FunctionType_Shot) {
-      // Free kick desiredPower = raw charge (0..1); >= 45% charge bar drives with the instep.
-      wantPowerInstep = (spPower >= 0.45f);
+      // Free kick: curled strikes (|curl| >= 0.30) and low under-wall shots use the placed
+      // inside-foot clip (specialvar2=3), while straight power drives (>= 45% charge with small
+      // curl) use the power instep clip (specialvar2=4).
+      const bool isLowUnderWall = command.touchInfo.useSetPieceLaunch &&
+                                  (fabs(command.touchInfo.setPieceLaunch.coords[2]) < 0.05f);
+      const bool isCurledStrike = (spCurlAbs >= 0.30f);
+      wantPowerInstep = !isLowUnderWall && !isCurledStrike && (spPower >= 0.45f);
     } else if (command.desiredFunctionType == e_FunctionType_HighPass ||
                command.desiredFunctionType == e_FunctionType_LongPass) {
-      // Whipped hard cross / driven long free kick >= 55% bar uses instep; softer uses side-foot.
-      wantPowerInstep = (spPower >= 0.55f);
+      // Driven long free kick / hard cross (>= 55% bar without heavy inside-foot curl) uses instep;
+      // softer or heavily curled deliveries use side-foot.
+      wantPowerInstep = (spPower >= 0.55f) && (spCurlAbs < 0.45f);
     }
     const int primarySpVar = wantPowerInstep ? 4 : 3;
     const int secondarySpVar = wantPowerInstep ? 3 : 4;

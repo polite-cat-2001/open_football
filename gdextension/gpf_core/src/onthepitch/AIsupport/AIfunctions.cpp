@@ -378,89 +378,194 @@ float veloExpFactor(float velo) {
 void AI_GetBestDribbleMovement(Match *match, int thisPlayerID, const MentalImage *mentalImage, Vector3 &desiredDirection, float &desiredVelocity, const TeamTactics &teamTactics) {
 
   Player *player = match->GetPlayer(thisPlayerID);
-  Vector3 myPos = player->GetPosition();
-  Vector3 myMov = player->GetMovement();
+  const Vector3 myPos = player->GetPosition().Get2D();
+  const Vector3 myMov = player->GetMovement().Get2D();
 
-  float offenseFactor = 0.7f + teamTactics.userProperties.GetReal("dribble_offensiveness", 0.5f) * 0.05f + AI_GetMindSet(player->GetDynamicFormationEntry().role) * 0.05f;
-  float powerMultiplier = 1.0f; // should alter (average) resulting velocity
+  const float dribbleOffensiveness = teamTactics.userProperties.GetReal("dribble_offensiveness", 0.5f);
+  const float centerMagnet = teamTactics.userProperties.GetReal("dribble_centermagnet", 0.5f);
+  const float mindSet = AI_GetMindSet(player->GetDynamicFormationEntry().role);
 
-  float future_sec = 0.25f;
-
-  PlayerImage thisPlayerImage = mentalImage->GetPlayerImage(thisPlayerID);
+  const float future_sec = 0.22f;
+  const Vector3 evalPos = myPos + myMov * future_sec;
 
   Team *team = player->GetTeam();
-  signed int side = team->GetSide();
+  const signed int side = team->GetSide();
+  const float attackDirX = -float(side); // +1 when attacking +X, -1 when attacking -X
+  const float attX = evalPos.coords[0] * attackDirX; // -pitchHalfW (own goal) .. +pitchHalfW (opp goal)
+  const Vector3 myDir = player->GetDirectionVec().Get2D().GetNormalized(Vector3(attackDirX, 0.0f, 0.0f));
 
-  std::vector<PlayerImage> opponentPlayerImages;
-
+  // Collect up to 6 closest opponents (ignore opponent GK until we approach the box).
   std::vector<Player*> opponents;
-  AI_GetClosestPlayers(match->GetTeam(abs(team->GetID() - 1)), myPos, false, opponents, 5);
+  AI_GetClosestPlayers(match->GetTeam(abs(team->GetID() - 1)), myPos, false, opponents, 6);
+  std::vector<Vector3> oppPositions;
+  oppPositions.reserve(opponents.size());
   for (unsigned int i = 0; i < opponents.size(); i++) {
-    opponentPlayerImages.push_back(mentalImage->GetPlayerImage(opponents.at(i)->GetID()));
+    if (opponents.at(i)->GetFormationEntry().role == e_PlayerRole_GK && attX < 34.0f) {
+      continue;
+    }
+    const PlayerImage &oppImg = mentalImage->GetPlayerImage(opponents.at(i)->GetID());
+    oppPositions.push_back((oppImg.position + oppImg.movement * future_sec).Get2D());
   }
 
-  float nearBackline = NormalizedClamp(fabs(player->GetPosition().coords[0]) / pitchHalfW, 0.0f, 1.0f);
-  float centerModifierInv =
-      1.0f -
-      std::pow(nearBackline,
-               2.0f);  // near the end of the pitch, we want to get inside again
-  centerModifierInv *= 0.5f; // stop going to the sides! wtf, todo, why does it prefer the sideline so much (probably because of no opponents :P)
-  Vector3 oppGoalPos = Vector3(-side * pitchHalfW, myPos.coords[1] * (1.0f - teamTactics.userProperties.GetReal("dribble_centermagnet", 0.5f)) * centerModifierInv, 0);
+  // 1. Primary attacking target:
+  //    Preserve width in midfield so wingers use flanks; bend toward the box/goal in the final third.
+  const float finalThirdT = NormalizedClamp(attX, 24.0f, 44.0f);
+  const float yKeepFactor = (1.0f - centerMagnet * 0.35f) * (1.0f - finalThirdT * 0.72f);
+  const float targetY = clamp(myPos.coords[1] * yKeepFactor, -pitchHalfH + 6.0f, pitchHalfH - 6.0f);
+  const Vector3 oppGoalPos(attackDirX * pitchHalfW, targetY, 0.0f);
+  const Vector3 toGoal = (oppGoalPos - evalPos).Get2D().GetNormalized(Vector3(attackDirX, 0.0f, 0.0f));
+  const Vector3 perpRight(-toGoal.coords[1], toGoal.coords[0], 0.0f);
 
+  const float goalDrive = 1.65f + dribbleOffensiveness * 0.30f + mindSet * 0.25f;
+  Vector3 steer = toGoal * goalDrive;
 
-  std::vector<ForceSpot> forceField;
+  // 2. Score left vs right lateral lanes ahead so the dribbler jukes into actual open space
+  //    instead of running straight backward or oscillating left-right.
+  auto evalLaneOpenness = [&](float laneSign) -> float {
+    const Vector3 probe = evalPos + toGoal * 4.5f + perpRight * (laneSign * 3.5f);
+    float score = 0.0f;
+    const float absProbeY = fabs(probe.coords[1]);
+    if (absProbeY > pitchHalfH - 4.0f) {
+      score -= (absProbeY - (pitchHalfH - 4.0f)) * 0.85f;
+    }
+    const float probeAttX = probe.coords[0] * attackDirX;
+    if (probeAttX > pitchHalfW - 3.0f) {
+      score -= (probeAttX - (pitchHalfW - 3.0f)) * 0.65f;
+    }
+    for (size_t k = 0; k < oppPositions.size(); ++k) {
+      const float d = (oppPositions[k] - probe).GetLength();
+      if (d < 7.0f) {
+        score -= (1.0f - d / 7.0f) * 2.2f;
+      }
+    }
+    if (attX > 26.0f && absProbeY < fabs(evalPos.coords[1])) {
+      score += 0.35f; // slight bias to cut inside in the final third
+    }
+    const Vector3 refHeading = (myMov.GetLength() > 1.0f) ? myMov.GetNormalized(myDir) : myDir;
+    score += refHeading.GetDotProduct(perpRight * laneSign) * 0.28f;
+    return score;
+  };
 
-  for (unsigned int i = 0; i < opponentPlayerImages.size(); i++) {
+  const float rightOpen = evalLaneOpenness(1.0f);
+  const float leftOpen = evalLaneOpenness(-1.0f);
+  const float preferredLane = (rightOpen >= leftOpen) ? 1.0f : -1.0f;
 
-    const PlayerImage &oppImg = opponentPlayerImages.at(i);
+  float nearestAheadDist = 999.0f;
+  int tightBlockersAhead = 0;
 
-    ForceSpot spot;
-    Vector3 oppPos = oppImg.position + oppImg.movement * future_sec;
-    spot.origin = oppPos;
-    spot.magnetType = e_MagnetType_Repel;
-    spot.decayType = e_DecayType_Variable;
-    spot.power = 2.0f * powerMultiplier;//1.0f;
-    spot.scale = 10.0f;//16.0f;
-    spot.exp = 1.0f;//0.7f;
-    forceField.push_back(spot);
+  for (size_t i = 0; i < oppPositions.size(); ++i) {
+    const Vector3 toOpp = oppPositions[i] - evalPos;
+    const float dist = toOpp.GetLength();
+    if (dist < 0.01f || dist > 9.0f) continue;
+
+    const float projFwd = toOpp.GetDotProduct(toGoal);
+    const float projLat = toOpp.GetDotProduct(perpRight);
+    const float absLat = fabs(projLat);
+
+    if (projFwd > -0.6f) {
+      // Opponent ahead or beside us: track proximity & evade laterally around them.
+      if (absLat < 4.5f && dist < nearestAheadDist) {
+        nearestAheadDist = dist;
+      }
+      if (projFwd > 0.2f && dist < 3.4f && absLat < 2.2f) {
+        tightBlockersAhead++;
+      }
+
+      if (dist < 8.0f && absLat < 5.5f) {
+        const float prox = 1.0f - dist / 8.0f;
+        const float corridorFactor = 1.0f - clamp(absLat / 5.5f, 0.0f, 1.0f);
+        const float threat = prox * (0.35f + 0.65f * corridorFactor);
+
+        float evadeSign = preferredLane;
+        if (absLat > 1.1f) {
+          const float awayFromOpp = (projLat > 0.0f) ? -1.0f : 1.0f;
+          const float awayOpen = (awayFromOpp > 0.0f) ? rightOpen : leftOpen;
+          const float otherOpen = (awayFromOpp > 0.0f) ? leftOpen : rightOpen;
+          if (awayOpen >= otherOpen - 0.6f) {
+            evadeSign = awayFromOpp;
+          }
+        }
+
+        // Tangential cut around the defender while maintaining forward momentum.
+        steer += perpRight * (evadeSign * threat * 2.1f);
+
+        // Mild forward cushion only when a defender is right in front of our chest.
+        if (projFwd > 0.0f && dist < 3.2f && absLat < 1.8f) {
+          const float chestProx = (1.0f - dist / 3.2f) * (1.0f - absLat / 1.8f);
+          steer -= toGoal * (chestProx * 1.15f);
+        }
+      }
+    } else if (dist < 5.5f) {
+      // Chasing defender behind us: burst forward away from them instead of retreating!
+      const float chaseProx = 1.0f - dist / 5.5f;
+      steer += toGoal * (chaseProx * 0.55f);
+      if (absLat < 2.5f) {
+        const float awayLat = (projLat >= 0.0f) ? -1.0f : 1.0f;
+        steer += perpRight * (awayLat * chaseProx * 0.35f);
+      }
+    }
   }
 
-  // sideline / backline
-  {
-    ForceSpot spot;
-    spot.origin = Vector3(myPos.coords[0], (pitchHalfH + 5.0f) * signSide(myPos.coords[1]), 0);
-    spot.magnetType = e_MagnetType_Repel;
-    spot.decayType = e_DecayType_Variable;
-    spot.power = 4.0f * powerMultiplier;
-    spot.scale = 20.0f;
-    spot.exp = 0.7f;
-    forceField.push_back(spot);
-
-    spot.origin = Vector3((pitchHalfW + 5.0f) * signSide(myPos.coords[0]), myPos.coords[1], 0);
-    spot.magnetType = e_MagnetType_Repel;
-    spot.decayType = e_DecayType_Variable;
-    spot.power = 4.0f * powerMultiplier;
-    spot.scale = 20.0f;
-    spot.exp = 0.7f;
-    forceField.push_back(spot);
+  // 3. Tight boundary keeping (only near actual lines — no invisible wall 15 m from goal!).
+  const float absY = fabs(evalPos.coords[1]);
+  const float ySign = (evalPos.coords[1] >= 0.0f) ? 1.0f : -1.0f;
+  if (absY > pitchHalfH - 5.5f) {
+    const float sideProx = clamp((absY - (pitchHalfH - 5.5f)) / 5.5f, 0.0f, 1.0f);
+    steer.coords[1] -= ySign * (sideProx * sideProx * 3.2f);
   }
 
-  // love for da goal
-  {
-    ForceSpot spot;
-    spot.origin = oppGoalPos;
-    spot.magnetType = e_MagnetType_Attract;
-    spot.decayType = e_DecayType_Constant;
-    spot.power = offenseFactor * powerMultiplier;
-    forceField.push_back(spot);
+  if (attX > pitchHalfW - 8.0f) {
+    if (absY < 11.0f) {
+      // Near goal mouth: allow driving deep into the box before turning.
+      if (attX > pitchHalfW - 4.0f) {
+        const float endProx = clamp((attX - (pitchHalfW - 4.0f)) / 4.0f, 0.0f, 1.0f);
+        steer.coords[0] -= attackDirX * (endProx * 2.4f);
+      }
+    } else {
+      // Wide near byline: cut inward toward the penalty box instead of running back to midfield.
+      const float endProx = clamp((attX - (pitchHalfW - 8.0f)) / 8.0f, 0.0f, 1.0f);
+      steer.coords[1] -= ySign * (endProx * 2.2f);
+      if (attX > pitchHalfW - 3.5f) {
+        const float hardEnd = clamp((attX - (pitchHalfW - 3.5f)) / 3.5f, 0.0f, 1.0f);
+        steer.coords[0] -= attackDirX * (hardEnd * 3.0f);
+      }
+    }
   }
 
-  //Vector3 forceFieldPosition = AI_GetForceFieldPosition(forceField, myPos);
-  Vector3 forceFieldMovement = AI_GetForceFieldMovement(forceField, myPos + myMov * future_sec, 1.0f);
+  if (attX < -pitchHalfW + 10.0f) {
+    const float ownProx = clamp((-pitchHalfW + 10.0f - attX) / 10.0f, 0.0f, 1.0f);
+    steer.coords[0] += attackDirX * (ownProx * 3.5f);
+  }
 
-  desiredDirection = forceFieldMovement.GetNormalized(player->GetDirectionVec());
-  desiredVelocity = clamp(forceFieldMovement.GetLength() * distanceToVelocityMultiplier, idleVelocity, sprintVelocity);
-  desiredVelocity = RangeVelocity(desiredVelocity);
+  Vector3 dir = steer.GetNormalized(toGoal);
+
+  // 4. Anti-retreat guard: only allow a brief controlled step back when genuinely walled off
+  //    by 2+ close blockers right ahead, never a runaway flight toward own goal.
+  const bool nearAttackingEndline = (attX > pitchHalfW - 4.5f);
+  const bool boxedIn = (tightBlockersAhead >= 2) && (attX > -20.0f);
+  if (!nearAttackingEndline) {
+    const float minForwardX = boxedIn ? -0.35f : (nearestAheadDist < 2.6f ? 0.05f : 0.28f);
+    if (dir.coords[0] * attackDirX < minForwardX) {
+      dir.coords[0] = attackDirX * minForwardX;
+      if (fabs(dir.coords[1]) < 0.25f) {
+        dir.coords[1] = (perpRight.coords[1] * preferredLane >= 0.0f ? 1.0f : -1.0f) * 0.7f;
+      }
+      dir.Normalize(toGoal);
+    }
+  }
+
+  // 5. Purposeful pace control: sprint into open grass, walk/dribble when weaving around close pressure.
+  float vel = sprintVelocity;
+  if (boxedIn) {
+    vel = dribbleVelocity;
+  } else if (nearestAheadDist < 2.8f) {
+    vel = walkVelocity;
+  } else if (nearestAheadDist < 5.5f) {
+    vel = (fabs(dir.coords[1]) > 0.55f) ? walkVelocity : sprintVelocity;
+  }
+
+  desiredDirection = dir;
+  desiredVelocity = RangeVelocity(vel);
 }
 
 Vector3 AI_GetForceFieldMovement(const std::vector<ForceSpot> &forceField, const Vector3 &currentPos, float attractorDampingDistance) {

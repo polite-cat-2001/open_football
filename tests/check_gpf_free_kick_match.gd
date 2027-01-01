@@ -361,7 +361,7 @@ func _test_ai_direct_free_kicks() -> void:
 		var taker_id := int(snap.get("referee_taker", -1))
 		rt.debug_set_player_stat(taker_id, "technical_shot", 0.85)
 		var pre_lt := int((rt.get_dribble_debug_info().get("last_touch", {}) as Dictionary).get("tick", -1))
-		for _t in 180:
+		for _t in 260:
 			rt.step_fixed(1)
 			var di: Dictionary = rt.get_dribble_debug_info()
 			var lt: Dictionary = di.get("last_touch", {})

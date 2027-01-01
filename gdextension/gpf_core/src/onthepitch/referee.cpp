@@ -421,7 +421,13 @@ void Referee::ClearFreeKickLane() {
               else { if (slope > slopeNeg) slopeNeg = slope; }
   }
 
-  float extraPush = _default_FreeKick_LanePushFactor * wallDist;
+  // On crossing free kicks (wide flanks or deep > 32 m), only clear the taker's run-up and
+  // immediate launch corridor (~11 m ahead) so attackers & defenders stay packed inside the
+  // penalty box waiting for the cross instead of being swept out of the box.
+  const float distToGoal = (goalCenter - apex).GetLength();
+  const bool isCrossFk = (distToGoal > 32.0f) || (fabs(apex.coords[1]) > 16.0f);
+  const float laneForward = isCrossFk ? 11.0f : _default_FreeKick_LaneForward;
+  float extraPush = isCrossFk ? 0.0f : (_default_FreeKick_LanePushFactor * wallDist);
   for (int t = 0; t < 2; t++) {
     std::vector<Player*> players;
     match->GetTeam(t)->GetActivePlayers(players);
@@ -438,7 +444,7 @@ void Referee::ClearFreeKickLane() {
                                              _default_FreeKick_LaneMinHalfWidth,
                                              _default_FreeKick_LaneMargin,
                                              _default_FreeKick_LaneRunupBack,
-                                             _default_FreeKick_LaneForward);
+                                             laneForward);
       if ((pushed - p->GetPosition()).GetLength() > 0.001f) p->ResetPosition(pushed, apex);
     }
   }

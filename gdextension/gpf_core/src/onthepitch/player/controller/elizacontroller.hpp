@@ -67,20 +67,33 @@ class ElizaController : public PlayerController {
     Vector3 lastDesiredDirection;
     float lastDesiredVelocity;
     unsigned long onBallSince_ms;
+    enum e_AIFreeKickMode {
+      e_AIFK_None = 0,
+      e_AIFK_DirectCurl,
+      e_AIFK_DirectLow,
+      e_AIFK_DirectPower,
+      e_AIFK_CrossBox,
+      e_AIFK_ShortPass,
+      e_AIFK_LongPass
+    };
+
     unsigned long penaltyPlanStartTime_ms;
     bool penaltyPlanReady;
+    e_ShotType penaltyShotType;
     float penaltyCharge;
     float penaltyLateral;
     float penaltyHeight;
     float penaltySpeed;
 
     unsigned long freeKickPlanStartTime_ms;
+    unsigned int freeKickThinkDelay_ms;
     bool freeKickPlanReady;
-    bool freeKickDirectShot;
-    bool freeKickLowShot;
+    e_AIFreeKickMode freeKickMode;
     Vector3 freeKickHeading;
     float freeKickCurl;
     float freeKickCharge;
+    float freeKickStickY;
+    int freeKickTargetPlayerID;
 
 };
 

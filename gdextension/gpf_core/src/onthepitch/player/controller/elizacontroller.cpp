@@ -43,17 +43,20 @@ ElizaController::ElizaController(Match *match) : PlayerController(match) {
   onBallSince_ms = 0;
   penaltyPlanStartTime_ms = 0;
   penaltyPlanReady = false;
+  penaltyShotType = e_ShotType_Normal;
   penaltyCharge = 0.0f;
   penaltyLateral = 0.0f;
   penaltyHeight = 0.0f;
   penaltySpeed = 0.0f;
   freeKickPlanStartTime_ms = 0;
+  freeKickThinkDelay_ms = 900;
   freeKickPlanReady = false;
-  freeKickDirectShot = false;
-  freeKickLowShot = false;
+  freeKickMode = e_AIFK_None;
   freeKickHeading = Vector3(1.0f, 0.0f, 0.0f);
   freeKickCurl = 0.0f;
   freeKickCharge = 0.45f;
+  freeKickStickY = 0.0f;
+  freeKickTargetPlayerID = -1;
 }
 
 ElizaController::~ElizaController() {
@@ -232,26 +235,40 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
       int side = team->GetSide();
       unsigned long penaltyStartTime_ms = match->GetRefereeBuffer().startTime;
       if (!penaltyPlanReady || penaltyPlanStartTime_ms != penaltyStartTime_ms) {
-        float powerRoll = random(0.0f, 1.0f);
-        float sideRoll = random(0.0f, 1.0f);
-        float heightRoll = random(0.0f, 1.0f);
-        float spreadAngleRoll = random(0.0f, 1.0f);
-        float spreadRadiusRoll = random(0.0f, 1.0f);
-        penaltyCharge = setpiecelogic::PlanAIPenaltyPower(powerRoll);
-        setpiecelogic::PenaltyAim aim = setpiecelogic::PlanAIPenaltyAim(
-            CastPlayer()->IsLeftFooted(), side, sideRoll, heightRoll);
-        setpiecelogic::PenaltyShotPlan plan = setpiecelogic::PlanAIPenaltyShot(
-            aim, penaltyCharge, spreadAngleRoll, spreadRadiusRoll);
-        penaltyLateral = plan.lateral;
-        penaltyHeight = plan.height;
-        penaltySpeed = plan.speed;
+        const float techShot = clamp(CastPlayer()->GetStat("technical_shot"), 0.01f, 1.0f);
+        const float calmness = clamp(CastPlayer()->GetStat("mental_calmness"), 0.01f, 1.0f);
+        if (techShot >= 0.72f && calmness >= 0.65f && random(0.0f, 1.0f) < 0.07f) {
+          // Rare Panenka chip (~7%) from composed, technical penalty takers.
+          penaltyShotType = e_ShotType_Chip;
+          penaltyCharge = random(0.28f, 0.42f);
+          penaltyLateral = random(-0.9f, 0.9f);
+          penaltyHeight = random(1.15f, 1.75f);
+          penaltySpeed = 16.0f;
+        } else {
+          penaltyShotType = e_ShotType_Normal;
+          float powerRoll = random(0.0f, 1.0f);
+          float sideRoll = random(0.0f, 1.0f);
+          float heightRoll = random(0.0f, 1.0f);
+          float spreadAngleRoll = random(0.0f, 1.0f);
+          float spreadRadiusRoll = random(0.0f, 1.0f);
+          penaltyCharge = setpiecelogic::PlanAIPenaltyPower(powerRoll);
+          setpiecelogic::PenaltyAim aim = setpiecelogic::PlanAIPenaltyAim(
+              CastPlayer()->IsLeftFooted(), side, sideRoll, heightRoll);
+          setpiecelogic::PenaltyShotPlan plan = setpiecelogic::PlanAIPenaltyShot(
+              aim, penaltyCharge, spreadAngleRoll, spreadRadiusRoll);
+          penaltyLateral = plan.lateral;
+          penaltyHeight = plan.height;
+          penaltySpeed = plan.speed;
+        }
         penaltyPlanStartTime_ms = penaltyStartTime_ms;
         penaltyPlanReady = true;
       }
       Vector3 target(-side * pitchHalfW, penaltyLateral, penaltyHeight);
       actionCommand.touchInfo.desiredPower = penaltyCharge;
+      actionCommand.touchInfo.shotType = penaltyShotType;
       actionCommand.touchInfo.desiredDirection =
           (target - CastPlayer()->GetPosition()).GetNormalized(CastPlayer()->GetDirectionVec());
+      actionCommand.touchInfo.inputDirection = actionCommand.touchInfo.desiredDirection;
       actionCommand.touchInfo.useAimTarget = true;
       actionCommand.touchInfo.aimLateral = penaltyLateral;
       actionCommand.touchInfo.aimHeight = penaltyHeight;
@@ -295,60 +312,210 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
         const float attackX = (float)(-team->GetSide());
         const Vector3 goalPos(attackX * pitchHalfW, 0.0f, 0.0f);
         const float distToGoal = (goalPos - spot).GetLength();
+        const float spotAttX = spot.coords[0] * attackX;
+        const float absSpotY = std::fabs(spot.coords[1]);
         const unsigned long fkStartTime_ms = match->GetRefereeBuffer().startTime;
 
         if (!freeKickPlanReady || freeKickPlanStartTime_ms != fkStartTime_ms) {
           freeKickPlanStartTime_ms = fkStartTime_ms;
+          freeKickThinkDelay_ms = (unsigned int)std::round(random(800.0f, 1300.0f));
           freeKickPlanReady = true;
-          freeKickDirectShot = false;
-          freeKickLowShot = false;
+          freeKickMode = e_AIFK_ShortPass;
           freeKickCurl = 0.0f;
           freeKickCharge = 0.45f;
+          freeKickStickY = 0.0f;
+          freeKickTargetPlayerID = -1;
           freeKickHeading = (goalPos - spot).Get2D().GetNormalized(Vector3(attackX, 0.0f, 0.0f));
 
-          if (distToGoal <= 32.0f && std::fabs(spot.coords[1]) <= 18.0f) {
-            const float shotProb = (distToGoal <= 26.0f) ? 0.75f : 0.45f;
-            if (random(0.0f, 1.0f) < shotProb) {
-              freeKickDirectShot = true;
-              const float techShot = clamp(player->GetStat("technical_shot"), 0.01f, 1.0f);
-              TeamAIController *defCtrl = match->GetTeam(abs(team->GetID() - 1))->GetController();
-              float wallSideSign = (spot.coords[1] < 0.0f) ? -1.0f : 1.0f;
-              if (defCtrl && !defCtrl->GetFreeKickWallPlayers().empty()) {
-                const Vector3 wallC = defCtrl->GetFreeKickWallCenter();
-                if (std::fabs(wallC.coords[1] - spot.coords[1]) > 0.05f) {
-                  wallSideSign = (wallC.coords[1] >= spot.coords[1]) ? 1.0f : -1.0f;
-                } else {
-                  wallSideSign = (wallC.coords[1] >= 0.0f) ? 1.0f : -1.0f;
-                }
-              }
+          const float techShot = clamp(player->GetStat("technical_shot"), 0.01f, 1.0f);
+          const float shotPower = clamp(player->GetStat("physical_shotpower"), 0.01f, 1.0f);
 
-              if (distToGoal <= 24.0f && techShot >= 0.60f && random(0.0f, 1.0f) < 0.15f) {
-                // ~15%: sneaky low driven shot under the jumping wall.
-                freeKickLowShot = true;
-                const float targetY = wallSideSign * random(1.2f, 2.7f);
-                freeKickHeading = (Vector3(attackX * pitchHalfW, targetY, 0.0f) - spot).Get2D().GetNormalized(Vector3(attackX, 0.0f, 0.0f));
-                freeKickCurl = random(-0.25f, 0.25f);
-                freeKickCharge = random(0.45f, 0.72f);
-              } else {
-                // ~85%: curling strike over the wall into near top corner (65%) or far corner (35%).
-                freeKickLowShot = false;
-                const float cornerSign = (random(0.0f, 1.0f) < 0.65f) ? wallSideSign : -wallSideSign;
-                const float aimY = cornerSign * random(3.8f, 4.7f);
-                freeKickHeading = (Vector3(attackX * pitchHalfW, aimY, 0.0f) - spot).Get2D().GetNormalized(Vector3(attackX, 0.0f, 0.0f));
-                freeKickCurl = (cornerSign * attackX) * random(0.45f, 0.90f);
-                freeKickCharge = clamp((distToGoal - 14.0f) / 24.0f, 0.28f, 0.68f) + random(-0.06f, 0.06f);
-                freeKickCharge = clamp(freeKickCharge, 0.24f, 0.74f);
+          // Collect opponent images and active teammates once when planning the free kick.
+          std::vector<PlayerImage> fkOppImages;
+          _mentalImage->GetTeamPlayerImages(abs(team->GetID() - 1), -1, fkOppImages);
+          std::vector<Player*> fkMates;
+          team->GetActivePlayers(fkMates);
+          const float offsideLineX = AI_GetOffsideLine(match, _mentalImage, abs(team->GetID() - 1), 120);
+
+          auto findBestMate = [&](float minDist, float maxDist, bool preferForward, bool inBoxOnly, e_FunctionType passType) -> Player* {
+            Player *best = 0;
+            float bestScore = -1e9f;
+            for (unsigned int i = 0; i < fkMates.size(); i++) {
+              Player *m = fkMates.at(i);
+              if (!m || m == CastPlayer()) continue;
+              const bool isGk = (m->GetFormationEntry().role == e_PlayerRole_GK);
+              if (inBoxOnly && isGk) continue;
+              const Vector3 mp = m->GetPosition().Get2D();
+              const float d = (mp - spot).GetLength();
+              if (d < minDist || d > maxDist) continue;
+              const float mAttX = mp.coords[0] * attackX;
+              if (mAttX > 0.0f && mAttX > spotAttX + 0.1f && mAttX > offsideLineX * attackX + 0.15f) continue;
+              if (inBoxOnly && (mAttX < 33.0f || std::fabs(mp.coords[1]) > 17.0f)) continue;
+              const float odds = _GetPassingOdds(m, passType, fkOppImages);
+              float score = odds * 1.4f + m->GetTacticalSituation().spaceRating * 0.55f;
+              if (preferForward) {
+                score += clamp((mAttX - spotAttX) / 28.0f, -0.5f, 1.0f) * 0.65f;
               }
+              if (isGk) score -= 0.8f;
+              if (score > bestScore) {
+                bestScore = score;
+                best = m;
+              }
+            }
+            return best;
+          };
+
+          // Determine which side of the ball->goalCenter line the defending wall sits on.
+          // Using the 2D cross product (toCenter x toWall) * attackX avoids sign inversion
+          // whenever |spot.y| > goalHalfWidth (wall covers near post = same sign as spot.y).
+          TeamAIController *defCtrl = match->GetTeam(abs(team->GetID() - 1))->GetController();
+          const bool hasWall = (defCtrl && !defCtrl->GetFreeKickWallPlayers().empty());
+          float wallSideSign = (spot.coords[1] < 0.0f) ? -1.0f : 1.0f;
+          if (hasWall) {
+            const Vector3 wallC = defCtrl->GetFreeKickWallCenter();
+            const Vector3 toCenter = (goalPos - spot).Get2D();
+            const Vector3 toWall = (wallC - spot).Get2D();
+            const float cross = (toCenter.coords[0] * toWall.coords[1] - toCenter.coords[1] * toWall.coords[0]) * attackX;
+            if (std::fabs(cross) > 0.25f) {
+              wallSideSign = (cross > 0.0f) ? 1.0f : -1.0f;
+            }
+          }
+
+          auto planDirectShot = [&](bool longRange) {
+            if (!longRange && hasWall && distToGoal <= 24.0f && techShot >= 0.60f && random(0.0f, 1.0f) < 0.16f) {
+              // ~16%: sneaky low driven shot under the jumping wall (inside-foot clip).
+              freeKickMode = e_AIFK_DirectLow;
+              const float targetY = wallSideSign * random(1.3f, 2.7f);
+              freeKickHeading = (Vector3(attackX * pitchHalfW, targetY, 0.0f) - spot).Get2D().GetNormalized(Vector3(attackX, 0.0f, 0.0f));
+              freeKickCurl = random(-0.18f, 0.18f);
+              freeKickCharge = random(0.48f, 0.72f);
+              return;
+            }
+
+            // From 25.5..32 m, only hard power instep thunderbolts make sense (no weak floaty
+            // long-range curlers); allow a rare driven curler only <= 28.5 m for elite curlers.
+            const bool forceLongPower = longRange && (distToGoal > 28.5f || techShot < 0.72f || random(0.0f, 1.0f) < 0.82f);
+            const float shortPowerChance =
+                (distToGoal >= 21.0f && shotPower >= 0.58f) ? ((shotPower > techShot) ? 0.28f : 0.18f) : 0.0f;
+            if (forceLongPower || (shortPowerChance > 0.0f && random(0.0f, 1.0f) < shortPowerChance)) {
+              // Power instep drive (specialvar2=4): fast, flatter dipping strike into keeper's corner or past wall edge.
+              freeKickMode = e_AIFK_DirectPower;
+              const float cornerSign = (random(0.0f, 1.0f) < 0.72f) ? -wallSideSign : wallSideSign;
+              const float aimY = cornerSign * random(2.1f, 3.05f);
+              freeKickHeading = (Vector3(attackX * pitchHalfW, aimY, 0.0f) - spot).Get2D().GetNormalized(Vector3(attackX, 0.0f, 0.0f));
+              freeKickCurl = random(-0.14f, 0.14f);
+              if (longRange) {
+                freeKickCharge = clamp(0.68f + NormalizedClamp(distToGoal, 25.5f, 32.0f) * 0.22f + random(-0.04f, 0.05f),
+                                       0.65f, 0.92f);
+              } else {
+                freeKickCharge = clamp((distToGoal - 18.0f) / 18.0f + random(-0.04f, 0.05f), 0.50f, 0.78f);
+              }
+              return;
+            }
+
+            // Default prime-zone direct FK: curling strike over the wall into near top corner (68%) or far corner (32%).
+            freeKickMode = e_AIFK_DirectCurl;
+            const float cornerSign = (random(0.0f, 1.0f) < 0.68f) ? wallSideSign : -wallSideSign;
+            const float aimY = cornerSign * random(3.75f, 4.70f);
+            freeKickHeading = (Vector3(attackX * pitchHalfW, aimY, 0.0f) - spot).Get2D().GetNormalized(Vector3(attackX, 0.0f, 0.0f));
+            freeKickCurl = (cornerSign * attackX) * random(0.50f, 0.92f);
+            freeKickCharge = clamp((distToGoal - 14.0f) / 24.0f, 0.28f, 0.74f) + random(-0.05f, 0.05f);
+            freeKickCharge = clamp(freeKickCharge, 0.24f, 0.78f);
+          };
+
+          auto planBoxCross = [&]() {
+            freeKickMode = e_AIFK_CrossBox;
+            Player *boxMate = findBestMate(10.0f, 46.0f, true, true, e_FunctionType_HighPass);
+            Vector3 targetPos(attackX * (pitchHalfW - random(8.5f, 13.0f)),
+                              (spot.coords[1] >= 0.0f ? -1.0f : 1.0f) * random(0.5f, 5.5f),
+                              0.0f);
+            if (boxMate) {
+              freeKickTargetPlayerID = boxMate->GetID();
+              targetPos = boxMate->GetPosition().Get2D() + Vector3(attackX * 2.0f, 0.0f, 0.0f);
+            }
+            const float crossDist = (targetPos - spot).GetLength();
+            // Natural strong-foot curl (right foot -> negative spCurl -> CCW bend; left foot -> positive).
+            const float footCurlSign = CastPlayer()->IsLeftFooted() ? 1.0f : -1.0f;
+            freeKickCurl = footCurlSign * random(0.52f, 0.85f);
+            // Slight aim compensation so Magnus bends the cross into the target corridor.
+            Vector3 toTarget = (targetPos - spot).Get2D().GetNormalized(Vector3(attackX, 0.0f, 0.0f));
+            freeKickHeading = toTarget.GetRotated2D(footCurlSign * 0.08f).GetNormalized(toTarget);
+            freeKickCharge = clamp((crossDist - 12.0f) / 34.0f, 0.30f, 0.76f);
+            freeKickStickY = random(-0.45f, -0.10f); // stick down slightly -> ~2.8-3.8 m peak arc
+          };
+
+          auto planShortOutlet = [&](float maxDist) -> bool {
+            Player *mate = findBestMate(5.5f, maxDist, true, false, e_FunctionType_ShortPass);
+            if (!mate) return false;
+            freeKickMode = e_AIFK_ShortPass;
+            freeKickTargetPlayerID = mate->GetID();
+            return true;
+          };
+
+          if (distToGoal <= 25.5f && absSpotY <= 16.0f) {
+            // Zone 1: Prime shooting range — ~70% direct shot, ~30% short combination play.
+            if (random(0.0f, 1.0f) < 0.70f || !planShortOutlet(20.0f)) {
+              planDirectShot(false);
+            }
+          } else if (distToGoal <= 32.0f && absSpotY <= 13.0f) {
+            // Zone 2: Long central shooting range — mostly box cross / short pass (~70-75%),
+            // rare power instep thunderbolt (~22-32%) only for strong shooters.
+            const float distFade = 1.0f - NormalizedClamp(distToGoal, 25.5f, 32.0f);
+            const float powerBonus = NormalizedClamp(shotPower, 0.55f, 1.0f);
+            const float shotProb = (shotPower >= 0.55f) ? clamp(0.16f + 0.12f * distFade + 0.08f * powerBonus, 0.16f, 0.34f) : 0.0f;
+            if (shotProb > 0.0f && random(0.0f, 1.0f) < shotProb) {
+              planDirectShot(true);
+            } else if (random(0.0f, 1.0f) < 0.72f) {
+              planBoxCross();
+            } else if (!planShortOutlet(22.0f)) {
+              planBoxCross();
+            }
+          } else if (spotAttX >= 14.0f) {
+            // Zone 3: Attacking flanks / wide or >32 m final third — 0% direct shots,
+            // curled cross into box (~78%) or short pass (~22%).
+            if (random(0.0f, 1.0f) < 0.78f || !planShortOutlet(22.0f)) {
+              planBoxCross();
+            }
+          } else {
+            // Zone 4: Own half / midfield — pick best open onside teammate (short or long distribution).
+            Player *shortMate = findBestMate(6.0f, 24.0f, true, false, e_FunctionType_ShortPass);
+            Player *longMate = findBestMate(22.0f, 44.0f, true, false, e_FunctionType_HighPass);
+            if (shortMate && (!longMate || random(0.0f, 1.0f) < 0.68f)) {
+              freeKickMode = e_AIFK_ShortPass;
+              freeKickTargetPlayerID = shortMate->GetID();
+            } else if (longMate) {
+              freeKickMode = e_AIFK_LongPass;
+              freeKickTargetPlayerID = longMate->GetID();
+            } else {
+              freeKickMode = e_AIFK_ShortPass;
             }
           }
         }
 
-        if (freeKickDirectShot && match->GetSetPiecePresentation()) {
+        // Brief pre-run-up pause (~0.8-1.3 s) so the defending player can read the set piece.
+        if (match->GetActualTime_ms() < fkStartTime_ms + freeKickThinkDelay_ms) {
+          PlayerCommand waitCommand;
+          waitCommand.desiredFunctionType = e_FunctionType_Movement;
+          waitCommand.useDesiredMovement = true;
+          waitCommand.desiredDirection = player->GetDirectionVec();
+          waitCommand.desiredVelocityFloat = idleVelocity;
+          waitCommand.useDesiredLookAt = true;
+          waitCommand.desiredLookAt = match->GetBall()->Predict(0).Get2D();
+          commandQueue.push_back(waitCommand);
+          return;
+        }
+
+        const bool isDirectFk = (freeKickMode == e_AIFK_DirectCurl ||
+                                 freeKickMode == e_AIFK_DirectLow ||
+                                 freeKickMode == e_AIFK_DirectPower);
+        if (isDirectFk && match->GetSetPiecePresentation()) {
           SetPiecePresentation *pres = match->GetSetPiecePresentation();
-          pres->SetAIFreeKickPlan(freeKickHeading, freeKickLowShot, freeKickCurl);
+          pres->SetAIFreeKickPlan(freeKickHeading, freeKickMode == e_AIFK_DirectLow,
+                                  freeKickCurl, freeKickMode == e_AIFK_DirectPower);
           setpiecelogic::SetPieceKickPlan plan;
           if (pres->PlanSetPieceKick(e_FunctionType_Shot, freeKickCharge, 0.0f, plan)) {
             actionCommand.desiredFunctionType = e_FunctionType_Shot;
+            actionCommand.touchInfo.inputDirection = plan.desiredDirection;
             actionCommand.touchInfo.desiredDirection = plan.desiredDirection;
             actionCommand.touchInfo.desiredPower = plan.desiredPower;
             actionCommand.touchInfo.shotType = e_ShotType_Normal;
@@ -359,15 +526,51 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
             commandQueue.push_back(actionCommand);
             doCommand = false;
           }
+        } else if (freeKickMode == e_AIFK_CrossBox && match->GetSetPiecePresentation()) {
+          SetPiecePresentation *pres = match->GetSetPiecePresentation();
+          pres->SetAIFreeKickPlan(freeKickHeading, false, freeKickCurl, false);
+          setpiecelogic::SetPieceKickPlan plan;
+          if (pres->PlanSetPieceKick(e_FunctionType_HighPass, freeKickCharge, freeKickStickY, plan)) {
+            actionCommand.desiredFunctionType = e_FunctionType_HighPass;
+            actionCommand.touchInfo.inputDirection = plan.desiredDirection;
+            actionCommand.touchInfo.inputPower = plan.desiredPower;
+            actionCommand.touchInfo.desiredDirection = plan.desiredDirection;
+            actionCommand.touchInfo.desiredPower = plan.desiredPower;
+            actionCommand.touchInfo.autoDirectionBias = 0.0f;
+            actionCommand.touchInfo.autoPowerBias = 0.0f;
+            actionCommand.touchInfo.aimHeight = plan.aimHeight;
+            actionCommand.touchInfo.useAimHeight = plan.useAimHeight;
+            actionCommand.touchInfo.curl = plan.curl;
+            Vector3 ignoredDir;
+            float ignoredPower = 0.0f;
+            AI_GetPass(CastPlayer(), e_FunctionType_HighPass, plan.desiredDirection, plan.desiredPower,
+                       0.0f, 0.0f, ignoredDir, ignoredPower, actionCommand.touchInfo.targetPlayer);
+            commandQueue.push_back(actionCommand);
+            doCommand = false;
+          }
         }
 
         if (doCommand) {
-          if (random(0.0f, 1.0f) > 0.5f) {
-            actionCommand.desiredFunctionType = e_FunctionType_HighPass;
-            desiredTargetPosition = Vector3(pitchHalfW * -team->GetSide(), random(-10.0f, 10.0f), 0.0f);
+          Player *plannedTarget = 0;
+          if (freeKickTargetPlayerID >= 0) {
+            std::vector<Player*> activeMates;
+            team->GetActivePlayers(activeMates);
+            for (unsigned int i = 0; i < activeMates.size(); i++) {
+              if (activeMates.at(i)->GetID() == freeKickTargetPlayerID) {
+                plannedTarget = activeMates.at(i);
+                break;
+              }
+            }
+          }
+          actionCommand.desiredFunctionType =
+              (freeKickMode == e_AIFK_LongPass) ? e_FunctionType_HighPass : e_FunctionType_ShortPass;
+          if (plannedTarget) {
+            actionCommand.touchInfo.forcedTargetPlayer = plannedTarget;
+            desiredTargetPosition = plannedTarget->GetPosition().Get2D();
+          } else if (freeKickMode == e_AIFK_LongPass) {
+            desiredTargetPosition = Vector3(pitchHalfW * attackX * 0.55f, random(-14.0f, 14.0f), 0.0f);
           } else {
-            actionCommand.desiredFunctionType = e_FunctionType_ShortPass;
-            desiredTargetPosition = player->GetPosition() + Vector3(-team->GetSide() * 10.0f, random(-10.0f, 10.0f), 0.0f);
+            desiredTargetPosition = player->GetPosition() + Vector3(attackX * 12.0f, random(-8.0f, 8.0f), 0.0f);
           }
         }
 
@@ -738,13 +941,18 @@ void ElizaController::RequestCommand(PlayerCommandQueue &commandQueue) {
 
           if (close) {
 
-            // more 'hunting' method
-            Vector3 defendPosition = GetDefendPosition(opp, isCpuTeam ? ((1.0f - diff) * 1.1f) : 0.0f);
+            // more 'hunting' method: on Novice/Amateur contain first so the human has time to look up,
+            // but step in and challenge if the opponent lingers on the ball instead of staring forever.
+            const unsigned int containBudget_ms =
+                (isCpuTeam && diff < 0.60f) ? (1400u + (unsigned int)std::round((0.60f - diff) * 2400.0f)) : 0u;
+            const bool oppLingering = (opp && opp->GetPossessionDuration_ms() >= containBudget_ms);
+            const float standoff = (isCpuTeam && !oppLingering) ? ((1.0f - diff) * 1.1f) : 0.0f;
+            Vector3 defendPosition = GetDefendPosition(opp, standoff);
             if (NeedDefendingMovement(team->GetSide(), player->GetPosition(), defendPosition)) {
               inputDirection = (defendPosition - CastPlayer()->GetPosition()).GetNormalized(inputDirection);
               inputVelocityFloat = clamp((defendPosition - CastPlayer()->GetPosition()).GetLength() * distanceToVelocityMultiplier, 0.0f, sprintVelocity);
-              if (!isCpuTeam || diff >= 0.60f) {
-                forceMagnet = true; // aggressive magnet press only on Pro/Legend (Amateur/Novice contain first)
+              if (!isCpuTeam || diff >= 0.60f || oppLingering) {
+                forceMagnet = true; // aggressive magnet press on Pro/Legend, or once Amateur/Novice contain window expires
               }
             }
 
@@ -1163,10 +1371,13 @@ void ElizaController::Reset() {
   onBallSince_ms = 0;
   penaltyPlanStartTime_ms = 0;
   penaltyPlanReady = false;
+  penaltyShotType = e_ShotType_Normal;
   freeKickPlanStartTime_ms = 0;
+  freeKickThinkDelay_ms = 900;
   freeKickPlanReady = false;
-  freeKickDirectShot = false;
-  freeKickLowShot = false;
+  freeKickMode = e_AIFK_None;
+  freeKickStickY = 0.0f;
+  freeKickTargetPlayerID = -1;
 }
 
 void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand> &commandQueue, Vector3 &rawInputDirection, float &rawInputVelocityFloat) {
@@ -1188,192 +1399,10 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand> &commandQu
   }
 
 
-  // DECIDE WHAT TO DO
-
-  float longPossessionFactor = std::pow(NormalizedClamp(CastPlayer()->GetPossessionDuration_ms(), 0, 5000), 2.0f);
-
-  // first selection
-  float forwardSpaceWeight = 0.4f;
-  float spaceWeight = 0.3f;
-  float forwardWeight = 2.0f + AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role) * 6.0f;
-
-  const float cpuDiff = clamp(match->GetMatchDifficulty(), 0.0f, 1.0f);
-  const float holdFactor = clamp((0.95f - cpuDiff) / 0.95f, 0.0f, 1.0f);
-  const int passJitter_ms = int((player->GetID() * 37 + (match->GetActualTime_ms() / 2000) * 13) % 17) * 10;
-  const int minPassHold_ms = (holdFactor > 0.0f)
-      ? int(std::round(std::pow(holdFactor, 1.15f) * 1050.0f)) + int(std::round(passJitter_ms * holdFactor))
-      : 0;
-  const unsigned long held_ms = (onBallSince_ms > 0 && match->GetActualTime_ms() >= onBallSince_ms)
-      ? (match->GetActualTime_ms() - onBallSince_ms)
-      : 0;
-  const bool allowNormalPass = (minPassHold_ms == 0) || (onBallSince_ms > 0 && (int)held_ms >= minPassHold_ms);
-
-  float totalWeight1 = forwardSpaceWeight + spaceWeight + forwardWeight;
-  float tacticalImprovementThreshold = 0.06f * (1.0f - AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role)) + (1.0f - cpuDiff) * 0.07f; // only go on with pass selection if recipient has this much tactical advantage over current player
-
-  // second selection
-  float tacticalDiffWeight =
-      1.0f +
-      std::pow(AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role),
-               2.0f) *
-          10.0f;
-  float passWeight = 1.0f;
-  float passMinimum = 0.2f * (1.0f - AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role)) - longPossessionFactor * 0.1f;
-
-  float totalWeight2 = tacticalDiffWeight + passWeight;
-
-  // name says it all
-  float passThreshold = 0.1f - longPossessionFactor * 0.05f;
-
-  // self rating
-  const TacticalPlayerSituation &sit = CastPlayer()->GetTacticalSituation();
-  float tacticalRating = sit.forwardSpaceRating * forwardSpaceWeight +
-                         sit.spaceRating * spaceWeight +
-                         sit.forwardRating * forwardWeight;
-
-  tacticalRating /= totalWeight1;
-
-  // collect pass target candidates
-  std::vector<Player*> mates;
-  team->GetActivePlayers(mates);
-
-  struct MateRating {
-    Player *player;
-    float tacticalRating;
-    float tacticalDiffRating;
-    float passRating;
-    float proximityRating;
-    e_FunctionType passType;
-  };
-
-  float bestTotalRating = 0.0f;
-  MateRating bestMateRating;
-  TacticalPlayerSituation bestMateSit;
-  bestMateRating.player = 0;
-  bestMateRating.passRating = 0.0f;
-  bestMateRating.passType = e_FunctionType_ShortPass;
-  if (!match->IsSoloArenaDefenderDuel()) {
-  for (unsigned int i = 0; i < mates.size(); i++) {
-
-    if (mates.at(i) != CastPlayer()) {
-
-      const TacticalPlayerSituation &mateSit = mates.at(i)->GetTacticalSituation();
-
-      float mateTacticalRating = mateSit.forwardSpaceRating * forwardSpaceWeight +
-                                 mateSit.spaceRating * spaceWeight +
-                                 mateSit.forwardRating * forwardWeight;
-
-      mateTacticalRating /= totalWeight1;
-      if (mates.at(i)->GetFormationEntry().role == e_PlayerRole_GK) mateTacticalRating *= 0.7f; // don't like playing back to goalie
-
-      MateRating mateRating;
-      mateRating.player = mates.at(i);
-      mateRating.tacticalRating = mateTacticalRating;
-
-      if (mateTacticalRating > tacticalRating + tacticalImprovementThreshold) {
-
-        float tacticalDiffRating = mateRating.tacticalRating - tacticalRating;
-
-        mateRating.tacticalDiffRating = tacticalDiffRating;
-        float passingOddsShort = _GetPassingOdds(mates.at(i), e_FunctionType_ShortPass, opponentPlayerImages);
-        float passingOddsLong  = _GetPassingOdds(mates.at(i), e_FunctionType_LongPass,  opponentPlayerImages);
-        float passingOddsHigh  = _GetPassingOdds(mates.at(i), e_FunctionType_HighPass,  opponentPlayerImages);
-        if (passingOddsShort >= passingOddsLong && passingOddsShort >= passingOddsHigh) {
-          mateRating.passRating = passingOddsShort;
-          mateRating.passType = e_FunctionType_ShortPass;
-        } else if (passingOddsLong >= passingOddsHigh) {
-          mateRating.passRating = passingOddsLong;
-          mateRating.passType = e_FunctionType_LongPass;
-        } else {
-          mateRating.passRating = passingOddsHigh;
-          mateRating.passType = e_FunctionType_HighPass;
-        }
-
-        float totalRating = mateRating.tacticalDiffRating * tacticalDiffWeight +
-                            mateRating.passRating * passWeight -
-                            oneTouchIsHard;
-
-        totalRating /= totalWeight2;
-
-        if (totalRating > bestTotalRating && totalRating > passThreshold && mateRating.passRating > passMinimum) {
-          bestTotalRating = totalRating;
-          bestMateRating = mateRating;
-          bestMateSit = mateSit;
-        }
-      }
-
-    } // !self
-  }
-  } // !IsSoloArenaDefenderDuel
-
-  // panic
-  float mindSet = AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role);
-  if (!match->IsSoloArenaDefenderDuel() && mindSet < 0.25f) {
-    float panicProneness = 1.0f - mindSet * 2.0f;
-    float goalCloseness = 1.0f - NormalizedClamp((CastPlayer()->GetPosition() - Vector3(pitchHalfW * CastPlayer()->GetTeam()->GetSide(), 0, 0)).GetLength(), 2.0f, 16.0f);//8.0f, 32.0f);
-    if (CastPlayer()->GetDynamicFormationEntry().role != e_PlayerRole_GK) {
-      if ((bestMateRating.player == 0 || bestMateRating.passRating < panicProneness * goalCloseness) && possessionAmount < 0.9f + panicProneness * goalCloseness * 0.8f) {
-        _AddPanicPass(commandQueue);
-        if (Verbose()) printf("panic! %f, %f, %f\n", possessionAmount, panicProneness, goalCloseness);
-      }
-    } else { // keeper
-      if (possessionAmount < 3.0f) {
-        _AddPanicPass(commandQueue);
-      }
-    }
-  }
-
-  if (bestMateRating.player != 0 && allowNormalPass) {
-    _AddPass(commandQueue, bestMateRating.player, bestMateRating.passType);
-  }
-
-  // shoot?
-  float goalDist = NormalizedClamp((Vector3(pitchHalfW * -team->GetSide(), 0, 0) - player->GetPosition()).GetLength(), 0.0f, 32.0f);
-  float idealShotPosFactor = 1.0f - NormalizedClamp((Vector3((pitchHalfW - 7.0f) * -team->GetSide(), 0, 0) - player->GetPosition()).GetLength(), 0.0f, 16.0f);
-  idealShotPosFactor = curve(idealShotPosFactor, 1.0f);
-  if (idealShotPosFactor > 0.1f) {
-    float odds1 = _GetPassingOdds(Vector3((pitchHalfW + 1.0f) * -team->GetSide(), -3.6f, 0), e_FunctionType_Shot, opponentPlayerImages, 3.0f);
-    float odds2 = _GetPassingOdds(Vector3((pitchHalfW + 1.0f) * -team->GetSide(),  0.0f, 0), e_FunctionType_Shot, opponentPlayerImages, 3.0f);
-    float odds3 = _GetPassingOdds(Vector3((pitchHalfW + 1.0f) * -team->GetSide(),  3.6f, 0), e_FunctionType_Shot, opponentPlayerImages, 3.0f);
-    float odds = odds2; float y = 0.0f;
-    // Prefer aiming for the corners when corner odds match center odds (instead of shooting straight at the keeper).
-    if (odds1 >= odds - 0.05f && odds3 >= odds - 0.05f) {
-      if (odds1 > odds3 + 0.05f) { odds = odds1; y = -3.5f; }
-      else if (odds3 > odds1 + 0.05f) { odds = odds3; y = 3.5f; }
-      else { odds = std::max(odds1, odds3); y = (random(0.0f, 1.0f) < 0.5f) ? -3.5f : 3.5f; }
-    } else if (odds1 >= odds - 0.05f) {
-      odds = odds1; y = -3.5f;
-    } else if (odds3 >= odds - 0.05f) {
-      odds = odds3; y = 3.5f;
-    }
-
-    odds = std::pow(odds, 0.5f);
-    if (Verbose()) printf("ODDS: %f\n", odds);
-
-    if (odds + random(0.0f, 0.5f) > 0.5f) {
-      PlayerCommand command;
-      command.desiredFunctionType = e_FunctionType_Shot;
-      command.useDesiredMovement = false;
-      command.useDesiredLookAt = false;
-      command.desiredVelocityFloat = rawInputVelocityFloat; // this is so we can use sprint/dribble buttons as shot modifiers
-      float techShot = clamp(player->GetStat("technical_shot"), 0.01f, 1.0f);
-      // Realistic AI corner aim scatter (no artificial human-stick post magnet).
-      float aimJitter = (2.55f + 1.8f * (1.0f - techShot)) * (0.70f + 0.30f * goalDist);
-      command.touchInfo.desiredDirection = (Vector3((pitchHalfW + 1.0f) * -team->GetSide(), y + random(-aimJitter, aimJitter), 0) - (CastPlayer()->GetPosition() + CastPlayer()->GetMovement() * 0.2f)).GetNormalized(Vector3(-team->GetSide(), 0, 0));
-      command.touchInfo.desiredDirection = (command.touchInfo.desiredDirection * 0.7f + -CastPlayer()->GetDirectionVec() * (CastPlayer()->GetFloatVelocity() / sprintVelocity) * 0.3f).GetNormalized();
-      command.touchInfo.autoDirectionBias = 0.0f;
-      float targetGauge = clamp(
-          0.18f + goalDist * 0.42f + random(-0.08f, 0.14f) + (1.0f - techShot) * random(0.0f, 0.12f),
-          0.12f, 0.80f);
-      command.touchInfo.desiredPower = std::pow(targetGauge, 0.6f);
-      commandQueue.push_back(command);
-    }
-  }
-
-
+  // Compute dribble movement first so shot/pass/cross commands can see the intended dribble pace/direction.
   if (match->IsSoloArenaDefenderDuel()) {
     // Arena 1v1 Defender Duel: drive forward toward goal, juking laterally around the human defender
-    // instead of retreating backward (normal AI forcefield retreats when 1v1 without teammates).
+    // instead of retreating backward.
     const Vector3 myPos = player->GetPosition();
     const float attackDirX = -float(team->GetSide());
     const Vector3 goalPos(attackDirX * pitchHalfW, clamp(myPos.coords[1] * 0.45f, -6.5f, 6.5f), 0.0f);
@@ -1414,8 +1443,480 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand> &commandQu
     rawInputDirection = dir;
     rawInputVelocityFloat = RangeVelocity(vel);
   } else {
-    e_Velocity enumVelocity = e_Velocity_Idle;
     AI_GetBestDribbleMovement(match, player->GetID(), _mentalImage, rawInputDirection, rawInputVelocityFloat, team->GetTeamData()->GetTactics());
+  }
+
+  // DECIDE WHAT TO DO
+
+  const float attackDirX = -float(team->GetSide());
+  const Vector3 carrierPos = player->GetPosition().Get2D();
+  const float carrierAttX = carrierPos.coords[0] * attackDirX;
+
+  float closestAheadOppDist = 999.0f;
+  for (unsigned int i = 0; i < opponentPlayerImages.size(); i++) {
+    const Vector3 toOpp = opponentPlayerImages.at(i).position.Get2D() - carrierPos;
+    const float d = toOpp.GetLength();
+    if (toOpp.coords[0] * attackDirX > -1.0f && d < closestAheadOppDist) {
+      closestAheadOppDist = d;
+    }
+  }
+  const bool underPressure = (closestAheadOppDist < 4.2f);
+
+  float longPossessionFactor = std::pow(NormalizedClamp(CastPlayer()->GetPossessionDuration_ms(), 0, 5000), 2.0f);
+
+  // 1. Evaluate shooting FIRST (Humanoid picks the first applicable command in commandQueue).
+  //    Inspect opposing goalkeeper position so the AI exploits empty goals, chips rushing
+  //    keepers, curls from half-spaces, and blasts power drives when given space.
+  const Vector3 goalCenter(pitchHalfW * attackDirX, 0.0f, 0.0f);
+  const float rawGoalDist = (goalCenter - carrierPos).GetLength();
+  const float goalDist = NormalizedClamp(rawGoalDist, 0.0f, 32.0f);
+  float idealShotPosFactor = 1.0f - NormalizedClamp((Vector3((pitchHalfW - 6.0f) * attackDirX, 0, 0) - carrierPos).GetLength(), 0.0f, 22.0f);
+  idealShotPosFactor = curve(idealShotPosFactor, 1.0f);
+
+  Team *oppTeamPtr = match->GetTeam(abs(team->GetID() - 1));
+  Player *oppGoalie = oppTeamPtr ? oppTeamPtr->GetGoalie() : nullptr;
+  bool hasActiveOnPitchGk = false;
+  Vector3 gkPos(pitchHalfW * attackDirX, 0.0f, 0.0f);
+  float gkDepthFromLine = 0.0f;
+  float gkLateral = 0.0f;
+  float distCarrierToGk = 999.0f;
+  bool keeperBehindCarrier = false;
+  bool goalEmpty = false;
+  bool keeperRushingOut = false;
+
+  if (oppGoalie && oppGoalie->IsActive()) {
+    const Vector3 gPos = oppGoalie->GetPosition().Get2D();
+    if (std::fabs(gPos.coords[0]) <= pitchHalfW + 4.0f) {
+      hasActiveOnPitchGk = true;
+      gkPos = gPos;
+      gkDepthFromLine = (pitchHalfW * attackDirX - gkPos.coords[0]) * attackDirX;
+      gkLateral = gkPos.coords[1];
+      distCarrierToGk = (gkPos - carrierPos).GetLength();
+      keeperBehindCarrier = ((gkPos.coords[0] - carrierPos.coords[0]) * attackDirX < -0.5f);
+    }
+  }
+
+  // Declare goalEmpty only when an active on-pitch goalkeeper has actually left the goal
+  // (beaten behind the carrier, rushed far out, or dragged wide). When the GK is parked off-pitch
+  // by solo debug drills (|x| > pitchHalfW + 4), keep normal defended-goal shot variety/calibration.
+  if (hasActiveOnPitchGk &&
+      (keeperBehindCarrier || gkDepthFromLine > 11.5f ||
+       std::fabs(gkLateral) > goalHalfWidth + 1.5f)) {
+    goalEmpty = true;
+  }
+
+  if (hasActiveOnPitchGk && !keeperBehindCarrier && gkDepthFromLine >= 4.2f &&
+      rawGoalDist >= 7.0f && rawGoalDist <= 24.5f && distCarrierToGk >= 2.2f &&
+      match->GetBall()->Predict(0).coords[2] <= 0.45f) {
+    const Vector3 toGoalDir = (goalCenter - carrierPos).GetNormalized(Vector3(attackDirX, 0.0f, 0.0f));
+    const Vector3 toGk = gkPos - carrierPos;
+    const float proj = toGk.GetDotProduct(toGoalDir);
+    if (proj > 1.2f && proj < rawGoalDist - 1.5f) {
+      const float perpDist = (toGk - toGoalDir * proj).GetLength();
+      if (perpDist < 4.5f) {
+        keeperRushingOut = true;
+      }
+    }
+  }
+
+  bool queuedPrimeShot = false;
+  PlayerCommand pendingShotCommand;
+  bool hasPendingShot = false;
+
+  const bool inNormalShotZone = (idealShotPosFactor > 0.08f && carrierAttX > 25.0f && rawGoalDist < 28.0f);
+  const bool inEmptyGoalShotZone = (goalEmpty && carrierAttX > 12.0f && rawGoalDist < 42.0f);
+
+  if (inNormalShotZone || inEmptyGoalShotZone) {
+    const float cornerAimMag = goalEmpty ? 1.85f : 3.25f;
+    float odds1 = _GetPassingOdds(Vector3((pitchHalfW + 1.0f) * attackDirX, -cornerAimMag, 0), e_FunctionType_Shot, opponentPlayerImages, 3.0f);
+    float odds2 = _GetPassingOdds(Vector3((pitchHalfW + 1.0f) * attackDirX,  0.0f, 0), e_FunctionType_Shot, opponentPlayerImages, 3.0f);
+    float odds3 = _GetPassingOdds(Vector3((pitchHalfW + 1.0f) * attackDirX,  cornerAimMag, 0), e_FunctionType_Shot, opponentPlayerImages, 3.0f);
+
+    // When keeper rushes out, also evaluate outfield-only lane odds so a chip over the keeper isn't suppressed.
+    float chipLaneOdds = 0.0f;
+    if (keeperRushingOut) {
+      std::vector<PlayerImage> outfieldOpps;
+      outfieldOpps.reserve(opponentPlayerImages.size());
+      const int gkId = oppGoalie ? oppGoalie->GetID() : -1;
+      for (unsigned int oi = 0; oi < opponentPlayerImages.size(); oi++) {
+        if (opponentPlayerImages.at(oi).playerID != gkId) {
+          outfieldOpps.push_back(opponentPlayerImages.at(oi));
+        }
+      }
+      chipLaneOdds = std::pow(_GetPassingOdds(Vector3((pitchHalfW + 1.0f) * attackDirX, 0.0f, 0), e_FunctionType_Shot, outfieldOpps, 3.0f), 0.5f);
+    }
+
+    float odds = odds2;
+    float y = 0.0f;
+    if (goalEmpty) {
+      // Empty goal: aim safely inside the center / widest open corridor rather than hugging the post.
+      if (odds2 >= 0.45f) {
+        odds = odds2;
+        y = random(-0.55f, 0.55f);
+      } else if (odds1 >= odds3) {
+        odds = odds1;
+        y = -1.65f;
+      } else {
+        odds = odds3;
+        y = 1.65f;
+      }
+    } else {
+      // Contested goal: prefer open corner away from the keeper instead of shooting straight at him.
+      const float gkBias1 = (gkLateral >  0.55f) ? 0.10f : ((gkLateral < -0.55f) ? -0.06f : 0.0f);
+      const float gkBias3 = (gkLateral < -0.55f) ? 0.10f : ((gkLateral >  0.55f) ? -0.06f : 0.0f);
+      const float score1 = odds1 + gkBias1;
+      const float score3 = odds3 + gkBias3;
+      const float farCornerY = (carrierPos.coords[1] >= 0.0f) ? -cornerAimMag : cornerAimMag;
+      if (score1 >= odds - 0.05f && score3 >= odds - 0.05f) {
+        if (score1 > score3 + 0.06f) { odds = odds1; y = -cornerAimMag; }
+        else if (score3 > score1 + 0.06f) { odds = odds3; y = cornerAimMag; }
+        else {
+          odds = std::max(odds1, odds3);
+          // Slight natural preference for the far corner when both corners are equally open.
+          y = (random(0.0f, 1.0f) < 0.62f) ? farCornerY : -farCornerY;
+        }
+      } else if (score1 >= odds - 0.05f) {
+        odds = odds1; y = -cornerAimMag;
+      } else if (score3 >= odds - 0.05f) {
+        odds = odds3; y = cornerAimMag;
+      }
+    }
+
+    odds = std::pow(odds, 0.5f);
+    const float effectiveOdds = keeperRushingOut ? std::max(odds, chipLaneOdds) : odds;
+    if (Verbose()) printf("ODDS: %f\n", effectiveOdds);
+
+    // Require cleaner shooting lane from outside the box; be decisive inside 19 m or on an empty net.
+    float shotNeed = (rawGoalDist <= 19.0f) ? 0.45f : (0.62f + NormalizedClamp(rawGoalDist, 19.0f, 28.0f) * 0.28f);
+    if (goalEmpty) {
+      shotNeed = (rawGoalDist <= 26.0f) ? 0.30f : (0.42f + NormalizedClamp(rawGoalDist, 26.0f, 42.0f) * 0.25f);
+    }
+
+    if (effectiveOdds + random(0.0f, 0.35f) > shotNeed) {
+      const float techShot = clamp(player->GetStat("technical_shot"), 0.01f, 1.0f);
+      const float shotPower = clamp(player->GetStat("physical_shotpower"), 0.01f, 1.0f);
+      const float calmness = clamp(player->GetStat("mental_calmness"), 0.01f, 1.0f);
+      const bool isLeftFooted = CastPlayer()->IsLeftFooted();
+      // Player-relative flank sign when facing goal: >0 = left half-space, <0 = right half-space.
+      const float flankY = carrierPos.coords[1] * attackDirX;
+      const float absFlankY = std::fabs(flankY);
+      const bool onCutInFlank = (!isLeftFooted && flankY > 2.2f) || (isLeftFooted && flankY < -2.2f);
+      const bool ballLowEnoughForStyle = (match->GetBall()->Predict(0).coords[2] <= 0.45f);
+
+      e_ShotType chosenType = e_ShotType_Normal;
+      float targetGauge = 0.42f;
+      float aimY = y;
+
+      if (goalEmpty) {
+        // Empty goal: calm placed finish into the open frame (or lob if keeper is stranded far ahead).
+        if (keeperRushingOut && rawGoalDist >= 13.0f && rawGoalDist <= 24.5f &&
+            random(0.0f, 1.0f) < (0.30f + 0.25f * techShot)) {
+          chosenType = e_ShotType_Chip;
+          aimY = clamp(y, -1.6f, 1.6f);
+          targetGauge = random(0.26f, 0.44f);
+        } else {
+          chosenType = e_ShotType_Normal;
+          aimY = clamp(y, -1.9f, 1.9f);
+          // Safe driven finish (never skying over the crossbar on an open net).
+          targetGauge = clamp(0.16f + NormalizedClamp(rawGoalDist, 6.0f, 38.0f) * 0.34f + random(-0.04f, 0.06f),
+                              0.14f, 0.54f);
+        }
+      } else {
+        // 1) Chip over a rushing goalkeeper (1v1 or keeper caught well off his line).
+        bool picked = false;
+        if (keeperRushingOut && chipLaneOdds >= 0.45f) {
+          const float rushFactor = NormalizedClamp(gkDepthFromLine, 4.2f, 11.0f);
+          const float chipProb = clamp(0.28f + 0.40f * rushFactor + 0.18f * (0.5f * techShot + 0.5f * calmness),
+                                       0.22f, 0.80f);
+          if (random(0.0f, 1.0f) < chipProb) {
+            chosenType = e_ShotType_Chip;
+            aimY = clamp((std::fabs(gkLateral) > 1.0f) ? (-signSide(gkLateral) * 1.4f) : random(-1.4f, 1.4f), -2.0f, 2.0f);
+            targetGauge = clamp(0.26f + NormalizedClamp(rawGoalDist, 8.0f, 24.0f) * 0.18f + random(-0.04f, 0.05f),
+                                0.22f, 0.48f);
+            picked = true;
+          }
+        }
+
+        // 2) Curled finesse shot (half-spaces / edge of box / technical placement around keeper).
+        if (!picked && ballLowEnoughForStyle && rawGoalDist >= 10.0f && rawGoalDist <= 26.0f) {
+          float curlProb = 0.0f;
+          if (absFlankY >= 2.8f) {
+            curlProb = onCutInFlank
+                ? (0.48f + 0.28f * techShot)
+                : (0.20f + 0.22f * techShot);
+          } else if (rawGoalDist >= 11.0f && rawGoalDist <= 21.0f && techShot >= 0.52f) {
+            curlProb = 0.18f + 0.24f * techShot;
+          }
+          if (curlProb > 0.0f && random(0.0f, 1.0f) < curlProb) {
+            chosenType = e_ShotType_Curl;
+            // Curled shots naturally target the far corner when cutting in from a half-space.
+            if (absFlankY >= 2.8f) {
+              aimY = (carrierPos.coords[1] >= 0.0f) ? -3.15f : 3.15f;
+            } else if (std::fabs(aimY) < 0.5f) {
+              aimY = (gkLateral >= 0.0f) ? -3.10f : 3.10f;
+            }
+            if (rawGoalDist < 14.5f) {
+              targetGauge = random(0.24f, 0.50f);
+            } else {
+              targetGauge = clamp(0.38f + NormalizedClamp(rawGoalDist, 14.5f, 26.0f) * 0.22f + random(-0.06f, 0.06f),
+                                  0.32f, 0.62f);
+            }
+            picked = true;
+          }
+        }
+
+        // 3) Power instep drive vs low placed finish (Normal shot).
+        if (!picked) {
+          chosenType = e_ShotType_Normal;
+          const bool wantPowerDrive =
+              (rawGoalDist >= 15.0f) ||
+              (rawGoalDist >= 11.5f && shotPower >= 0.55f && random(0.0f, 1.0f) < (0.35f + 0.35f * shotPower));
+          if (wantPowerDrive) {
+            // Powerful laces drive: upper-mid to top corner, staying mostly under the 73% overcharge knee.
+            targetGauge = clamp(
+                0.50f + NormalizedClamp(rawGoalDist, 13.0f, 28.0f) * 0.18f +
+                    (shotPower - 0.5f) * 0.08f + random(-0.06f, 0.08f) +
+                    (1.0f - techShot) * random(0.0f, 0.08f),
+                0.44f, 0.78f);
+          } else {
+            // Close-range crisp low/low-mid placed finish into the corner.
+            targetGauge = clamp(
+                0.14f + NormalizedClamp(rawGoalDist, 6.0f, 16.0f) * 0.24f + random(-0.05f, 0.09f),
+                0.12f, 0.44f);
+          }
+        }
+      }
+
+      // Aim scatter: tight on an empty goal; realistic on a defended goal (trying to beat a
+      // keeper in the corners naturally risks pulling wide, while an open net is a composed tap-in).
+      float aimJitter = 0.0f;
+      if (goalEmpty) {
+        aimJitter = (0.35f + 0.55f * (1.0f - techShot)) * (0.25f + 0.75f * goalDist);
+      } else if (chosenType == e_ShotType_Chip) {
+        aimJitter = (1.15f + 1.10f * (1.0f - techShot)) * (0.50f + 0.50f * goalDist);
+      } else if (chosenType == e_ShotType_Curl) {
+        aimJitter = (2.05f + 1.55f * (1.0f - techShot)) * (0.62f + 0.38f * goalDist);
+      } else {
+        aimJitter = (2.35f + 1.70f * (1.0f - techShot)) * (0.65f + 0.35f * goalDist);
+      }
+
+      const Vector3 shotOrigin = CastPlayer()->GetPosition() + CastPlayer()->GetMovement() * 0.15f;
+      const Vector3 aimedDir =
+          (Vector3((pitchHalfW + 1.0f) * attackDirX, aimY + random(-aimJitter, aimJitter), 0.0f) - shotOrigin)
+              .GetNormalized(Vector3(attackDirX, 0.0f, 0.0f));
+      const float desiredPower = clamp(std::pow(targetGauge, 0.6f), 0.01f, 1.0f);
+
+      pendingShotCommand.desiredFunctionType = e_FunctionType_Shot;
+      pendingShotCommand.useDesiredMovement = false;
+      pendingShotCommand.useDesiredLookAt = false;
+      pendingShotCommand.desiredVelocityFloat = rawInputVelocityFloat;
+      pendingShotCommand.touchInfo.inputDirection = aimedDir;
+      pendingShotCommand.touchInfo.autoDirectionBias = 0.0f;
+
+      const setpiecelogic::ShotPlan shotPlan = setpiecelogic::PlanShot(
+          match->GetBall()->Predict(0), team->GetSide(), aimedDir, desiredPower, chosenType);
+      setpiecelogic::ApplyShotPlan(pendingShotCommand.touchInfo, shotPlan);
+
+      hasPendingShot = true;
+      if ((rawGoalDist <= 19.5f && effectiveOdds >= 0.48f) || (goalEmpty && effectiveOdds >= 0.42f)) {
+        commandQueue.push_back(pendingShotCommand);
+        queuedPrimeShot = true;
+      }
+    }
+  }
+
+  // 2. Pass selection
+  const float roleMindSet = AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role);
+  float forwardSpaceWeight = 0.45f + (underPressure ? 0.55f : 0.0f);
+  float spaceWeight = 0.35f + (underPressure ? 0.50f : 0.0f);
+  float forwardWeight = 2.0f + roleMindSet * 5.0f;
+
+  const float cpuDiff = clamp(match->GetMatchDifficulty(), 0.0f, 1.0f);
+  const float holdFactor = clamp((0.95f - cpuDiff) / 0.95f, 0.0f, 1.0f);
+  const int passJitter_ms = int((player->GetID() * 37 + (match->GetActualTime_ms() / 2000) * 13) % 17) * 10;
+  int minPassHold_ms = (holdFactor > 0.0f)
+      ? int(std::round(std::pow(holdFactor, 1.15f) * 1050.0f)) + int(std::round(passJitter_ms * holdFactor))
+      : 0;
+  if (underPressure) {
+    minPassHold_ms = int(std::round(minPassHold_ms * 0.45f));
+  }
+  const unsigned long held_ms = (onBallSince_ms > 0 && match->GetActualTime_ms() >= onBallSince_ms)
+      ? (match->GetActualTime_ms() - onBallSince_ms)
+      : 0;
+  const bool allowNormalPass = (minPassHold_ms == 0) || (onBallSince_ms > 0 && (int)held_ms >= minPassHold_ms);
+
+  float totalWeight1 = forwardSpaceWeight + spaceWeight + forwardWeight;
+  float tacticalImprovementThreshold = 0.055f * (1.0f - roleMindSet) + (1.0f - cpuDiff) * 0.06f;
+  if (underPressure) tacticalImprovementThreshold *= 0.45f; // when pressed, accept lateral/support outlets too
+
+  // second selection
+  float tacticalDiffWeight =
+      1.0f +
+      std::pow(roleMindSet, 2.0f) * 8.0f;
+  float passWeight = 1.0f;
+  float passMinimum = 0.2f * (1.0f - roleMindSet) - longPossessionFactor * 0.1f;
+
+  float totalWeight2 = tacticalDiffWeight + passWeight;
+
+  // name says it all
+  float passThreshold = 0.1f - longPossessionFactor * 0.05f - (underPressure ? 0.03f : 0.0f);
+
+  // self rating
+  const TacticalPlayerSituation &sit = CastPlayer()->GetTacticalSituation();
+  float tacticalRating = sit.forwardSpaceRating * forwardSpaceWeight +
+                         sit.spaceRating * spaceWeight +
+                         sit.forwardRating * forwardWeight;
+
+  tacticalRating /= totalWeight1;
+
+  // collect pass target candidates
+  std::vector<Player*> mates;
+  team->GetActivePlayers(mates);
+
+  const float offsideLineX = AI_GetOffsideLine(match, _mentalImage, abs(team->GetID() - 1), 120);
+  const float ballAttX = match->GetBall()->Predict(0).coords[0] * attackDirX;
+
+  struct MateRating {
+    Player *player;
+    float tacticalRating;
+    float tacticalDiffRating;
+    float passRating;
+    float proximityRating;
+    e_FunctionType passType;
+  };
+
+  float bestTotalRating = 0.0f;
+  MateRating bestMateRating;
+  TacticalPlayerSituation bestMateSit;
+  bestMateRating.player = 0;
+  bestMateRating.passRating = 0.0f;
+  bestMateRating.passType = e_FunctionType_ShortPass;
+  if (!match->IsSoloArenaDefenderDuel()) {
+  for (unsigned int i = 0; i < mates.size(); i++) {
+
+    if (mates.at(i) != CastPlayer()) {
+      const Vector3 matePos = mates.at(i)->GetPosition().Get2D();
+      const float mateAttX = matePos.coords[0] * attackDirX;
+      // Don't pass to an offside teammate.
+      if (mateAttX > 0.0f && mateAttX > ballAttX + 0.1f && mateAttX > offsideLineX * attackDirX + 0.15f) {
+        continue;
+      }
+
+      const TacticalPlayerSituation &mateSit = mates.at(i)->GetTacticalSituation();
+
+      float mateTacticalRating = mateSit.forwardSpaceRating * forwardSpaceWeight +
+                                 mateSit.spaceRating * spaceWeight +
+                                 mateSit.forwardRating * forwardWeight;
+
+      mateTacticalRating /= totalWeight1;
+      if (mates.at(i)->GetFormationEntry().role == e_PlayerRole_GK) mateTacticalRating *= 0.6f; // don't like playing back to goalie
+
+      MateRating mateRating;
+      mateRating.player = mates.at(i);
+      mateRating.tacticalRating = mateTacticalRating;
+
+      if (mateTacticalRating > tacticalRating + tacticalImprovementThreshold) {
+
+        float tacticalDiffRating = mateRating.tacticalRating - tacticalRating;
+
+        mateRating.tacticalDiffRating = tacticalDiffRating;
+        float passingOddsShort = _GetPassingOdds(mates.at(i), e_FunctionType_ShortPass, opponentPlayerImages);
+        float passingOddsLong  = _GetPassingOdds(mates.at(i), e_FunctionType_LongPass,  opponentPlayerImages);
+        float passingOddsHigh  = _GetPassingOdds(mates.at(i), e_FunctionType_HighPass,  opponentPlayerImages);
+        // Favor through balls into open forward space when a teammate is ahead with room to run.
+        if (mateAttX > carrierAttX + 4.0f && mateSit.forwardSpaceRating > 0.65f) {
+          passingOddsLong = std::min(1.0f, passingOddsLong + 0.12f);
+        }
+        if (passingOddsShort >= passingOddsLong && passingOddsShort >= passingOddsHigh) {
+          mateRating.passRating = passingOddsShort;
+          mateRating.passType = e_FunctionType_ShortPass;
+        } else if (passingOddsLong >= passingOddsHigh) {
+          mateRating.passRating = passingOddsLong;
+          mateRating.passType = e_FunctionType_LongPass;
+        } else {
+          mateRating.passRating = passingOddsHigh;
+          mateRating.passType = e_FunctionType_HighPass;
+        }
+
+        float totalRating = mateRating.tacticalDiffRating * tacticalDiffWeight +
+                            mateRating.passRating * passWeight -
+                            oneTouchIsHard;
+
+        totalRating /= totalWeight2;
+
+        if (totalRating > bestTotalRating && totalRating > passThreshold && mateRating.passRating > passMinimum) {
+          bestTotalRating = totalRating;
+          bestMateRating = mateRating;
+          bestMateSit = mateSit;
+        }
+      }
+
+    } // !self
+  }
+  } // !IsSoloArenaDefenderDuel
+
+  // 3. Attacking flank cross when on the wing near the box with an onside attacker ready in the box.
+  if (!queuedPrimeShot && allowNormalPass && !match->IsSoloArenaDefenderDuel() &&
+      carrierAttX > 28.0f && AI_IsFlankCrossContext(CastPlayer(), Vector3(attackDirX, 0.0f, 0.0f))) {
+    Player *boxTarget = 0;
+    float bestBoxScore = -1.0f;
+    for (unsigned int i = 0; i < mates.size(); i++) {
+      Player *m = mates.at(i);
+      if (m == CastPlayer() || m->GetFormationEntry().role == e_PlayerRole_GK) continue;
+      const Vector3 mp = m->GetPosition().Get2D();
+      const float mAttX = mp.coords[0] * attackDirX;
+      if (mAttX < 33.0f || fabs(mp.coords[1]) > 17.0f) continue;
+      if (mAttX > ballAttX + 0.1f && mAttX > offsideLineX * attackDirX + 0.15f) continue;
+      const float score = m->GetTacticalSituation().spaceRating + (mAttX - 33.0f) * 0.04f;
+      if (score > bestBoxScore) {
+        bestBoxScore = score;
+        boxTarget = m;
+      }
+    }
+    if (boxTarget && (carrierAttX > 37.0f || underPressure || bestBoxScore > 0.75f)) {
+      const float flankSign = (carrierPos.coords[1] >= 0.0f) ? 1.0f : -1.0f;
+      const float targetLatFromFlank = (5.0f - boxTarget->GetPosition().coords[1] * flankSign) / 11.5f;
+      const float crossCharge = clamp(targetLatFromFlank, 0.15f, 0.90f);
+      PlayerCommand crossCmd;
+      crossCmd.desiredFunctionType = e_FunctionType_HighPass;
+      crossCmd.useDesiredMovement = false;
+      crossCmd.useDesiredLookAt = false;
+      crossCmd.touchInfo.isFlankCross = true;
+      crossCmd.touchInfo.inputDirection = Vector3(attackDirX, -flankSign * 0.5f, 0.0f).GetNormalized();
+      crossCmd.touchInfo.inputPower = crossCharge;
+      crossCmd.touchInfo.autoDirectionBias = 1.0f;
+      crossCmd.touchInfo.autoPowerBias = 1.0f;
+      AI_GetFlankCross(CastPlayer(), crossCmd.touchInfo.inputDirection, crossCharge,
+                       crossCmd.touchInfo.desiredDirection, crossCmd.touchInfo.desiredPower,
+                       crossCmd.touchInfo.targetPlayer);
+      commandQueue.push_back(crossCmd);
+    }
+  }
+
+  // panic
+  float mindSet = roleMindSet;
+  if (!match->IsSoloArenaDefenderDuel() && mindSet < 0.25f) {
+    float panicProneness = 1.0f - mindSet * 2.0f;
+    float goalCloseness = 1.0f - NormalizedClamp((CastPlayer()->GetPosition() - Vector3(pitchHalfW * CastPlayer()->GetTeam()->GetSide(), 0, 0)).GetLength(), 2.0f, 16.0f);//8.0f, 32.0f);
+    if (CastPlayer()->GetDynamicFormationEntry().role != e_PlayerRole_GK) {
+      if ((bestMateRating.player == 0 || bestMateRating.passRating < panicProneness * goalCloseness) && possessionAmount < 0.9f + panicProneness * goalCloseness * 0.8f) {
+        _AddPanicPass(commandQueue);
+        if (Verbose()) printf("panic! %f, %f, %f\n", possessionAmount, panicProneness, goalCloseness);
+      }
+    } else { // keeper
+      if (possessionAmount < 3.0f) {
+        _AddPanicPass(commandQueue);
+      }
+    }
+  }
+
+  if (bestMateRating.player != 0 && allowNormalPass) {
+    _AddPass(commandQueue, bestMateRating.player, bestMateRating.passType);
+  }
+
+  // Fallback shot (outside-the-box strike when no better pass won the queue).
+  if (hasPendingShot && !queuedPrimeShot) {
+    commandQueue.push_back(pendingShotCommand);
   }
 }
 
@@ -1479,7 +1980,12 @@ float ElizaController::_GetPassingOdds(Player *targetPlayer, e_FunctionType pass
 
 float ElizaController::_GetPassingOdds(const Vector3 &target, e_FunctionType passType, const std::vector<PlayerImage> &opponentPlayerImages, float ballVelocityMultiplier) {
 
-  float secondScale = 1.0f; // how many seconds of range to measure danger in
+  const float secondScale = 1.0f; // how many seconds of range to measure danger in
+  const float safetyMargin = (passType == e_FunctionType_Shot) ? 0.35f : 0.28f;
+  const float passSpeed = (passType == e_FunctionType_LongPass) ? 24.0f
+                        : (passType == e_FunctionType_HighPass) ? 17.5f
+                        : (passType == e_FunctionType_Shot)     ? 24.0f
+                                                                : 20.0f;
 
   Vector3 origin = player->GetPosition() + player->GetMovement() * 0.12f;
 
@@ -1488,32 +1994,35 @@ float ElizaController::_GetPassingOdds(const Vector3 &target, e_FunctionType pas
 
   float danger = 0.0f;
   for (unsigned int opp = 0; opp < opponentPlayerImages.size(); opp++) {
-    Vector3 oppPos = opponentPlayerImages.at(opp).position + opponentPlayerImages.at(opp).movement * 0.2f; // + time needed to brake
+    Vector3 oppPos = opponentPlayerImages.at(opp).position + opponentPlayerImages.at(opp).movement * 0.18f;
     float u; // % of line opp is closest to (0 .. 1)
-    float oppDistance;
-    oppDistance = line.GetDistanceToPoint(oppPos, u);
+    float oppDistance = line.GetDistanceToPoint(oppPos, u);
 
-    if (u >= 0.0f && u <= 1.0f + 0.2f) { // opp is dangerous in the first place
-      if ((passType == e_FunctionType_HighPass && (u < 0.2f || u > 0.65f)) ||
+    if (u >= 0.0f && u <= 1.15f) {
+      // A defender right beside/behind the passer's launch point cannot intercept a clean pass away from them.
+      if (passType != e_FunctionType_Shot && u < 0.04f && oppDistance > 1.5f) {
+        continue;
+      }
+      if ((passType == e_FunctionType_HighPass && (u < 0.18f || u > 0.68f)) ||
            passType != e_FunctionType_HighPass) {
         float clampedU = clamp(u, 0.0f, 1.0f);
-        Vector3 intersect = origin * (1.0f - clampedU) + target * clampedU; // where opp is most likely to intercept ball
+        Vector3 intersect = origin * (1.0f - clampedU) + target * clampedU;
 
-        float oppToIntersect_sec = (oppDistance + 1.0f) / sprintVelocity; // add some distance to correct for acceleration
+        float oppToIntersect_sec = (oppDistance + 0.9f) / sprintVelocity;
 
-        Vector3 originToBallPos = (intersect - origin);
-        float penaltyTime = (passType == e_FunctionType_HighPass && u > 0.5f) ? 2.5f : 0.0f; // trapping high balls takes time
-        float ballToIntersect_sec = 0.7f + originToBallPos.GetLength() * u * 0.03f + penaltyTime;
+        float distToIntersect = (intersect - origin).GetLength();
+        float penaltyTime = (passType == e_FunctionType_HighPass && u > 0.5f) ? 1.4f : 0.0f;
+        float ballToIntersect_sec = 0.28f + distToIntersect / passSpeed + penaltyTime;
         ballToIntersect_sec *= 1.0f / ballVelocityMultiplier;
 
-        danger += clamp(ballToIntersect_sec - oppToIntersect_sec + (secondScale * 0.5f), 0.0f, secondScale); // add some seconds because 0 seconds doesn't mean 0 danger
+        danger += clamp(ballToIntersect_sec - oppToIntersect_sec + safetyMargin, 0.0f, secondScale);
       }
     }
   }
 
-  if (passType == e_FunctionType_HighPass) danger += 0.4f; // just don't prefer high passing when low passing is applicable as well
+  if (passType == e_FunctionType_HighPass) danger += 0.22f; // slight preference for crisp ground passing
 
-  danger = NormalizedClamp(danger, 0.0f, secondScale); // 1 super dangerous dude is basically the same as 100% danger
+  danger = NormalizedClamp(danger, 0.0f, secondScale);
   float odds = 1.0f - danger;
 
   return odds;

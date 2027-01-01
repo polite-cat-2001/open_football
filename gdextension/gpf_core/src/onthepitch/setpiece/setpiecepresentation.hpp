@@ -95,9 +95,9 @@ class SetPiecePresentation {
     // latches under-wall low shot while button is held with stick down, and keeps updating curl
     // throughout both charge AND run-up right up to the boot-to-ball touchFrame.
     void UpdateFreeKickInput(float stickX, float stickY, bool buttonHeld, bool actionActive, unsigned long now);
-    // AI direct free kick: feeds the planned heading, low-shot flag, and curl into the same
-    // PlanSetPieceKick() pipeline used by human players.
-    void SetAIFreeKickPlan(const Vector3 &heading, bool lowShot, float curl);
+    // AI free kick: feeds the planned heading, low-shot flag, curl, and power-drive flag into the
+    // same PlanSetPieceKick() pipeline used by human players.
+    void SetAIFreeKickPlan(const Vector3 &heading, bool lowShot, float curl, bool powerShot = false);
     // Thin client: applies the host's authoritative free-kick low-shot & curl state from Snapshot.
     void SetRemoteFreeKickState(bool lowShot, float curl);
     float GetSetPieceCurl() const { return setPieceCurl; }
@@ -166,6 +166,7 @@ class SetPiecePresentation {
     float setPieceCurl;
     float setPiecePassStickY;
     bool setPieceLowShot;
+    bool setPiecePowerShot;
     bool setPieceKickCommitted;
     bool setPieceWasButtonHeld;
     unsigned long lastSetPieceAimTime_ms;

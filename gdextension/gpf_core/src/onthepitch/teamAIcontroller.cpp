@@ -816,40 +816,199 @@ void TeamAIController::PrepareSetPiece(e_SetPiece setPiece, int takerTeamID, Pla
       break;
 
     case e_SetPiece_FreeKick:
-      for (unsigned int i = 0; i < players.size(); i++) {
-        float backXBound, frontXBound, lowYBound, highYBound, xFocus, xFocusStrength, yFocus, yFocusStrength;
+      {
         Vector3 ballPos = match->GetBall()->Predict(0).Get2D();
-        if (isTakerTeam) {
-          float xOffset = clamp((ballPos.coords[0] * -team->GetSide()) / pitchHalfW, -1.0, 1.0) * 0.5 + 0.5; // 0 == close to our goal, 1 == far from our goal
-          backXBound = clamp(team->GetSide() * pitchHalfW * (0.7 - xOffset * 0.7), -pitchHalfW, pitchHalfW);
-          frontXBound = clamp(team->GetSide() * pitchHalfW * (-0.3 - xOffset * 0.7), -pitchHalfW, pitchHalfW);
-          //printf("fb: %f %f\n", backXBound, frontXBound);
-          xFocus = clamp(ballPos.coords[0] + 10 * -team->GetSide(), -pitchHalfW, pitchHalfW);
-          xFocusStrength = 0.5 + xOffset * 0.2;
-          yFocus = ballPos.coords[1] * 0.4;
-          yFocusStrength = 0.6 + xOffset * 0.2;
-        } else {
-          float xOffset = clamp((ballPos.coords[0] * -team->GetSide()) / pitchHalfW, -1.0, 1.0) * 0.5 + 0.5; // 0 == close to our goal, 1 == far from our goal
-          //xOffset *= 40.0;
-          backXBound = clamp(team->GetSide() * pitchHalfW * (1.0 - xOffset * 0.6), -pitchHalfW, pitchHalfW);
-          frontXBound = clamp(team->GetSide() * pitchHalfW * (0.5 - xOffset * 0.8), -pitchHalfW, pitchHalfW);
-          xFocus = clamp(ballPos.coords[0] + 20 * team->GetSide(), -pitchHalfW, pitchHalfW);
-          xFocusStrength = 0.6 - xOffset * 0.4;
-          yFocus = ballPos.coords[1] * 0.2;
-          yFocusStrength = 0.8 - xOffset * 0.4;
-        }
-        lowYBound = -pitchHalfH * 0.7;
-        highYBound = pitchHalfH * 0.7;
-        Vector3 basePos = AI_GetAdaptedFormationPosition(match, players.at(i), backXBound, frontXBound, lowYBound, highYBound, xFocus, xFocusStrength, yFocus, yFocusStrength, ballPos, 0.4, 0, 0, false);
+        // Attacking direction of the taking team (+1 attacking +X, -1 attacking -X).
+        const float attackX = isTakerTeam ? (float)(-team->GetSide()) : (float)(team->GetSide());
+        const float ballAttX = ballPos.coords[0] * attackX;
+        const float distToAttackedGoal = (Vector3(attackX * pitchHalfW, 0.0f, 0.0f) - ballPos).GetLength();
+        const bool isBoxCrossFk = (ballAttX >= 10.0f) &&
+                                  (distToAttackedGoal > 25.0f || std::fabs(ballPos.coords[1]) > 15.0f);
 
-        // keep distance (IFAB 9.15 m law: defenders stay this far from the ball)
-        if (!isTakerTeam) {
-          if ((basePos - match->GetBall()->Predict(0).Get2D()).GetLength() < freeKickWallDistance) {
-            basePos = match->GetBall()->Predict(0).Get2D() + (basePos - match->GetBall()->Predict(0).Get2D()).GetNormalized() * freeKickWallDistance;
+        if (isBoxCrossFk && !players.empty()) {
+          // Attacking crossing free kick (flank or deep 25..45 m): pack the penalty box with
+          // runners & defenders (attackers strictly onside behind the defending line) while
+          // keeping a short-pass outlet and counter-attack cover.
+          const float ballYSign = (ballPos.coords[1] >= 0.0f) ? 1.0f : -1.0f;
+
+          if (isTakerTeam) {
+            // Rank players by box-presence priority: forwards/AMs + 1-2 aerial CBs/CMs into box,
+            // 1 midfielder near the ball as a short outlet, remaining defenders back for cover.
+            auto boxPriority = [](e_PlayerRole r) -> int {
+              switch (r) {
+                case e_PlayerRole_ST:
+                case e_PlayerRole_CF: return 100;
+                case e_PlayerRole_LW:
+                case e_PlayerRole_RW: return 85;
+                case e_PlayerRole_AM: return 80;
+                case e_PlayerRole_CB: return 72; // tall CBs come up for set-piece crosses
+                case e_PlayerRole_CM: return 62;
+                case e_PlayerRole_LM:
+                case e_PlayerRole_RM: return 55;
+                case e_PlayerRole_DM: return 30;
+                case e_PlayerRole_LB:
+                case e_PlayerRole_RB: return 20;
+                default: return 40;
+              }
+            };
+            std::vector<unsigned int> order(players.size());
+            for (unsigned int i = 0; i < players.size(); i++) order[i] = i;
+            std::stable_sort(order.begin(), order.end(), [&](unsigned int a, unsigned int b) {
+              return boxPriority(players[a]->GetFormationEntry().role) >
+                     boxPriority(players[b]->GetFormationEntry().role);
+            });
+
+            // 6 slots inside the penalty box (attX in 40.6..43.6 -> safely inside 38.5 box edge
+            // and strictly ONSIDE behind the tight defending markers at 42.6..44.8; even after
+            // taker is pulled out, 5 attackers remain in the box tightly marked by defenders).
+            const float boxSlots[6][2] = {
+              { 43.2f,  ballYSign * 4.6f },  // near-post runner
+              { 43.6f,  ballYSign * 0.4f },  // penalty-spot target
+              { 43.0f, -ballYSign * 4.5f },  // far-post target
+              { 41.8f, -ballYSign * 7.8f },  // back-post / far-channel runner
+              { 41.4f,  ballYSign * 2.2f },  // central second-ball runner
+              { 40.6f,  ballYSign * 7.4f },  // near-channel edge of box
+            };
+            const int numBox = std::min((int)order.size(), 6);
+            for (int k = 0; k < numBox; k++) {
+              Vector3 pos(attackX * boxSlots[k][0], boxSlots[k][1], 0.0f);
+              if ((pos - ballPos).GetLength() < 4.5f) {
+                pos = ballPos + (pos - ballPos).GetNormalized(Vector3(attackX, -ballYSign, 0.0f)) * 4.5f;
+              }
+              pos.coords[0] = clamp(pos.coords[0], -pitchHalfW + 1.5f, pitchHalfW - 1.5f);
+              pos.coords[1] = clamp(pos.coords[1], -pitchHalfH + 2.0f, pitchHalfH - 2.0f);
+              players[order[k]]->ResetPosition(pos, ballPos);
+            }
+
+            // 1 short-pass outlet ~9.5 m inboard/slightly back from the ball.
+            int nextIdx = numBox;
+            if (nextIdx < (int)order.size()) {
+              Vector3 inboard(-attackX * 2.5f, -ballYSign * 9.0f, 0.0f);
+              if (std::fabs(ballPos.coords[1]) < 8.0f) {
+                inboard = Vector3(-attackX * 3.5f, -ballYSign * 9.5f, 0.0f);
+              }
+              Vector3 shortPos = ballPos + inboard;
+              shortPos.coords[0] = clamp(shortPos.coords[0], -pitchHalfW + 3.0f, pitchHalfW - 3.0f);
+              shortPos.coords[1] = clamp(shortPos.coords[1], -pitchHalfH + 3.0f, pitchHalfH - 3.0f);
+              players[order[nextIdx]]->ResetPosition(shortPos, ballPos);
+              nextIdx++;
+            }
+
+            // Remaining 2-3 players stay back for counter-attack cover.
+            const float coverAttX = clamp(std::min(ballAttX - 10.0f, 24.0f), -6.0f, 24.0f);
+            const int rem = (int)order.size() - nextIdx;
+            for (int r = 0; r < rem; r++) {
+              float ySpan = (rem > 1) ? (-10.0f + 20.0f * ((float)r / (float)(rem - 1))) : 0.0f;
+              Vector3 coverPos(attackX * coverAttX, ySpan, 0.0f);
+              players[order[nextIdx + r]]->ResetPosition(coverPos, ballPos);
+            }
+          } else {
+            // Defending team: place 5 defensive players across the penalty box (43.8..46.0 m ->
+            // deep line around penalty spot / 9-11 m from goal line), and remaining 5 midfielders/
+            // forwards nearer the ball / edge of box so the wall picker draws from them instead
+            // of emptying the penalty area.
+            auto defBoxPriority = [](e_PlayerRole r) -> int {
+              switch (r) {
+                case e_PlayerRole_CB: return 100;
+                case e_PlayerRole_LB:
+                case e_PlayerRole_RB: return 90;
+                case e_PlayerRole_DM: return 80;
+                case e_PlayerRole_CM: return 55;
+                case e_PlayerRole_LM:
+                case e_PlayerRole_RM: return 45;
+                case e_PlayerRole_AM: return 30;
+                case e_PlayerRole_LW:
+                case e_PlayerRole_RW: return 20;
+                case e_PlayerRole_ST:
+                case e_PlayerRole_CF: return 10;
+                default: return 40;
+              }
+            };
+            std::vector<unsigned int> order(players.size());
+            for (unsigned int i = 0; i < players.size(); i++) order[i] = i;
+            std::stable_sort(order.begin(), order.end(), [&](unsigned int a, unsigned int b) {
+              return defBoxPriority(players[a]->GetFormationEntry().role) >
+                     defBoxPriority(players[b]->GetFormationEntry().role);
+            });
+
+            // 5 defenders tightly man-marking the 5 primary attacking box slots (~1.2 m goal-side
+            // on each attacker's shoulder, keeping attackers cleanly onside at <= 43.6 vs 44.8).
+            const float defSlots[5][2] = {
+              { 44.3f,  ballYSign * 4.2f },  // tight goal-side on near-post runner
+              { 44.8f,  ballYSign * 0.9f },  // tight goal-side on penalty-spot target
+              { 44.2f, -ballYSign * 4.0f },  // tight goal-side on far-post target
+              { 43.0f, -ballYSign * 7.2f },  // tight goal-side on back-post runner
+              { 42.6f,  ballYSign * 1.8f },  // tight goal-side on central runner
+            };
+            const int numDefBox = std::min((int)order.size(), 5);
+            for (int k = 0; k < numDefBox; k++) {
+              Vector3 pos(attackX * defSlots[k][0], defSlots[k][1], 0.0f);
+              if ((pos - ballPos).GetLength() < freeKickWallDistance) {
+                pos = ballPos + (pos - ballPos).GetNormalized(Vector3(attackX, -ballYSign, 0.0f)) * freeKickWallDistance;
+              }
+              pos.coords[0] = clamp(pos.coords[0], -pitchHalfW + 1.5f, pitchHalfW - 1.5f);
+              pos.coords[1] = clamp(pos.coords[1], -pitchHalfH + 2.0f, pitchHalfH - 2.0f);
+              players[order[k]]->ResetPosition(pos, ballPos);
+            }
+
+            // Remaining 5 players (mids/forwards): 3 near the ball-side edge of box (ready to form
+            // the wall or press a short pass), 2 higher upfield for counter-attacking.
+            const int rem = (int)order.size() - numDefBox;
+            for (int r = 0; r < rem; r++) {
+              Vector3 pos;
+              if (r < 3) {
+                // Edge-of-box / wall-candidate band (closer to ball so wall picks from here).
+                const float edgeAttX = clamp(ballAttX + 9.8f + (float)r * 1.2f, 20.0f, 39.5f);
+                const float edgeY = clamp(ballPos.coords[1] * 0.65f + ((float)r - 1.0f) * 4.0f, -18.0f, 18.0f);
+                pos = Vector3(attackX * edgeAttX, edgeY, 0.0f);
+              } else {
+                // Counter-attack outlets near halfway / opposing side of ball.
+                const float outletAttX = clamp(ballAttX - 10.0f - (float)(r - 3) * 6.0f, -12.0f, 24.0f);
+                const float outletY = ((r % 2 == 0) ? -1.0f : 1.0f) * 8.0f;
+                pos = Vector3(attackX * outletAttX, outletY, 0.0f);
+              }
+              if ((pos - ballPos).GetLength() < freeKickWallDistance) {
+                pos = ballPos + (pos - ballPos).GetNormalized(Vector3(attackX, -ballYSign, 0.0f)) * freeKickWallDistance;
+              }
+              pos.coords[0] = clamp(pos.coords[0], -pitchHalfW + 1.5f, pitchHalfW - 1.5f);
+              pos.coords[1] = clamp(pos.coords[1], -pitchHalfH + 2.0f, pitchHalfH - 2.0f);
+              players[order[numDefBox + r]]->ResetPosition(pos, ballPos);
+            }
+          }
+        } else {
+          for (unsigned int i = 0; i < players.size(); i++) {
+            float backXBound, frontXBound, lowYBound, highYBound, xFocus, xFocusStrength, yFocus, yFocusStrength;
+            if (isTakerTeam) {
+              float xOffset = clamp((ballPos.coords[0] * -team->GetSide()) / pitchHalfW, -1.0, 1.0) * 0.5 + 0.5; // 0 == close to our goal, 1 == far from our goal
+              backXBound = clamp(team->GetSide() * pitchHalfW * (0.7 - xOffset * 0.7), -pitchHalfW, pitchHalfW);
+              frontXBound = clamp(team->GetSide() * pitchHalfW * (-0.3 - xOffset * 0.7), -pitchHalfW, pitchHalfW);
+              xFocus = clamp(ballPos.coords[0] + 10 * -team->GetSide(), -pitchHalfW, pitchHalfW);
+              xFocusStrength = 0.5 + xOffset * 0.2;
+              yFocus = ballPos.coords[1] * 0.4;
+              yFocusStrength = 0.6 + xOffset * 0.2;
+            } else {
+              float xOffset = clamp((ballPos.coords[0] * -team->GetSide()) / pitchHalfW, -1.0, 1.0) * 0.5 + 0.5; // 0 == close to our goal, 1 == far from our goal
+              backXBound = clamp(team->GetSide() * pitchHalfW * (1.0 - xOffset * 0.6), -pitchHalfW, pitchHalfW);
+              frontXBound = clamp(team->GetSide() * pitchHalfW * (0.5 - xOffset * 0.8), -pitchHalfW, pitchHalfW);
+              xFocus = clamp(ballPos.coords[0] + 20 * team->GetSide(), -pitchHalfW, pitchHalfW);
+              xFocusStrength = 0.6 - xOffset * 0.4;
+              yFocus = ballPos.coords[1] * 0.2;
+              yFocusStrength = 0.8 - xOffset * 0.4;
+            }
+            lowYBound = -pitchHalfH * 0.7;
+            highYBound = pitchHalfH * 0.7;
+            Vector3 basePos = AI_GetAdaptedFormationPosition(match, players.at(i), backXBound, frontXBound, lowYBound, highYBound, xFocus, xFocusStrength, yFocus, yFocusStrength, ballPos, 0.4, 0, 0, false);
+
+            // keep distance (IFAB 9.15 m law: defenders stay this far from the ball)
+            if (!isTakerTeam) {
+              if ((basePos - match->GetBall()->Predict(0).Get2D()).GetLength() < freeKickWallDistance) {
+                basePos = match->GetBall()->Predict(0).Get2D() + (basePos - match->GetBall()->Predict(0).Get2D()).GetNormalized() * freeKickWallDistance;
+              }
+            }
+
+            players.at(i)->ResetPosition(basePos, match->GetBall()->Predict(0).Get2D());
           }
         }
-
-        players.at(i)->ResetPosition(basePos, match->GetBall()->Predict(0).Get2D());
       }
 
       // wall (spec §10, #34): a row of the N nearest AI field players on the ball->near-post line,
