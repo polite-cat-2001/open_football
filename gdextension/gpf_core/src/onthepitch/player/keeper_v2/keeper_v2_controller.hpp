@@ -84,6 +84,8 @@ private:
   float recheckTimer_ = 0.0f;
   int contactCount_ = 0;
   bool deferredPlanPending_ = false;
+  bool shotAlreadyAttempted_ = false;
+  blunted::Vector3 attemptTrackVelLocal_{0.0f, 0.0f, 0.0f};
 
   // Latched free-kick wall metadata (survives into ball flight right after kick)
   bool fkWallLatched_ = false;

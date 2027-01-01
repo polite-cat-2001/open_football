@@ -250,9 +250,9 @@ static SavePlan PlanLobSave(const blunted::Vector3 &keeperPos,
   const float latProj = d2x * leftX + d2y * leftY;
   const int diveSign = (latProj >= 0.0f) ? 1 : -1;
 
-  const bool canCleanCatch = bestPt.valid && bestRemD <= 0.68f &&
-                             ip.coords[2] >= 1.15f && ip.coords[2] <= 2.34f &&
-                             speedArr <= 16.5f && ip.coords[1] <= kGoalLineY - 0.18f;
+  const bool canCleanCatch = cfg.allowStandingCatch && bestPt.valid && bestRemD <= 0.44f &&
+                             ip.coords[2] >= 1.15f && ip.coords[2] <= 2.28f &&
+                             speedArr <= 14.5f && ip.coords[1] <= kGoalLineY - 0.22f;
   const Archetype arch = canCleanCatch ? Archetype::SET_CATCH_TOP : Archetype::TIP_OVER;
   const bool wantCatch = canCleanCatch;
   // mixamo_catch_top_jump holds hands ~24 cm in front of pelvis; offset the keeper's pelvis
@@ -776,8 +776,23 @@ SavePlan KeeperV2Brain::PlanSave(const blunted::Vector3 &keeperPos,
   const blunted::Vector3 &vAtG = crossG.vel;
   if (vAtG.coords[1] < 0.8f) return invalid;
 
-  const bool onTarget = (std::fabs(gPos.coords[0]) <= (kGoalHalfW + 0.55f)) &&
-                        (gPos.coords[2] <= (kGoalHeight + 0.55f));
+  const float shotSpdAtG = vAtG.GetLength();
+  const bool strictOnTarget = (std::fabs(gPos.coords[0]) <= (kGoalHalfW + 0.55f)) &&
+                              (gPos.coords[2] <= (kGoalHeight + 0.55f));
+  // Real goalkeepers cannot laser-measure that a fast or curling strike will miss the post by
+  // 0.6..1.6 m or skim 0.6..1.05 m over the crossbar — dive athletically toward the post/corner
+  // on dangerous near-misses while still calmly watching slow rolls or clearly wide shots!
+  const float dangerSpeedT = ClampF((shotSpdAtG - 11.5f) / 7.5f, 0.0f, 1.0f);
+  const float curlBoost = ClampF((std::fabs(rawSpinZ) - 10.0f) / 25.0f, 0.0f, 1.0f) * 0.45f;
+  const float dangerFactor = std::min(1.0f, dangerSpeedT + curlBoost);
+  const float nearWideMargin = 0.55f + 1.05f * dangerFactor; // up to 1.60 m outside post
+  const float nearHighMargin = 0.55f + 0.50f * dangerFactor; // up to 1.05 m over crossbar
+  const bool nearMissThreat = (!isPenalty) &&
+                              (vAtG.coords[1] >= 6.5f) &&
+                              (shotSpdAtG >= 12.0f || std::fabs(rawSpinZ) >= 12.0f) &&
+                              (std::fabs(gPos.coords[0]) <= (kGoalHalfW + nearWideMargin)) &&
+                              (gPos.coords[2] <= (kGoalHeight + nearHighMargin));
+  const bool onTarget = strictOnTarget || nearMissThreat;
 
   const float shotDist = Len2D(ballPos.coords[0] - keeperPos.coords[0], ballPos.coords[1] - keeperPos.coords[1]);
   const float longReadAdd = (!isPenalty) ? ClampF((shotDist - 16.0f) * 0.004f, 0.0f, 0.04f) : 0.0f;
@@ -945,6 +960,18 @@ SavePlan KeeperV2Brain::PlanSave(const blunted::Vector3 &keeperPos,
     }
   } else {
     if (!onTarget) return MakeStandWatchPlan(interceptPos, tArrival);
+    // On a dangerous near-miss (just outside the post or just over the bar), aim the dive toward
+    // the goalpost/corner rather than flying far past the post into the adboards!
+    if (!strictOnTarget && nearMissThreat) {
+      commitTarget.coords[0] = ClampF(commitTarget.coords[0], -(kGoalHalfW + 0.50f), kGoalHalfW + 0.50f);
+      commitTarget.coords[2] = ClampF(commitTarget.coords[2], kBallRadius, kGoalHeight + 0.35f);
+      const float dNmX = commitTarget.coords[0] - keeperPos.coords[0];
+      const float dNmY = commitTarget.coords[1] - keeperPos.coords[1];
+      const float dNmLen = Len2D(dNmX, dNmY);
+      const float nmLatProj = dNmX * leftDirX + dNmY * leftDirY;
+      commitLat = dNmLen * ((nmLatProj >= 0.0f) ? 1.0f : -1.0f);
+      commitZ = commitTarget.coords[2];
+    }
   }
 
   // Slow floating Panenka run-out claim
@@ -974,6 +1001,20 @@ SavePlan KeeperV2Brain::PlanSave(const blunted::Vector3 &keeperPos,
   }
   const float tAvail = std::max(0.16f, tArrival - reactionS);
 
+  // Reachability sanity guard (open play): never launch into a hopeless dive into empty air when
+  // the ball has already flown clearly past/behind the keeper or the intercept point is meters
+  // beyond physical sprint + dive reach (e.g. stranded after rushing out on a far-post chip).
+  if (!isPenalty && !penChipRunout) {
+    const float maxSprintAndDiveReach = std::max(0.0f, tAvail - 0.36f) * 5.2f + 3.25f;
+    const bool ballAlreadyPastGk = (ballPos.coords[1] > keeperPos.coords[1] + 0.85f) && (ballVel.coords[1] > 1.5f);
+    if (ballAlreadyPastGk && delta2DLen > maxSprintAndDiveReach + 0.75f) {
+      return MakeStandWatchPlan(interceptPos, tArrival);
+    }
+    if (delta2DLen > maxSprintAndDiveReach + 1.50f) {
+      return MakeStandWatchPlan(interceptPos, tArrival);
+    }
+  }
+
   // --- Classify Save Archetype ---
   Archetype arch = Archetype::POWER_DIVE_MID;
   std::string clipId = (diveSign > 0) ? "dive_mid_l" : "dive_mid_r";
@@ -983,13 +1024,22 @@ SavePlan KeeperV2Brain::PlanSave(const blunted::Vector3 &keeperPos,
   const float maxCatchV = GetMaxCatchSpeed(gkSkill, false, tAvail);
   const float maxScoopV = GetMaxCatchSpeed(gkSkill, true, tAvail);
 
+  // Standing two-hand catch-and-cradle clips (catch_scoop / catch_middle / catch_head / catch_top_jump)
+  // must ONLY trigger when the keeper has genuine physical certainty of catching cleanly.
+  // When lateral margin, shot speed, curl uncertainty, reaction time, or opponent contest makes
+  // a clean catch uncertain, route to active non-cradle saves (parry_close, parry_side, tip_over,
+  // collapse, reflex foot block, or power dive).
+  const bool allowStand = cfg.allowStandingCatch && strictOnTarget;
+  const bool lowSpinUncert = (std::fabs(rawSpinZ) <= 26.0f);
+  const bool isFinalTakeoff = cfg.skipApproach;
+
   // Only commit to a calm standing ground-scoop when the keeper is genuinely sure he can get
   // squarely in front of the ball with plenty of margin — otherwise dive/collapse to reach it!
   const float runScoopSpd = LerpF(2.55f, 3.05f, gkSkill);
   const float tRunToScoop = std::max(0.0f, absLat - 0.35f) / runScoopSpd;
-  const bool canRunAndScoop = (!isPenalty) && (!cfg.skipApproach) &&
-                              commitZ <= 0.42f && speedAtCross <= 10.8f && absLat <= 2.35f &&
-                              tAvail >= (tRunToScoop + 0.52f);
+  const bool canRunAndScoop = (!isPenalty) && (!cfg.skipApproach) && allowStand && lowSpinUncert &&
+                              commitZ <= 0.42f && speedAtCross <= 10.2f && absLat <= 2.20f &&
+                              tAvail >= (tRunToScoop + 0.56f);
 
   const bool inCentralZone =
       (absLat <= (isPenaltyChip ? 0.68f : 0.82f)) ||
@@ -1005,44 +1055,91 @@ SavePlan KeeperV2Brain::PlanSave(const blunted::Vector3 &keeperPos,
       arch = Archetype::TIP_OVER;
       clipId = (diveSign >= 0) ? "tip_over" : "tip_over_r";
     } else if (commitZ > (isPenaltyChip ? 1.88f : 1.72f)) {
-      arch = Archetype::SET_CATCH_TOP;
-      clipId = (penChipRunout || (isPenaltyChip && keeperPos.coords[1] < kGoalLineY - 0.50f))
-                   ? "catch_out_jump"
-                   : "catch_top_jump";
-      wantCatch = (isPenaltyChip || (absLat <= 0.82f && speedAtCross <= maxCatchV * 0.96f));
-    } else if (commitZ > (isPenaltyChip ? 1.30f : 1.25f)) {
-      const float maxHeadCatchLat = cfg.skipApproach ? 0.50f : 0.60f;
-      if (isPenaltyChip || (absLat <= maxHeadCatchLat && speedAtCross <= maxCatchV * 0.90f && tAvail >= 0.24f)) {
-        arch = Archetype::SET_CATCH_HEAD;
-        clipId = "catch_head";
+      const float maxTopCatchLat = isFinalTakeoff ? 0.42f : 0.56f;
+      const bool confidentTopCatch =
+          isPenaltyChip ||
+          (allowStand && absLat <= maxTopCatchLat && commitZ <= 2.26f &&
+           speedAtCross <= maxCatchV * 0.84f && tAvail >= 0.28f &&
+           (lowSpinUncert || absLat <= 0.28f));
+      if (confidentTopCatch) {
+        arch = Archetype::SET_CATCH_TOP;
+        clipId = (penChipRunout || (isPenaltyChip && keeperPos.coords[1] < kGoalLineY - 0.50f))
+                     ? "catch_out_jump"
+                     : "catch_top_jump";
         wantCatch = true;
-      } else {
+      } else if (absLat <= 0.58f && commitZ > 1.98f) {
+        arch = Archetype::TIP_OVER;
+        clipId = (diveSign >= 0) ? "tip_over" : "tip_over_r";
+      } else if (absLat <= 0.58f) {
         arch = Archetype::PARRY_CLOSE;
-        if (absLat <= 0.44f) {
+        if (absLat <= 0.36f) {
           clipId = (diveSign >= 0) ? "parry_close_l" : "parry_close_r";
           forceTwoHands = true;
         } else {
           clipId = (diveSign > 0) ? "parry_side_l" : "parry_side_r";
         }
+      } else {
+        arch = Archetype::POWER_DIVE_HIGH;
+        clipId = useGpfHigh
+                     ? ((diveSign > 0) ? "dive_high_gpf_l" : "dive_high_gpf_r")
+                     : ((diveSign > 0) ? "dive_high_mixamo_l" : "dive_high_mixamo_r");
       }
-    } else if (commitZ > (isPenaltyChip ? 0.62f : 0.58f)) {
-      const float maxMidCatchLat = cfg.skipApproach ? 0.50f : 0.60f;
-      if (isPenaltyChip || (absLat <= maxMidCatchLat && speedAtCross <= maxCatchV * 0.90f && tAvail >= 0.24f)) {
-        arch = Archetype::SET_CATCH_MID;
-        clipId = "catch_middle";
+    } else if (commitZ > (isPenaltyChip ? 1.30f : 1.25f)) {
+      const float maxHeadCatchLat = isFinalTakeoff ? 0.36f : 0.46f;
+      const bool confidentHeadCatch =
+          isPenaltyChip ||
+          (allowStand && absLat <= maxHeadCatchLat &&
+           speedAtCross <= maxCatchV * 0.84f && tAvail >= 0.26f &&
+           (lowSpinUncert || absLat <= 0.26f));
+      if (confidentHeadCatch) {
+        arch = Archetype::SET_CATCH_HEAD;
+        clipId = "catch_head";
         wantCatch = true;
       } else if (absLat <= 0.68f) {
         arch = Archetype::PARRY_CLOSE;
+        if (absLat <= 0.40f) {
+          clipId = (diveSign >= 0) ? "parry_close_l" : "parry_close_r";
+          forceTwoHands = true;
+        } else {
+          clipId = (diveSign > 0) ? "parry_side_l" : "parry_side_r";
+        }
+      } else {
+        arch = Archetype::POWER_DIVE_MID;
+        clipId = (diveSign > 0) ? "dive_mid_l" : "dive_mid_r";
+      }
+    } else if (commitZ > (isPenaltyChip ? 0.62f : 0.58f)) {
+      const float maxMidCatchLat = isFinalTakeoff ? 0.36f : 0.46f;
+      const bool confidentMidCatch =
+          isPenaltyChip ||
+          (allowStand && absLat <= maxMidCatchLat &&
+           speedAtCross <= maxCatchV * 0.84f && tAvail >= 0.26f &&
+           (lowSpinUncert || absLat <= 0.26f));
+      if (confidentMidCatch) {
+        arch = Archetype::SET_CATCH_MID;
         clipId = "catch_middle";
-        forceTwoHands = true;
+        wantCatch = true;
+      } else if (absLat <= 0.58f) {
+        arch = Archetype::PARRY_CLOSE;
+        if (absLat <= 0.38f) {
+          clipId = (diveSign >= 0) ? "parry_close_l" : "parry_close_r";
+          forceTwoHands = true;
+        } else {
+          clipId = (diveSign > 0) ? "parry_side_l" : "parry_side_r";
+        }
       } else {
         arch = Archetype::COLLAPSE_SAVE;
         clipId = (diveSign > 0) ? "collapse_l" : "collapse_r";
       }
     } else {
-      const float maxScoopLat = (speedAtCross <= 9.5f) ? 0.54f : 0.44f;
-      if (isPenaltyChip ||
-          (absLat <= maxScoopLat && speedAtCross <= std::min(15.5f, maxScoopV * 0.92f) && tAvail >= 0.30f)) {
+      const float maxScoopLat = isFinalTakeoff
+          ? ((speedAtCross <= 9.5f) ? 0.36f : 0.30f)
+          : ((speedAtCross <= 9.5f) ? 0.44f : 0.36f);
+      const bool confidentLowCatch =
+          isPenaltyChip ||
+          (allowStand && absLat <= maxScoopLat &&
+           speedAtCross <= std::min(14.0f, maxScoopV * 0.86f) && tAvail >= 0.32f &&
+           (lowSpinUncert || absLat <= 0.24f));
+      if (confidentLowCatch) {
         arch = Archetype::SET_CATCH_LOW;
         clipId = "catch_scoop";
         wantCatch = true;

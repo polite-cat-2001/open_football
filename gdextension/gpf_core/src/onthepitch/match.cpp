@@ -839,6 +839,9 @@ void Match::DebugResetArenaDuel(int humanPlayerId, const Vector3 &humanPos, int 
   if (aiTeam >= 0) {
     teams[aiTeam]->SetLastTouchPlayer(ai, e_TouchType_Intentional_Nonkicked);
   }
+  if (IsCppKeeperV2Active()) {
+    ResetKeeperV2Controllers();
+  }
 }
 
 void Match::DebugStartArenaSetPiece(int playerId, e_SetPiece setPiece, const Vector3 &ballPos) {

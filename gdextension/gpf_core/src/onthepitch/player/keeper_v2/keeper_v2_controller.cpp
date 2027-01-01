@@ -269,6 +269,8 @@ void KeeperV2Controller::ResetToStance() {
 
   motor_.ResetAt(startLocal, startYaw);
   deferredPlanPending_ = false;
+  shotAlreadyAttempted_ = false;
+  attemptTrackVelLocal_ = blunted::Vector3(0.0f, 0.0f, 0.0f);
 
   if (gk && match_->GetKeeperMode(teamID_) == Match::e_KeeperMode_DefendGoal) {
     controllingNow_ = true;
@@ -656,7 +658,7 @@ void KeeperV2Controller::StepForTick(int penaltyBeforeSetPiece, int penaltyTaker
           for (Player *o : allOpps) {
             if (!o || !o->IsActive()) continue;
             const float dO = (o->GetPosition().Get2D() - ballWorld.Get2D()).GetLength();
-            if (dO < 2.0f && o->HasPossession()) {
+            if ((dO < 2.2f && o->HasPossession()) || dO < 2.65f) {
               outfieldHasBall = true;
               break;
             }
@@ -744,22 +746,37 @@ void KeeperV2Controller::StepForTick(int penaltyBeforeSetPiece, int penaltyTaker
           stanceTarget.maxSpeed = gkRunSpd;
 
           // Time-to-Contact scheduling (exact same philosophy as PlanSave):
-          // Only commit to a stationary calm scoop/catch when the keeper is ALREADY right on top
-          // of the intercept point (guaranteed clean catch!) — never stop and scoop from 1.5m+ away!
+          // Only commit to a stationary calm scoop/catch when the keeper is ALREADY squarely on
+          // top of an uncontested intercept point (guaranteed clean catch!) — never stop and scoop
+          // from 1.5m+ away or when an opponent can round the keeper!
           const float catchZ = std::max(0.11f, claimLocal.coords[2]);
           const float leadTime = (catchZ <= 0.62f) ? 0.44f : ((catchZ <= 1.40f) ? 0.28f : 0.34f);
           const float pushDur = (catchZ <= 0.62f) ? 0.08f : ((catchZ <= 1.40f) ? 0.04f : 0.06f);
           const float dToClaim = Len2D(claimLocal.coords[0] - motor_.pos.coords[0],
                                        claimLocal.coords[1] - motor_.pos.coords[1]);
+          const float latToClaim = std::fabs(claimLocal.coords[0] - motor_.pos.coords[0]);
           const float dKbNow = Len2D(ballLocal.coords[0] - motor_.pos.coords[0],
                                      ballLocal.coords[1] - motor_.pos.coords[1]);
-          const float tRunNeeded = std::max(0.0f, dToClaim - 0.42f) / gkRunSpd;
+          const blunted::Vector3 claimWorld = LocalToWorldPos(claimLocal, side);
+          bool oppNearClaim = false;
+          if (oppTeam) {
+            std::vector<Player *> opps;
+            oppTeam->GetActivePlayers(opps);
+            for (Player *o : opps) {
+              if (!o || !o->IsActive()) continue;
+              if ((o->GetPosition().Get2D() - claimWorld.Get2D()).GetLength() < 3.1f) {
+                oppNearClaim = true;
+                break;
+              }
+            }
+          }
           const bool readyForTimedCatch =
               !hasActiveShotPlan &&
-              bSpdNow <= 11.2f &&
-              ((claimTimeSec <= leadTime + 0.05f && dToClaim <= 1.85f && tRunNeeded <= claimTimeSec + 0.10f) ||
-               (dKbNow <= 0.88f));
-          const blunted::Vector3 claimWorld = LocalToWorldPos(claimLocal, side);
+              !oppNearClaim &&
+              bSpdNow <= 9.5f &&
+              latToClaim <= 0.45f &&
+              ((claimTimeSec <= leadTime + 0.04f && dToClaim <= 0.72f) ||
+               (dKbNow <= 0.68f && bSpdNow <= 4.5f));
           if (readyForTimedCatch && catchZ <= 1.85f &&
               motor_.CanCommitNow() && IsInsideOwnPenaltyBox(claimWorld, side)) {
             const float effArrival = ClampF(std::max(claimTimeSec, dKbNow / std::max(2.5f, bSpdNow + gkRunSpd * 0.4f)),
@@ -843,6 +860,85 @@ void KeeperV2Controller::StepForTick(int penaltyBeforeSetPiece, int penaltyTaker
   // 5) Open-play & free-kick shot/cross threat planning
   const bool ballRetainedByUs = (match_->GetBallRetainer() == activeGk);
   const bool ballRetainedByOther = (match_->GetBallRetainer() != nullptr && !ballRetainedByUs);
+
+  // Live guard for grounded standing catch clips (catch_scoop / catch_middle / catch_head):
+  // if the ball is suddenly deflected, redirected sideways, passed behind the keeper, or taken by
+  // a striker rounding the keeper before contact, abort the standing catch immediately so the GK
+  // never finishes an empty-handed ball-cradle and can immediately dive or track on this same tick!
+  if (motor_.IsInStandingCatch() && !motor_.IsHoldingAfterRecover() && !ballRetainedByUs &&
+      !motor_.plan.isBallistic &&
+      (motor_.state == MotorState::PUSH_OFF || motor_.state == MotorState::LANDING_SKID)) {
+    bool abortCatch = deadBall || !match_->IsInPlay() || inSetPiece || ballRetainedByOther;
+    if (!abortCatch) {
+      if (ballLocal.coords[1] > motor_.pos.coords[1] + 0.35f) {
+        abortCatch = true;
+      } else if (ballVelLocal.coords[1] < -0.65f &&
+                 Len2D(ballLocal.coords[0] - motor_.pos.coords[0], ballLocal.coords[1] - motor_.pos.coords[1]) > 0.75f) {
+        abortCatch = true;
+      } else if (!motor_.plan.isPenaltyChip) {
+        float latMiss = std::fabs(ballLocal.coords[0] - motor_.pos.coords[0]);
+        float predZ = ballLocal.coords[2];
+        if (ballVelLocal.coords[1] > 1.0f && ballLocal.coords[1] <= motor_.pos.coords[1] + 0.25f) {
+          const float dtCross = ClampF((motor_.pos.coords[1] - ballLocal.coords[1]) / ballVelLocal.coords[1], 0.0f, 0.85f);
+          const float predX = ballLocal.coords[0] + ballVelLocal.coords[0] * dtCross;
+          latMiss = std::fabs(predX - motor_.pos.coords[0]);
+          predZ = std::max(kBallRadius, ballLocal.coords[2] + ballVelLocal.coords[2] * dtCross - 0.5f * kGravity * dtCross * dtCross);
+        }
+        if (latMiss > 0.72f || predZ > 2.38f) {
+          abortCatch = true;
+        }
+      }
+    }
+    if (abortCatch) {
+      motor_.AbortMissedCatch(0.16f);
+      recheckTimer_ = 0.0f;
+      shotAlreadyAttempted_ = false;
+      lastPlanBallVelLocal_ = blunted::Vector3(0.0f, 0.0f, 0.0f);
+    }
+  }
+
+  // Track whether the keeper has already executed a dive/jump attempt for the current unbroken
+  // ball flight (e.g., missed a high chip/lob). Never launch a second dive into empty air for
+  // the exact same untouched trajectory; immediately re-arm on any real kick, deflection,
+  // post/crossbar rebound, or when the ball stops heading toward our goal.
+  if (deadBall || !match_->IsInPlay() || inSetPiece || ballRetainedByUs || ballRetainedByOther) {
+    shotAlreadyAttempted_ = false;
+  } else if (shotAlreadyAttempted_) {
+    if (ballVelLocal.coords[1] <= 0.8f) {
+      shotAlreadyAttempted_ = false;
+    } else {
+      const float prevHSpd = Len2D(attemptTrackVelLocal_.coords[0], attemptTrackVelLocal_.coords[1]);
+      const float dvxT = ballVelLocal.coords[0] - attemptTrackVelLocal_.coords[0];
+      const float dvyT = ballVelLocal.coords[1] - attemptTrackVelLocal_.coords[1];
+      float dvPerpT = Len2D(dvxT, dvyT);
+      float dvFwdT = 0.0f;
+      if (prevHSpd > 0.8f) {
+        const float ux = attemptTrackVelLocal_.coords[0] / prevHSpd;
+        const float uy = attemptTrackVelLocal_.coords[1] / prevHSpd;
+        dvFwdT = dvxT * ux + dvyT * uy;
+        dvPerpT = std::fabs(dvxT * (-uy) + dvyT * ux);
+      }
+      const bool midAirReboundZ = (ballLocal.coords[2] > 0.30f &&
+                                   std::fabs(ballVelLocal.coords[2] - attemptTrackVelLocal_.coords[2]) > 2.5f);
+      const bool newImpulse = (dvPerpT > 1.8f) || (dvFwdT > 1.5f) || (dvFwdT < -3.8f) || midAirReboundZ;
+      if (newImpulse) {
+        shotAlreadyAttempted_ = false;
+      } else {
+        attemptTrackVelLocal_ = ballVelLocal;
+      }
+    }
+  }
+  if (!shotAlreadyAttempted_ && !deadBall && match_->IsInPlay() && !inSetPiece &&
+      !ballRetainedByUs && !ballRetainedByOther &&
+      (motor_.state == MotorState::PUSH_OFF || motor_.state == MotorState::AIRBORNE) &&
+      motor_.plan.valid &&
+      motor_.plan.archetype != Archetype::NONE &&
+      motor_.plan.archetype != Archetype::STAND_WATCH &&
+      !motor_.IsInStandingCatch()) {
+    shotAlreadyAttempted_ = true;
+    attemptTrackVelLocal_ = ballVelLocal;
+  }
+
   const bool pendingOpenPlayPlan =
       (motor_.state == MotorState::REACT_WAIT || motor_.state == MotorState::APPROACH) &&
       !motor_.plan.isPenalty;
@@ -853,7 +949,7 @@ void KeeperV2Controller::StepForTick(int penaltyBeforeSetPiece, int penaltyTaker
       motor_.state != MotorState::HOLDING_BALL && motor_.state != MotorState::DISTRIBUTE) {
     const float bSpeed = ballVelLocal.GetLength();
     // Distinguish genuine shots/passes/headers from calm 1v1 dribbling (mirrors keeper_v2_lab.gd:2335-2337):
-    // never falsely commit a save dive on a striker's normal dribble/sprint knock-on!
+    // never falsely commit a save dive or standing catch on a striker's dribble/knock-on rounding the GK!
     Player *desigCarrier = match_->GetDesignatedPossessionPlayer();
     const bool carrierIsOpp = (desigCarrier && desigCarrier->GetTeamID() != teamID_);
     const float dCarrierBall = carrierIsOpp
@@ -874,10 +970,10 @@ void KeeperV2Controller::StepForTick(int penaltyBeforeSetPiece, int penaltyTaker
                            lastFunc == e_FunctionType_HighPass ||
                            lastFunc == e_FunctionType_Header);
     const bool oppDribblingCalm =
-        carrierIsOpp && dCarrierBall < 2.45f &&
-        !carrierKicking && !lastKick &&
-        ballVelLocal.coords[1] < 9.2f && bSpeed < 10.2f &&
-        ballLocal.coords[2] < 0.95f;
+        carrierIsOpp && !carrierKicking && !lastKick &&
+        ballLocal.coords[2] < 0.90f &&
+        ((dCarrierBall < 2.65f && ballVelLocal.coords[1] < 9.5f && bSpeed < 10.5f) ||
+         (dCarrierBall < 3.45f && bSpeed < 12.2f && std::fabs(ballVelLocal.coords[0]) > 2.2f));
     const bool oppDribblingDuringRush =
         manualKeeperRush && carrierIsOpp && dCarrierBall < 1.8f &&
         bSpeed < 10.5f && ballLocal.coords[2] < 0.75f;
@@ -893,11 +989,11 @@ void KeeperV2Controller::StepForTick(int penaltyBeforeSetPiece, int penaltyTaker
     // Rebound urgency (mirrors keeper_v2_lab.gd:2359-2364 & 2471-2478): if a genuine second shot
     // heads toward goal while recovering from a prior dive, accelerate get-up (1.38x) and plan immediately!
     if (!motor_.CanCommitNow()) {
-      if ((headingToGoal || highCrossThreat) && !oppDribblingCalm && !slowLooseClaimActive && contactCooldown_ <= 0.0f) {
+      if (!shotAlreadyAttempted_ && (headingToGoal || highCrossThreat) && !oppDribblingCalm && !slowLooseClaimActive && contactCooldown_ <= 0.0f) {
         deferredPlanPending_ = true;
         motor_.urgentRecover = true;
       }
-    } else if (oppDribblingCalm || oppDribblingDuringRush || slowLooseClaimActive) {
+    } else if (shotAlreadyAttempted_ || oppDribblingCalm || oppDribblingDuringRush || slowLooseClaimActive) {
       deferredPlanPending_ = false;
       motor_.urgentRecover = false;
       if (pendingOpenPlayPlan) {
@@ -950,6 +1046,23 @@ void KeeperV2Controller::StepForTick(int penaltyBeforeSetPiece, int penaltyTaker
           cfg.wallHalfWidth = fkWallHalfWidth_;
         }
         cfg.inFlightRecheck = (!noActivePlan && (motor_.state == MotorState::SET_STANCE || hadPendingPlan));
+
+        // Disallow calm standing catch-and-cradle animations when an opponent is right in the
+        // keeper's face (tight 1v1 scramble / striker rounding GK / close poke past body).
+        float minOppToGk = 99.0f;
+        Team *oppT = match_->GetTeam(abs(teamID_ - 1));
+        if (oppT) {
+          std::vector<Player *> opps;
+          oppT->GetActivePlayers(opps);
+          const blunted::Vector3 gkW = LocalToWorldPos(motor_.pos, side);
+          for (Player *o : opps) {
+            if (!o || !o->IsActive()) continue;
+            const float dOg = (o->GetPosition().Get2D() - gkW.Get2D()).GetLength();
+            if (dOg < minOppToGk) minOppToGk = dOg;
+          }
+        }
+        cfg.allowStandingCatch = (minOppToGk >= 2.55f) &&
+                                 !(carrierIsOpp && dCarrierBall < 2.65f && bSpeed < 14.5f);
 
         SavePlan candidate = KeeperV2Brain::PlanSave(motor_.pos, motor_.yaw, ballLocal, ballVelLocal, cfg);
         if (candidate.valid && candidate.archetype != Archetype::NONE &&
@@ -1107,6 +1220,10 @@ void KeeperV2Controller::StepForTick(int penaltyBeforeSetPiece, int penaltyTaker
           team->SetLastTouchPlayer(activeGk, e_TouchType_Accidental);
           contactCooldown_ = 0.18f;
           lastPlanBallVelLocal_ = res.newVel;
+          attemptTrackVelLocal_ = res.newVel;
+          if (res.newVel.coords[1] <= 0.8f) {
+            shotAlreadyAttempted_ = false;
+          }
         }
       }
     }
@@ -1252,24 +1369,40 @@ void KeeperV2Controller::HandleHoldingAndDistribution(Player *gk, int side, floa
     if (!triggerDistribute && holdTimer_ >= autoThreshold) {
       triggerDistribute = true;
       if (match_->IsSoloArenaMode()) {
-        // In 1v1 arena mode, launch an overhand throw out toward the midfield flanks (away from
-        // the striker's side, alternating wings when centered) instead of straight at their feet.
-        float flankSign = ((contactCount_ % 2) == 0) ? 1.0f : -1.0f;
+        // In 1v1 arena mode, pass/throw the ball right back to the human striker so the player
+        // can immediately resume attacking without chasing the ball out to the flanks.
+        blunted::Vector3 targetLocal(0.0f, kGoalLineY - 18.0f, 0.0f);
         Team *oppTeam = match_->GetTeam(1 - teamID_);
         if (oppTeam) {
+          Player *striker = nullptr;
+          float bestDist = 1e9f;
           std::vector<Player *> opps;
           oppTeam->GetActivePlayers(opps);
           for (Player *o : opps) {
             if (!o || !o->IsActive()) continue;
-            const blunted::Vector3 oLoc = WorldToLocalPos(o->GetPosition(), side);
-            if (std::fabs(oLoc.coords[0]) > 2.5f) {
-              flankSign = (oLoc.coords[0] > 0.0f) ? -1.0f : 1.0f;
+            if (o->GetExternalController() != nullptr) {
+              striker = o;
               break;
             }
+            const blunted::Vector3 oLoc = WorldToLocalPos(o->GetPosition(), side);
+            const float d = Len2D(oLoc.coords[0] - motor_.pos.coords[0], oLoc.coords[1] - motor_.pos.coords[1]);
+            if (d < bestDist) {
+              bestDist = d;
+              striker = o;
+            }
+          }
+          if (striker) {
+            const blunted::Vector3 oLoc = WorldToLocalPos(striker->GetPosition(), side);
+            targetLocal = blunted::Vector3(
+                oLoc.coords[0],
+                std::min(oLoc.coords[1], motor_.pos.coords[1] - 8.5f),
+                0.0f);
           }
         }
-        chosenKind = DistributeKind::kOverhand;
-        chosenTargetLocal = blunted::Vector3(flankSign * 11.5f, kGoalLineY - 17.5f, 0.0f);
+        const float distToStriker = Len2D(targetLocal.coords[0] - motor_.pos.coords[0],
+                                          targetLocal.coords[1] - motor_.pos.coords[1]);
+        chosenKind = (distToStriker > 19.0f) ? DistributeKind::kOverhand : DistributeKind::kRoll;
+        chosenTargetLocal = targetLocal;
       } else {
         // Pick best open forward teammate
         Player *bestMate = nullptr;
