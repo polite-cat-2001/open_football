@@ -10,6 +10,7 @@
 [![Discord](https://img.shields.io/badge/Discord-참여하기-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zjVjW58MHS)
 [![YouTube](https://img.shields.io/badge/YouTube-플레이_영상-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/@OpenFootball-Game)
 [![X](https://img.shields.io/badge/X-@0penFootball-000000?style=for-the-badge&logo=x&logoColor=white)](https://x.com/0penFootball)
+[![파트너](https://img.shields.io/badge/파트너-경기장_광고-F59E0B?style=for-the-badge&logoColor=0A1020&labelColor=0A1020)](https://polite-cat-2001.github.io/openfootball-ads)
 
 <p>
   <a href="../../README.md">English</a> ·
@@ -113,7 +114,7 @@
 
 ## 커뮤니티
 
-- 💬 **[Discord](https://discord.gg/zjVjW58MHS)** · 📺 **[YouTube](https://www.youtube.com/@OpenFootball-Game)** · 𝕏 **[X (@0penFootball)](https://x.com/0penFootball)** · 🐛 **[GitHub Issues](https://github.com/polite-cat-2001/open_football/issues)**
+- 💬 **[Discord](https://discord.gg/zjVjW58MHS)** · 📺 **[YouTube](https://www.youtube.com/@OpenFootball-Game)** · 𝕏 **[X (@0penFootball)](https://x.com/0penFootball)** · 🐛 **[GitHub Issues](https://github.com/polite-cat-2001/open_football/issues)** · 🤝 **[파트너](https://polite-cat-2001.github.io/openfootball-ads)**
 
 ---
 

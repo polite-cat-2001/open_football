@@ -10,6 +10,7 @@
 [![Discord](https://img.shields.io/badge/Discord-Únete-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zjVjW58MHS)
 [![YouTube](https://img.shields.io/badge/YouTube-Gameplay-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/@OpenFootball-Game)
 [![X](https://img.shields.io/badge/X-@0penFootball-000000?style=for-the-badge&logo=x&logoColor=white)](https://x.com/0penFootball)
+[![Socios](https://img.shields.io/badge/Socios-Publicidad-F59E0B?style=for-the-badge&logoColor=0A1020&labelColor=0A1020)](https://polite-cat-2001.github.io/openfootball-ads)
 
 <p>
   <a href="../../README.md">English</a> ·
@@ -121,6 +122,7 @@ Importa archivos `.zip` / `.ofpatch` directamente desde **Ajustes → Datapacks*
 - 📺 **[YouTube (@OpenFootball-Game)](https://www.youtube.com/@OpenFootball-Game)** — gameplays, goles y devlogs.
 - 𝕏 **[X (@0penFootball)](https://x.com/0penFootball)** — avances cortos y clips.
 - 🐛 **[GitHub Issues](https://github.com/polite-cat-2001/open_football/issues)** — seguimiento de errores y sugerencias.
+- 🤝 **[Socios y Publicidad en el Estadio](https://polite-cat-2001.github.io/openfootball-ads)** — apoya el proyecto y coloca tu marca en las vallas LED del estadio.
 
 ---
 

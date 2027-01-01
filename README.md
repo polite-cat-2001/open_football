@@ -10,6 +10,7 @@
 [![Discord](https://img.shields.io/badge/Discord-Join_Community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zjVjW58MHS)
 [![YouTube](https://img.shields.io/badge/YouTube-Gameplay-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/@OpenFootball-Game)
 [![X](https://img.shields.io/badge/X-@0penFootball-000000?style=for-the-badge&logo=x&logoColor=white)](https://x.com/0penFootball)
+[![Partners](https://img.shields.io/badge/Partners-Stadium_Ads-F59E0B?style=for-the-badge&logoColor=0A1020&labelColor=0A1020)](https://polite-cat-2001.github.io/openfootball-ads)
 
 <p>
   <b>English</b> ·
@@ -123,6 +124,7 @@ OpenFootball is built for players, with players. Join us to shape the game:
 - 📺 **[YouTube (@OpenFootball-Game)](https://www.youtube.com/@OpenFootball-Game)** — gameplay videos, goal highlights, and devlogs.
 - 𝕏 **[X (@0penFootball)](https://x.com/0penFootball)** — short updates and progress clips.
 - 🐛 **[GitHub Issues](https://github.com/polite-cat-2001/open_football/issues)** — bug tracker and feature requests.
+- 🤝 **[Partners & Stadium Ads](https://polite-cat-2001.github.io/openfootball-ads)** — support the project and place your brand on the in-game stadium LED boards.
 
 ---
 
