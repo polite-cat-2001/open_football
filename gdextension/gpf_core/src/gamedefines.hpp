@@ -136,7 +136,11 @@ const float _default_SetPiece_PassHeightMax = 5.0f;          // stick-down full 
 const float _default_SetPiece_PassHeightMin = 1.0f;          // a cross never drops below the waist (m)
 const float _default_SetPiece_CurlScale = 1.0f;              // stick-X accumulation to curl gain
 const float _default_SetPiece_CurlMax = 1.0f;                // |curl| cap
-const float _default_SetPiece_CurlSpin = 64.0f;              // lateral spin (rad/s, ~10.2 rev/s) a full curl puts on a pass/cross
+const float _default_SetPiece_CurlAccumRate = 2.8f;          // stick-X accumulation rate (1/s) during charge & run-up on free kicks & corners
+const float _default_SetPiece_CurlSpin = 64.0f;              // lateral spin (rad/s, ~10.2 rev/s) a full curl puts on a ground set-piece pass
+const float _default_SetPiece_CrossCurlSpin = 96.0f;         // lateral spin (rad/s) a full curl puts on a free-kick/corner cross (matches free-kick shot)
+const float _default_LoftedThrough_ChipMaxDist = 18.0f;      // L1+Y / Q+W: <= this distance uses chip animation & soft backspin arc; longer uses standard HighPass lob
+const float _default_FlankCross_CurlSpin = 44.0f;            // natural foot-driven whip spin (rad/s) on open-play flank crosses
 
 // Set-piece taker placement: how far behind the ball the taker stands, and the lateral offset to
 // the taker's kicking-foot side (right-footed -> left of the shooting line, left-footed -> right),
@@ -367,6 +371,9 @@ struct TouchInfo {
     forceTouch = false;
     useSyntheticBallTarget = false;
     syntheticBallTarget = Vector3(0);
+    isLoftedThrough = false;
+    useChipPassAnim = false;
+    isFlankCross = false;
   }
 
   Vector3         inputDirection;
@@ -415,6 +422,16 @@ struct TouchInfo {
   // zone's far edge instead of the real ball, so the deflect animator chooses the far lunge clip.
   bool            useSyntheticBallTarget;
   Vector3         syntheticBallTarget;
+
+  // Open-play lofted through pass (L1+Y / Q+W): uses through-pass lead/space targeting with an
+  // airborne arc. Short deliveries (<= _default_LoftedThrough_ChipMaxDist) use the chip-shot
+  // animation & soft backspin arc; longer ones use standard HighPass animations.
+  bool            isLoftedThrough;
+  bool            useChipPassAnim;
+
+  // Open-play flank cross (B / A from attacking wing): targets the penalty box (near -> centre ->
+  // far post by charge) with natural foot-driven curl.
+  bool            isFlankCross;
 
 };
 

@@ -36,6 +36,7 @@ class HumanController : public PlayerController {
     // shot variant fixed at the moment Shot was pressed (curl/chip modifier)
     bool IsChargingChip() { return actionMode == 2 && actionButton == e_ButtonFunction_Shot && pendingShotType == e_ShotType_Chip; }
     bool IsChargingShotVariant() { return actionMode == 2 && actionButton == e_ButtonFunction_Shot && pendingShotType != e_ShotType_Normal; }
+    bool IsChargingLoftedThrough() const { return actionMode == 2 && actionButton == e_ButtonFunction_LongPass && pendingLoftedThrough; }
 
     virtual void Reset();
 
@@ -77,6 +78,7 @@ class HumanController : public PlayerController {
     int gauge_ms;
 
     e_ShotType pendingShotType;
+    bool pendingLoftedThrough;
 
     // Keeper foot clear (#32): the ball is dropped on the button, then the intent (button, charge,
     // direction, addressee) is executed through the normal kick path once the ball has settled.

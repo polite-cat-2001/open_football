@@ -607,8 +607,14 @@ void Humanoid::Process() {
           Vector3 tmpBallDirection = ballDirection;
           float tmpBallPower = ballPower;
           Player *tmpTargetPlayer = 0;
-          Player *forcedTargetPlayer = 0;
-          AI_GetPass(CastPlayer(), currentAnim->originatingCommand.desiredFunctionType, inputDirection, currentAnim->originatingCommand.touchInfo.inputPower, currentAnim->originatingCommand.touchInfo.autoDirectionBias, currentAnim->originatingCommand.touchInfo.autoPowerBias, tmpBallDirection, tmpBallPower, tmpTargetPlayer, currentAnim->originatingCommand.touchInfo.forcedTargetPlayer);
+          if (currentAnim->originatingCommand.touchInfo.isLoftedThrough) {
+            float ignoredDist = 0.0f;
+            AI_GetLoftedThroughPass(CastPlayer(), inputDirection, currentAnim->originatingCommand.touchInfo.inputPower, currentAnim->originatingCommand.touchInfo.autoDirectionBias, currentAnim->originatingCommand.touchInfo.autoPowerBias, tmpBallDirection, tmpBallPower, tmpTargetPlayer, ignoredDist, currentAnim->originatingCommand.touchInfo.forcedTargetPlayer);
+          } else if (currentAnim->originatingCommand.touchInfo.isFlankCross) {
+            AI_GetFlankCross(CastPlayer(), inputDirection, currentAnim->originatingCommand.touchInfo.inputPower, tmpBallDirection, tmpBallPower, tmpTargetPlayer);
+          } else {
+            AI_GetPass(CastPlayer(), currentAnim->originatingCommand.desiredFunctionType, inputDirection, currentAnim->originatingCommand.touchInfo.inputPower, currentAnim->originatingCommand.touchInfo.autoDirectionBias, currentAnim->originatingCommand.touchInfo.autoPowerBias, tmpBallDirection, tmpBallPower, tmpTargetPlayer, currentAnim->originatingCommand.touchInfo.forcedTargetPlayer);
+          }
           float maxDeviationAngle = 0.15f * pi;
           radian angleDiff = tmpBallDirection.Get2D().GetAngle2D(ballDirection.Get2D());
           if (fabs(angleDiff) <= maxDeviationAngle) {
@@ -638,6 +644,17 @@ void Humanoid::Process() {
         if (targetPlayer) team->SelectPlayer(targetPlayer);
         //if (targetPlayer) SetGreenDebugPilon(targetPlayer->GetPosition());
 
+        // Pull live set-piece curl BEFORE pass fiddling so run-up curl never gets polluted by
+        // random bodyTouchAngle curve.
+        if (setPiecePass && match->GetSetPiecePresentation()) {
+          currentAnim->originatingCommand.touchInfo.curl = clamp(
+              match->GetSetPiecePresentation()->GetSetPieceCurl() * _default_SetPiece_CurlScale,
+              -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
+        }
+
+        const bool isFlankCross = !setPiecePass && currentAnim->originatingCommand.touchInfo.isFlankCross;
+        const bool isChipPass = !setPiecePass && currentAnim->originatingCommand.touchInfo.useChipPassAnim;
+
         float zcurve = 0.0f;
         float passSpeedScale = (currentAnim->functionType == e_FunctionType_HighPass)
                                    ? 28.0f
@@ -652,8 +669,9 @@ void Humanoid::Process() {
 
           touchVec = GetBestPossibleTouch(touchVec, currentAnim->functionType);
 
-          // add subtle natural curve for realism (only when no planned set-piece curl overrides it)
-          if (currentAnim->originatingCommand.touchInfo.curl == 0.0f) {
+          // add subtle natural curve for realism (skip on set pieces, flank crosses, and chip lobs
+          // which apply their own intentional spin)
+          if (!setPiecePass && !isFlankCross && !isChipPass && currentAnim->originatingCommand.touchInfo.curl == 0.0f) {
             radian bodyTouchAngle = spatialState.bodyDirectionVec.GetAngle2D(touchVec) / pi;
             if (fabs(bodyTouchAngle) > 0.5f) bodyTouchAngle = (1.0f - fabs(bodyTouchAngle)) * signSide(bodyTouchAngle);
             bodyTouchAngle *= 2.0f;
@@ -672,17 +690,31 @@ void Humanoid::Process() {
           float extraChargeLift = (currentAnim->functionType == e_FunctionType_HighPass) ? (clamp(ballPower, 0.0f, 1.0f) * 5.0f) : 0.0f;
           touchVec.coords[2] += std::sqrt(2.0f * _default_Shot_Gravity * currentAnim->originatingCommand.touchInfo.aimHeight) + extraChargeLift;
         }
-        if (setPiecePass && match->GetSetPiecePresentation()) {
-          currentAnim->originatingCommand.touchInfo.curl = clamp(
-              match->GetSetPiecePresentation()->GetSetPieceCurl() * _default_SetPiece_CurlScale,
-              -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
-        }
         if (currentAnim->originatingCommand.touchInfo.curl != 0.0f) {
           float spCurl = currentAnim->originatingCommand.touchInfo.curl;
-          if (currentAnim->functionType == e_FunctionType_HighPass) {
-            touchVec.Rotate2D(spCurl * 0.12f);
+          if (setPiecePass) {
+            // Free-kick / corner cross curl matches free-kick shot: launch along exact aimed
+            // heading (no opposite aim-out kick rotation) and apply strong Magnus bend.
+            float curlSpin = (currentAnim->functionType == e_FunctionType_HighPass)
+                                 ? _default_SetPiece_CrossCurlSpin
+                                 : _default_SetPiece_CurlSpin;
+            zcurve = -spCurl * curlSpin;
+          } else {
+            if (currentAnim->functionType == e_FunctionType_HighPass) {
+              touchVec.Rotate2D(spCurl * 0.12f);
+            }
+            zcurve = -spCurl * _default_SetPiece_CurlSpin;
           }
-          zcurve = -spCurl * _default_SetPiece_CurlSpin;
+        } else if (isFlankCross) {
+          // Natural foot-driven cross whip (right foot -> CCW / left bend -> inswinger from left
+          // wing, outswinger from right wing; left foot mirrors). Mild aim-out keeps arrival on target.
+          e_Foot kickFoot = currentAnim->anim->GetCurrentFoot();
+          const std::string touchFootTag = currentAnim->anim->GetVariable("touchfoot");
+          if (touchFootTag == "right") kickFoot = e_Foot_Right;
+          else if (touchFootTag == "left") kickFoot = e_Foot_Left;
+          const float crossCurlSign = (kickFoot == e_Foot_Left) ? 1.0f : -1.0f;
+          touchVec.Rotate2D(crossCurlSign * 0.045f);
+          zcurve = -crossCurlSign * _default_FlankCross_CurlSpin;
         }
 
         touchVec = touchVec * (1.0f - bumpyRideBias) + currentBallVec * bumpyRideBias;
@@ -691,18 +723,30 @@ void Humanoid::Process() {
         match->GetBall()->Touch(touchVec);
         match->GetBall()->TriggerBallTouchSound(std::pow(NormalizedClamp(touchVec.GetLength(), 4.0f, 35.0f), 0.7f));
 
-        float forwardness = 4.5f;
-        if (currentAnim->functionType == e_FunctionType_HighPass) {
-          forwardness = -0.8f;
-        } else if (touchVec.coords[2] > 1.8f) {
-          // A popped-up one-touch ground pass is struck slightly underneath, not with heavy topspin
-          // (heavy +67 rad/s topspin Magnus was pushing popped passes straight back down to the grass).
-          float popBlend = NormalizedClamp(touchVec.coords[2], 1.8f, 3.2f);
-          forwardness = 4.5f * (1.0f - popBlend) + (-0.4f) * popBlend;
+        radian xRot = 0.0f;
+        radian yRot = 0.0f;
+        if (isChipPass) {
+          // Authentic instep scoop backspin (~10 rad/s): floaty parachute arc over defenders
+          // and soft braking bounce into the runner's stride.
+          Vector3 dir2D = touchVec.Get2D().GetNormalized(ballDirection.Get2D().GetNormalized(Vector3(1.0f, 0.0f, 0.0f)));
+          const float chipBackspin = 10.0f;
+          xRot = -dir2D.coords[1] * chipBackspin;
+          yRot = -dir2D.coords[0] * chipBackspin;
+        } else {
+          float forwardness = 4.5f;
+          if (currentAnim->functionType == e_FunctionType_HighPass) {
+            forwardness = -0.8f;
+          } else if (touchVec.coords[2] > 1.8f) {
+            // A popped-up one-touch ground pass is struck slightly underneath, not with heavy topspin
+            // (heavy +67 rad/s topspin Magnus was pushing popped passes straight back down to the grass).
+            float popBlend = NormalizedClamp(touchVec.coords[2], 1.8f, 3.2f);
+            forwardness = 4.5f * (1.0f - popBlend) + (-0.4f) * popBlend;
+          }
+          xRot = touchVec.GetNormalized(0).coords[1] * (clamp(touchVec.GetLength(), 0.0f, 15.0f) * forwardness);
+          yRot = touchVec.GetNormalized(0).coords[0] * (clamp(touchVec.GetLength(), 0.0f, 15.0f) * forwardness);
         }
-        radian xRot = touchVec.GetNormalized(0).coords[1] * (clamp(touchVec.GetLength(), 0.0f, 15.0f) * forwardness);
-        radian yRot = touchVec.GetNormalized(0).coords[0] * (clamp(touchVec.GetLength(), 0.0f, 15.0f) * forwardness);
-        match->GetBall()->SetRotation(xRot, yRot, zcurve, 0.9f * (1.0f - bumpyRideBias));
+        float passRotBias = (setPiecePass && currentAnim->originatingCommand.touchInfo.curl != 0.0f) ? 0.95f : 0.9f;
+        match->GetBall()->SetRotation(xRot, yRot, zcurve, passRotBias * (1.0f - bumpyRideBias));
 
         team->SetLastTouchPlayer(CastPlayer(), GetTouchTypeForBodyPart(currentAnim->anim->GetVariable("touch_bodypart")));
         CastPlayer()->UpdatePossessionStats(false);
@@ -1899,10 +1943,15 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
       spatialState.enumVelocity == e_Velocity_Idle &&
       !command.useSpecialVar2;
 
-  const bool arenaChipAnim = !arenaSetPieceKickAnim &&
-                             command.desiredFunctionType == e_FunctionType_Shot &&
-                             command.touchInfo.shotType == e_ShotType_Chip &&
-                             !command.useSpecialVar2;
+  const bool isChipPassAnim = !arenaSetPieceKickAnim &&
+                              command.desiredFunctionType == e_FunctionType_HighPass &&
+                              command.touchInfo.useChipPassAnim &&
+                              !command.useSpecialVar2;
+
+  const bool arenaChipAnim = (!arenaSetPieceKickAnim &&
+                              command.desiredFunctionType == e_FunctionType_Shot &&
+                              command.touchInfo.shotType == e_ShotType_Chip &&
+                              !command.useSpecialVar2) || isChipPassAnim;
 
   const bool arenaCurlAnim = !arenaSetPieceKickAnim &&
                              command.desiredFunctionType == e_FunctionType_Shot &&
@@ -1964,6 +2013,32 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
     e_Foot chipFoot = query.strongFoot;
     bool useSidewaysChip = false;
 
+    auto findLateralPressureSign = [this]() -> float {
+      Team *oppTeam = match ? match->GetTeam(abs(team->GetID() - 1)) : 0;
+      if (!oppTeam) return 0.0f;
+      std::vector<Player *> opponents;
+      oppTeam->GetActivePlayers(opponents);
+      const Vector3 myPos = spatialState.position.Get2D();
+      float bestDist = 3.0f;
+      float bestLat = 0.0f;
+      for (size_t i = 0; i < opponents.size(); ++i) {
+        Player *opp = opponents[i];
+        if (!opp || !opp->IsActive()) continue;
+        const Vector3 relWorld = (opp->GetPosition().Get2D() - myPos);
+        const float dist = relWorld.GetLength();
+        if (dist >= bestDist || dist < 0.05f) continue;
+        // Player-local space: forward=(0,-1,0), left=(+1,0,0), right=(-1,0,0).
+        const Vector3 relLocal = relWorld.GetRotated2D(-spatialState.angle);
+        if (relLocal.coords[1] > 1.4f) continue; // ignore opponents well behind us
+        if (fabsf(relLocal.coords[0]) < 0.45f) continue; // ignore dead-centre opponents
+        bestDist = dist;
+        bestLat = relLocal.coords[0];
+      }
+      if (bestLat > 0.0f) return 1.0f;  // closest lateral opponent is on our LEFT
+      if (bestLat < 0.0f) return -1.0f; // closest lateral opponent is on our RIGHT
+      return 0.0f;
+    };
+
     if (isArenaPenaltyChip) {
       // Penalty Panenka / Chip: taker ALWAYS uses his strong foot (Right for right-footed, Left for left-footed).
       // - Right-footed: aiming LEFT (natural inside-foot scoop) -> sideways right-foot chip (var2=2);
@@ -1975,12 +2050,30 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
       const float aimLeft = command.touchInfo.aimLateral * attackSide; // >0 shooter's LEFT, <0 shooter's RIGHT
       const float scoopAim = leftFooted ? -aimLeft : aimLeft;
       useSidewaysChip = (scoopAim >= 1.05f);
+    } else if (isChipPassAnim) {
+      // Short lofted through pass (L1+Y / Q+W):
+      // - Forward cone (|angle| <= 28 deg) under close lateral pressure (< 3 m): shield with the
+      //   far foot away from the pressing opponent (opp on left -> right foot, opp on right -> left).
+      // - Otherwise: strong foot straight ahead, or natural inside foot for angled chips (> 18 deg).
+      Vector3 relOut = query.byOutgoingBallDirection
+                           ? query.outgoingBallDirection.Get2D().GetNormalized(Vector3(0.0f, -1.0f, 0.0f))
+                           : Vector3(0.0f, -1.0f, 0.0f);
+      const float passLeftDeg = atan2f(relOut.coords[0], -relOut.coords[1]) * (180.0f / pi);
+      const float pressureLeftSign = (fabsf(passLeftDeg) <= 28.0f) ? findLateralPressureSign() : 0.0f;
+      if (pressureLeftSign != 0.0f) {
+        chipFoot = (pressureLeftSign > 0.0f) ? e_Foot_Right : e_Foot_Left;
+      } else if (fabsf(passLeftDeg) > 18.0f) {
+        chipFoot = (passLeftDeg > 0.0f) ? e_Foot_Right : e_Foot_Left;
+      }
+      const float scoopAlignDeg = (chipFoot == e_Foot_Right) ? passLeftDeg : -passLeftDeg;
+      useSidewaysChip = (scoopAlignDeg >= 16.0f);
     } else {
       // Open-play foot selection rule:
       //   - Right flank (flankY < -4.0m) -> ALWAYS Right foot, regardless of aimed corner
       //   - Left flank  (flankY > +4.0m) -> ALWAYS Left foot, regardless of aimed corner
-      //   - Center (|flankY| <= 4.0m)    -> Straight chip uses strong foot; angled sideways
-      //     chip uses the inside foot matching the scoop direction.
+      //   - Center (|flankY| <= 4.0m)    -> Under close lateral pressure in the forward cone
+      //     (|shotLeftDeg| <= 28 deg) use the far foot from the defender; otherwise strong foot
+      //     straight ahead or natural inside foot for angled sideways chips.
       const float flankY = spatialState.position.coords[1] * attackSide; // >0 = left flank, <0 = right flank
       Vector3 relOut = query.byOutgoingBallDirection
                            ? query.outgoingBallDirection.Get2D().GetNormalized(Vector3(0.0f, -1.0f, 0.0f))
@@ -1992,8 +2085,13 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
         chipFoot = e_Foot_Right;
       } else if (flankY > 4.0f) {
         chipFoot = e_Foot_Left;
-      } else if (fabsf(shotLeftDeg) > 18.0f) {
-        chipFoot = (shotLeftDeg > 0.0f) ? e_Foot_Right : e_Foot_Left;
+      } else {
+        const float pressureLeftSign = (fabsf(shotLeftDeg) <= 28.0f) ? findLateralPressureSign() : 0.0f;
+        if (pressureLeftSign != 0.0f) {
+          chipFoot = (pressureLeftSign > 0.0f) ? e_Foot_Right : e_Foot_Left;
+        } else if (fabsf(shotLeftDeg) > 18.0f) {
+          chipFoot = (shotLeftDeg > 0.0f) ? e_Foot_Right : e_Foot_Left;
+        }
       }
 
       // How strongly the shot bends in this foot's natural sideways-scoop direction
@@ -2007,6 +2105,7 @@ bool Humanoid::SelectAnim(const PlayerCommand &command, e_InterruptAnim localInt
     const int secondaryChipVar = useSidewaysChip ? 1 : 2;
 
     auto chipQuery = query;
+    chipQuery.functionType = e_FunctionType_Shot;
     chipQuery.incomingBodyDirection_ForceLinearity = false;
     chipQuery.byFoot = false;
     if (isArenaPenaltyChip) chipQuery.byOutgoingBallDirection = false;

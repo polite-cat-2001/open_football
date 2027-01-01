@@ -144,16 +144,25 @@ func _check_hints() -> void:
 	hud.apply_snapshot(defender_snap, 7, 22, false, "Afternoon")
 	_check(hints.key_for("dive") == "Arrows", "a human keeper gets the dive hint")
 
-	# A gamepad taker sees pad buttons instead of letters.
+	# A gamepad taker sees pad buttons instead of letters (corner shows pass, cross, and curl — no shot).
 	ShellState.set_controllers([{"side": "home", "kind": "gamepad", "device": 0}])
 	var pad_snap := _set_piece({
 		"referee_set_piece": 4, "set_piece_type": 4, "set_piece_role": 1,
 		"set_piece_local_taker": true, "referee_team": 0,
 	})
 	hud.apply_snapshot(pad_snap, 7, 22, false, "Afternoon")
-	_check(hints.key_for("change taker") == "Select" and hints.key_for("shot") == "X"
-		and hints.key_for("pass") == "A" and hints.key_for("cross") == "B",
-		"a gamepad taker sees Select and the pad buttons")
+	_check(hints.key_for("change taker") == "Select" and not hints.has_hint("shot")
+		and hints.key_for("pass") == "A" and hints.key_for("cross") == "B"
+		and hints.key_for("CURL ON RUN-UP") == "LS L/R",
+		"a gamepad corner taker sees Select, pass, cross, and curl hints (no shot)")
+	var pad_fk_snap := _set_piece({
+		"referee_set_piece": 3, "set_piece_type": 3, "set_piece_role": 1,
+		"set_piece_local_taker": true, "referee_team": 0,
+	})
+	hud.apply_snapshot(pad_fk_snap, 7, 22, false, "Afternoon")
+	_check(hints.key_for("shot") == "X" and hints.key_for("cross") == "B"
+		and hints.key_for("CURL ON RUN-UP") == "LS L/R",
+		"a gamepad free-kick taker also sees shot X alongside cross and curl")
 	ShellState.clear()
 
 	hud.apply_snapshot(_base_snapshot(), 7, 22, false, "Afternoon")

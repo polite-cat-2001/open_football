@@ -38,6 +38,7 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
     actionMode = 0;
     gauge_ms = 0;
     actionBufferTime_ms = 0;
+    pendingLoftedThrough = false;
     _SetPieceCommand(commandQueue);
     return;
   }
@@ -135,6 +136,7 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
     actionMode = 0;
     gauge_ms = 0;
     actionBufferTime_ms = 0;
+    pendingLoftedThrough = false;
   }
 
   if (actionMode == 1 &&
@@ -171,6 +173,7 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
     actionMode = 0;
     gauge_ms = 0;
     actionBufferTime_ms = 0;
+    pendingLoftedThrough = false;
   }
 
   // cancel pressure and such
@@ -293,7 +296,6 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
       } else if (actionButton == e_ButtonFunction_LongPass) {
 
         PlayerCommand command;
-        command.desiredFunctionType = e_FunctionType_LongPass;
         command.useDesiredMovement = false;
         command.useDesiredLookAt = false;
 
@@ -305,7 +307,19 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
         command.touchInfo.inputPower = inputPower;
         command.touchInfo.autoDirectionBias = GetConfiguration()->GetReal("gameplay_throughpass_autodirection", _default_ThroughPass_AutoDirection);
         command.touchInfo.autoPowerBias = GetConfiguration()->GetReal("gameplay_throughpass_autopower", _default_ThroughPass_AutoPower);
-        AI_GetPass(CastPlayer(), command.desiredFunctionType, command.touchInfo.inputDirection, command.touchInfo.inputPower, command.touchInfo.autoDirectionBias, command.touchInfo.autoPowerBias, command.touchInfo.desiredDirection, command.touchInfo.desiredPower, command.touchInfo.targetPlayer);
+
+        if (pendingLoftedThrough) {
+          // Lofted through pass (L1+Y / Q+W): airborne through-ball into space. Short deliveries
+          // (<= 18 m) use the chip-shot animation & soft backspin arc; longer use HighPass lob.
+          command.desiredFunctionType = e_FunctionType_HighPass;
+          command.touchInfo.isLoftedThrough = true;
+          float targetDist = 0.0f;
+          AI_GetLoftedThroughPass(CastPlayer(), command.touchInfo.inputDirection, command.touchInfo.inputPower, command.touchInfo.autoDirectionBias, command.touchInfo.autoPowerBias, command.touchInfo.desiredDirection, command.touchInfo.desiredPower, command.touchInfo.targetPlayer, targetDist);
+          command.touchInfo.useChipPassAnim = (targetDist <= _default_LoftedThrough_ChipMaxDist);
+        } else {
+          command.desiredFunctionType = e_FunctionType_LongPass;
+          AI_GetPass(CastPlayer(), command.desiredFunctionType, command.touchInfo.inputDirection, command.touchInfo.inputPower, command.touchInfo.autoDirectionBias, command.touchInfo.autoPowerBias, command.touchInfo.desiredDirection, command.touchInfo.desiredPower, command.touchInfo.targetPlayer);
+        }
 
         commandQueue.push_back(command);
 
@@ -317,12 +331,26 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
         command.useDesiredMovement = false;
         command.useDesiredLookAt = false;
 
-        float inputPower = clamp(pow(gaugeFactor, 0.55f), 0.01f, 1.0f);
-        command.touchInfo.inputDirection = inputDirection;
-        command.touchInfo.inputPower = inputPower;
-        command.touchInfo.autoDirectionBias = GetConfiguration()->GetReal("gameplay_highpass_autodirection", _default_HighPass_AutoDirection);
-        command.touchInfo.autoPowerBias = GetConfiguration()->GetReal("gameplay_highpass_autopower", _default_HighPass_AutoPower);
-        AI_GetPass(CastPlayer(), command.desiredFunctionType, command.touchInfo.inputDirection, command.touchInfo.inputPower, command.touchInfo.autoDirectionBias, command.touchInfo.autoPowerBias, command.touchInfo.desiredDirection, command.touchInfo.desiredPower, command.touchInfo.targetPlayer);
+        Vector3 rawStick = hid->GetDirection();
+        if (AI_IsFlankCrossContext(CastPlayer(), rawStick)) {
+          // Attacking flank cross (B / A): automatically targets the penalty box (near -> centre
+          // -> far post by charge) unless stick is explicitly pulled backwards.
+          float effectiveGauge = clamp(gaugeFactor / 0.55f, 0.0f, 1.0f);
+          float crossCharge = clamp(pow(effectiveGauge, 0.7f), 0.0f, 1.0f);
+          command.touchInfo.isFlankCross = true;
+          command.touchInfo.inputDirection = rawStick;
+          command.touchInfo.inputPower = crossCharge;
+          command.touchInfo.autoDirectionBias = 1.0f;
+          command.touchInfo.autoPowerBias = 1.0f;
+          AI_GetFlankCross(CastPlayer(), rawStick, crossCharge, command.touchInfo.desiredDirection, command.touchInfo.desiredPower, command.touchInfo.targetPlayer);
+        } else {
+          float inputPower = clamp(pow(gaugeFactor, 0.55f), 0.01f, 1.0f);
+          command.touchInfo.inputDirection = inputDirection;
+          command.touchInfo.inputPower = inputPower;
+          command.touchInfo.autoDirectionBias = GetConfiguration()->GetReal("gameplay_highpass_autodirection", _default_HighPass_AutoDirection);
+          command.touchInfo.autoPowerBias = GetConfiguration()->GetReal("gameplay_highpass_autopower", _default_HighPass_AutoPower);
+          AI_GetPass(CastPlayer(), command.desiredFunctionType, command.touchInfo.inputDirection, command.touchInfo.inputPower, command.touchInfo.autoDirectionBias, command.touchInfo.autoPowerBias, command.touchInfo.desiredDirection, command.touchInfo.desiredPower, command.touchInfo.targetPlayer);
+        }
 
         commandQueue.push_back(command);
 
@@ -748,6 +776,7 @@ void HumanController::Process() {
       if (hid->GetButton(e_ButtonFunction_LongPass) && !hid->GetPreviousButtonState(e_ButtonFunction_LongPass) && allowLongPass) {
         actionMode = 2;
         actionButton = e_ButtonFunction_LongPass;
+        pendingLoftedThrough = (!match->IsInSetPiece() && hid->GetButton(e_ButtonFunction_Switch));
       }
 
       if (hid->GetButton(e_ButtonFunction_HighPass) && !hid->GetPreviousButtonState(e_ButtonFunction_HighPass) && allowHighPass) {
@@ -832,6 +861,7 @@ void HumanController::Reset() {
   actionBufferTime_ms = 0;
   arenaSlideBuffer_ms = 0;
   pendingShotType = e_ShotType_Normal;
+  pendingLoftedThrough = false;
 
   keeperClearArmed = false;
   keeperClearButton = e_ButtonFunction_Shot;
@@ -888,24 +918,23 @@ void HumanController::_UpdateSetPieceAim() {
   // Raw stick axis (GetDirection is normalized and already deadzoned): the aim turns on its own
   // 0.15 deadzone (spec §6), so small stick drift below it neither turns nor is fed as input.
   float rawX = hid->GetButtonValue(e_ButtonFunction_Right) - hid->GetButtonValue(e_ButtonFunction_Left);
-  if (team->GetController()->GetSetPieceType() == e_SetPiece_FreeKick) {
-    float rawY = hid->GetButtonValue(e_ButtonFunction_Up) - hid->GetButtonValue(e_ButtonFunction_Down);
-    if (hid->GetDeviceType() == e_HIDeviceType_Keyboard) {
-      Vector3 ov;
-      if (static_cast<HIDKeyboard *>(hid)->GetRawDirectionOverride(ov) &&
-          ov.Get2D().GetLength() >= _default_SetPiece_AimDeadzone) {
-        rawX = clamp(ov.coords[0], -1.0f, 1.0f);
-        rawY = clamp(ov.coords[1], -1.0f, 1.0f);
-      }
+  float rawY = hid->GetButtonValue(e_ButtonFunction_Up) - hid->GetButtonValue(e_ButtonFunction_Down);
+  if (hid->GetDeviceType() == e_HIDeviceType_Keyboard) {
+    Vector3 ov;
+    if (static_cast<HIDKeyboard *>(hid)->GetRawDirectionOverride(ov) &&
+        ov.Get2D().GetLength() >= _default_SetPiece_AimDeadzone) {
+      rawX = clamp(ov.coords[0], -1.0f, 1.0f);
+      rawY = clamp(ov.coords[1], -1.0f, 1.0f);
     }
-    bool actionActive = (actionMode == 2);
-    bool buttonHeld = actionActive && hid->GetButton(actionButton);
+  }
+  bool actionActive = (actionMode == 2);
+  bool buttonHeld = actionActive && hid->GetButton(actionButton);
+  if (team->GetController()->GetSetPieceType() == e_SetPiece_FreeKick) {
     match->GetSetPiecePresentation()->UpdateFreeKickInput(rawX, rawY, buttonHeld, actionActive, match->GetActualTime_ms());
     return;
   }
   bool hasInput = fabs(rawX) >= _default_SetPiece_AimDeadzone;
-  bool charging = (actionMode == 2);
-  match->GetSetPiecePresentation()->UpdateSetPieceAim(rawX, hasInput, charging, match->GetActualTime_ms());
+  match->GetSetPiecePresentation()->UpdateSetPieceAim(rawX, rawY, hasInput, buttonHeld, actionActive, match->GetActualTime_ms());
 }
 
 void HumanController::_SetPieceKickCommand(PlayerCommandQueue &commandQueue) {

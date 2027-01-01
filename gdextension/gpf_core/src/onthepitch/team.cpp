@@ -529,8 +529,9 @@ void Team::Process() {
             !match->IsInSetPiece() &&
             // While the keeper holds the ball (Hands), player switching is locked (spec §8.3, #31)
             match->GetKeeperState(GetID()) != e_KeeperState_Hands &&
-            // Switch also charges a chip shot; don't steal the taker while charging
+            // Switch also charges a chip shot or lofted through pass; don't steal the player while charging
             !humanGamers.at(i)->GetHumanController()->IsChargingChip() &&
+            !humanGamers.at(i)->GetHumanController()->IsChargingLoftedThrough() &&
             // don't switch if we are both best AND designated possession player. unless opponent team has ball.
             (!(selectedPlayerID == GetBestPossessionPlayerID() && selectedPlayerID == designatedTeamPossessionPlayer->GetID()) || GetTeamPossessionAmount() < 1.0f) &&
             !selectedPlayer->HasUniquePossession()) {

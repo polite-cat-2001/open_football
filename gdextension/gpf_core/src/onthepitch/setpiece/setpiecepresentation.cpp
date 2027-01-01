@@ -29,6 +29,7 @@ SetPiecePresentation::SetPiecePresentation(Match *match) : match(match) {
   setPieceAim.angle = 0.0f;
   setPieceAimInitialized = false;
   setPieceCurl = 0.0f;
+  setPiecePassStickY = 0.0f;
   setPieceLowShot = false;
   setPieceKickCommitted = false;
   setPieceWasButtonHeld = false;
@@ -196,12 +197,13 @@ void SetPiecePresentation::UpdatePenaltyAim(float stickLateral, float stickHeigh
   DrawPenaltyReticle();
 }
 
-void SetPiecePresentation::UpdateSetPieceAim(float stickX, bool hasInput, bool charging, unsigned long now) {
+void SetPiecePresentation::UpdateSetPieceAim(float stickX, float stickY, bool hasInput, bool buttonHeld, bool actionActive, unsigned long now) {
   if (!setpiecelogic::SetPieceAimingUsed(type) || !CameraTaker()) return;
 
   if (!setPieceAimInitialized) {
     setPieceAim.angle = 0.0f;
     setPieceCurl = 0.0f;
+    setPiecePassStickY = 0.0f;
     setPieceAimInitialized = true;
     lastSetPieceAimTime_ms = now;
   }
@@ -210,12 +212,30 @@ void SetPiecePresentation::UpdateSetPieceAim(float stickX, bool hasInput, bool c
   lastSetPieceAimTime_ms = now;
   if (dt <= 0.0f || dt > 0.2f) dt = 0.01f;
 
-  if (charging) {
-    // The kick button locks the heading; from the press to the strike the lateral stick curls the
-    // ball instead of turning the aim.
-    setPieceCurl = clamp(setPieceCurl + stickX * dt, -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
-  } else if (hasInput) {
-    setPieceAim = setpiecelogic::RotateSetPieceAim(setPieceAim, stickX, dt, type);
+  if (buttonHeld) {
+    // While holding the kick button: heading is locked, stick-Y latches pass/cross loft height,
+    // and lateral stick curls the ball at the same responsive rate as free-kick shots.
+    if (std::fabs(stickY) >= _default_SetPiece_AimDeadzone) {
+      setPiecePassStickY = clamp(stickY, -1.0f, 1.0f);
+    } else {
+      setPiecePassStickY = 0.0f;
+    }
+    if (std::fabs(stickX) >= _default_SetPiece_AimDeadzone) {
+      setPieceCurl = clamp(setPieceCurl + stickX * _default_SetPiece_CurlAccumRate * dt,
+                           -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
+    }
+  } else if (actionActive || setPieceKickCommitted) {
+    // During run-up after release: keep heading & pass height locked while lateral stick curls.
+    if (std::fabs(stickX) >= _default_SetPiece_AimDeadzone) {
+      setPieceCurl = clamp(setPieceCurl + stickX * _default_SetPiece_CurlAccumRate * dt,
+                           -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
+    }
+  } else {
+    setPieceCurl = 0.0f;
+    setPiecePassStickY = 0.0f;
+    if (hasInput) {
+      setPieceAim = setpiecelogic::RotateSetPieceAim(setPieceAim, stickX, dt, type);
+    }
   }
 }
 
@@ -225,6 +245,7 @@ void SetPiecePresentation::UpdateFreeKickInput(float stickX, float stickY, bool 
   if (!setPieceAimInitialized) {
     setPieceAim.angle = 0.0f;
     setPieceCurl = 0.0f;
+    setPiecePassStickY = 0.0f;
     setPieceLowShot = false;
     setPieceKickCommitted = false;
     setPieceWasButtonHeld = false;
@@ -247,6 +268,9 @@ void SetPiecePresentation::UpdateFreeKickInput(float stickX, float stickY, bool 
 
   if (buttonHeld) {
     // While holding the kick button: heading is locked.
+    // Latch stick-Y for pass/cross loft height so releasing stick-Y at the same instant as the
+    // button (or sweeping sideways for run-up curl) still honours the charged loft.
+    setPiecePassStickY = (absY >= _default_SetPiece_AimDeadzone) ? clamp(stickY, -1.0f, 1.0f) : 0.0f;
     // Low under-wall shot is active ONLY while holding strictly down; pushing sideways for curl
     // immediately cancels it back to the default over-wall lofted shot.
     if (stickStrictlyDown) {
@@ -255,19 +279,20 @@ void SetPiecePresentation::UpdateFreeKickInput(float stickX, float stickY, bool 
       setPieceLowShot = false;
     }
     if (hasX) {
-      setPieceCurl = clamp(setPieceCurl + stickX * 2.8f * dt, -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
+      setPieceCurl = clamp(setPieceCurl + stickX * _default_SetPiece_CurlAccumRate * dt, -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
     }
   } else if (actionActive || setPieceKickCommitted) {
     // After releasing the kick button (on the release tick and during run-up until touchFrame):
     // heading & low-shot mode stay locked, while lateral stick freely sets/adjusts curl!
     if (absX >= _default_SetPiece_AimDeadzone) {
-      setPieceCurl = clamp(setPieceCurl + stickX * 2.8f * dt, -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
+      setPieceCurl = clamp(setPieceCurl + stickX * _default_SetPiece_CurlAccumRate * dt, -_default_SetPiece_CurlMax, _default_SetPiece_CurlMax);
     }
   } else {
     // Pre-kick aiming: pure down previews under-wall low shot (without rotating camera);
     // sideways stick turns camera/heading cleanly.
     setPieceLowShot = stickStrictlyDown;
     setPieceCurl = 0.0f;
+    setPiecePassStickY = 0.0f;
     if (hasX) {
       setPieceAim = setpiecelogic::RotateSetPieceAim(setPieceAim, stickX, dt, type);
     }
@@ -307,7 +332,8 @@ bool SetPiecePresentation::PlanSetPieceKick(e_FunctionType functionType, float c
   Vector3 spot = CameraSpot();
   Vector3 base = setpiecelogic::SetPieceBaseHeading(type, spot, side);
   Vector3 heading = setpiecelogic::SetPieceAimHeading(base, setPieceAim);
-  plan = setpiecelogic::PlanSetPieceKick(type, heading, spot, side, functionType, charge, stickY, setPieceCurl);
+  float effectiveStickY = (std::fabs(stickY) >= _default_SetPiece_AimDeadzone) ? stickY : setPiecePassStickY;
+  plan = setpiecelogic::PlanSetPieceKick(type, heading, spot, side, functionType, charge, effectiveStickY, setPieceCurl);
 
   // Free-kick shot tuning (all matches):
   // - Pure aimed heading (no goal-centre magnet pulling shots back into the wall).
@@ -341,6 +367,7 @@ void SetPiecePresentation::ResetSetPieceAim() {
   setPieceAim.angle = 0.0f;
   setPieceAimInitialized = false;
   setPieceCurl = 0.0f;
+  setPiecePassStickY = 0.0f;
   setPieceLowShot = false;
   setPieceKickCommitted = false;
   setPieceWasButtonHeld = false;
@@ -521,12 +548,12 @@ void SetPiecePresentation::UpdateRemoteSetPieceAim() {
   remoteKickHeld = charging;
   remoteKickWasShot = charging && shotHeld;
 
+  float rawY = localDevice->GetButtonValue(e_ButtonFunction_Up) - localDevice->GetButtonValue(e_ButtonFunction_Down);
   if (type == e_SetPiece_FreeKick) {
-    float rawY = localDevice->GetButtonValue(e_ButtonFunction_Up) - localDevice->GetButtonValue(e_ButtonFunction_Down);
     UpdateFreeKickInput(rawX, rawY, charging, charging || setPieceKickCommitted, match->GetActualTime_ms());
   } else {
     bool hasInput = fabs(rawX) >= _default_SetPiece_AimDeadzone;
-    UpdateSetPieceAim(rawX, hasInput, charging, match->GetActualTime_ms());
+    UpdateSetPieceAim(rawX, rawY, hasInput, charging, charging || setPieceKickCommitted, match->GetActualTime_ms());
   }
 }
 

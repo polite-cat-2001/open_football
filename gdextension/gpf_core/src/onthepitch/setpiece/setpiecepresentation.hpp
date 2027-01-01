@@ -90,7 +90,7 @@ class SetPiecePresentation {
     // intent is local to the human taker (on a thin client the host applies it from the input
     // channel). Stick-X turns the heading before the kick is charged; while charging it feeds the
     // curl accumulator instead, from the press until the ball is struck.
-    void UpdateSetPieceAim(float stickX, bool hasInput, bool charging, unsigned long now);
+    void UpdateSetPieceAim(float stickX, float stickY, bool hasInput, bool buttonHeld, bool actionActive, unsigned long now);
     // Free-kick aim/curl/under-wall input: keeps aim locked once shot is pressed,
     // latches under-wall low shot while button is held with stick down, and keeps updating curl
     // throughout both charge AND run-up right up to the boot-to-ball touchFrame.
@@ -164,6 +164,7 @@ class SetPiecePresentation {
     setpiecelogic::SetPieceAim setPieceAim;
     bool setPieceAimInitialized;
     float setPieceCurl;
+    float setPiecePassStickY;
     bool setPieceLowShot;
     bool setPieceKickCommitted;
     bool setPieceWasButtonHeld;

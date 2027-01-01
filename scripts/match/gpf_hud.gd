@@ -206,7 +206,7 @@ func update(snap: Dictionary, display_player_id: int, actor_count: int,
 	var park_text := "F2 unpark opponents" if bool(snap.get("debug_park_opponents", false)) \
 		else "F2 park opponents"
 	var camera_text := "F6 broadcast cam" if stadium_camera else "F6 stadium cam"
-	hud.text = "%s\nArrows move   E sprint   S pass   D shot   W through   A high   C dribble   Q switch   match ~%d min\nD+C curl   D+Q chip   double-E knock-on   P pen   Alt+P defend pen   F free kick   Y corner   G goal kick   O throw-in   Tab taker   F4 new match   F5 skip to break   %s   %s   F7 pitch   F8 time: %s" % [
+	hud.text = "%s\nArrows move   E sprint   S pass   D shot   W through   Q+W lob through   A cross/high   C dribble   Q switch   match ~%d min\nD+C curl   D+Q chip   double-E knock-on   P pen   Alt+P defend pen   F free kick   Y corner   G goal kick   O throw-in   Tab taker   F4 new match   F5 skip to break   %s   %s   F7 pitch   F8 time: %s" % [
 		status,
 		match_minutes,
 		park_text,
@@ -627,17 +627,19 @@ func _sync_taker_ui(snap: Dictionary, display_player_id: int) -> void:
 				rows.append({"key": keys["panenka"], "label": UiText.t("match.hint.panenka")})
 			else:
 				rows.append({"key": keys["pass"], "label": UiText.t("match.hint.pass")})
-				rows.append({"key": keys["shot"], "label": UiText.t("match.hint.shot")})
+				if piece == 3:
+					rows.append({"key": keys["shot"], "label": UiText.t("match.hint.shot")})
 				rows.append({"key": keys["cross"], "label": UiText.t("match.hint.cross")})
 				if piece == 3:
 					rows.append({"key": keys["fk_down"], "label": UiText.t("match.hint.under_wall")})
+				if piece == 3 or piece == 4:
 					rows.append({"key": keys["fk_curl"], "label": UiText.t("match.hint.curl_runup")})
-					if bool(snap.get("set_piece_low_shot", false)):
-						rows.append({
-							"key": UiText.t("match.hint.low_shot"),
-							"label": UiText.t("match.hint.active"),
-							"accent": true,
-						})
+				if piece == 3 and bool(snap.get("set_piece_low_shot", false)):
+					rows.append({
+						"key": UiText.t("match.hint.low_shot"),
+						"label": UiText.t("match.hint.active"),
+						"accent": true,
+					})
 		elif piece == 6:
 			var human_team := _human_team_of(snap, display_player_id)
 			if human_team >= 0 and int(snap.get("referee_team", -1)) != human_team:
