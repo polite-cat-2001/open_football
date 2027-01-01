@@ -253,6 +253,38 @@ func _run() -> void:
 	var r_wide := _run_cannon_shot(ctx, "Clearly wide shot (Preset 7)", Vector3(35.0, -2.0, 0.25), Vector3(22.0, -3.8, 3.2), 180)
 	_check(Array(r_wide["archs"]).is_empty(), "Clearly wide shot (Preset 7): GK calmly watches without diving (archs=%s)" % str(r_wide["archs"]))
 
+	print("=== 5c. Hard high shot over stepped-out GK: NEVER flies backward in a sideways top-corner dive pose ===")
+	rt.set_solo_arena_duel_mode(true, ctx["striker"], ctx["gk"])
+	rt.set_cpp_keeper_v2_enabled(true)
+	rt.debug_reset_arena_duel(Vector3(22.0, -14.0, 0.0), Vector3(50.5, 0.0, 0.0), Vector3(-16.0, 0.0, 0.0))
+	rt.step_fixed(4)
+	# Hard high shot blasted straight over a keeper who stepped ~4.5m off the line
+	rt.debug_set_last_touch_team(0)
+	rt.debug_set_ball(Vector3(38.0, 0.0, 0.25), Vector3(25.0, 0.45, 7.6))
+	var saw_sideways_high_back := false
+	var max_back_air_m := 0.0
+	var air_start_x := -999.0
+	var over_clips: Array[String] = []
+	for _t in 150:
+		rt.step_fixed(1)
+		var pose: Dictionary = rt.get_player_pose(gk_id)
+		var gst := int(pose.get("gk_state", 0))
+		var arch := int(pose.get("gk_archetype", 0))
+		var anim := String(pose.get("anim", "")).get_file()
+		var gp: Vector3 = pose.get("pos", Vector3.ZERO)
+		if not anim.is_empty() and not over_clips.has(anim):
+			over_clips.append(anim)
+		if gst == 4: # AIRBORNE
+			if air_start_x < 0.0:
+				air_start_x = gp.x
+			max_back_air_m = maxf(max_back_air_m, gp.x - air_start_x)
+			if arch == 10 and (gp.x - air_start_x) > 1.15:
+				saw_sideways_high_back = true
+		elif air_start_x > 0.0 and gst != 4:
+			air_start_x = -999.0
+	print("  [Hard shot over stepped-out GK] maxBackAir=%.2fm sidewaysHighBack=%s clips=%s" % [max_back_air_m, str(saw_sideways_high_back), str(over_clips)])
+	_check(not saw_sideways_high_back and max_back_air_m <= 1.25, "Hard shot over stepped-out GK: no backward-flying sideways dive (maxBackAir=%.2fm)" % max_back_air_m)
+
 	ctx["rt"].queue_free()
 
 	print("=== 6. 11v11 AI-vs-AI live match sweep (2000 ticks): zero empty-handed standing catch cradles ===")
