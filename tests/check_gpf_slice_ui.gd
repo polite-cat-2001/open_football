@@ -54,6 +54,12 @@ func _run() -> void:
 	var fill := scene.get_node_or_null("FillLight") as DirectionalLight3D
 	_check(sun != null and sun.light_energy > 0.0 and fill != null and fill.light_energy > 0.0,
 		"sun and fill lights are present")
+	var legacy := hud.get("hud") as Label
+	var alt_x := _key(KEY_X)
+	alt_x.alt_pressed = true
+	_check(hud.is_legacy_hidden() and not legacy.visible,
+		"debug text HUD is hidden by default")
+
 	var old_lighting: int = int(environment.get("lighting_index"))
 	scene.call("_input", _key(KEY_F1))
 	await process_frame
@@ -61,7 +67,32 @@ func _run() -> void:
 		"F1 no longer changes the lighting")
 	scene.call("_input", _key(KEY_F8))
 	await process_frame
-	_check(int(environment.get("lighting_index")) != old_lighting, "F8 cycles the time of day")
+	_check(int(environment.get("lighting_index")) == old_lighting,
+		"F8 is ignored while the debug HUD is closed")
+	scene.call("_input", _key(KEY_F6))
+	await process_frame
+	_check(not bool(camera_rig.get("stadium")),
+		"F6 is ignored while the debug HUD is closed")
+	scene.call("_input", _key(KEY_F2))
+	await process_frame
+	_check(not bool(runtime.get_snapshot().get("debug_park_opponents", false)),
+		"F2 is ignored while the debug HUD is closed")
+	scene.call("_input", _key(KEY_F3))
+	await process_frame
+	_check(not bool(runtime.get_snapshot().get("shootout_active", false)),
+		"F3 is ignored while the debug HUD is closed")
+
+	scene.call("_input", alt_x)
+	await process_frame
+	_check(not hud.is_legacy_hidden() and legacy.visible,
+		"Alt+X opens the debug text HUD")
+	_check("Alt+X close debug" in legacy.text,
+		"debug text HUD displays the Alt+X close hint")
+
+	scene.call("_input", _key(KEY_F8))
+	await process_frame
+	_check(int(environment.get("lighting_index")) != old_lighting,
+		"F8 cycles the time of day when debug HUD is open")
 	var preset_map: Dictionary = environment.get_script().get_script_constant_map()
 	var presets: Array = preset_map.get("LIGHTING_PRESETS", [])
 	var preset_names: Array = []
@@ -120,17 +151,14 @@ func _run() -> void:
 	_check(scoreboard != null and scoreboard.home_crest != null
 		and scoreboard.away_crest != null and scoreboard.clock_text.length() == 5,
 		"the scoreboard reads the package crests and the snapshot clock")
-	var legacy := hud.get("hud") as Label
-	var alt_x := _key(KEY_X)
-	alt_x.alt_pressed = true
 	scene.call("_input", alt_x)
 	await process_frame
 	_check(hud.is_legacy_hidden() and not legacy.visible and scoreboard.visible,
-		"Alt+X hides the text HUD and keeps the scoreboard")
+		"Alt+X hides the debug text HUD and keeps the scoreboard")
 	scene.call("_input", alt_x)
 	await process_frame
 	_check(not hud.is_legacy_hidden() and legacy.visible,
-		"Alt+X brings the text HUD back")
+		"Alt+X brings the debug text HUD back")
 	var nameplates: Dictionary = actors.get("player_labels")
 	var controlled_id := int(actors.get("controlled_id"))
 	var controlled_label := nameplates.get(controlled_id) as Label
@@ -341,6 +369,17 @@ func _run() -> void:
 	runtime.start_open_play(outfield)
 	await process_frame
 	runtime.step_fixed(20)
+	# Verify set-piece debug key O is also gated when debug HUD is closed.
+	scene.call("_input", alt_x)
+	await process_frame
+	scene.call("_input", _key(KEY_O))
+	runtime.step_fixed(10)
+	await process_frame
+	_check(int(runtime.get_snapshot().get("referee_set_piece", 0)) != 5,
+		"O does not force a throw-in while the debug HUD is closed")
+	scene.call("_input", alt_x)
+	await process_frame
+
 	scene.call("_input", _key(KEY_O))
 	var throw_snap: Dictionary = await _wait_for_set_piece(5)
 	_check(not throw_snap.is_empty(), "O forces a throw-in")

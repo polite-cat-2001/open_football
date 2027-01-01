@@ -195,8 +195,16 @@ func _run() -> void:
 		"the second match has no goals before its kickoff")
 	_check(int(runtime.get_tick()) > 0, "the second match advances its own clock")
 
-	# F4 stays the in-place restart path (same scene, fresh match).
+	# F4 stays the in-place restart path (same scene, fresh match), gated by Alt+X debug HUD.
 	var tick_before := int(runtime.get_tick())
+	second.call("_input", _key(KEY_F4))
+	await process_frame
+	_check(int(runtime.get_tick()) >= tick_before,
+		"F4 is ignored while the debug HUD is closed")
+	var alt_x := _key(KEY_X)
+	alt_x.alt_pressed = true
+	second.call("_input", alt_x)
+	await process_frame
 	second.call("_input", _key(KEY_F4))
 	await process_frame
 	_check(int(runtime.get_tick()) < tick_before, "F4 restarts the match in place")

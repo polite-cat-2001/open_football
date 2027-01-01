@@ -72,7 +72,7 @@ func _run() -> void:
 	await _measure("mid_play")
 	await _save("mid_play")
 
-	scene.call("_input", _key(KEY_F6))
+	_press_debug(scene, KEY_F6)
 	await create_timer(0.5).timeout
 	await _measure("stadium_view")
 	await _save("stadium_view")
@@ -80,7 +80,7 @@ func _run() -> void:
 	# gets a frame-rate sample, so a night regression shows up in the log.
 	var environment: Node = scene.get_node("Environment")
 	for i in 4:
-		scene.call("_input", _key(KEY_F8))
+		_press_debug(scene, KEY_F8)
 		await create_timer(0.5).timeout
 		var preset_name := String(environment.call("lighting_name")).to_lower()
 		await _measure("lighting_" + preset_name)
@@ -88,16 +88,16 @@ func _run() -> void:
 
 	# Sunset / Night in play: the stadium view shows the pitch a few pixels wide,
 	# so judge the dark presets from the broadcast camera too.
-	scene.call("_input", _key(KEY_F8))  # Afternoon -> Sunset
+	_press_debug(scene, KEY_F8)  # Afternoon -> Sunset
 	await create_timer(0.3).timeout
-	scene.call("_input", _key(KEY_F6))
+	_press_debug(scene, KEY_F6)
 	await create_timer(0.5).timeout
 	await _save("sunset_play")
-	scene.call("_input", _key(KEY_F8))  # Sunset -> Night
+	_press_debug(scene, KEY_F8)  # Sunset -> Night
 	await create_timer(0.3).timeout
 	await _save("night_play")
 	for i in 2:  # Night -> Noon -> Afternoon
-		scene.call("_input", _key(KEY_F8))
+		_press_debug(scene, KEY_F8)
 		await create_timer(0.2).timeout
 
 	# Penalty close-up (set piece type 6): the broadcast camera is already live.
@@ -121,7 +121,7 @@ func _run() -> void:
 	await _save("player_closeup")
 
 	# F7 re-rolls the pitch; one shot proves the debug key regenerates cleanly.
-	scene.call("_input", _key(KEY_F7))
+	_press_debug(scene, KEY_F7)
 	await create_timer(1.2).timeout
 	await _save("pitch_reroll")
 
@@ -185,6 +185,14 @@ func _save(shot: String) -> void:
 		return
 	saved += 1
 	print("  ", path, "  ", image.get_size())
+
+
+func _press_debug(scene: Node, code: int) -> void:
+	var alt_x := _key(KEY_X)
+	alt_x.alt_pressed = true
+	scene.call("_input", alt_x)
+	scene.call("_input", _key(code))
+	scene.call("_input", alt_x)
 
 
 func _key(code: int) -> InputEventKey:

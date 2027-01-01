@@ -187,13 +187,20 @@ func _check_modes() -> void:
 		"the substitution stack shares the scoreboard's top line")
 	var legend := hud.get("hud") as Label
 	var board := hud.get("scoreboard") as MatchScoreboard
+	_check(hud.is_legacy_hidden() and not legend.visible,
+		"the debug text HUD is hidden by default")
+	_check(board.visible and hints.visible and stack.visible,
+		"the design-system HUD (score, hints, substitutions) is visible by default")
+	hud.toggle_legacy_hud()
+	_check(not hud.is_legacy_hidden() and legend.visible,
+		"Alt+X opens the debug text HUD")
+	_check("Alt+X close debug" in legend.text,
+		"the debug text HUD tells the player how to close it with Alt+X")
 	hud.toggle_legacy_hud()
 	_check(hud.is_legacy_hidden() and not legend.visible,
-		"Alt+X hides the old text HUD")
+		"Alt+X hides the debug text HUD again")
 	_check(board.visible and hints.visible and stack.visible,
 		"Alt+X keeps the design-system HUD (score, hints, substitutions)")
-	hud.toggle_legacy_hud()
-	_check(legend.visible, "Alt+X brings the text HUD back")
 
 	var paused := _base_snapshot()
 	paused["paused"] = true
@@ -213,11 +220,16 @@ func _check_modes() -> void:
 	_check(not hints.visible and not stack.visible,
 		"the replay hides the set-piece hints and the substitution stack")
 	hud.set_replay_mode(false)
+	_check(not legend.visible, "the debug text HUD stays hidden after replay when closed")
+	hud.toggle_legacy_hud()
+	hud.set_replay_mode(true)
+	_check(not legend.visible, "the replay hides an open debug text HUD")
+	hud.set_replay_mode(false)
 	hud.apply_snapshot(_set_piece({
 		"referee_set_piece": 3, "set_piece_type": 3, "set_piece_role": 1,
 		"set_piece_local_taker": true, "referee_team": 0,
 	}), 7, 22, false, "Afternoon")
-	_check(legend.visible, "the text HUD returns after the replay")
+	_check(legend.visible, "an open debug text HUD returns after the replay")
 	hud.queue_free()
 
 

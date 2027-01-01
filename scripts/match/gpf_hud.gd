@@ -69,7 +69,7 @@ var charge_bar: ChargeBar
 var set_piece_hints: SetPieceHints
 var substitution_stack: SubstitutionStack
 var _sub_notice_counter := -1
-var _legacy_hidden := false
+var _legacy_hidden := true
 var _force_hidden := false
 
 var event_banner: EventBanner
@@ -206,7 +206,7 @@ func update(snap: Dictionary, display_player_id: int, actor_count: int,
 	var park_text := "F2 unpark opponents" if bool(snap.get("debug_park_opponents", false)) \
 		else "F2 park opponents"
 	var camera_text := "F6 broadcast cam" if stadium_camera else "F6 stadium cam"
-	hud.text = "%s\nArrows move   E sprint   S pass   D shot   W through   Q+W lob through   A cross/high   C dribble   Q switch   match ~%d min\nD+C curl   D+Q chip   double-E knock-on   P pen   Alt+P defend pen   F free kick   Y corner   G goal kick   O throw-in   Tab taker   F4 new match   F5 skip to break   %s   %s   F7 pitch   F8 time: %s" % [
+	hud.text = "%s   Alt+X close debug\nArrows move   E sprint   S pass   D shot   W through   Q+W lob through   A cross/high   C dribble   Q switch   match ~%d min\nD+C curl   D+Q chip   double-E knock-on   P pen   Alt+P defend pen   F free kick   Y corner   G goal kick   O throw-in   Tab taker   F3 shootout   F4 new match   F5 skip to break   %s   %s   F7 pitch   F8 time: %s" % [
 		status,
 		match_minutes,
 		park_text,
@@ -249,7 +249,7 @@ func update(snap: Dictionary, display_player_id: int, actor_count: int,
 func set_replay_mode(active: bool) -> void:
 	_replay_mode = active
 	if hud != null:
-		hud.visible = not active and not is_taker_menu_open()
+		hud.visible = not active and not is_taker_menu_open() and not _legacy_hidden
 	if charge_bar != null:
 		charge_bar.visible = false
 	if event_banner != null:
@@ -329,6 +329,7 @@ func _apply_locale() -> void:
 
 
 func reset() -> void:
+	_legacy_hidden = true
 	close_taker_menu(false)
 	set_replay_mode(false)
 	if charge_bar != null:
@@ -342,7 +343,6 @@ func reset() -> void:
 	if substitution_stack != null:
 		substitution_stack.visible = false
 	_sub_notice_counter = -1
-	_legacy_hidden = false
 	if substitution_stack != null:
 		substitution_stack.reset()
 	if set_piece_hints != null:
@@ -363,8 +363,8 @@ func reset() -> void:
 	_last_score1 = 0
 
 
-# Alt+X hides only the old text HUD (legend + status); the design-system pieces
-# stay on screen (ticket 10).
+# Alt+X toggles the dev text HUD (hidden by default); the design-system pieces
+# stay on screen (ticket 10). Match debug hotkeys only work while it is open.
 func toggle_legacy_hud() -> void:
 	_legacy_hidden = not _legacy_hidden
 	if hud != null:
@@ -1016,6 +1016,7 @@ func _build_hud() -> void:
 	hud.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95))
 	hud.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	hud.add_theme_constant_override("outline_size", 4)
+	hud.visible = not _legacy_hidden
 	layer.add_child(hud)
 
 
