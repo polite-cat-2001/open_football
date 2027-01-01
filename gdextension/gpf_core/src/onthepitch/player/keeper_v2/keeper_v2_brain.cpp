@@ -881,7 +881,12 @@ SavePlan KeeperV2Brain::PlanSave(const blunted::Vector3 &keeperPos,
   const float leftDirX = std::cos(keeperYaw);
   const float leftDirY = std::sin(keeperYaw);
   const float signedLatProj = deltaWX * leftDirX + deltaWY * leftDirY;
-  const float localLat = (!isPenalty) ? (delta2DLen * ((signedLatProj >= 0.0f) ? 1.0f : -1.0f)) : signedLatProj;
+  const float signedBackProj = -deltaWX * leftDirY + deltaWY * leftDirX;
+  bool mostlyBackward = (!isPenalty) && (signedBackProj > 0.85f) &&
+                        (signedBackProj > std::fabs(signedLatProj) * 1.15f);
+  const float localLat = (!isPenalty && !mostlyBackward)
+                             ? (delta2DLen * ((signedLatProj >= 0.0f) ? 1.0f : -1.0f))
+                             : signedLatProj;
   const float localZ = ClampF(interceptPos.coords[2], kBallRadius, 3.1f);
 
   // --- Penalty zone override ---
@@ -969,7 +974,11 @@ SavePlan KeeperV2Brain::PlanSave(const blunted::Vector3 &keeperPos,
       const float dNmY = commitTarget.coords[1] - keeperPos.coords[1];
       const float dNmLen = Len2D(dNmX, dNmY);
       const float nmLatProj = dNmX * leftDirX + dNmY * leftDirY;
-      commitLat = dNmLen * ((nmLatProj >= 0.0f) ? 1.0f : -1.0f);
+      const float nmBackProj = -dNmX * leftDirY + dNmY * leftDirX;
+      mostlyBackward = (nmBackProj > 0.85f) && (nmBackProj > std::fabs(nmLatProj) * 1.15f);
+      commitLat = (!mostlyBackward)
+                      ? (dNmLen * ((nmLatProj >= 0.0f) ? 1.0f : -1.0f))
+                      : nmLatProj;
       commitZ = commitTarget.coords[2];
     }
   }
@@ -1050,6 +1059,13 @@ SavePlan KeeperV2Brain::PlanSave(const blunted::Vector3 &keeperPos,
   if (allowFootBlock && commitZ <= 0.46f && absLat >= 0.18f && absLat <= 0.72f && tAvail <= 0.28f && speedAtCross >= 18.0f) {
     arch = Archetype::REFLEX_FOOT_BLOCK;
     clipId = "idle";
+  } else if (mostlyBackward && commitZ >= 1.45f) {
+    // Keeper stepped off his line and a hard/high shot sails straight behind/over his head:
+    // use vertical overhead TIP_OVER (capped backward hop), NEVER a sideways top-corner dive
+    // flying backward through the air!
+    arch = Archetype::TIP_OVER;
+    clipId = (diveSign >= 0) ? "tip_over" : "tip_over_r";
+    wantCatch = false;
   } else if (inCentralZone) {
     if (commitZ > (isPenaltyChip ? 2.35f : 2.32f) || (!isPenaltyChip && commitZ > 2.20f && speedAtCross > 16.5f)) {
       arch = Archetype::TIP_OVER;
@@ -1221,13 +1237,38 @@ SavePlan KeeperV2Brain::PlanSave(const blunted::Vector3 &keeperPos,
   blunted::Vector3 latWorldDir(leftDirX, leftDirY, 0.0f);
   latWorldDir.Normalize(blunted::Vector3(1.0f, 0.0f, 0.0f));
   float diveYaw = keeperYaw;
+  const bool isLateralDive = (arch == Archetype::POWER_DIVE_LOW ||
+                              arch == Archetype::POWER_DIVE_MID ||
+                              arch == Archetype::POWER_DIVE_HIGH ||
+                              arch == Archetype::COLLAPSE_SAVE);
   if (!isPenalty && delta2DLen > 0.25f) {
-    blunted::Vector3 toInt(deltaWX / delta2DLen, deltaWY / delta2DLen, 0.0f);
-    latWorldDir = toInt * static_cast<float>(diveSign);
-    const float idealYaw = (diveSign > 0) ? std::atan2(toInt.coords[1], toInt.coords[0])
-                                          : std::atan2(-toInt.coords[1], -toInt.coords[0]);
-    const float dyaw = WrapF(idealYaw - keeperYaw, -kPi, kPi);
-    diveYaw = ClampF(keeperYaw + ClampF(dyaw, -0.70f, 0.70f), -1.25f, 1.25f);
+    const float tX = commitTarget.coords[0] - keeperPos.coords[0];
+    const float tY = commitTarget.coords[1] - keeperPos.coords[1];
+    const float tLen = Len2D(tX, tY);
+    if (tLen > 0.25f) {
+      blunted::Vector3 toInt(tX / tLen, tY / tLen, 0.0f);
+      const float idealYaw = (diveSign > 0) ? std::atan2(toInt.coords[1], toInt.coords[0])
+                                            : std::atan2(-toInt.coords[1], -toInt.coords[0]);
+      const float dyaw = WrapF(idealYaw - keeperYaw, -kPi, kPi);
+      diveYaw = ClampF(keeperYaw + ClampF(dyaw, -0.62f, 0.62f), -1.15f, 1.15f);
+      if (isLateralDive) {
+        // Align lateral dive velocity with the dive pose's yaw so a sideways dive pose
+        // (e.g. top-corner dive_high_mixamo) NEVER flies straight backward perpendicular to its body!
+        const blunted::Vector3 poseDiveDir(std::cos(diveYaw) * static_cast<float>(diveSign),
+                                           std::sin(diveYaw) * static_cast<float>(diveSign),
+                                           0.0f);
+        const blunted::Vector3 poseBackDir(-std::sin(diveYaw), std::cos(diveYaw), 0.0f);
+        const float along = toInt.coords[0] * poseDiveDir.coords[0] + toInt.coords[1] * poseDiveDir.coords[1];
+        const float back = toInt.coords[0] * poseBackDir.coords[0] + toInt.coords[1] * poseBackDir.coords[1];
+        const float clampedAlong = std::max(0.85f, along);
+        const float clampedBack = ClampF(back, -0.25f, 0.32f);
+        blunted::Vector3 alignedDir = poseDiveDir * clampedAlong + poseBackDir * clampedBack;
+        alignedDir.Normalize(poseDiveDir);
+        latWorldDir = alignedDir * static_cast<float>(diveSign);
+      } else {
+        latWorldDir = toInt * static_cast<float>(diveSign);
+      }
+    }
   }
 
   float pushoffDur = (tAvail < 0.26f) ? 0.050f : ((tAvail < 0.36f) ? 0.072f : 0.100f);
