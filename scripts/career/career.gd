@@ -334,7 +334,8 @@ func set_match_setting(field: String, value: float) -> void:
 
 
 static func _norm_difficulty(value) -> float:
-	return round(clampf(float(value), 0.6, 1.0) * 10000.0) / 10000.0
+	return round(clampf(float(value), SettingsStore.DIFFICULTY_MIN,
+		SettingsStore.DIFFICULTY_MAX) * 10000.0) / 10000.0
 
 
 static func _norm_duration(value) -> float:
