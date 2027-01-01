@@ -297,7 +297,10 @@ void HumanController::RequestCommand(PlayerCommandQueue &commandQueue) {
         command.useDesiredMovement = false;
         command.useDesiredLookAt = false;
 
-        float inputPower = clamp(pow(gaugeFactor, 0.65f), 0.01f, 1.0f);
+        // Open-play actions auto-fire once gauge_ms > 500 ms (GetChargeRatio ~ 0.48), so normalize
+        // open-play through-pass charge across that real window so holds reach full power.
+        float effectiveGauge = clamp(gaugeFactor / 0.55f, 0.0f, 1.0f);
+        float inputPower = clamp(pow(effectiveGauge, 0.65f), 0.01f, 1.0f);
         command.touchInfo.inputDirection = inputDirection;
         command.touchInfo.inputPower = inputPower;
         command.touchInfo.autoDirectionBias = GetConfiguration()->GetReal("gameplay_throughpass_autodirection", _default_ThroughPass_AutoDirection);

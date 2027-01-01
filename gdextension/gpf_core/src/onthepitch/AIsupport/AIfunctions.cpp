@@ -1086,14 +1086,212 @@ Player *AI_GetBestSwitchTargetPlayer(Match *match, Team *team, const Vector3 &de
   return teamPlayers.at(bestPlayerIndex);
 }
 
+namespace {
+
+Vector3 ClampThroughPassPitch(const Vector3 &pos) {
+  return Vector3(
+      clamp(pos.coords[0], -(pitchHalfW - 3.0f), pitchHalfW - 3.0f),
+      clamp(pos.coords[1], -(pitchHalfH - 2.5f), pitchHalfH - 2.5f),
+      0.0f);
+}
+
+// Calibrated to ball.cpp ground roll physics for the LongPass speed curve (scale=28, floor=0.28, pf=1.25, exp=0.88).
+float EstimateThroughPassFlightTime(float dist) {
+  return 0.18f + 0.060f * clamp(dist, 0.0f, 50.0f);
+}
+
+Vector3 PlanThroughPassBaseLead(const Vector3 &passerPos,
+                                const Player *mate,
+                                int teamSide,
+                                const Vector3 &inputDir2D,
+                                float inputPower,
+                                bool isForcedTarget,
+                                bool isTouchAnim,
+                                Vector3 &outRunDir,
+                                float &outLeadDist) {
+  const Vector3 attackDir(-(float)teamSide, 0.0f, 0.0f);
+  const Vector3 matePos = mate->GetPosition().Get2D();
+  const Vector3 mateVel = mate->GetMovement().Get2D();
+  const float mateSpeed = mateVel.GetLength();
+  const Vector3 mateFacing = mate->GetDirectionVec().Get2D().GetNormalized(attackDir);
+
+  float speedFactor = NormalizedClamp(mateSpeed, 1.5f, 6.0f);
+  const Vector3 moveDir = mateVel.GetNormalized(attackDir);
+  const bool hasInput = (inputDir2D.GetLength() > 0.1f);
+  const Vector3 inputNorm = inputDir2D.GetNormalized(attackDir);
+
+  // If the runner is jogging back toward our own goal, lead them forward into space unless
+  // the human explicitly aimed along their backward/lateral movement.
+  if (moveDir.GetDotProduct(attackDir) < 0.0f) {
+    if (!(hasInput && inputNorm.GetDotProduct(moveDir) > 0.55f)) {
+      speedFactor *= 0.35f;
+    }
+  }
+
+  const Vector3 baseForward =
+      (mateFacing.GetDotProduct(attackDir) < 0.0f)
+          ? attackDir
+          : (attackDir * 0.75f + mateFacing * 0.25f).GetNormalized(attackDir);
+  Vector3 runDir = (moveDir * speedFactor + baseForward * (1.0f - speedFactor)).GetNormalized(attackDir);
+
+  // Let human stick angle gently steer the channel (inside vs outside the defender) when aligned.
+  if (!isForcedTarget && hasInput && inputNorm.GetDotProduct(runDir) > 0.30f) {
+    runDir = (runDir * 0.78f + inputNorm * 0.22f).GetNormalized(runDir);
+  }
+
+  const float vAlong = std::max(0.0f, mateVel.GetDotProduct(runDir));
+  const float vChase = std::min(std::max(mate->GetMaxVelocity(), 6.8f), sprintVelocity) * 0.92f;
+  const float reactDelay = (1.0f - speedFactor) * 0.35f;
+  const float windup = isTouchAnim ? 0.0f : 0.20f;
+  const float leadScale = isForcedTarget ? 0.92f : (0.72f + 0.45f * clamp(inputPower, 0.0f, 1.0f));
+
+  float lead = 5.0f;
+  for (int iter = 0; iter < 3; ++iter) {
+    const Vector3 cand = ClampThroughPassPitch(matePos + runDir * lead);
+    const float passDist = (cand - passerPos).GetLength();
+    const float totalTime = EstimateThroughPassFlightTime(passDist) + windup;
+    const float reach =
+        vAlong * std::min(totalTime, reactDelay) +
+        (vAlong * 0.35f + vChase * 0.65f) * std::max(0.0f, totalTime - reactDelay);
+    lead = clamp(reach * 0.85f * leadScale, 3.5f, 16.0f);
+  }
+
+  outRunDir = runDir;
+  outLeadDist = lead;
+  return ClampThroughPassPitch(matePos + runDir * lead);
+}
+
+float EvaluateThroughPassPoint(const Vector3 &passerPos,
+                               const Vector3 &cand,
+                               const Player *mate,
+                               const std::vector<Player *> &opponents,
+                               float lateralPenalty,
+                               const Vector3 &inputDir2D,
+                               bool hasInput,
+                               float *outBlockCost = 0) {
+  const Vector3 seg = cand - passerPos;
+  const float segLen = seg.GetLength();
+  if (segLen < 1.0f) {
+    if (outBlockCost) *outBlockCost = 0.0f;
+    return 99.0f;
+  }
+
+  const float tBall = EstimateThroughPassFlightTime(segLen);
+  const Vector3 matePos = mate->GetPosition().Get2D();
+  const Vector3 mateVel = mate->GetMovement().Get2D();
+  const float vChase = std::min(std::max(mate->GetMaxVelocity(), 6.8f), sprintVelocity) * 0.92f;
+  const Vector3 mateAfterReact = matePos + mateVel * 0.25f;
+  const float mateTime = 0.25f + (cand - mateAfterReact).GetLength() / std::max(vChase, 5.5f);
+
+  float blockCost = 0.0f;
+  float bestOppTime = 99.0f;
+  const float segLenSq = segLen * segLen;
+
+  for (size_t i = 0; i < opponents.size(); ++i) {
+    Player *opp = opponents[i];
+    if (!opp || !opp->IsActive()) continue;
+    const Vector3 oppPos = opp->GetPosition().Get2D();
+    const Vector3 oppVel = opp->GetMovement().Get2D();
+    const bool isOppGK = (opp->GetFormationEntry().role == e_PlayerRole_GK);
+
+    // Mid-flight passing-lane interception risk.
+    const Vector3 oppPred = oppPos + oppVel * 0.25f;
+    const float u = (oppPred - passerPos).GetDotProduct(seg) / segLenSq;
+    if (u > 0.06f && u < 1.12f) {
+      const float uClamped = clamp(u, 0.0f, 1.0f);
+      const Vector3 closestOnLine = passerPos + seg * uClamped;
+      const float dLat = (oppPred - closestOnLine).GetLength();
+      const float tAtU = tBall * uClamped;
+      const float oppReach =
+          (isOppGK ? 1.5f : 0.9f) +
+          clamp(tAtU - 0.18f, 0.0f, 1.6f) * (isOppGK ? 6.2f : 4.6f);
+      if (dLat < oppReach) {
+        const float r = 1.0f - dLat / oppReach;
+        blockCost += r * r * (isOppGK ? 3.5f : 2.2f);
+      }
+      if (u < 0.45f && dLat < 1.6f) {
+        blockCost += 1.5f * (1.0f - dLat / 1.6f);
+      }
+    }
+
+    // Arrival race at the target point (keeps the ball away from defenders and rushing GKs).
+    const float oppChaseSpeed =
+        isOppGK ? 6.8f : std::min(std::max(opp->GetMaxVelocity(), 6.5f), sprintVelocity) * 0.90f;
+    const float oppDist = std::max(0.0f, (cand - (oppPos + oppVel * 0.22f)).GetLength() - (isOppGK ? 1.2f : 0.0f));
+    const float oppTime = 0.22f + oppDist / std::max(oppChaseSpeed, 5.0f);
+    if (oppTime < bestOppTime) bestOppTime = oppTime;
+  }
+
+  if (outBlockCost) *outBlockCost = blockCost;
+
+  const float margin = bestOppTime - mateTime;
+  const float raceCost = (margin < 0.35f) ? clamp((0.35f - margin) * 1.4f, 0.0f, 3.0f) : 0.0f;
+  const float reachCost = std::max(0.0f, mateTime - (tBall + 0.45f)) * 1.2f;
+  const float devCost = lateralPenalty * 0.09f;
+  const float aimCost =
+      hasInput ? (0.12f * fabs(seg.GetNormalized(inputDir2D).GetAngle2D(inputDir2D))) : 0.0f;
+
+  return blockCost + raceCost + reachCost + devCost + aimCost;
+}
+
+Vector3 RefineThroughPassAroundDefenders(const Vector3 &passerPos,
+                                         const Vector3 &baseLead,
+                                         const Vector3 &runDir,
+                                         float baseLeadDist,
+                                         const Player *mate,
+                                         const std::vector<Player *> &opponents,
+                                         const Vector3 &inputDir2D,
+                                         bool hasInput) {
+  if (opponents.empty()) return baseLead;
+
+  const Vector3 passVec = baseLead - passerPos;
+  const float dist0 = passVec.GetLength();
+  const Vector3 passDir = passVec.GetNormalized(runDir);
+  const Vector3 perp(-passDir.coords[1], passDir.coords[0], 0.0f);
+  const float step = clamp(dist0 * 0.10f, 1.4f, 3.0f);
+
+  const float latOffsets[5] = { 0.0f, step, -step, 2.0f * step, -2.0f * step };
+  Vector3 bestCand = baseLead;
+  float bestCost = 1e9f;
+
+  for (int i = 0; i < 5; ++i) {
+    const Vector3 cand = ClampThroughPassPitch(baseLead + perp * latOffsets[i]);
+    const float cost = EvaluateThroughPassPoint(
+        passerPos, cand, mate, opponents, fabs(latOffsets[i]), inputDir2D, hasInput);
+    if (cost < bestCost) {
+      bestCost = cost;
+      bestCand = cand;
+    }
+  }
+
+  // Also probe a shorter lead so a rushing goalkeeper or deep sweeper causes the pass to
+  // weight shorter into the space in front of the runner rather than into the keeper's hands.
+  const float shortLead = std::max(2.5f, baseLeadDist * 0.60f);
+  const Vector3 shortBase = ClampThroughPassPitch(mate->GetPosition().Get2D() + runDir * shortLead);
+  const float shortOffsets[3] = { 0.0f, step, -step };
+  for (int i = 0; i < 3; ++i) {
+    const Vector3 cand = ClampThroughPassPitch(shortBase + perp * shortOffsets[i]);
+    const float cost = EvaluateThroughPassPoint(
+        passerPos, cand, mate, opponents, fabs(shortOffsets[i]) + 1.0f, inputDir2D, hasInput);
+    if (cost < bestCost) {
+      bestCost = cost;
+      bestCand = cand;
+    }
+  }
+
+  return bestCand;
+}
+
+} // namespace
+
 void AI_GetAutoPass(e_FunctionType passType, const Vector3 &vector, Vector3 &resultingDirection, float &resultingPower) {
   float heightOffset = 0.04f;
   float powerFactor = 1.15f;
   float distanceExp = 0.82f;
   if (passType == e_FunctionType_LongPass) {
-    // Weighted through-ball into space: slows to ~6-7.5 m/s in the channel so sprinting runners catch it.
-    powerFactor = 1.05f;
-    distanceExp = 0.85f;
+    // Crisp through-ball into space: arrives at catchable stride speed (~7.5-9.5 m/s) across 10-35 m.
+    powerFactor = 1.25f;
+    distanceExp = 0.88f;
   } else if (passType == e_FunctionType_HighPass) {
     heightOffset = 0.55f - NormalizedClamp(vector.GetLength(), 0.0f, 60.0f) * 0.08f;
     powerFactor = 0.95f;
@@ -1130,6 +1328,173 @@ void AI_GetPass(Player *player, e_FunctionType passType, const Vector3 &inputDir
 
   std::vector<Player*> players;
   player->GetTeam()->GetActivePlayers(players);
+
+  if (passType == e_FunctionType_LongPass) {
+    const Vector3 inputDir2D = inputDirection.Get2D();
+    const bool hasInput = (inputDir2D.GetLength() > 0.1f);
+    const Vector3 inputNorm = inputDir2D.GetNormalized(player->GetDirectionVec().Get2D());
+    const float manualDist = clamp(10.0f + inputPower * 34.0f, 10.0f, 46.0f);
+
+    if (players.size() < 2) {
+      targetPlayer = player;
+      AI_GetAutoPass(passType, inputNorm * manualDist, resultingDirection, resultingPower);
+      if (!forcedTargetPlayer) {
+        resultingPower = clamp(resultingPower + (inputPower - 0.35f) * 0.22f, 0.05f, 1.35f);
+      }
+      return;
+    }
+
+    Team *team = player->GetTeam();
+    Match *match = team ? team->GetMatch() : 0;
+    const int teamSide = team ? team->GetSide() : -1;
+    const Vector3 attackDir(-(float)teamSide, 0.0f, 0.0f);
+
+    std::vector<Player *> opponents;
+    if (match) {
+      Team *oppTeam = match->GetTeam(abs(team->GetID() - 1));
+      if (oppTeam) oppTeam->GetActivePlayers(opponents);
+    }
+
+    Player *bestTargetPlayer = 0;
+    Vector3 bestBaseLead = playerPos + inputNorm * manualDist;
+    Vector3 bestRunDir = attackDir;
+    float bestLeadDist = 6.0f;
+    float bestEffectiveAngle = 0.0f;
+
+    if (forcedTargetPlayer) {
+      bestTargetPlayer = forcedTargetPlayer;
+      bestBaseLead = PlanThroughPassBaseLead(
+          playerPos, forcedTargetPlayer, teamSide, inputDir2D, inputPower,
+          true, player->TouchAnim(), bestRunDir, bestLeadDist);
+      bestEffectiveAngle = 0.0f;
+    } else {
+      bool checkOffside = false;
+      float offsideX = 0.0f;
+      float ballX = playerPos.coords[0];
+      if (match && match->GetMentalImage(0)) {
+        const e_SetPiece spType = match->GetSetPieceType();
+        const bool noOffsideSetPiece =
+            match->IsInSetPiece() &&
+            (spType == e_SetPiece_ThrowIn || spType == e_SetPiece_Corner || spType == e_SetPiece_GoalKick);
+        if (!noOffsideSetPiece) {
+          checkOffside = true;
+          offsideX = AI_GetOffsideLine(match, match->GetMentalImage(0), abs(team->GetID() - 1), 0);
+          ballX = match->GetBall()->Predict(0).coords[0];
+        }
+      }
+
+      const float desiredDist = manualDist;
+      float bestScore = 1e9f;
+
+      for (size_t i = 0; i < players.size(); ++i) {
+        Player *mate = players[i];
+        if (!mate || mate == player) continue;
+
+        Vector3 runDir;
+        float leadDist = 5.0f;
+        const Vector3 leadPos = PlanThroughPassBaseLead(
+            playerPos, mate, teamSide, inputDir2D, inputPower,
+            false, player->TouchAnim(), runDir, leadDist);
+
+        const Vector3 matePos = mate->GetPosition().Get2D();
+        const float angleToMate = fabs((matePos - playerPos).GetNormalized(inputNorm).GetAngle2D(inputNorm));
+        const float angleToLead = fabs((leadPos - playerPos).GetNormalized(inputNorm).GetAngle2D(inputNorm));
+        // Matches seamlessly both when aiming directly at a runner and when aiming into space ahead of them.
+        const float effectiveAngle = std::min(angleToMate, angleToLead) * 0.65f + angleToLead * 0.35f;
+
+        const float angleCost = (effectiveAngle / pi) * 1.35f;
+        const float leadPassDist = (leadPos - playerPos).GetLength();
+        const float distCost = NormalizedClamp(fabs(leadPassDist - desiredDist), 0.0f, 45.0f) * 0.32f;
+
+        float score = angleCost + distCost;
+
+        if (mate->GetFormationEntry().role == e_PlayerRole_GK) {
+          score += 0.35f;
+        }
+
+        if (checkOffside) {
+          const float mateX = matePos.coords[0];
+          const bool inOppHalf = (mateX * attackDir.coords[0] > 0.0f);
+          const bool aheadOfBall = (mateX * attackDir.coords[0] > ballX * attackDir.coords[0] + 0.2f);
+          const bool pastOffside = (mateX * attackDir.coords[0] > offsideX * attackDir.coords[0] + 0.35f);
+          if (inOppHalf && aheadOfBall && pastOffside) {
+            score += 0.40f;
+          }
+        }
+
+        if (effectiveAngle < 0.35f * pi) {
+          const float forwardSpeed = mate->GetMovement().Get2D().GetDotProduct(attackDir);
+          score -= NormalizedClamp(forwardSpeed, 2.5f, 7.5f) * 0.12f;
+
+          const float progress = (leadPos.coords[0] - playerPos.coords[0]) * attackDir.coords[0];
+          if (progress > 3.0f) score -= 0.06f;
+          else if (progress < -3.0f) score += 0.10f;
+
+          if (!opponents.empty()) {
+            float laneBlock = 0.0f;
+            EvaluateThroughPassPoint(
+                playerPos, leadPos, mate, opponents, 0.0f, inputDir2D, hasInput, &laneBlock);
+            score += clamp(laneBlock, 0.0f, 3.0f) * 0.06f;
+          }
+        }
+
+        if (score < bestScore) {
+          bestScore = score;
+          bestTargetPlayer = mate;
+          bestBaseLead = leadPos;
+          bestRunDir = runDir;
+          bestLeadDist = leadDist;
+          bestEffectiveAngle = effectiveAngle;
+        }
+      }
+    }
+
+    if (!bestTargetPlayer) {
+      bestTargetPlayer = player;
+    }
+    targetPlayer = bestTargetPlayer;
+
+    Vector3 smartTarget = bestBaseLead;
+    if (bestTargetPlayer != player && !opponents.empty()) {
+      smartTarget = RefineThroughPassAroundDefenders(
+          playerPos, bestBaseLead, bestRunDir, bestLeadDist,
+          bestTargetPlayer, opponents, inputDir2D, hasInput);
+    }
+
+    const Vector3 autoTargetRel = smartTarget - playerPos;
+    const float autoDist = autoTargetRel.GetLength();
+
+    if (forcedTargetPlayer) {
+      adaptedAutoDirectionBias = 1.0f;
+      adaptedAutoPowerBias = clamp(autoPowerBias, 0.0f, 1.0f);
+    } else {
+      // Full assist inside ~40 deg of the runner/lead point, tapering smoothly to manual if aimed into empty space.
+      const float coneFactor = 1.0f - NormalizedClamp(bestEffectiveAngle, 0.22f * pi, 0.44f * pi);
+      const float clampedDirBias = clamp(autoDirectionBias, 0.0f, 1.0f);
+      adaptedAutoDirectionBias =
+          (clampedDirBias <= 0.0f) ? 0.0f : clamp(std::pow(clampedDirBias, 0.75f) * coneFactor, 0.0f, 1.0f);
+      adaptedAutoPowerBias = clamp(autoPowerBias * coneFactor, 0.0f, 1.0f);
+    }
+
+    Vector3 resultingDir2D =
+        (autoTargetRel.GetNormalized(inputNorm) * adaptedAutoDirectionBias +
+         inputNorm * (1.0f - adaptedAutoDirectionBias))
+            .GetNormalized(inputNorm);
+    float targetDist = autoDist * adaptedAutoPowerBias + manualDist * (1.0f - adaptedAutoPowerBias);
+
+    if (!forcedTargetPlayer && autoPowerBias >= 0.4f && bestEffectiveAngle < 0.36f * pi) {
+      const float minAssistedDist = autoDist * (0.88f + 0.12f * clamp(autoPowerBias, 0.0f, 1.0f));
+      targetDist = std::max(targetDist, minAssistedDist);
+    }
+
+    const Vector3 resultingTargetRel = resultingDir2D * std::max(targetDist, 3.0f);
+    AI_GetAutoPass(passType, resultingTargetRel, resultingDirection, resultingPower);
+    if (!forcedTargetPlayer) {
+      // Hold duration modulates pass firmness/tempo around the physics-matched base pace.
+      resultingPower = clamp(resultingPower + (inputPower - 0.35f) * 0.22f, 0.05f, 1.35f);
+    }
+    return;
+  }
 
   if (players.size() < 2) {
     resultingDirection = player->GetDirectionVec();
@@ -1236,19 +1601,6 @@ void AI_GetPass(Player *player, e_FunctionType passType, const Vector3 &inputDir
     //printf("adaptedAutoPowerBias: %f\n", adaptedAutoPowerBias);
   }
 
-  Vector3 offset;
-  if (passType == e_FunctionType_LongPass) {
-    float targetDistance = autoTargetRel.GetLength()   * adaptedAutoDirectionBias +
-                           manualTargetRel.GetLength() * (1.0f - adaptedAutoDirectionBias);
-    offset = Vector3(-player->GetTeam()->GetSide() * targetDistance * 0.2f, 0, 0);
-    autoTargetRel += offset;
-    manualTargetRel += offset;
-    // Keep auto-planned lead inside playable pitch bounds so the lead offset never aims out of play.
-    Vector3 autoWorld = playerPos + autoTargetRel;
-    autoWorld.coords[0] = clamp(autoWorld.coords[0], -(pitchHalfW - 2.0f), pitchHalfW - 2.0f);
-    autoWorld.coords[1] = clamp(autoWorld.coords[1], -(pitchHalfH - 2.0f), pitchHalfH - 2.0f);
-    autoTargetRel = autoWorld - playerPos;
-  }
   Vector3 resultingTargetRel = (autoTargetRel.GetNormalized(0) * adaptedAutoDirectionBias + manualTargetRel.GetNormalized(0) * (1.0f - adaptedAutoDirectionBias)).GetNormalized(manualTarget);
   float targetDist = autoTargetRel.GetLength() * adaptedAutoPowerBias + manualTargetRel.GetLength() * (1.0f - adaptedAutoPowerBias);
   // With pass power assist enabled, a quick tap aimed at a teammate should still carry cleanly

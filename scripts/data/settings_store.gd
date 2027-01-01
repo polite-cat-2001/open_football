@@ -74,8 +74,8 @@ const GAMEPAD_FUNCTION_DEFAULTS := [
 const GAMEPLAY_DEFAULTS := {
 	"shortpass_direction": 0.4,
 	"shortpass_power": 0.7,
-	"throughpass_direction": 0.2,
-	"throughpass_power": 0.7,
+	"throughpass_direction": 0.65,
+	"throughpass_power": 0.80,
 	"highpass_direction": 0.2,
 	"highpass_power": 0.5,
 	"shot_direction": 0.74,
@@ -147,6 +147,13 @@ static func ensure_loaded() -> void:
 	for key in GAMEPLAY_DEFAULTS:
 		_gameplay[key] = clampf(float(_config.get_value("gameplay", key,
 			GAMEPLAY_DEFAULTS[key])), 0.0, 1.0)
+	# One-time upgrade of untouched legacy through-pass defaults (0.2 / 0.7 -> 0.65 / 0.80)
+	# so existing configs benefit from the smart through-pass assist while keeping custom choices.
+	if not bool(_config.get_value("gameplay", "throughpass_defaults_v2", false)):
+		if is_equal_approx(float(_gameplay["throughpass_direction"]), 0.2):
+			_gameplay["throughpass_direction"] = GAMEPLAY_DEFAULTS["throughpass_direction"]
+		if is_equal_approx(float(_gameplay["throughpass_power"]), 0.7):
+			_gameplay["throughpass_power"] = GAMEPLAY_DEFAULTS["throughpass_power"]
 
 	_camera = CAMERA_DEFAULTS.duplicate(true)
 	for key in CAMERA_DEFAULTS:
@@ -233,6 +240,7 @@ static func save() -> void:
 		_config.set_value("general", "language", _language)
 	for key in _gameplay:
 		_config.set_value("gameplay", key, _gameplay[key])
+	_config.set_value("gameplay", "throughpass_defaults_v2", true)
 	for key in _camera:
 		_config.set_value("camera", key, _camera[key])
 	_config.set_value("audio", "volume", _audio)

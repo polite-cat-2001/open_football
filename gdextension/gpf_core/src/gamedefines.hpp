@@ -60,8 +60,8 @@ const float _default_GoalkeeperSkill = 0.5f;
 
 const float _default_ShortPass_AutoDirection = 0.4f;
 const float _default_ShortPass_AutoPower = 0.7f;
-const float _default_ThroughPass_AutoDirection = 0.2f;
-const float _default_ThroughPass_AutoPower = 0.7f;
+const float _default_ThroughPass_AutoDirection = 0.65f;
+const float _default_ThroughPass_AutoPower = 0.80f;
 const float _default_HighPass_AutoDirection = 0.2f;
 const float _default_HighPass_AutoPower = 0.5f;
 const float _default_Shot_AutoDirection = 0.74f;

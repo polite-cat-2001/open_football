@@ -641,10 +641,10 @@ void Humanoid::Process() {
         float zcurve = 0.0f;
         float passSpeedScale = (currentAnim->functionType == e_FunctionType_HighPass)
                                    ? 28.0f
-                                   : ((currentAnim->functionType == e_FunctionType_LongPass) ? 25.0f : 26.0f);
+                                   : ((currentAnim->functionType == e_FunctionType_LongPass) ? 28.0f : 26.0f);
         float passPowerFloor = (currentAnim->functionType == e_FunctionType_HighPass)
                                    ? 0.32f
-                                   : ((currentAnim->functionType == e_FunctionType_LongPass) ? 0.30f : 0.38f);
+                                   : ((currentAnim->functionType == e_FunctionType_LongPass) ? 0.28f : 0.38f);
         Vector3 touchVec = ballDirection * passSpeedScale * (ballPower + passPowerFloor);
 
         if (_PassFiddlingEnabled()) {
@@ -3414,9 +3414,11 @@ Vector3 Humanoid::CalculateMovementSmuggle(const Vector3 &desiredDirection, floa
 Vector3 Humanoid::GetBestPossibleTouch(const Vector3 &desiredTouch, e_FunctionType functionType) {
 
   float maxPowerShortPass = 28.0f;
+  float maxPowerLongPass  = 32.0f;
   float maxPowerHighPass  = 33.5f;
   float maxPowerBase = maxPowerShortPass;
-  if (functionType == e_FunctionType_HighPass) maxPowerBase = maxPowerHighPass;
+  if (functionType == e_FunctionType_LongPass) maxPowerBase = maxPowerLongPass;
+  else if (functionType == e_FunctionType_HighPass) maxPowerBase = maxPowerHighPass;
 
   Vector3 resultTouch = desiredTouch;
 
