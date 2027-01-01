@@ -4,7 +4,7 @@
 
 # OpenFootball
 
-**Game mô phỏng bóng đá 3D miễn phí 100% mãi mãi & Mã nguồn mở — Không Pay-to-Win.**
+**Game mô phỏng bóng đá 3D miễn phí 100% & Mã nguồn mở — Không Pay-to-Win.**
 
 [![Tải cho Windows](https://img.shields.io/badge/Tải_cho_Windows-GitHub_Releases-C9F227?style=for-the-badge&logo=windows&logoColor=0A1020&labelColor=0A1020)](https://github.com/polite-cat-2001/open_football/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Tham_gia-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zjVjW58MHS)
@@ -48,7 +48,7 @@ Xây dựng trên **Godot 4** cùng lõi trận đấu **C++17** độc lập (*
 
 ## Tính năng nổi bật
 
-- **Miễn phí 100% mãi mãi, không Pay-to-Win** — không giao dịch nạp tiền, không quảng cáo.
+- **Miễn phí 100%, không Pay-to-Win** — không giao dịch nạp tiền, không quảng cáo.
 - **Mã nguồn mở (Open Source)** — mã nguồn minh bạch phát triển cùng cộng đồng.
 - **Cơ sở dữ liệu khổng lồ** — hơn **125.000 cầu thủ**, **4.786 đội bóng** (**4.540 CLB** thuộc **287 giải đấu** ở **108 quốc gia**) và **đủ 246 đội tuyển quốc gia**.
 - **Chế độ Sự nghiệp (Career Mode)** — hệ thống hạng đấu thực tế, thể thức giải đấu, cúp quốc gia, giải châu lục và lưu tiến trình.

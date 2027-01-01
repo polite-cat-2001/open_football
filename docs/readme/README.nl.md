@@ -4,7 +4,7 @@
 
 # OpenFootball
 
-**100% voor altijd gratis Open-Source 3D-voetbalsimulator — Geen Pay-to-Win.**
+**100% gratis Open-Source 3D-voetbalsimulator — Geen Pay-to-Win.**
 
 [![Download voor Windows](https://img.shields.io/badge/Download_voor_Windows-GitHub_Releases-C9F227?style=for-the-badge&logo=windows&logoColor=0A1020&labelColor=0A1020)](https://github.com/polite-cat-2001/open_football/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Meedoen-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zjVjW58MHS)
@@ -48,7 +48,7 @@ Gebouwd met **Godot 4** en een zelfstandige **C++17**-engine (**GDExtension**) z
 
 ## Belangrijkste functies
 
-- **100% voor altijd gratis, geen Pay-to-Win** — nul microtransacties en nul advertenties.
+- **100% gratis, geen Pay-to-Win** — nul microtransacties en nul advertenties.
 - **Open Source** — open broncode om samen met de community uit te bouwen.
 - **Enorme database** — meer dan **125.000 spelers**, **4.786 teams** (**4.540 clubs** in **287 competities** uit **108 landen**) en **alle 246 nationale elftallen**.
 - **Carrièremodus** — echte competitiepiramides, reglementen, nationale bekers, continentale toernooien en save-slots.

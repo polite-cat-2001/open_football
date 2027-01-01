@@ -4,7 +4,7 @@
 
 # OpenFootball
 
-**हमेशा के लिए 100% मुफ़्त और ओपन-सोर्स 3D फ़ुटबॉल सिम्युलेटर — कोई Pay-to-Win नहीं।**
+**100% मुफ़्त और ओपन-सोर्स 3D फ़ुटबॉल सिम्युलेटर — कोई Pay-to-Win नहीं।**
 
 [![Windows के लिए डाउनलोड करें](https://img.shields.io/badge/Windows_डाउनलोड-GitHub_Releases-C9F227?style=for-the-badge&logo=windows&logoColor=0A1020&labelColor=0A1020)](https://github.com/polite-cat-2001/open_football/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-जुड़ें-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zjVjW58MHS)
@@ -48,7 +48,7 @@
 
 ## मुख्य विशेषताएँ
 
-- **हमेशा के लिए 100% मुफ़्त, कोई Pay-to-Win नहीं** — ज़ीरो माइक्रोट्रांज़ैक्शन और ज़ीरो विज्ञापन।
+- **100% मुफ़्त, कोई Pay-to-Win नहीं** — ज़ीरो माइक्रोट्रांज़ैक्शन और ज़ीरो विज्ञापन।
 - **ओपन सोर्स (Open Source)** — कम्युनिटी के साथ बढ़ने वाला खुला कोडबेस।
 - **विशाल फ़ुटबॉल डेटाबेस** — **125,000+ खिलाड़ी**, **4,786 टीमें** (**108 देशों की 287 लीग में 4,540 क्लब**) और **सभी 246 राष्ट्रीय टीमें**।
 - **करियर मोड (Career Mode)** — लीग पिरामिड, असली टूर्नामेंट नियम, घरेलू कप, महाद्वीपीय टूर्नामेंट और सेव स्लॉट्स।

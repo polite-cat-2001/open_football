@@ -4,7 +4,7 @@
 
 # OpenFootball
 
-**চিরকালের জন্য ১০০% ফ্রি এবং ওপেন-সোর্স 3D ফুটবল সিমুলেটর — কোনো Pay-to-Win নেই।**
+**১০০% ফ্রি এবং ওপেন-সোর্স 3D ফুটবল সিমুলেটর — কোনো Pay-to-Win নেই।**
 
 [![Windows-এর জন্য ডাউনলোড](https://img.shields.io/badge/Windows_ডাউনলোড-GitHub_Releases-C9F227?style=for-the-badge&logo=windows&logoColor=0A1020&labelColor=0A1020)](https://github.com/polite-cat-2001/open_football/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-যোগ_দিন-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zjVjW58MHS)
@@ -48,7 +48,7 @@
 
 ## প্রধান বৈশিষ্ট্য
 
-- **চিরকালের জন্য ১০০% ফ্রি, কোনো Pay-to-Win নেই** — জিরো মাইক্রোট্রানজ্যাকশন এবং জিরো বিজ্ঞাপন।
+- **১০০% ফ্রি, কোনো Pay-to-Win নেই** — জিরো মাইক্রোট্রানজ্যাকশন এবং জিরো বিজ্ঞাপন।
 - **ওপেন সোর্স (Open Source)** — কমিউনিটির সাথে একসাথে বেড়ে ওঠা উন্মুক্ত কোডবেস।
 - **বিশাল ফুটবল ডেটাবেস** — **১,২৫,০০০+ খেলোয়াড়**, **৪,৭৮৬টি দল** (**১০৮টি দেশের ২৮৭টি লিগে ৪,৫৪০টি ক্লাব**) এবং **সব ২৪৬টি জাতীয় দল**।
 - **ক্যারিয়ার মোড (Career Mode)** — লিগ পিরামিড, আসল টুর্নামেন্ট নিয়ম, ঘরোয়া কাপ, মহাদেশীয় প্রতিযোগিতা ও সেভ স্লট।

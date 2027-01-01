@@ -4,7 +4,7 @@
 
 # OpenFootball
 
-**Sonsuza kadar %100 Ücretsiz ve Açık Kaynaklı 3D Futbol Simülatörü — Pay-to-Win Yok.**
+**%100 Ücretsiz ve Açık Kaynaklı 3D Futbol Simülatörü — Pay-to-Win Yok.**
 
 [![Windows için İndir](https://img.shields.io/badge/Windows_için_İndir-GitHub_Releases-C9F227?style=for-the-badge&logo=windows&logoColor=0A1020&labelColor=0A1020)](https://github.com/polite-cat-2001/open_football/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Katıl-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zjVjW58MHS)
@@ -48,7 +48,7 @@
 
 ## Öne Çıkan Özellikler
 
-- **Sonsuza kadar %100 ücretsiz, Pay-to-Win yok** — mikro ödeme ve reklam yok.
+- **%100 ücretsiz, Pay-to-Win yok** — mikro ödeme ve reklam yok.
 - **Açık Kaynak (Open Source)** — toplulukla birlikte büyüyen şeffaf kod tabanı.
 - **Dev Futbol Veritabanı** — **125.000+ oyuncu**, **4.786 takım** (**108 ülkeden 287 ligde 4.540 kulüp**) ve **246 milli takımın tamamı**.
 - **Kariyer Modu** — gerçek lig piramitleri, turnuva kuralları, yerel kupalar, kıta turnuvaları ve kayıt yuvaları.

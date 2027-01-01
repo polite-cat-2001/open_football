@@ -4,7 +4,7 @@
 
 # OpenFootball
 
-**평생 100% 무료 오픈소스 3D 축구 시뮬레이터 — Pay-to-Win 없음.**
+**100% 무료 오픈소스 3D 축구 시뮬레이터 — Pay-to-Win 없음.**
 
 [![Windows용 다운로드](https://img.shields.io/badge/Windows용_다운로드-GitHub_Releases-C9F227?style=for-the-badge&logo=windows&logoColor=0A1020&labelColor=0A1020)](https://github.com/polite-cat-2001/open_football/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-참여하기-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zjVjW58MHS)
@@ -48,7 +48,7 @@
 
 ## 주요 특징
 
-- **평생 100% 무료, Pay-to-Win 없음** — 인앱 결제 및 광고 제로.
+- **100% 무료, Pay-to-Win 없음** — 인앱 결제 및 광고 제로.
 - **오픈소스 (Open Source)** — 커뮤니티와 함께 발전하는 투명한 코드베이스.
 - **방대한 축구 데이터베이스** — **125,000명 이상의 선수**, **4,786개 팀**(**108개국 287개 리그 4,540개 클럽**) 및 **246개 모든 국가대표팀**.
 - **커리어 모드** — 실제 리그 피라미드, 대회 규정, 국내 컵, 대륙 대항전, 스쿼드 관리 및 저장 기능.

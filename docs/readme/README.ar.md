@@ -4,7 +4,7 @@
 
 # OpenFootball
 
-**محاكي كرة قدم ثلاثي الأبعاد مجاني 100% للأبد ومفتوح المصدر — بدون Pay-to-Win.**
+**محاكي كرة قدم ثلاثي الأبعاد مجاني 100% ومفتوح المصدر — بدون Pay-to-Win.**
 
 [![تحميل لنظام Windows](https://img.shields.io/badge/تحميل_لنظام_Windows-GitHub_Releases-C9F227?style=for-the-badge&logo=windows&logoColor=0A1020&labelColor=0A1020)](https://github.com/polite-cat-2001/open_football/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-انضم_إلينا-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zjVjW58MHS)
@@ -50,7 +50,7 @@
 
 ## المميزات الرئيسية
 
-- **مجانية 100% للأبد وبدون Pay-to-Win** — لا مشتريات داخلية ولا إعلانات.
+- **مجانية 100% وبدون Pay-to-Win** — لا مشتريات داخلية ولا إعلانات.
 - **مفتوحة المصدر (Open Source)** — كود مفتوح مصمم للتطور مع المجتمع.
 - **قاعدة بيانات ضخمة** — أكثر من **125,000 لاعب**، **4,786 فريقاً** (**4,540 نادياً** في **287 دورياً** عبر **108 دول**)، و**جميع المنتخبات الوطنية الـ 246**.
 - **طور المهنة (Career Mode)** — أهرامات دوريات حقيقية، لوائح البطولات، الكؤوس المحلية، البطولات القارية، وحفظ التقدم.

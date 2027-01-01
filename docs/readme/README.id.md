@@ -4,7 +4,7 @@
 
 # OpenFootball
 
-**Simulator Sepak Bola 3D 100% Gratis Selamanya & Open Source — Tanpa Pay-to-Win.**
+**Simulator Sepak Bola 3D 100% Gratis & Open Source — Tanpa Pay-to-Win.**
 
 [![Unduh untuk Windows](https://img.shields.io/badge/Unduh_untuk_Windows-GitHub_Releases-C9F227?style=for-the-badge&logo=windows&logoColor=0A1020&labelColor=0A1020)](https://github.com/polite-cat-2001/open_football/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Gabung-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zjVjW58MHS)
@@ -48,7 +48,7 @@ Dibangun dengan **Godot 4** dan mesin pertandingan **C++17** mandiri (**GDExtens
 
 ## Fitur Utama
 
-- **100% Gratis Selamanya, Tanpa Pay-to-Win** — nol mikrotransaksi dan nol iklan.
+- **100% Gratis, Tanpa Pay-to-Win** — nol mikrotransaksi dan nol iklan.
 - **Open Source** — kode terbuka untuk dikembangkan bersama komunitas.
 - **Database Super Lengkap** — **125.000+ pemain**, **4.786 tim** (**4.540 klub** di **287 liga** dari **108 negara**), dan **semua 246 tim nasional**.
 - **Mode Karier** — piramida liga nyata, regulasi kompetisi, piala domestik, turnamen kontinental, dan slot penyimpanan.

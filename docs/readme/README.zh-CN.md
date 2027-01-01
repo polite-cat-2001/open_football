@@ -4,7 +4,7 @@
 
 # OpenFootball
 
-**永久 100% 免费开源 3D 足球模拟器 — 零氪金、零 Pay-to-Win。**
+**100% 免费开源 3D 足球模拟器 — 零氪金、零 Pay-to-Win。**
 
 [![下载 Windows 版](https://img.shields.io/badge/下载_Windows_版-GitHub_Releases-C9F227?style=for-the-badge&logo=windows&logoColor=0A1020&labelColor=0A1020)](https://github.com/polite-cat-2001/open_football/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-加入社区-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zjVjW58MHS)
@@ -48,7 +48,7 @@
 
 ## 核心特性
 
-- **永久 100% 免费，拒绝 Pay-to-Win** — 零内购、零广告。
+- **100% 免费，拒绝 Pay-to-Win** — 零内购、零广告。
 - **完全开源（Open Source）** — 开放透明的代码架构，与社区共同成长。
 - **庞大足球数据库** — **125,000+ 名球员**、**4,786 支球队**（涵盖 **108 个国家/地区**、**287 个联赛**的 **4,540 家俱乐部**）以及 **全部 246 支国家队**。
 - **生涯模式（Career Mode）** — 多级联赛升降级体系、真实赛制、国内杯赛、洲际赛事、阵容管理与多存档。

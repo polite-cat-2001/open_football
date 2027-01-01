@@ -4,7 +4,7 @@
 
 # OpenFootball
 
-**100% darmowy na zawsze symulator piłki nożnej 3D Open Source — Bez Pay-to-Win.**
+**100% darmowy symulator piłki nożnej 3D Open Source — Bez Pay-to-Win.**
 
 [![Pobierz na Windows](https://img.shields.io/badge/Pobierz_na_Windows-GitHub_Releases-C9F227?style=for-the-badge&logo=windows&logoColor=0A1020&labelColor=0A1020)](https://github.com/polite-cat-2001/open_football/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-Dołącz-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zjVjW58MHS)
@@ -48,7 +48,7 @@ Zbudowany na **Godot 4** i samodzielnym silniku meczowym **C++17** (**GDExtensio
 
 ## Najważniejsze funkcje
 
-- **100% za darmo na zawsze, zero Pay-to-Win** — bez mikropłatności i reklam.
+- **100% za darmo, zero Pay-to-Win** — bez mikropłatności i reklam.
 - **Open Source** — otwarty kod rozwijany wspólnie ze społecznością.
 - **Ogromna baza danych** — ponad **125 000 piłkarzy**, **4 786 drużyn** (**4 540 klubów** z **287 lig** w **108 krajach**) i **wszystkie 246 reprezentacji narodowych**.
 - **Tryb Kariery** — wielopoziomowe piramidy ligowe, regulaminy, puchary krajowe, rozgrywki kontynentalne i zapisy gry.

@@ -4,7 +4,7 @@
 
 # OpenFootball
 
-**永久に100%無料・オープンソースの3Dサッカーシミュレーター — Pay-to-Win ゼロ。**
+**100%無料・オープンソースの3Dサッカーシミュレーター — Pay-to-Win ゼロ。**
 
 [![Windows版をダウンロード](https://img.shields.io/badge/Windows版をダウンロード-GitHub_Releases-C9F227?style=for-the-badge&logo=windows&logoColor=0A1020&labelColor=0A1020)](https://github.com/polite-cat-2001/open_football/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-参加する-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zjVjW58MHS)
@@ -48,7 +48,7 @@
 
 ## 主な特徴
 
-- **永久100%無料・Pay-to-Win なし** — 課金要素・広告ゼロ。
+- **100%無料・Pay-to-Win なし** — 課金要素・広告ゼロ。
 - **オープンソース（Open Source）** — コミュニティと共に成長する透明なコードベース。
 - **圧倒的なデータベース** — **125,000人以上の選手**、**4,786チーム**（**108か国・287リーグ・4,540クラブ**）、さらに **全246代表チーム** を収録。
 - **キャリアモード** — 多層リーグピラミッド、大会レギュレーション、国内カップ、大陸大会、チーム編成・セーブ機能。
