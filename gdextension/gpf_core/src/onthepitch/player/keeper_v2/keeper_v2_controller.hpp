@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 
+#include "../../../hid/ihidevice.hpp"
 #include "base/math/vector3.hpp"
 #include "keeper_v2_brain.hpp"
 #include "keeper_v2_clips.hpp"
@@ -40,6 +41,7 @@ public:
   const KeeperV2Motor &GetMotor() const { return motor_; }
   const KeeperIkTelemetry &GetIkTelemetry() const { return ikTelemetry_; }
   void DisableIkTelemetry() { ikTelemetry_.active = false; }
+  float GetDistributionChargeRatio() const;
 
   // Debug / test telemetry
   int GetDoubleCollisionGuardHits() const { return contactCount_; }
@@ -102,7 +104,19 @@ private:
 
   // Drop-kick mid-air release trajectory (between drop_frame and kick touch frame)
   bool dropKickDropped_ = false;
+  float dropKickStartFrame_ = 58.0f;
   blunted::Vector3 dropKickStartLocal_{0.0f, 0.0f, 0.8f};
+  blunted::Vector3 dropKickStrikeLocal_{0.0f, -1.5f, 0.35f};
+
+  // Human distribution charge & edge-detection state (while motor_.state == HOLDING_BALL)
+  bool distChargeActive_ = false;
+  e_ButtonFunction distChargeButton_ = e_ButtonFunction_ShortPass;
+  float distChargeTime_ = 0.0f;
+  bool distPrevBtnShort_ = true;
+  bool distPrevBtnHigh_ = true;
+  bool distPrevBtnShot_ = true;
+  bool distPrevBtnLong_ = true;
+  Player *distTargetMate_ = nullptr;
 
   KeeperIkTelemetry ikTelemetry_;
 };

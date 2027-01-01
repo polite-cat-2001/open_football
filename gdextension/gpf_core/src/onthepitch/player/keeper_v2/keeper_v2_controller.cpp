@@ -10,11 +10,13 @@
 #include "../../../hid/ihidevice.hpp"
 #include "../../../utils.hpp"
 #include "../../ball.hpp"
+#include "../../humangamer.hpp"
 #include "../../keeper/keeperlogic.hpp"
 #include "../../match.hpp"
 #include "../../referee.hpp"
 #include "../../team.hpp"
 #include "../../teamAIcontroller.hpp"
+#include "../controller/humancontroller.hpp"
 #include "../humanoid/humanoid.hpp"
 #include "../player.hpp"
 
@@ -217,6 +219,14 @@ bool KeeperV2Controller::IsControlling(const Player *player) const {
   return controllingNow_ && boundGk_ != nullptr && boundGk_ == player;
 }
 
+float KeeperV2Controller::GetDistributionChargeRatio() const {
+  if (!controllingNow_ || !distChargeActive_ || motor_.state != MotorState::HOLDING_BALL) {
+    return 0.0f;
+  }
+  const float maxSec = std::max(0.05f, static_cast<float>(keeperDistChargeMax_ms) * 0.001f);
+  return ClampF(distChargeTime_ / maxSec, 0.0f, 1.0f);
+}
+
 void KeeperV2Controller::ResetToStance() {
   if (!match_) return;
   Team *team = match_->GetTeam(teamID_);
@@ -233,6 +243,14 @@ void KeeperV2Controller::ResetToStance() {
   fkLatchTimer_ = 0.0f;
   latchedPenaltyZone_ = -1;
   dropKickDropped_ = false;
+  distChargeActive_ = false;
+  distChargeButton_ = e_ButtonFunction_ShortPass;
+  distChargeTime_ = 0.0f;
+  distPrevBtnShort_ = true;
+  distPrevBtnHigh_ = true;
+  distPrevBtnShot_ = true;
+  distPrevBtnLong_ = true;
+  distTargetMate_ = nullptr;
   backpassDelegated_ = false;
   ikState_.Reset();
 
@@ -354,12 +372,13 @@ void KeeperV2Controller::SyncOwnershipForTick() {
     const float ballDist = (bpNow.Get2D() - activeGk->GetPosition().Get2D()).GetLength();
     const float ballSpd = match_->GetBall()->GetMovement().GetLength();
     const bool backpassNow = IsIntentionalFootBackpass(activeGk);
+    const bool outfieldMode = (match_->GetKeeperState(teamID_) == e_KeeperState_Outfield);
     const bool gkHasOwnBallAtFeet =
         !controllingNow_ &&
         (match_->GetBallRetainer() == nullptr) &&
         (match_->GetLastTouchTeamID() == teamID_) &&
         (activeGk->HasPossession() || (match_->GetLastTouchPlayer() == activeGk && ballDist < 3.0f && ballSpd < 3.5f));
-    if (backpassNow || gkHasOwnBallAtFeet) {
+    if (backpassNow || gkHasOwnBallAtFeet || outfieldMode) {
       backpassDelegated_ = true;
     } else if (backpassDelegated_) {
       const bool stillPlayingAtFeet =
@@ -1098,7 +1117,8 @@ void KeeperV2Controller::StepForTick(int penaltyBeforeSetPiece, int penaltyTaker
   // 6) Feed human movement stick while holding the ball in hands, then advance KeeperV2Motor FSM + pose blending
   if (motor_.state == MotorState::HOLDING_BALL && !match_->IsShootoutActive() &&
       team && team->GetHumanGamerCount() > 0 && match_->GetBallRetainer() == activeGk) {
-    IHIDevice *hid = team->GetHumanGamerDevice(0);
+    HumanGamer *gamer = team->GetHumanGamerControllingPlayer(activeGk);
+    IHIDevice *hid = gamer ? gamer->GetHIDevice() : team->GetHumanGamerDevice(0);
     if (hid) {
       const blunted::Vector3 stickWorld = hid->GetDirection();
       const bool sprinting = hid->GetButton(e_ButtonFunction_Sprint);
@@ -1258,6 +1278,13 @@ void KeeperV2Controller::HandleHoldingAndDistribution(Player *gk, int side, floa
     }
     holdTimer_ = 0.0f;
     dropKickDropped_ = false;
+    distChargeActive_ = false;
+    distChargeTime_ = 0.0f;
+    distPrevBtnShort_ = true;
+    distPrevBtnHigh_ = true;
+    distPrevBtnShot_ = true;
+    distPrevBtnLong_ = true;
+    distTargetMate_ = nullptr;
     return;
   }
 
@@ -1280,28 +1307,54 @@ void KeeperV2Controller::HandleHoldingAndDistribution(Player *gk, int side, floa
         } else {
           if (!dropKickDropped_) {
             dropKickDropped_ = true;
+            dropKickStartFrame_ = motor_.activeFrame;
             dropKickStartLocal_ = fk.leftPalm;
+            // Pre-compute the FIXED strike point on frame kKickFrame (103) using authored root motion
+            // + FK of the kick pose, so the ball is tossed forward-and-down ahead of the stepping keeper
+            // instead of being dragged backward by the live right-leg backswing!
+            const blunted::Vector3 fwdLocal(std::sin(motor_.yaw), -std::cos(motor_.yaw), 0.0f);
+            if (clips_) {
+              const blunted::Vector3 rNow = clips_->SampleAuthoredRoot("drop_kick", motor_.activeFrame);
+              const blunted::Vector3 rKick = clips_->SampleAuthoredRoot("drop_kick", kKickFrame);
+              blunted::Quaternion qYaw;
+              qYaw.SetAngleAxis(motor_.yaw, blunted::Vector3(0.0f, 0.0f, 1.0f));
+              qYaw.Normalize();
+              const blunted::Vector3 deltaW = qYaw * blunted::Vector3(
+                  rKick.coords[0] - rNow.coords[0], rKick.coords[1] - rNow.coords[1], 0.0f);
+              const blunted::Vector3 futureRoot(
+                  ClampF(motor_.pos.coords[0] + deltaW.coords[0], -19.5f, 19.5f),
+                  ClampF(motor_.pos.coords[1] + deltaW.coords[1], kGoalLineY - 16.2f, kGoalLineY + 1.8f),
+                  0.0f);
+              KeeperPose strikePose = clips_->SamplePoseLocal("drop_kick", kKickFrame);
+              strikePose.bones[kBonePlayer].pos = blunted::Vector3(
+                  futureRoot.coords[0], futureRoot.coords[1], strikePose.bones[kBonePlayer].pos.coords[2]);
+              strikePose.bones[kBonePlayer].rot = qYaw;
+              const float zMult = (gk && gk->CastHumanoid())
+                  ? (gk->GetPlayerData()->GetHeight() / defaultPlayerHeight)
+                  : 1.0f;
+              const KeeperSkeletonFK strikeFk = KeeperV2Contact::ComputeSkeletonFK(strikePose, zMult);
+              dropKickStrikeLocal_ = blunted::Vector3(
+                  strikeFk.rightBoot.coords[0] + fwdLocal.coords[0] * 0.16f,
+                  strikeFk.rightBoot.coords[1] + fwdLocal.coords[1] * 0.16f,
+                  ClampF(strikeFk.rightBoot.coords[2] + 0.12f, kBallRadius + 0.05f, 0.65f));
+            } else {
+              dropKickStrikeLocal_ = blunted::Vector3(
+                  dropKickStartLocal_.coords[0] + fwdLocal.coords[0] * 1.45f,
+                  dropKickStartLocal_.coords[1] + fwdLocal.coords[1] * 1.45f,
+                  0.35f);
+            }
           }
-          const float uDrop = ClampF((motor_.activeFrame - kDropFrame) / (kKickFrame - kDropFrame), 0.0f, 1.0f);
-          const float tSec = (motor_.activeFrame - kDropFrame) * 0.01f;
-          const blunted::Vector3 kickSpot(
-              fk.rightBoot.coords[0] + std::sin(motor_.yaw) * 0.14f,
-              fk.rightBoot.coords[1] - std::cos(motor_.yaw) * 0.14f,
-              std::max(kBallRadius + 0.12f, fk.rightBoot.coords[2] + 0.12f));
-          // Parabolic fall with one crisp turf bounce up into the volleying instep
-          const float z0 = std::max(kBallRadius + 0.25f, dropKickStartLocal_.coords[2]);
-          const float tBounce = std::sqrt(2.0f * (z0 - kBallRadius) / kGravity);
-          float zBall = kBallRadius;
-          if (tSec <= tBounce) {
-            zBall = z0 - 0.5f * kGravity * tSec * tSec;
-          } else {
-            const float vBounce = std::sqrt(2.0f * kGravity * (z0 - kBallRadius)) * 0.62f;
-            const float tb = tSec - tBounce;
-            zBall = kBallRadius + vBounce * tb - 0.5f * kGravity * tb * tb;
-          }
+          const float dropDur = std::max(0.05f, (kKickFrame - dropKickStartFrame_) * 0.01f);
+          const float tSec = ClampF((motor_.activeFrame - dropKickStartFrame_) * 0.01f, 0.0f, dropDur);
+          const float uDrop = tSec / dropDur;
+          const float z0 = std::max(kBallRadius + 0.05f, dropKickStartLocal_.coords[2]);
+          const float zEnd = std::max(kBallRadius, dropKickStrikeLocal_.coords[2]);
+          // Exact ballistic forward-down toss from left hand straight onto the swinging right instep
+          const float vz0 = (zEnd - z0 + 0.5f * kGravity * dropDur * dropDur) / dropDur;
+          const float zBall = z0 + vz0 * tSec - 0.5f * kGravity * tSec * tSec;
           pinLocal = blunted::Vector3(
-              dropKickStartLocal_.coords[0] * (1.0f - uDrop) + kickSpot.coords[0] * uDrop,
-              dropKickStartLocal_.coords[1] * (1.0f - uDrop) + kickSpot.coords[1] * uDrop,
+              dropKickStartLocal_.coords[0] * (1.0f - uDrop) + dropKickStrikeLocal_.coords[0] * uDrop,
+              dropKickStartLocal_.coords[1] * (1.0f - uDrop) + dropKickStrikeLocal_.coords[1] * uDrop,
               std::max(kBallRadius, zBall));
         }
       } else {
@@ -1328,45 +1381,199 @@ void KeeperV2Controller::HandleHoldingAndDistribution(Player *gk, int side, floa
     bool triggerDistribute = false;
     DistributeKind chosenKind = DistributeKind::kRoll;
     blunted::Vector3 chosenTargetLocal(0.0f, motor_.pos.coords[1] - 18.0f, 0.0f);
+    Player *chosenMate = nullptr;
 
     // Check human input if this team has a human gamer
-    IHIDevice *hid = (team && team->GetHumanGamerCount() > 0) ? team->GetHumanGamerDevice(0) : nullptr;
-    if (hid && holdTimer_ >= 0.18f) {
-      const bool btnShort = hid->GetButton(e_ButtonFunction_ShortPass);
-      const bool btnHigh = hid->GetButton(e_ButtonFunction_HighPass) || hid->GetButton(e_ButtonFunction_LongPass);
-      const bool btnShot = hid->GetButton(e_ButtonFunction_Shot);
-      if (btnShort || btnHigh || btnShot) {
-        triggerDistribute = true;
-        float distM = 16.0f;
-        if (btnShot) {
+    HumanGamer *gamer = (team && team->GetHumanGamerCount() > 0)
+        ? team->GetHumanGamerControllingPlayer(gk)
+        : nullptr;
+    IHIDevice *hid = gamer ? gamer->GetHIDevice()
+                           : ((team && team->GetHumanGamerCount() > 0) ? team->GetHumanGamerDevice(0) : nullptr);
+
+    if (hid) {
+      const bool btnShort = hid->GetButton(e_ButtonFunction_ShortPass); // A: tap=roll, hold=overhand throw
+      const bool btnHigh = hid->GetButton(e_ButtonFunction_HighPass);   // B: charged punt / drop-kick
+      const bool btnShot = hid->GetButton(e_ButtonFunction_Shot);       // X: instant full-power punt to center
+      const bool btnLong = hid->GetButton(e_ButtonFunction_LongPass);   // Y: drop ball to feet & dribble
+
+      const bool shortPressed = btnShort && !distPrevBtnShort_;
+      const bool highPressed = btnHigh && !distPrevBtnHigh_;
+      const bool shotPressed = btnShot && !distPrevBtnShot_;
+      const bool longPressed = btnLong && !distPrevBtnLong_;
+
+      distPrevBtnShort_ = btnShort;
+      distPrevBtnHigh_ = btnHigh;
+      distPrevBtnShot_ = btnShot;
+      distPrevBtnLong_ = btnLong;
+
+      const float maxChargeSec = std::max(0.05f, static_cast<float>(keeperDistChargeMax_ms) * 0.001f);
+      const float throwThresholdSec = static_cast<float>(keeperHandThrowCharge_ms) * 0.001f;
+
+      auto pickTeammate = [&](const blunted::Vector3 &aimWorld, float nearDist, float farDist, float charge) -> Player * {
+        if (!team) return nullptr;
+        std::vector<blunted::Vector3> candidates;
+        std::vector<Player *> candidatePlayers;
+        std::vector<Player *> allMates;
+        team->GetActivePlayers(allMates);
+        for (Player *mate : allMates) {
+          if (!mate || mate == gk || !mate->IsActive()) continue;
+          if (mate->GetFormationEntry().role == e_PlayerRole_GK) continue;
+          const blunted::Vector3 mLoc = WorldToLocalPos(mate->GetPosition(), side);
+          if (mLoc.coords[1] > motor_.pos.coords[1] - 2.0f) continue; // only teammates ahead toward pitch
+          candidates.push_back(mate->GetPosition());
+          candidatePlayers.push_back(mate);
+        }
+        const int idx = keeperlogic::SelectDistributionTarget(
+            candidates, gk->GetPosition(), aimWorld, nearDist, farDist, charge);
+        return (idx >= 0) ? candidatePlayers[static_cast<size_t>(idx)] : nullptr;
+      };
+
+      auto resolveAimDirs = [&](blunted::Vector3 &outDirWorld, blunted::Vector3 &outDirLocal) {
+        blunted::Vector3 stickWorld = hid->GetDirection();
+        if (stickWorld.GetLength() >= 0.25f) {
+          stickWorld.Normalize();
+          outDirWorld = stickWorld;
+          outDirLocal = WorldToLocalVec(stickWorld, side);
+        } else {
+          outDirLocal = blunted::Vector3(std::sin(motor_.yaw), -std::cos(motor_.yaw), 0.0f);
+          outDirWorld = LocalToWorldVec(outDirLocal, side).GetNormalized(blunted::Vector3(-static_cast<float>(side), 0.0f, 0.0f));
+        }
+      };
+
+      if (distChargeActive_) {
+        const bool held = hid->GetButton(distChargeButton_);
+        bool fireNow = false;
+        if (held) {
+          distChargeTime_ += dt;
+          if (distChargeTime_ >= maxChargeSec) {
+            distChargeTime_ = maxChargeSec;
+            fireNow = true;
+          }
+        } else {
+          fireNow = true;
+        }
+
+        if (fireNow) {
+          const float chargeRatio = ClampF(distChargeTime_ / maxChargeSec, 0.0f, 1.0f);
+          blunted::Vector3 dirWorld, dirLocal;
+          resolveAimDirs(dirWorld, dirLocal);
+
+          if (distChargeButton_ == e_ButtonFunction_ShortPass) {
+            if (distChargeTime_ >= throwThresholdSec) {
+              chosenKind = DistributeKind::kOverhand;
+              const float throwCharge = ClampF(
+                  (distChargeTime_ - throwThresholdSec) / std::max(0.05f, maxChargeSec - throwThresholdSec),
+                  0.0f, 1.0f);
+              const float distM = 20.0f + throwCharge * 18.0f; // 20..38 m
+              chosenMate = pickTeammate(dirWorld, 16.0f, 40.0f, throwCharge);
+              if (chosenMate) {
+                chosenTargetLocal = WorldToLocalPos(chosenMate->GetPosition(), side);
+              } else {
+                chosenTargetLocal = blunted::Vector3(
+                    motor_.pos.coords[0] + dirLocal.coords[0] * distM,
+                    motor_.pos.coords[1] + dirLocal.coords[1] * distM,
+                    0.0f);
+              }
+            } else {
+              chosenKind = DistributeKind::kRoll;
+              const float rollCharge = ClampF(distChargeTime_ / std::max(0.05f, throwThresholdSec), 0.0f, 1.0f);
+              const float distM = 11.0f + rollCharge * 6.0f; // 11..17 m
+              chosenMate = pickTeammate(dirWorld, 6.0f, 22.0f, rollCharge);
+              if (chosenMate) {
+                chosenTargetLocal = WorldToLocalPos(chosenMate->GetPosition(), side);
+              } else {
+                chosenTargetLocal = blunted::Vector3(
+                    motor_.pos.coords[0] + dirLocal.coords[0] * distM,
+                    motor_.pos.coords[1] + dirLocal.coords[1] * distM,
+                    0.0f);
+              }
+            }
+          } else {
+            // e_ButtonFunction_HighPass (B): charged directed drop-kick / punt
+            chosenKind = DistributeKind::kDropKick;
+            const float distM = 24.0f + chargeRatio * 34.0f; // 24..58 m
+            chosenMate = pickTeammate(dirWorld, 22.0f, 58.0f, chargeRatio);
+            if (chosenMate) {
+              chosenTargetLocal = WorldToLocalPos(chosenMate->GetPosition(), side);
+            } else {
+              chosenTargetLocal = blunted::Vector3(
+                  motor_.pos.coords[0] + dirLocal.coords[0] * distM,
+                  motor_.pos.coords[1] + dirLocal.coords[1] * distM,
+                  0.0f);
+            }
+          }
+
+          triggerDistribute = true;
+          distChargeActive_ = false;
+          distChargeTime_ = 0.0f;
+        }
+      } else {
+        // Fresh button presses while holding the ball in hands
+        if (longPressed) {
+          // Y (LongPass): put the ball down at feet and continue dribbling as an outfield player.
+          const blunted::Vector3 palmMidLocal = (fk.leftPalm + fk.rightPalm) * 0.5f;
+          blunted::Vector3 facingLocal(std::sin(motor_.yaw), -std::cos(motor_.yaw), 0.0f);
+          if (facingLocal.coords[1] > -0.2f) {
+            // Ensure we never drop the ball backward toward our own goal line
+            facingLocal = blunted::Vector3(facingLocal.coords[0] * 0.5f, -1.0f, 0.0f).GetNormalized(blunted::Vector3(0.0f, -1.0f, 0.0f));
+          }
+          blunted::Vector3 dropLocal(
+              motor_.pos.coords[0] + facingLocal.coords[0] * 0.48f,
+              std::min(motor_.pos.coords[1] + facingLocal.coords[1] * 0.48f, kGoalLineY - 0.35f),
+              ClampF(palmMidLocal.coords[2], 0.45f, 0.78f));
+          ball->SetPosition(LocalToWorldPos(dropLocal, side));
+          match_->KeeperDropToFeet(teamID_);
+          const blunted::Vector3 dropVelLocal(facingLocal.coords[0] * 0.65f, facingLocal.coords[1] * 0.65f, -0.35f);
+          ball->Touch(LocalToWorldVec(dropVelLocal, side));
+          ball->TriggerBallTouchSound(0.30f);
+          if (team) {
+            team->SetLastTouchPlayer(gk, e_TouchType_Intentional_Nonkicked);
+            team->SelectPlayer(gk);
+          }
+          if (gamer && gamer->GetHumanController()) {
+            gamer->GetHumanController()->Reset();
+          }
+          backpassDelegated_ = true;
+          contactCooldown_ = 0.65f;
+          holdTimer_ = 0.0f;
+          dropKickDropped_ = false;
+          distChargeActive_ = false;
+          distChargeTime_ = 0.0f;
+          distTargetMate_ = nullptr;
+          motor_.ReturnToStanceSmooth(0.20f);
+          return;
+        } else if (shotPressed) {
+          // X (Shot): instant full-power drop-kick / punt straight toward center of pitch.
           chosenKind = DistributeKind::kDropKick;
-          distM = 40.0f;
-        } else if (btnHigh) {
-          chosenKind = DistributeKind::kOverhand;
-          distM = 26.0f;
-        } else {
-          chosenKind = DistributeKind::kRoll;
-          distM = 15.0f;
+          chosenMate = nullptr;
+          chosenTargetLocal = blunted::Vector3(motor_.pos.coords[0], motor_.pos.coords[1] - 56.0f, 0.0f);
+          triggerDistribute = true;
+        } else if (shortPressed) {
+          // A (ShortPass): start charging (short tap < 200ms = low roll, hold >= 200ms = overhand throw)
+          distChargeActive_ = true;
+          distChargeButton_ = e_ButtonFunction_ShortPass;
+          distChargeTime_ = dt;
+        } else if (highPressed) {
+          // B (HighPass): start charging directed drop-kick / punt
+          distChargeActive_ = true;
+          distChargeButton_ = e_ButtonFunction_HighPass;
+          distChargeTime_ = dt;
         }
-        blunted::Vector3 dirLocal(0.0f, -1.0f, 0.0f);
-        blunted::Vector3 dirWorld = hid->GetDirection();
-        if (dirWorld.GetLength() >= 0.25f) {
-          dirWorld.Normalize();
-          dirLocal = WorldToLocalVec(dirWorld, side);
-        } else {
-          // Neutral stick: throw/kick in keeper's current facing direction (clamped forward by SanitizeDistributeTarget)
-          dirLocal = blunted::Vector3(std::sin(motor_.yaw), -std::cos(motor_.yaw), 0.0f);
-        }
-        chosenTargetLocal = blunted::Vector3(
-            motor_.pos.coords[0] + dirLocal.coords[0] * distM,
-            motor_.pos.coords[1] + dirLocal.coords[1] * distM,
-            0.0f);
       }
+    } else {
+      distChargeActive_ = false;
+      distChargeTime_ = 0.0f;
+      distPrevBtnShort_ = true;
+      distPrevBtnHigh_ = true;
+      distPrevBtnShot_ = true;
+      distPrevBtnLong_ = true;
     }
 
-    // AI auto-distribute (after 0.65 s calm pause) OR human timeout safety (5.5 s, well under 8 s limit)
-    const float autoThreshold = hid ? 5.5f : 0.65f;
+    // AI auto-distribute (after 0.65 s calm pause) OR human timeout safety (5.5 s, or 7.2 s if actively charging)
+    const float autoThreshold = hid ? (distChargeActive_ ? 7.2f : 5.5f) : 0.65f;
     if (!triggerDistribute && holdTimer_ >= autoThreshold) {
+      distChargeActive_ = false;
+      distChargeTime_ = 0.0f;
       triggerDistribute = true;
       if (match_->IsSoloArenaMode()) {
         // In 1v1 arena mode, pass/throw the ball right back to the human striker so the player
@@ -1428,6 +1635,7 @@ void KeeperV2Controller::HandleHoldingAndDistribution(Player *gk, int side, floa
         }
 
         if (bestMate) {
+          chosenMate = bestMate;
           chosenTargetLocal = WorldToLocalPos(bestMate->GetPosition(), side);
           const float dist = Len2D(chosenTargetLocal.coords[0] - motor_.pos.coords[0],
                                    chosenTargetLocal.coords[1] - motor_.pos.coords[1]);
@@ -1443,12 +1651,23 @@ void KeeperV2Controller::HandleHoldingAndDistribution(Player *gk, int side, floa
 
     if (triggerDistribute) {
       dropKickDropped_ = false;
+      distTargetMate_ = chosenMate;
       motor_.StartDistribute(chosenTargetLocal, chosenKind);
       holdTimer_ = 0.0f;
     }
   } else if (motor_.state == MotorState::DISTRIBUTE) {
+    distChargeActive_ = false;
+    distChargeTime_ = 0.0f;
+    distPrevBtnShort_ = true;
+    distPrevBtnHigh_ = true;
+    distPrevBtnShot_ = true;
+    distPrevBtnLong_ = true;
     if (motor_.distributeJustReleased) {
       match_->SetBallRetainer(nullptr);
+      if (distTargetMate_ && distTargetMate_->IsActive() && team && team->GetHumanGamerCount() > 0) {
+        team->SelectPlayer(distTargetMate_);
+      }
+      distTargetMate_ = nullptr;
       match_->ReleaseKeeperControl(teamID_);
       const float dx = motor_.distributeTarget.coords[0] - motor_.pos.coords[0];
       const float dy = motor_.distributeTarget.coords[1] - motor_.pos.coords[1];
@@ -1460,22 +1679,22 @@ void KeeperV2Controller::HandleHoldingAndDistribution(Player *gk, int side, floa
       float vz = 0.8f;
       blunted::Vector3 releaseLocal;
       if (motor_.distributeKind == DistributeKind::kDropKick) {
-        hSpd = ClampF(dist * 0.62f + 6.0f, 22.0f, 30.0f);
-        vz = ClampF(dist * 0.22f + 3.5f, 8.0f, 12.5f);
+        hSpd = ClampF(dist * 0.52f + 6.0f, 18.0f, 32.0f);
+        vz = ClampF(dist * 0.19f + 2.8f, 6.8f, 13.0f);
         releaseLocal = blunted::Vector3(
             fk.rightBoot.coords[0] + dirX * 0.16f,
             fk.rightBoot.coords[1] + dirY * 0.16f,
             ClampF(fk.rightBoot.coords[2] + 0.12f, kBallRadius + 0.05f, 0.65f));
       } else if (motor_.distributeKind == DistributeKind::kOverhand) {
-        hSpd = ClampF(dist * 0.65f + 4.5f, 15.0f, 22.0f);
-        vz = ClampF(dist * 0.18f + 1.8f, 4.2f, 7.2f);
+        hSpd = ClampF(dist * 0.62f + 5.5f, 15.0f, 25.5f);
+        vz = ClampF(dist * 0.17f + 2.0f, 4.2f, 8.0f);
         releaseLocal = blunted::Vector3(
             fk.rightPalm.coords[0] + dirX * 0.14f,
             fk.rightPalm.coords[1] + dirY * 0.14f,
             ClampF(fk.rightPalm.coords[2], 0.45f, 2.25f));
       } else {
-        hSpd = ClampF(dist * 0.85f + 4.0f, 13.0f, 18.5f);
-        vz = 0.35f;
+        hSpd = ClampF(dist * 0.85f + 4.0f, 12.0f, 19.0f);
+        vz = 0.25f;
         releaseLocal = blunted::Vector3(
             fk.rightPalm.coords[0] + dirX * 0.14f,
             fk.rightPalm.coords[1] + dirY * 0.14f,
@@ -1493,6 +1712,13 @@ void KeeperV2Controller::HandleHoldingAndDistribution(Player *gk, int side, floa
       dropKickDropped_ = false;
     }
   } else {
+    distChargeActive_ = false;
+    distChargeTime_ = 0.0f;
+    distPrevBtnShort_ = true;
+    distPrevBtnHigh_ = true;
+    distPrevBtnShot_ = true;
+    distPrevBtnLong_ = true;
+    distTargetMate_ = nullptr;
     // Safety guard: while still finishing AIRBORNE/LANDING_SKID/RECOVER with retained ball, track hold timer
     holdTimer_ += dt;
     if (holdTimer_ > 6.5f) {

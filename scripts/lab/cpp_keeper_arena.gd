@@ -101,6 +101,9 @@ var _ready_done: bool = false
 
 # Simulation control
 var mode_cannon: bool = false
+var mode_distribute: bool = false
+var distribute_demo_kind: String = "drop_kick" # "drop_kick" | "overhand" | "roll"
+var _controller_side: int = -1 # -1 = Team 0 (striker), +1 = Team 1 (GK)
 var last_preset_idx: int = 0
 var time_scale_idx: int = 4 # 1.0x
 var sim_paused: bool = false
@@ -109,6 +112,7 @@ var _auto_slowmo_active: bool = false
 var _accum: float = 0.0
 var _sim_ticks: int = 0
 var _out_reset_timer: float = -1.0
+var _dist_saw_distribute: bool = false
 
 # Camera control
 var cam_preset: int = 0
@@ -197,12 +201,23 @@ var _markers_btn: Button
 
 func _ready() -> void:
 	_pkg = MATCH_FIXTURE.build()
+	var env_mode := OS.get_environment("GPF_ARENA_MODE").strip_edges().to_lower()
+	var start_dist := env_mode in ["dropkick", "drop_kick", "overhand", "roll"]
+	if start_dist:
+		_controller_side = 1
+		distribute_demo_kind = "drop_kick" if env_mode == "dropkick" else env_mode
 	_setup_runtime()
 	_setup_scene()
 	_build_markers()
 	_build_hud()
-	_apply_cam_preset(0)
-	_enter_arena_duel()
+	if start_dist:
+		time_scale_idx = 2 # 0.25x slow-mo
+		_apply_cam_preset(2)
+		_orbit_dist = 5.4
+		_enter_distribute_demo(distribute_demo_kind)
+	else:
+		_apply_cam_preset(0)
+		_enter_arena_duel()
 	_ready_done = true
 
 
@@ -215,14 +230,29 @@ func _setup_runtime() -> void:
 	add_child(runtime)
 	runtime.start_runtime_now()
 
-	# Bind C++ striker to keyboard controller so we can drive exact camera-relative 360-deg
-	# direction via set_keyboard_direction_override() from BOTH gamepad left stick and keyboard!
-	var applied := InputSetup.apply_to_runtime(runtime, [InputSetup.default_entry()])
+	# Bind C++ striker (side -1) or GK (side +1 in Distribution mode) to keyboard controller
+	var entry := InputSetup.default_entry()
+	entry["side"] = "away" if _controller_side > 0 else "home"
+	var applied := InputSetup.apply_to_runtime(runtime, [entry])
 	_input_slots = applied.get("slots", {})
 	SettingsStore.apply_to_runtime(runtime)
 	runtime.restart_match()
 	runtime.step_fixed(20)
 	_find_actor_ids()
+
+
+func _ensure_controller_side(target_side: int) -> void:
+	if _controller_side == target_side:
+		return
+	_controller_side = target_side
+	var entry := InputSetup.default_entry()
+	entry["side"] = "away" if _controller_side > 0 else "home"
+	var applied := InputSetup.apply_to_runtime(runtime, [entry])
+	_input_slots = applied.get("slots", {})
+	runtime.restart_match()
+	runtime.step_fixed(15)
+	_find_actor_ids()
+	actors.sync_roster(runtime.get_player_ids())
 
 
 func _find_actor_ids() -> void:
@@ -383,6 +413,18 @@ func _build_hud() -> void:
 		else:
 			preset_row2.add_child(b)
 
+	for dist_spec in [
+		{"key": "K", "kind": "drop_kick", "label": "[K] Выбив с ноги (C++)"},
+		{"key": "O", "kind": "overhand", "label": "[O] Бросок поверху (C++)"},
+		{"key": "L", "kind": "roll", "label": "[L] Покат низом (C++)"},
+	]:
+		var db := Button.new()
+		db.text = String(dist_spec["label"])
+		db.focus_mode = Control.FOCUS_NONE
+		var d_kind := String(dist_spec["kind"])
+		db.pressed.connect(func(): _enter_distribute_demo(d_kind))
+		preset_row2.add_child(db)
+
 	_status_label = Label.new()
 	_status_label.add_theme_font_size_override("font_size", 13)
 	_status_label.add_theme_color_override("font_color", Color(0.90, 0.96, 1.0))
@@ -401,14 +443,17 @@ func _build_hud() -> void:
 	_help_label.offset_top = -44
 	_help_label.add_theme_font_size_override("font_size", 13)
 	_help_label.add_theme_color_override("font_color", Color(0.92, 0.94, 0.98, 0.92))
-	_help_label.text = "Tab: 1v1 Арена / Пушка | 1-9,0: пресет удара | R: сброс | Space/P: пауза | . : +10ms | [ ]: скорость | M: авто-слоумо | C: камера | V: маркеры | F9: дамп лога"
+	_help_label.text = "Tab: Арена / Пушка | K/O/L: Выбив/Бросок/Покат (C++) | 1-9,0: удары | R: повтор | Space: пауза | . : +10ms | [ ]: скорость | C: камера | V: маркеры"
 	_hud_layer.add_child(_help_label)
 	_refresh_buttons()
 
 
 func _refresh_buttons() -> void:
 	if _mode_btn != null:
-		_mode_btn.text = "Режим: ПУШКА (Tab)" if mode_cannon else "Режим: 1v1 АРЕНА (Tab)"
+		if mode_distribute:
+			_mode_btn.text = "Режим: ВВОД (%s) (Tab)" % distribute_demo_kind
+		else:
+			_mode_btn.text = "Режим: ПУШКА (Tab)" if mode_cannon else "Режим: 1v1 АРЕНА (Tab)"
 	if _pause_btn != null:
 		_pause_btn.text = "Продолжить (Space)" if sim_paused else "Пауза (Space)"
 	if _speed_btn != null:
@@ -450,6 +495,9 @@ func _reset_jump_stats() -> void:
 
 func _enter_arena_duel() -> void:
 	mode_cannon = false
+	mode_distribute = false
+	_dist_saw_distribute = false
+	_ensure_controller_side(-1)
 	_snap_cam_next = true
 	_reset_jump_stats()
 	runtime.set_solo_arena_duel_mode(true, _striker_id, _gk_id)
@@ -468,6 +516,9 @@ func _enter_arena_duel() -> void:
 
 func _fire_preset(idx: int) -> void:
 	mode_cannon = true
+	mode_distribute = false
+	_dist_saw_distribute = false
+	_ensure_controller_side(-1)
 	last_preset_idx = clampi(idx, 0, SHOT_PRESETS.size() - 1)
 	_reset_jump_stats()
 	_release_striker_inputs()
@@ -485,15 +536,68 @@ func _fire_preset(idx: int) -> void:
 	_refresh_buttons()
 
 
+func _enter_distribute_demo(kind: String = "drop_kick") -> void:
+	mode_cannon = true
+	mode_distribute = true
+	distribute_demo_kind = kind
+	_dist_saw_distribute = false
+	_ensure_controller_side(1)
+	_reset_jump_stats()
+	_release_striker_inputs()
+	runtime.set_solo_arena_duel_mode(true, _striker_id, _gk_id)
+	runtime.set_cpp_keeper_v2_enabled(true)
+	var striker_park := Vector3(16.0, -16.0, 0.0)
+	var gk_pos := Vector3(52.2, 0.0, 0.0)
+	runtime.debug_reset_arena_duel(striker_park, gk_pos, Vector3(-10.0, 0.0, 0.0))
+	runtime.step_fixed(12)
+	# Feed a gentle catchable ball straight into GK1's hands and fast-forward until HOLDING_BALL.
+	runtime.debug_set_last_touch_team(0)
+	runtime.debug_set_ball(Vector3(44.5, 0.0, 0.30), Vector3(13.0, 0.0, 2.2))
+	var in_hold := false
+	for _i in 240:
+		runtime.step_fixed(1)
+		var p: Dictionary = runtime.get_player_pose(_gk_id)
+		var s: Dictionary = runtime.get_snapshot()
+		if int(s.get("ball_retainer", -1)) == _gk_id and int(p.get("gk_state", -1)) == 7:
+			in_hold = true
+			break
+	if in_hold:
+		# Settle 2 ticks so edge detectors arm, then drive real C++ human input for this distribution!
+		runtime.step_fixed(2)
+		runtime.set_keyboard_direction_override(true, Vector2(-1.0, 0.0)) # aim straight downfield (-X)
+		if kind == "drop_kick":
+			runtime.set_button(7, true) # X = instant full-power drop-kick
+			runtime.step_fixed(1)
+			runtime.set_button(7, false)
+		elif kind == "overhand":
+			runtime.set_button(6, true) # A held 450 ms = overhand throw
+			runtime.step_fixed(45)
+			runtime.set_button(6, false)
+			runtime.step_fixed(1)
+		else:
+			runtime.set_button(6, true) # A tap 60 ms = low grass roll
+			runtime.step_fixed(6)
+			runtime.set_button(6, false)
+			runtime.step_fixed(1)
+		runtime.set_keyboard_direction_override(false, Vector2.ZERO)
+		_dist_saw_distribute = (int(runtime.get_player_pose(_gk_id).get("gk_state", -1)) == 10)
+	sim_paused = false
+	_accum = 0.0
+	_sync_visuals(1.0, 0.016)
+	_refresh_buttons()
+
+
 func _toggle_mode() -> void:
-	if mode_cannon:
+	if mode_distribute or mode_cannon:
 		_enter_arena_duel()
 	else:
 		_fire_preset(last_preset_idx)
 
 
 func _reset_current() -> void:
-	if mode_cannon:
+	if mode_distribute:
+		_enter_distribute_demo(distribute_demo_kind)
+	elif mode_cannon:
 		_fire_preset(last_preset_idx)
 	else:
 		_enter_arena_duel()
@@ -567,7 +671,13 @@ func _advance_one_tick() -> void:
 	var held := (int(snap.get("ball_retainer", -1)) == _gk_id)
 
 	# Auto-reset attack (just like pressing R) ~1.15 s after the ball leaves pitch bounds or scores!
-	if not held:
+	if mode_distribute:
+		if gk_st == 10:
+			_dist_saw_distribute = true
+		elif _dist_saw_distribute and gk_st != 7 and _out_reset_timer < 0.0:
+			_out_reset_timer = 0.65
+		_auto_slowmo_active = false
+	elif not held:
 		var out_of_bounds := (absf(ball_raw.x) > 55.25) or (absf(ball_raw.y) > 36.25)
 		var dead_or_goal := bool(snap.get("goal_scored", false)) or (not bool(snap.get("in_play", true)))
 		if (out_of_bounds or dead_or_goal) and _out_reset_timer < 0.0:
@@ -575,7 +685,7 @@ func _advance_one_tick() -> void:
 			_auto_slowmo_active = false
 
 	# Auto Slow-Mo window: engage 0.15x right before contact & through 250ms post-contact!
-	if auto_slowmo and _out_reset_timer < 0.0:
+	if not mode_distribute and auto_slowmo and _out_reset_timer < 0.0:
 		var near_contact := (gk_st in [3, 4, 5] and t_imp >= -0.26 and t_imp <= 0.30) or (held and not _prev_ball_held)
 		if near_contact:
 			_auto_slowmo_active = true
@@ -1395,6 +1505,15 @@ func _input(event: InputEvent) -> void:
 				return
 			KEY_0:
 				_fire_preset(9)
+				return
+			KEY_K:
+				_enter_distribute_demo("drop_kick")
+				return
+			KEY_O:
+				_enter_distribute_demo("overhand")
+				return
+			KEY_L:
+				_enter_distribute_demo("roll")
 				return
 
 	# Record keyboard bindings for camera-relative _sync_arena_inputs()

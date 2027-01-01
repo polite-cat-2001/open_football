@@ -2677,6 +2677,17 @@ Dictionary GpfRuntimeNode::get_snapshot() const {
                     charge_player_id = player->GetID();
                 }
             }
+            if (match->IsCppKeeperV2Active()) {
+                const keeper_v2::KeeperV2Controller *kv2 = match->GetKeeperV2Controller(team_id);
+                Player *gk = (kv2 && kv2->IsControllingActiveGk()) ? kv2->GetBoundKeeper() : nullptr;
+                if (gk && is_local_human_player(gk)) {
+                    const float ratio = kv2->GetDistributionChargeRatio();
+                    if (ratio > charge_ratio) {
+                        charge_ratio = ratio;
+                        charge_player_id = gk->GetID();
+                    }
+                }
+            }
         }
     }
     result["charge_ratio"] = charge_ratio;

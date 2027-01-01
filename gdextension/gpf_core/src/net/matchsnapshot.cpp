@@ -159,6 +159,20 @@ Snapshot CaptureSnapshot(Match *match) {
         snapshot.chargeSlot[team] = (int)i;
       }
     }
+    if (match->IsCppKeeperV2Active()) {
+      const keeper_v2::KeeperV2Controller *kv2 = match->GetKeeperV2Controller(team);
+      Player *gk = (kv2 && kv2->IsControllingActiveGk()) ? kv2->GetBoundKeeper() : 0;
+      const float ratio = gk ? kv2->GetDistributionChargeRatio() : 0.0f;
+      if (ratio > snapshot.chargeRatio[team]) {
+        for (unsigned int i = 0; i < all.size(); i++) {
+          if (all.at(i) == gk) {
+            snapshot.chargeRatio[team] = ratio;
+            snapshot.chargeSlot[team] = (int)i;
+            break;
+          }
+        }
+      }
+    }
   }
 
   const std::vector<Animation*> &animations = match->GetAnims()->GetAnimations();
