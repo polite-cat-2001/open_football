@@ -33,6 +33,7 @@ var _vs: Label
 var _meta: Label
 var _form: Control
 var _pills: Array = []
+var _form_keys: Array[String] = []
 
 
 func _ready() -> void:
@@ -121,9 +122,11 @@ func setup(model: Dictionary) -> void:
 		_days.modulate.a = 1.0
 	else:
 		_slide_to(_day_offset)
-	_build_form(model.get("form", []))
+	var form_changed := _build_form(model.get("form", []))
 	if changed and size.x > 0.0:
 		_layout_content()
+	elif form_changed and size.x > 0.0:
+		_layout_form()
 	_apply_state(false)
 
 
@@ -167,12 +170,17 @@ func _build_days(days: Array) -> bool:
 	return true
 
 
-func _build_form(form: Array) -> void:
+func _build_form(form: Array) -> bool:
+	var keys: Array[String] = []
+	for item in form:
+		keys.append(str(item.get("outcome", "")))
+	if keys == _form_keys and _pills.size() == keys.size():
+		return false
 	for pill in _pills:
 		pill["panel"].queue_free()
 	_pills.clear()
-	for item in form:
-		var outcome := str(item.get("outcome", ""))
+	_form_keys = keys
+	for outcome in keys:
 		var panel := Panel.new()
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var label := _label(15, UiTheme.inter(700), UiTokens.INK)
@@ -182,6 +190,7 @@ func _build_form(form: Array) -> void:
 		panel.add_child(label)
 		_form.add_child(panel)
 		_pills.append({"panel": panel, "label": label})
+	return true
 
 
 func _layout_content() -> void:
@@ -242,6 +251,13 @@ func _layout_content() -> void:
 
 	_meta.position = Vector2(PAD, size.y - 44.0)
 	_meta.size = Vector2(width - PAD * 2.0 - 190.0, 20.0)
+	_layout_form()
+
+
+func _layout_form() -> void:
+	if _form == null or size.x <= 0.0:
+		return
+	var width := size.x
 	var pills_width := _pills.size() * PILL + maxi(0, _pills.size() - 1) * PILL_GAP
 	_form.position = Vector2(width - PAD - pills_width, size.y - 48.0)
 	_form.size = Vector2(pills_width, PILL)

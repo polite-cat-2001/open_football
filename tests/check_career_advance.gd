@@ -182,6 +182,7 @@ func _run() -> void:
 		"the invalid-date error matches the prototype")
 
 	await _check_hub_advance(catalog)
+	await _check_next_tile_form_layout(before)
 
 	_check_timeline()
 
@@ -226,6 +227,52 @@ func _check_hub_advance(catalog: TeamCatalog) -> void:
 	_check(saved != null and saved.date == "2026-08-15",
 		"the hub saves the advanced career")
 	CareerSession.clear()
+
+
+func _check_next_tile_form_layout(snapshot: Dictionary) -> void:
+	# Regression: on simulation day ticks _build_days returns false (same track
+	# keys), so _layout_content is skipped to keep the slide tween intact. The
+	# recent-form pills must keep their size and horizontal spacing instead of
+	# collapsing to (0, 0) on top of one another.
+	var next_tile_script = load("res://scripts/ui/career_hub_next_tile.gd")
+	var tile = next_tile_script.new()
+	tile.hero = true
+	tile.size = Vector2(735.0, 308.2)
+	root.add_child(tile)
+	await process_frame
+	var with_form := snapshot.duplicate(true)
+	with_form["season"]["form"] = [
+		{"outcome": "L"},
+		{"outcome": "W"},
+		{"outcome": "D"},
+	]
+	var pill_size: float = float(next_tile_script.PILL)
+	var pill_gap: float = float(next_tile_script.PILL_GAP)
+	var tick0 := CareerHubModel.next_tile(with_form, "2026-08-08", "2026-08-08")
+	tile.setup(tick0)
+	var tick1 := CareerHubModel.next_tile(with_form, "2026-08-09", "2026-08-08")
+	tile.setup(tick1)
+	var pills: Array = tile.get("_pills")
+	var ok_same := pills.size() == 3
+	for index in range(pills.size()):
+		var panel: Panel = pills[index]["panel"]
+		var label: Label = pills[index]["label"]
+		var expected_x := float(index) * (pill_size + pill_gap)
+		ok_same = ok_same and is_equal_approx(panel.position.x, expected_x) \
+			and panel.size == Vector2(pill_size, pill_size) \
+			and label.size == Vector2(pill_size, pill_size)
+	_check(ok_same, "form pills stay laid out across simulation day ticks")
+	var tick2 := tick1.duplicate(true)
+	tick2["form"] = [{"outcome": "W"}, {"outcome": "W"}]
+	tick2["day_offset"] = 2
+	tile.setup(tick2)
+	pills = tile.get("_pills")
+	var ok_updated := pills.size() == 2 \
+		and is_equal_approx((pills[1]["panel"] as Panel).position.x, pill_size + pill_gap) \
+		and (pills[1]["panel"] as Panel).size == Vector2(pill_size, pill_size)
+	_check(ok_updated, "form pills re-layout if outcomes change during a slide tick")
+	tile.queue_free()
+	await process_frame
 
 
 func _check_timeline() -> void:
